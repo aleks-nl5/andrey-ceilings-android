@@ -42,6 +42,7 @@ class CalendarStore(
     private val physicalLease: ((() -> Unit) -> Unit)? = null,
 ) {
     private val repository = CalendarRepository(database, clock)
+    private val integrations = CalendarIntegrationRepository(database)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val admitted = Mutex()
     private val closed = MutableStateFlow(false)
@@ -50,7 +51,8 @@ class CalendarStore(
     private val upcomingRefresh = MutableStateFlow(0L)
     private val upcomingCache = MutableStateFlow<Map<UpcomingKey, CachedUpcoming>>(emptyMap())
     private val optionsCache = MutableStateFlow<CalendarFormOptions?>(null)
-    private data class UpcomingKey(val since: LocalDate, val projectUuid: String?, val limit: Int, val typeCode: String?)
+    private data class UpcomingKey(val since: LocalDate, val projectUuid: String?, val limit: Int, val typeCode: String?,
+        val includeOngoing: Boolean)
     private data class CachedUpcoming(val revision: Long, val refresh: Long, val works: List<CalendarWork>,
         val validUntil: kotlin.time.Instant?)
     private data class PeriodKey(val range: WorkDateRange, val zone: TimeZone)
@@ -61,6 +63,68 @@ class CalendarStore(
             database.workCalendarQueries.observeCalendar().asFlow().catch { changes.update { it + 1 } }.collect {
                 changes.update { it + 1 }
             }
+        }
+    }
+
+    val integrationChanges: Flow<Unit> = kotlinx.coroutines.flow.merge(
+        changes.map { Unit },
+        database.calendarIntegrationsQueries.observeIntegrations().asFlow().map { Unit },
+    )
+
+    fun observeIntegrationChanges(onChange: suspend () -> Unit) {
+        scope.launch { integrationChanges.collect { onChange() } }
+    }
+
+    suspend fun integrationSnapshot() = access { IntegrationAccess().snapshot() }
+
+    suspend fun integrationPlan(from: LocalDate, through: LocalDate, zone: TimeZone, includeLead: Boolean) =
+        access { IntegrationAccess().plan(from, through, zone, includeLead) }
+
+    suspend fun saveIntegrationSettings(settings: CalendarIntegrationSettings) = access { integrations.save(settings) }
+
+    suspend fun updateIntegrationSettings(update: (CalendarIntegrationSettings) -> CalendarIntegrationSettings) = access {
+        database.transaction {
+            database.workCalendarQueries.claimCalendarWrite()
+            integrations.save(update(integrations.snapshot().settings))
+        }
+    }
+
+    suspend fun saveTypeIntegration(code: String, defaults: CalendarTypeIntegration) = access {
+        integrations.saveType(code, defaults)
+    }
+
+    suspend fun setManagedExport(key: WorkOccurrenceKey, version: Long) =
+        access { IntegrationAccess().setManagedExport(key, version) }
+
+    /**
+     * The platform must already hold its exclusive database fence for this synchronous block.
+     * Taking the coroutine admission mutex here would invert the lock order with ordinary saves.
+     */
+    fun <T> atIntegrationBoundary(block: IntegrationAccess.() -> T): T {
+        check(!closed.value)
+        return IntegrationAccess().block()
+    }
+
+    inner class IntegrationAccess internal constructor() {
+        fun snapshot() = integrations.snapshot()
+        fun exact(key: WorkOccurrenceKey) = repository.exact(key)
+        fun types() = repository.types()
+        fun saveSettings(settings: CalendarIntegrationSettings) = integrations.save(settings)
+
+        fun plan(from: LocalDate, through: LocalDate, zone: TimeZone, includeLead: Boolean) =
+            database.transactionWithResult {
+                val snapshot = integrations.snapshot()
+                val range = WorkDateRange(from, if (includeLead) through.shift(snapshot.maximumLeadDays) else through)
+                CalendarIntegrationPlan(snapshot, repository.integrationWorks(range, zone), repository.types())
+            }
+
+        fun setManagedExport(key: WorkOccurrenceKey, version: Long) = database.transactionWithResult {
+            database.workCalendarQueries.claimCalendarWrite()
+            val current = repository.exact(key)
+            if (current?.version != version || !current.draft.status.active) return@transactionWithResult false
+            integrations.saveWork(key, CalendarEditScope.OCCURRENCE,
+                CalendarWorkIntegration(syncMode = CalendarSyncMode.ON))
+            true
         }
     }
 
@@ -77,7 +141,7 @@ class CalendarStore(
                 access {
                     val settings = repository.settings()
                     val today = clock.now().toLocalDateTime(settings.zone).date
-                    fillUpcoming(UpcomingKey(today, null, 12, null))
+                    fillUpcoming(UpcomingKey(today, null, 12, null, includeOngoing = true))
                     fill(PeriodKey(periodOf(today, mode, settings.firstWeekday ?: systemFirstDay), settings.zone), changes.value)
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -115,13 +179,13 @@ class CalendarStore(
     }
 
     fun cachedUpcoming(since: LocalDate, projectUuid: String? = null, limit: Int = 4,
-        typeCode: String? = null): List<CalendarWork>? =
-        upcomingCache.value[UpcomingKey(since, projectUuid, limit, typeCode)]?.works.takeUnless { closed.value }
+        typeCode: String? = null, includeOngoing: Boolean = false): List<CalendarWork>? =
+        upcomingCache.value[UpcomingKey(since, projectUuid, limit, typeCode, includeOngoing)]?.works.takeUnless { closed.value }
 
     fun upcoming(since: LocalDate, projectUuid: String? = null, limit: Int = 4,
-        typeCode: String? = null): Flow<CalendarRead<List<CalendarWork>>> {
-        val key = UpcomingKey(since, projectUuid, limit, typeCode)
-        return observe(cachedUpcoming(since, projectUuid, limit, typeCode),
+        typeCode: String? = null, includeOngoing: Boolean = false): Flow<CalendarRead<List<CalendarWork>>> {
+        val key = UpcomingKey(since, projectUuid, limit, typeCode, includeOngoing)
+        return observe(cachedUpcoming(since, projectUuid, limit, typeCode, includeOngoing),
             combine(changes, upcomingRefresh) { revision, refresh -> revision to refresh }) {
             fillUpcoming(key)
         }
@@ -135,17 +199,25 @@ class CalendarStore(
             it.revision == revision && it.refresh == refresh &&
                 it.works.all { work -> work.upcoming(now) } &&
                 it.validUntil?.let { end -> end > now } != false
-        }?.works ?: repository.upcoming(key.since, key.projectUuid, key.limit, key.typeCode).also { works ->
-            val validUntil = works.mapNotNull { it.nextBoundary(now) }.minOrNull()
+        }?.works ?: repository.upcoming(key.since, key.projectUuid, key.limit, key.typeCode, key.includeOngoing).also { works ->
+            val validUntil = works.mapNotNull { if (key.includeOngoing) it.nextDashboardBoundary(now) else it.nextBoundary(now) }.minOrNull()
             upcomingCache.update { current ->
-                (current.toList().filter { it.first != key }.takeLast(15) +
-                    (key to CachedUpcoming(revision, refresh, works, validUntil))).toMap()
+                val projection = key to CachedUpcoming(revision, refresh, works, validUntil)
+                // A dashboard projection contains every item in the ordinary chronological
+                // limit too. Warm that cache without another DB read.
+                val additions = if (key.includeOngoing) {
+                    val limited = works.take(key.limit)
+                    listOf(projection, key.copy(includeOngoing = false) to CachedUpcoming(revision, refresh,
+                        limited, limited.mapNotNull { it.nextBoundary(now) }.minOrNull()))
+                } else listOf(projection)
+                val keys = additions.mapTo(mutableSetOf()) { it.first }
+                (current.toList().filter { it.first !in keys }.takeLast(16 - additions.size) + additions).toMap()
             }
         }
     }
 
-    // Only the expiration of an actual displayed interval, not a periodic UI tick,
-    // triggers a fresh upcoming projection.
+    // Actual schedule boundaries or explicit dashboard activation, not periodic UI ticks,
+    // trigger a fresh upcoming projection.
     fun refreshUpcoming() { if (!closed.value) upcomingRefresh.update { it + 1 } }
 
     fun activeInstallation(projectUuid: String): Flow<CalendarRead<Boolean>> =
@@ -211,10 +283,20 @@ class CalendarStore(
             .executeAsList().map { WorkCeiling(it.uuid, it.name) }
     }
 
+    suspend fun externalProposal(command: CalendarSave) = access { repository.externalProposal(command) }
     suspend fun previewConflicts(command: CalendarSave) = access { repository.previewConflicts(command) }
     suspend fun exact(key: WorkOccurrenceKey) = access { repository.exact(key) }
-    suspend fun save(command: CalendarSave, confirmation: CalendarConflictConfirmation? = null) =
-        access { repository.save(command, confirmation) }
+    suspend fun save(command: CalendarSave, confirmation: CalendarConflictConfirmation? = null,
+        onSyncActivation: ((CalendarSyncRule) -> Unit)? = null): CalendarSaveResult = access {
+        val result = repository.save(command, confirmation)
+        if (result is CalendarSaveResult.Saved && command.integration?.syncMode == CalendarSyncMode.ON) {
+            val following = command.target == null || command.scope == CalendarEditScope.THIS_AND_FOLLOWING
+            // The business transaction has committed. Its physical lease still orders the device choice
+            // against global disable. Device failures must not turn a committed work into a failed Save.
+            runCatching { onSyncActivation?.invoke(CalendarSyncRule(result.key, following, CalendarSyncMode.ON)) }
+        }
+        result
+    }
     suspend fun delete(key: WorkOccurrenceKey, version: Long, scope: CalendarEditScope) =
         access { repository.delete(key, version, scope) }
     suspend fun cancelFollowing(key: WorkOccurrenceKey, version: Long) = access { repository.cancelFollowing(key, version) }

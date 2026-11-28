@@ -7,9 +7,9 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -21,10 +21,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -81,12 +81,16 @@ fun workUrgency(nowMillis: Long, startsAtMillis: Long): WorkUrgency {
     }
 }
 
-fun upcomingWorkEvents(events: List<UpcomingWorkEvent>, nowMillis: Long): List<UpcomingWorkEvent> =
-    events.asSequence()
-        .filter { it.endsAtMillis?.let { end -> end > nowMillis } ?: (it.startsAtMillis >= nowMillis) }
+fun upcomingWorkEvents(events: List<UpcomingWorkEvent>, nowMillis: Long): List<UpcomingWorkEvent> {
+    val eligible = events.filter { it.endsAtMillis?.let { end -> end > nowMillis } ?: (it.startsAtMillis >= nowMillis) }
         .sortedWith(compareBy<UpcomingWorkEvent> { it.startsAtMillis }.thenBy { it.id })
-        .take(4)
-        .toList()
+    // When intervals overlap, the most recently started still-active work becomes primary.
+    // Remaining works keep their chronological order; equal starts keep the stable ID order.
+    val primary = eligible.filter { it.startsAtMillis <= nowMillis }
+        .minWithOrNull(compareByDescending<UpcomingWorkEvent> { it.startsAtMillis }.thenBy { it.id })
+        ?: eligible.firstOrNull() ?: return emptyList()
+    return listOf(primary) + eligible.filter { it.id != primary.id }.take(3)
+}
 
 private const val THREE_HOURS_MS = 3L * 60L * 60L * 1000L
 private const val ONE_DAY_MS = 24L * 60L * 60L * 1000L
@@ -172,9 +176,21 @@ fun UpcomingEventsCard(
                         top = 5.dp, bottom = 5.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (closest) 4.dp else 6.dp)) {
                     if (closest) {
-                        Column(Modifier.width(88.dp), verticalArrangement = Arrangement.spacedBy(1.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(event.dateLabel, Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-                            Text(event.timeLabel, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                        val badgeShape = RoundedCornerShape(10.dp)
+                        Column(
+                            Modifier.width(88.dp)
+                                .background(Color.Black.copy(alpha = .07f), badgeShape)
+                                .border(1.dp, foreground.copy(alpha = .16f), badgeShape)
+                                .padding(horizontal = 4.dp, vertical = 7.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(event.dateLabel, Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                            HorizontalDivider(color = foreground.copy(alpha = .18f),
+                                modifier = Modifier.padding(horizontal = 4.dp))
+                            Text(event.timeLabel, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium,
+                                textAlign = TextAlign.Center)
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text(event.description, style = MaterialTheme.typography.titleMedium,

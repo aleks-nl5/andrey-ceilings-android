@@ -56,6 +56,9 @@ data class CalendarWork(
     internal fun nextBoundary(now: Instant): Instant? =
         nextDay(now)?.let { it.interval?.endExclusive ?: it.date.shift(1).atStartOfDayIn(draft.schedule.zone) }
 
+    internal fun nextDashboardBoundary(now: Instant): Instant? =
+        nextStart(now)?.takeIf { it > now } ?: nextBoundary(now)
+
     fun displayDates(zone: TimeZone): Set<LocalDate> = buildSet {
         days.forEach { day ->
             val interval = day.interval
@@ -83,6 +86,7 @@ data class CalendarSave(
     val expectedVersion: Long? = null,
     val scope: CalendarEditScope = CalendarEditScope.OCCURRENCE,
     val replaceRecurrence: Boolean = false,
+    val integration: CalendarWorkIntegration? = null,
 )
 
 data class CalendarConflictPreview(val count: Int, val checkedThrough: LocalDate?)

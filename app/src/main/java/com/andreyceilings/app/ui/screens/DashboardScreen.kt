@@ -23,6 +23,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,6 +60,15 @@ internal fun DashboardScreen(
     onCalendarEdit: (com.andreyceilings.shared.calendar.CalendarEditorRoute) -> Unit,
 ) {
     val store = remember(database) { database?.objectsClientsStore?.let(::DashboardStore) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var calendarActivation by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) calendarActivation++
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val gateway = remember(context) { MonobankCurrencyGateway(AndroidCurrencyRatesCache(context)) }
@@ -95,6 +109,7 @@ internal fun DashboardScreen(
             formatCurrencyDate = { millis -> currencyLocalDateTimeLabel(millis) },
             calendar = database?.objectsClientsStore?.calendar,
             onCalendarEdit = onCalendarEdit,
+            calendarActivation = calendarActivation,
         )
     }
 }
