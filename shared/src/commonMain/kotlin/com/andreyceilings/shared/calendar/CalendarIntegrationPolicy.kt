@@ -115,6 +115,8 @@ val standardReminderRules = setOf(
     ReminderRule(ReminderDay.FIRST, 1, 0),
     ReminderRule(ReminderDay.FIRST, 0, 60),
     ReminderRule(ReminderDay.LATER, 0, 60),
+    ReminderRule(ReminderDay.FIRST, 0, 0),
+    ReminderRule(ReminderDay.LATER, 0, 0),
     ReminderRule(ReminderDay.DATE, 1, 18 * 60),
     ReminderRule(ReminderDay.DATE, 0, 8 * 60),
 )

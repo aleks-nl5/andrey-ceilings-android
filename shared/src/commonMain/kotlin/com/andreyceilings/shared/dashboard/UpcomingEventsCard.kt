@@ -172,9 +172,16 @@ fun UpcomingEventsCard(
                         top = 5.dp, bottom = 5.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (closest) 4.dp else 6.dp)) {
                     if (closest) {
-                        Column(Modifier.width(88.dp), verticalArrangement = Arrangement.spacedBy(1.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(event.dateLabel, Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-                            Text(event.timeLabel, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                        Column(Modifier.width(88.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Icon(Icons.Default.CalendarMonth, null, Modifier.size(16.dp), tint = foreground)
+                            Column(Modifier.fillMaxWidth().background(foreground.copy(alpha = .09f), RoundedCornerShape(8.dp))
+                                .padding(vertical = 3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(event.dateLabel, Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                                HorizontalDivider(color = foreground.copy(alpha = .22f), modifier = Modifier.padding(horizontal = 5.dp))
+                                Text(event.timeLabel, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                            }
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text(event.description, style = MaterialTheme.typography.titleMedium,

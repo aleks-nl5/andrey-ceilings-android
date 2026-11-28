@@ -339,6 +339,10 @@ fun WorkEditor(
     }
     if (deleteOnly) {
         // A single confirmation below owns loading, ready, error and deletion states.
+    } else if (!loadFailed && optionsRead !is CalendarRead.Unavailable &&
+        ((move && data == null) || ((route as? CalendarEditorRoute.Open)?.edit == true &&
+            (data == null || awaitingEditScope)))) {
+        // Keep the underlying screen visible until the compact move/scope dialog is ready.
     } else if (move && data != null) {
         AlertDialog(onDismissRequest = ::requestClose,
             title = { Text(stringResource(title)) },
@@ -439,15 +443,16 @@ fun WorkEditor(
                     if (loadFailed || (optionsRead is CalendarRead.Unavailable && options == null)) {
                         // The persistent feedback above owns the failure and retry action.
                     } else if (data == null || options == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                    else if (awaitingEditScope) {
-                        // No editable fields until the owner explicitly chooses the scope.
-                    } else if (!editing && original != null) {
+                    else if ((!editing || awaitingEditScope) && original != null) {
                         item("work-view") {
                             WorkReadOnly(checkNotNull(original), options, store, onRegistryTarget, openUri,
                                 onClientCard = { clientCardId = it })
                         }
-                        if (integrationPlatform != null) item("work-integration-actions") {
-                            WorkIntegrationActions(checkNotNull(original), integrationPlatform, integrationSnapshot?.settings)
+                        if (integrationPlatform != null) {
+                            item("work-reminder-summary") { WorkReminderSummary(checkNotNull(original), integrationSnapshot) }
+                            if (!awaitingEditScope) item("work-integration-actions") {
+                                WorkIntegrationActions(checkNotNull(original), integrationPlatform, integrationSnapshot?.settings)
+                            }
                         }
                     } else {
                         if (editing && original?.draft?.recurrence != null) item("work-edit-scope") {

@@ -331,7 +331,7 @@ internal fun WorkIntegrationControls(
             CalendarMenuItem(text = { Text(reminderTargetLabel(target)) }, onClick = { selected = target })
         }
     }
-    val presets = if (timed) listOf(0 to 5, 0 to 10, 0 to 15, 0 to 30, 0 to 60, 0 to 120, 1 to 0, 2 to 0)
+    val presets = if (timed) listOf(0 to 0, 0 to 5, 0 to 10, 0 to 15, 0 to 30, 0 to 60, 0 to 120, 1 to 0, 2 to 0)
         else listOf(1 to 18 * 60, 1 to 8 * 60, 0 to 8 * 60, 0 to 9 * 60, 0 to 12 * 60)
     CalendarMenu(stringResource(Res.string.p7b_add_reminder), fillWidth = true,
         leading = { Icon(Icons.Default.Add, null, Modifier.size(18.dp)) }) {
@@ -380,13 +380,58 @@ internal fun WorkIntegrationControls(
 }
 
 @Composable
+internal fun WorkReminderSummary(work: CalendarWork, snapshot: CalendarIntegrationSnapshot?) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Default.Notifications, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(Res.string.p7b_reminders), style = MaterialTheme.typography.titleSmall)
+        }
+        if (snapshot == null) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            return@Column
+        }
+        val rules = snapshot.rules(work)
+        val timed = work.draft.schedule.mode == WorkTimeMode.TIMED
+        val days = work.draft.schedule.days
+        val multiple = days.size > 1
+        val applicable = days.map { day ->
+            day to rules.filter { rule ->
+                when (rule.day) {
+                    ReminderDay.FIRST -> timed && day.offset == 0
+                    ReminderDay.LATER -> timed && day.offset != 0
+                    ReminderDay.DATE -> !timed
+                    ReminderDay.DAY -> rule.offset == day.offset
+                }
+            }.distinctBy { it.leadDays to it.minute }
+                .sortedWith(compareBy({ -it.leadDays }, { if (timed) -it.minute else it.minute }))
+        }
+        if (!snapshot.settings.remindersEnabled || !work.draft.status.active || applicable.all { it.second.isEmpty() }) {
+            Text(stringResource(Res.string.p7b_no_reminders), Modifier.padding(start = 27.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else for ((day, dayRules) in applicable) {
+            Column(Modifier.padding(start = 27.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (multiple) Text(stringResource(Res.string.p7b_day_number, day.offset + 1),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (dayRules.isEmpty()) Text(stringResource(Res.string.p7b_no_reminders),
+                    style = MaterialTheme.typography.bodyMedium)
+                else dayRules.forEach { rule ->
+                    Text(workReminderLabel(rule, timed, false), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun reminderTargetLabel(target: Pair<ReminderDay, Int>): String =
     if (target.first == ReminderDay.DAY) stringResource(Res.string.p7b_day_number, target.second + 1)
     else stringResource(target.first.label())
 
 @Composable
 private fun workReminderLabel(rule: ReminderRule, timed: Boolean, showDay: Boolean): String {
-    val time = if (timed) {
+    val time = if (timed && rule.leadDays == 0 && rule.minute == 0) {
+        stringResource(Res.string.p7b_at_start)
+    } else if (timed) {
         val parts = buildList {
             if (rule.leadDays > 0) add(stringResource(Res.string.p7b_duration_days, rule.leadDays))
             if (rule.minute >= 60) add(stringResource(Res.string.p7b_duration_hours, rule.minute / 60))
@@ -427,7 +472,9 @@ private fun ReminderRuleFields(rules: Set<ReminderRule>, days: List<Int>, dayTim
             val timing = if (localTime(rule.day)) {
                 (rule.minute / 60).toString().padStart(2, '0') + ":" + (rule.minute % 60).toString().padStart(2, '0')
             } else stringResource(Res.string.p7b_minutes_count, rule.minute)
-            Text(stringResource(Res.string.p7b_rule_summary, day, rule.leadDays, timing), Modifier.weight(1f),
+            Text(if (!localTime(rule.day) && rule.leadDays == 0 && rule.minute == 0)
+                "$day · " + stringResource(Res.string.p7b_at_start)
+            else stringResource(Res.string.p7b_rule_summary, day, rule.leadDays, timing), Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall)
             IconButton(onClick = { change(rules - rule) }) { Icon(Icons.Default.Delete, stringResource(Res.string.oc_delete)) }
         }

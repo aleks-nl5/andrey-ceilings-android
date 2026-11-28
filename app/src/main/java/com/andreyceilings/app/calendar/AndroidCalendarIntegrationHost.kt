@@ -6,6 +6,10 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
+import com.andreyceilings.shared.resources.Res
+import com.andreyceilings.shared.resources.p7b_exact_open_failed
+import org.jetbrains.compose.resources.stringResource
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
@@ -55,6 +59,19 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
     val calendarPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
     val exactAccess = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh() }
+    val exactOpenFailed = stringResource(Res.string.p7b_exact_open_failed)
+    fun openExactSettings() {
+        if (Build.VERSION.SDK_INT < 31) return
+        val candidates = listOf(
+            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.fromParts("package", app.packageName, null)),
+            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.packageName, null)),
+        )
+        for (intent in candidates) {
+            if (runCatching { exactAccess.launch(intent) }.isSuccess) return
+        }
+        Toast.makeText(app, exactOpenFailed, Toast.LENGTH_LONG).show()
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, store) {
         val observer = LifecycleEventObserver { _, event ->
@@ -76,12 +93,7 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
             override val failureReason = syncReason
             override val retrying = syncRetrying
             override val exactAlarmsGranted = canScheduleCalendarAlarms(app)
-            override fun requestExactAlarms() {
-                if (Build.VERSION.SDK_INT >= 31) runCatching {
-                    exactAccess.launch(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                        Uri.fromParts("package", app.packageName, null)))
-                }
-            }
+            override fun requestExactAlarms() = openExactSettings()
             override val restorePending = system.paused
             override val remindersReady = CalendarDeviceState(app).remindersRequested &&
                 canPostCalendarNotifications(app) && canScheduleCalendarAlarms(app)
@@ -97,8 +109,7 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
                         app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED ->
                         notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                     Build.VERSION.SDK_INT >= 31 && !canScheduleCalendarAlarms(app) -> {
-                        runCatching { exactAccess.launch(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                            Uri.fromParts("package", app.packageName, null))) }
+                        openExactSettings()
                     }
                     !canPostCalendarNotifications(app) -> {
                         exactAccess.launch(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
