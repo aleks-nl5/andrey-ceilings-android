@@ -114,6 +114,18 @@ internal object CalendarReminderRuntime {
                         consider(id, checkNotNull(decode(id)), work, id in scheduled)
                     }
                 }
+                // The rolling projection can change across a reboot or time-zone change.
+                // Recover only previously scheduled, still-current alerts omitted from that projection.
+                val omitted = scheduled.mapNotNull { id ->
+                    val alarm = decode(id) ?: return@mapNotNull null
+                    if (alarm.offset < 0 || alarm.whenAt > now || alarm.key in seen) null else id to alarm
+                }.groupBy { it.second.key }
+                for ((key, alerts) in omitted) {
+                    val work = exact(key) ?: continue
+                    if (!work.draft.status.active) continue
+                    val current = calendarReminders(work, plan.snapshot.rules(work)).mapTo(mutableSetOf()) { encode(it, work) }
+                    for ((id, alarm) in alerts) if (id in current) consider(id, alarm, work, wasScheduled = true)
+                }
                 for (id in state.snoozes) {
                     val alarm = decode(id) ?: continue
                     val work = seen[alarm.key] ?: exact(alarm.key) ?: continue
@@ -640,6 +652,10 @@ class CalendarReminderReceiver : BroadcastReceiver() {
                         else -> {
                             CalendarReminderRuntime.enqueue(context)
                             AndroidSystemCalendar.enqueue(context)
+                            // Recover missed alerts immediately after boot/unlock; the enqueued
+                            // worker is durable if Android interrupts this short broadcast.
+                            if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_USER_UNLOCKED)
+                                CalendarReminderRuntime.reconcile(context.applicationContext)
                         }
                     }
                 }

@@ -22,4 +22,5 @@
         <item quantity="other">Ще %d робіт</item>
     </plurals>
     <string name="p7b_overflow_open">Переглянути в календарі</string>
+    <string name="p7b_exact_open_failed">Не вдалося відкрити системні налаштування точних будильників.</string>
 </resources>

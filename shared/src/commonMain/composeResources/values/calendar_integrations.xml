@@ -58,7 +58,6 @@
     <string name="p7b_reset_reminders">Скинути до типових</string>
     <string name="p7b_at_start">У момент початку</string>
     <string name="p7b_no_reminders">Без нагадувань</string>
-    <string name="p7b_exact_open_failed">Не вдалося відкрити системні налаштування точних будильників.</string>
     <string name="p7b_before">За %1$s</string>
     <string name="p7b_duration_days">%1$d дн.</string>
     <string name="p7b_duration_hours">%1$d год</string>

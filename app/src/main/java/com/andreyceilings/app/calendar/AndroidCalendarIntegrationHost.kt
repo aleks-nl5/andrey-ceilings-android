@@ -7,9 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
-import com.andreyceilings.shared.resources.Res
-import com.andreyceilings.shared.resources.p7b_exact_open_failed
-import org.jetbrains.compose.resources.stringResource
+import com.andreyceilings.app.R
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
@@ -59,7 +57,6 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
     val calendarPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
     val exactAccess = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh() }
-    val exactOpenFailed = stringResource(Res.string.p7b_exact_open_failed)
     fun openExactSettings() {
         if (Build.VERSION.SDK_INT < 31) return
         val candidates = listOf(
@@ -70,7 +67,7 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
         for (intent in candidates) {
             if (runCatching { exactAccess.launch(intent) }.isSuccess) return
         }
-        Toast.makeText(app, exactOpenFailed, Toast.LENGTH_LONG).show()
+        Toast.makeText(app, R.string.p7b_exact_open_failed, Toast.LENGTH_LONG).show()
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, store) {

@@ -15,6 +15,7 @@ import android.provider.CalendarContract
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
+import android.provider.CalendarContract.Reminders
 import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -549,6 +550,30 @@ internal class AndroidSystemCalendar(
             }
             val mapping = Mapping(destination.identity, id, work.key, part.dayOffset, mode, marker)
             state.finishInsert(pending, mapping.encoded, old?.encoded)
+            // Do not change calendar-wide defaults or an old one-shot export. Managed
+            // events are checked again on reconciliation because the server may add defaults.
+            if (mode == "managed" || owned == null) suppressEmailReminder(mapping)
+        }
+    }
+
+    private fun suppressEmailReminder(mapping: Mapping) {
+        try {
+            val selection = "${Reminders.EVENT_ID}=? AND ${Reminders.METHOD}=?"
+            val args = arrayOf(mapping.eventId.toString(), Reminders.METHOD_EMAIL.toString())
+            val present = checkNotNull(resolver.query(Reminders.CONTENT_URI, arrayOf(Reminders._ID),
+                selection, args, null)).use { it.moveToFirst() }
+            if (!present) return
+            check(requireDestination(mapping.identity).id == mapping.calendarId && mapping.encoded !in state.leaving)
+            resolver.applyBatch(CalendarContract.AUTHORITY, arrayListOf(
+                ContentProviderOperation.newAssertQuery(Events.CONTENT_URI)
+                    .withSelection(OWNED, ownership(mapping)).withExpectedCount(1).build(),
+                ContentProviderOperation.newDelete(Reminders.CONTENT_URI)
+                    .withSelection(selection, args).build(),
+            ))
+        } catch (_: Exception) {
+            // OEM/server reminder policy is not a prerequisite for the actual event export.
+            // No event details or identifiers in logs. Ordinary alert reminders stay untouched.
+            android.util.Log.w("CalendarIntegration", "Provider email reminder suppression unavailable")
         }
     }
 

@@ -7,6 +7,11 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableLongStateOf
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -45,7 +50,9 @@ fun DashboardScreen(
     calendar: CalendarStore? = null,
     onCalendarEdit: ((CalendarEditorRoute) -> Unit)? = null,
 ) {
-    val now = Instant.fromEpochMilliseconds(nowMillis)
+    // Advance precisely at a work boundary rather than waiting for the unrelated currency tick.
+    var calendarMillis by remember(calendar, nowMillis) { mutableLongStateOf(nowMillis) }
+    val now = Instant.fromEpochMilliseconds(calendarMillis)
     val optionsRead = calendarOptionsState(calendar)
     val calendarOptions = optionsRead.data()
     val zone = calendarOptions?.settings?.zone ?: TimeZone.currentSystemDefault()
@@ -53,6 +60,13 @@ fun DashboardScreen(
     val workRead = if (calendar != null && calendarOptions == null && optionsRead is CalendarRead.Loading)
         calendar.cachedUpcoming(today, limit = 12)?.let { CalendarRead.Ready(it) } ?: CalendarRead.Loading
     else upcomingCalendarState(calendar, today, null, 12, now)
+    val nextBoundary = workRead.data().orEmpty().mapNotNull { it.nextBoundary(now) }.minOrNull()
+    LaunchedEffect(calendar, nextBoundary, nowMillis) {
+        if (calendar != null && nextBoundary != null) {
+            delay((nextBoundary - now).inWholeMilliseconds.coerceAtLeast(1L))
+            calendarMillis = nextBoundary.toEpochMilliseconds()
+        }
+    }
     val scheduled = workRead.data().orEmpty().filter { it.upcoming(now) }.mapNotNull { work ->
         val eventZone = work.draft.schedule.zone
         val next = work.days.firstOrNull { day ->
@@ -78,7 +92,7 @@ fun DashboardScreen(
         preferences.rows().forEach { blocks ->
             when (blocks.singleOrNull()) {
                 DashboardBlock.WORK -> UpcomingEventsCard(if (calendar == null) upcomingEvents else scheduled,
-                    if (calendar == null) todayLabel else dashboardWorkDate(today), nowMillis,
+                    if (calendar == null) todayLabel else dashboardWorkDate(today), calendarMillis,
                     store != null && (calendar == null || workRead !is CalendarRead.Unavailable), onCalendar, onOpenProject,
                     onOpenWork = onCalendarEdit?.let { open -> { open(CalendarEditorRoute.Open(it)) } },
                     onAddWork = onCalendarEdit?.takeIf { calendar != null }?.let { open -> { open(CalendarEditorRoute.Create()) } },

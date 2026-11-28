@@ -708,14 +708,14 @@ private fun CeilingsAppContent(
         error.message?.takeIf { it.isNotBlank() } ?: "Невідома помилка KMP-рушія"
     }
 
-    val topContentPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 56.dp + 16.dp
-    val bottomContentPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 64.dp + 16.dp
+    val topContentPadding = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding() + 56.dp + 16.dp
+    val bottomContentPadding = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + 64.dp + 16.dp
 
     // 50% transparent at the screen edges, fading smoothly to fully transparent
     // over the app content. Android's own system bars remain truly transparent.
     val systemPanelGradientHeight = CeilingsEdgeDefaults.FadeHeight
-    val statusBarInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val navigationBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val statusBarInset = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
+    val navigationBarInset = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
     // The header keeps sliding in/out as before. Only its background becomes denser
     // as it collapses; the shade starts at the physical screen edge and fades to zero.
     val headerShadeOpacity by animateFloatAsState(
@@ -950,7 +950,7 @@ private fun CeilingsAppContent(
             drawGradient = (tab != AppTab.OBJECTS || isProjectDetailsOpen) &&
                 !(tab == AppTab.ESTIMATES || tab == AppTab.MEASUREMENTS && !navigation.measurementProjectPicker),
             statusBarHeight = statusBarInset,
-            windowInsets = WindowInsets.statusBars,
+            windowInsets = WindowInsets.statusBarsIgnoringVisibility,
             scrollBehavior = if (isProjectDetailsOpen) null else topAppBarScrollBehavior,
             onSettings = { openNested(AppTab.SETTINGS) },
             extraActions = {
