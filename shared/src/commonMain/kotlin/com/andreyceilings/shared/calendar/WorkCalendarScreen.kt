@@ -628,14 +628,17 @@ internal fun calendarOptionsState(store: CalendarStore?): CalendarRead<CalendarF
 @Composable
 internal fun upcomingCalendarState(
     store: CalendarStore?, since: LocalDate, projectUuid: String?, limit: Int, now: Instant,
-    typeCode: String? = null,
-): CalendarRead<List<CalendarWork>> = key(store, since, projectUuid, limit, typeCode) {
-    val flow = remember(store, since, projectUuid, limit, typeCode) { store?.upcoming(since, projectUuid, limit, typeCode) }
-    val state = calendarState(flow, store?.cachedUpcoming(since, projectUuid, limit, typeCode))
+    typeCode: String? = null, includeOngoing: Boolean = false,
+): CalendarRead<List<CalendarWork>> = key(store, since, projectUuid, limit, typeCode, includeOngoing) {
+    val flow = remember(store, since, projectUuid, limit, typeCode, includeOngoing) {
+        store?.upcoming(since, projectUuid, limit, typeCode, includeOngoing)
+    }
+    val state = calendarState(flow, store?.cachedUpcoming(since, projectUuid, limit, typeCode, includeOngoing))
     val works = state.data().orEmpty()
+    fun boundary(work: CalendarWork) = if (includeOngoing) work.nextDashboardBoundary(now) else work.nextBoundary(now)
     // Remember the next boundary for this projection; do not advance it just
     // because the display clock ticked past it.
-    var nextBoundary by remember(works) { mutableStateOf(works.mapNotNull { it.nextBoundary(now) }.minOrNull()) }
+    var nextBoundary by remember(works) { mutableStateOf(works.mapNotNull(::boundary).minOrNull()) }
     val expired = nextBoundary?.let { it <= now } == true || works.any { !it.upcoming(now) }
     LaunchedEffect(store, works, nextBoundary, expired) {
         if (expired) {
@@ -643,7 +646,7 @@ internal fun upcomingCalendarState(
             // The same multiday occurrence may remain in the result after a
             // day expires. Advance the remembered boundary even if equality
             // prevents the new projection from causing recomposition.
-            nextBoundary = works.mapNotNull { it.nextBoundary(now) }.filter { it > now }.minOrNull()
+            nextBoundary = works.mapNotNull(::boundary).filter { it > now }.minOrNull()
         }
     }
     state

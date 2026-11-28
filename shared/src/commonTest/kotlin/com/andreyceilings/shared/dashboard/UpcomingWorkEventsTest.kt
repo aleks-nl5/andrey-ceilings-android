@@ -34,6 +34,27 @@ class UpcomingWorkEventsTest {
     }
 
     @Test
+    fun overlappingWorkPromotesAtStartAndFallsBackOnlyToStillActiveWork() {
+        val all = listOf(
+            event("first", 1_000).copy(endsAtMillis = 4_000),
+            event("second", 2_000).copy(endsAtMillis = 3_000),
+            event("third", 3_500).copy(endsAtMillis = 5_000)
+        )
+        assertEquals("first", upcomingWorkEvents(all, 1_999).first().id)
+        assertEquals(listOf("second", "first", "third"), upcomingWorkEvents(all, 2_000).map { it.id })
+        assertEquals("first", upcomingWorkEvents(all, 3_000).first().id)
+        assertEquals("third", upcomingWorkEvents(all, 3_500).first().id)
+        assertTrue(upcomingWorkEvents(all, 5_000).isEmpty())
+    }
+
+    @Test
+    fun latestActiveWorkWinsEvenWhenManyEarlierWorksAreStillOngoing() {
+        val all = (1L..16L).map { event(it.toString(), it * 100).copy(endsAtMillis = 5_000) }
+        assertEquals(listOf("16", "1", "2", "3"), upcomingWorkEvents(all, 1_600).map { it.id })
+        assertEquals("15", upcomingWorkEvents(all, 1_599).first().id)
+    }
+
+    @Test
     fun urgencyBoundariesReflectHoursDaysAndDistantAppointments() {
         val now = 1_000_000_000L
         val hour = 60L * 60L * 1000L

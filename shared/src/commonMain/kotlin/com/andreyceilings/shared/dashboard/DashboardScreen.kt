@@ -49,22 +49,30 @@ fun DashboardScreen(
     modifier: Modifier = Modifier,
     calendar: CalendarStore? = null,
     onCalendarEdit: ((CalendarEditorRoute) -> Unit)? = null,
+    calendarActivation: Int = 0,
 ) {
-    // Advance precisely at a work boundary rather than waiting for the unrelated currency tick.
-    var calendarMillis by remember(calendar, nowMillis) { mutableLongStateOf(nowMillis) }
+    // Calendar time belongs to the dashboard, not to the currency rate refresh state.
+    var liveCalendarMillis by remember(calendar, calendarActivation) { mutableLongStateOf(dashboardClockMillis()) }
+    val calendarMillis = if (calendar == null) nowMillis else liveCalendarMillis
     val now = Instant.fromEpochMilliseconds(calendarMillis)
+    LaunchedEffect(calendar, calendarActivation) { calendar?.refreshUpcoming() }
     val optionsRead = calendarOptionsState(calendar)
     val calendarOptions = optionsRead.data()
     val zone = calendarOptions?.settings?.zone ?: TimeZone.currentSystemDefault()
     val today = now.toLocalDateTime(zone).date
     val workRead = if (calendar != null && calendarOptions == null && optionsRead is CalendarRead.Loading)
-        calendar.cachedUpcoming(today, limit = 12)?.let { CalendarRead.Ready(it) } ?: CalendarRead.Loading
-    else upcomingCalendarState(calendar, today, null, 12, now)
-    val nextBoundary = workRead.data().orEmpty().mapNotNull { it.nextBoundary(now) }.minOrNull()
-    LaunchedEffect(calendar, nextBoundary, nowMillis) {
-        if (calendar != null && nextBoundary != null) {
-            delay((nextBoundary - now).inWholeMilliseconds.coerceAtLeast(1L))
-            calendarMillis = nextBoundary.toEpochMilliseconds()
+        calendar.cachedUpcoming(today, limit = 12, includeOngoing = true)?.let { CalendarRead.Ready(it) } ?: CalendarRead.Loading
+    else upcomingCalendarState(calendar, today, null, 12, now, includeOngoing = true)
+    val nextBoundary = workRead.data().orEmpty().mapNotNull { it.nextDashboardBoundary(now) }.minOrNull()
+    LaunchedEffect(calendar, calendarActivation, nextBoundary) {
+        if (calendar == null) return@LaunchedEffect
+        while (true) {
+            val actual = dashboardClockMillis()
+            if (actual < liveCalendarMillis) calendar.refreshUpcoming()
+            liveCalendarMillis = actual
+            val minuteDelay = 60_000L - actual.mod(60_000L)
+            val boundaryDelay = nextBoundary?.toEpochMilliseconds()?.minus(actual)?.takeIf { it > 0 }
+            delay(minOf(minuteDelay, boundaryDelay ?: minuteDelay))
         }
     }
     val scheduled = workRead.data().orEmpty().filter { it.upcoming(now) }.mapNotNull { work ->

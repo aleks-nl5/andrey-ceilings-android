@@ -51,7 +51,8 @@ class CalendarStore(
     private val upcomingRefresh = MutableStateFlow(0L)
     private val upcomingCache = MutableStateFlow<Map<UpcomingKey, CachedUpcoming>>(emptyMap())
     private val optionsCache = MutableStateFlow<CalendarFormOptions?>(null)
-    private data class UpcomingKey(val since: LocalDate, val projectUuid: String?, val limit: Int, val typeCode: String?)
+    private data class UpcomingKey(val since: LocalDate, val projectUuid: String?, val limit: Int, val typeCode: String?,
+        val includeOngoing: Boolean)
     private data class CachedUpcoming(val revision: Long, val refresh: Long, val works: List<CalendarWork>,
         val validUntil: kotlin.time.Instant?)
     private data class PeriodKey(val range: WorkDateRange, val zone: TimeZone)
@@ -178,13 +179,13 @@ class CalendarStore(
     }
 
     fun cachedUpcoming(since: LocalDate, projectUuid: String? = null, limit: Int = 4,
-        typeCode: String? = null): List<CalendarWork>? =
-        upcomingCache.value[UpcomingKey(since, projectUuid, limit, typeCode)]?.works.takeUnless { closed.value }
+        typeCode: String? = null, includeOngoing: Boolean = false): List<CalendarWork>? =
+        upcomingCache.value[UpcomingKey(since, projectUuid, limit, typeCode, includeOngoing)]?.works.takeUnless { closed.value }
 
     fun upcoming(since: LocalDate, projectUuid: String? = null, limit: Int = 4,
-        typeCode: String? = null): Flow<CalendarRead<List<CalendarWork>>> {
-        val key = UpcomingKey(since, projectUuid, limit, typeCode)
-        return observe(cachedUpcoming(since, projectUuid, limit, typeCode),
+        typeCode: String? = null, includeOngoing: Boolean = false): Flow<CalendarRead<List<CalendarWork>>> {
+        val key = UpcomingKey(since, projectUuid, limit, typeCode, includeOngoing)
+        return observe(cachedUpcoming(since, projectUuid, limit, typeCode, includeOngoing),
             combine(changes, upcomingRefresh) { revision, refresh -> revision to refresh }) {
             fillUpcoming(key)
         }
@@ -198,8 +199,8 @@ class CalendarStore(
             it.revision == revision && it.refresh == refresh &&
                 it.works.all { work -> work.upcoming(now) } &&
                 it.validUntil?.let { end -> end > now } != false
-        }?.works ?: repository.upcoming(key.since, key.projectUuid, key.limit, key.typeCode).also { works ->
-            val validUntil = works.mapNotNull { it.nextBoundary(now) }.minOrNull()
+        }?.works ?: repository.upcoming(key.since, key.projectUuid, key.limit, key.typeCode, key.includeOngoing).also { works ->
+            val validUntil = works.mapNotNull { if (key.includeOngoing) it.nextDashboardBoundary(now) else it.nextBoundary(now) }.minOrNull()
             upcomingCache.update { current ->
                 (current.toList().filter { it.first != key }.takeLast(15) +
                     (key to CachedUpcoming(revision, refresh, works, validUntil))).toMap()
@@ -207,8 +208,8 @@ class CalendarStore(
         }
     }
 
-    // Only the expiration of an actual displayed interval, not a periodic UI tick,
-    // triggers a fresh upcoming projection.
+    // Actual schedule boundaries or explicit dashboard activation, not periodic UI ticks,
+    // trigger a fresh upcoming projection.
     fun refreshUpcoming() { if (!closed.value) upcomingRefresh.update { it + 1 } }
 
     fun activeInstallation(projectUuid: String): Flow<CalendarRead<Boolean>> =

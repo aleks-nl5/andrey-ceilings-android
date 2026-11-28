@@ -380,46 +380,32 @@ internal fun WorkIntegrationControls(
 }
 
 @Composable
-internal fun WorkReminderSummary(work: CalendarWork, snapshot: CalendarIntegrationSnapshot?) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Default.Notifications, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(stringResource(Res.string.p7b_reminders), style = MaterialTheme.typography.titleSmall)
-        }
-        if (snapshot == null) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            return@Column
-        }
-        val rules = snapshot.rules(work)
-        val timed = work.draft.schedule.mode == WorkTimeMode.TIMED
-        val days = work.draft.schedule.days
-        val multiple = days.size > 1
-        val applicable = days.map { day ->
-            day to rules.filter { rule ->
-                when (rule.day) {
-                    ReminderDay.FIRST -> timed && day.offset == 0
-                    ReminderDay.LATER -> timed && day.offset != 0
-                    ReminderDay.DATE -> !timed
-                    ReminderDay.DAY -> rule.offset == day.offset
-                }
-            }.distinctBy { it.leadDays to it.minute }
-                .sortedWith(compareBy({ -it.leadDays }, { if (timed) -it.minute else it.minute }))
-        }
-        if (!snapshot.settings.remindersEnabled || !work.draft.status.active || applicable.all { it.second.isEmpty() }) {
-            Text(stringResource(Res.string.p7b_no_reminders), Modifier.padding(start = 27.dp),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else for ((day, dayRules) in applicable) {
-            Column(Modifier.padding(start = 27.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (multiple) Text(stringResource(Res.string.p7b_day_number, day.offset + 1),
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (dayRules.isEmpty()) Text(stringResource(Res.string.p7b_no_reminders),
-                    style = MaterialTheme.typography.bodyMedium)
-                else dayRules.forEach { rule ->
-                    Text(workReminderLabel(rule, timed, false), style = MaterialTheme.typography.bodyMedium)
-                }
+internal fun workReminderSummaryText(work: CalendarWork, snapshot: CalendarIntegrationSnapshot): String {
+    val rules = snapshot.rules(work)
+    val timed = work.draft.schedule.mode == WorkTimeMode.TIMED
+    val days = work.draft.schedule.days
+    val multiple = days.size > 1
+    val applicable = days.map { day ->
+        day to rules.filter { rule ->
+            when (rule.day) {
+                ReminderDay.FIRST -> timed && day.offset == 0
+                ReminderDay.LATER -> timed && day.offset != 0
+                ReminderDay.DATE -> !timed
+                ReminderDay.DAY -> rule.offset == day.offset
             }
-        }
+        }.distinctBy { it.leadDays to it.minute }
+            .sortedWith(compareBy({ -it.leadDays }, { if (timed) -it.minute else it.minute }))
     }
+    val none = stringResource(Res.string.p7b_no_reminders)
+    if (!snapshot.settings.remindersEnabled || !work.draft.status.active || applicable.all { it.second.isEmpty() })
+        return none
+    return applicable.map { (day, dayRules) ->
+        buildList {
+            if (multiple) add(stringResource(Res.string.p7b_day_number, day.offset + 1))
+            if (dayRules.isEmpty()) add(none)
+            else dayRules.forEach { rule -> add(workReminderLabel(rule, timed, false)) }
+        }.joinToString("\n")
+    }.joinToString("\n\n")
 }
 
 @Composable

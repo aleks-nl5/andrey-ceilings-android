@@ -446,10 +446,10 @@ fun WorkEditor(
                     else if ((!editing || awaitingEditScope) && original != null) {
                         item("work-view") {
                             WorkReadOnly(checkNotNull(original), options, store, onRegistryTarget, openUri,
-                                onClientCard = { clientCardId = it })
+                                onClientCard = { clientCardId = it }, showReminders = integrationPlatform != null,
+                                reminderSnapshot = integrationSnapshot)
                         }
                         if (integrationPlatform != null) {
-                            item("work-reminder-summary") { WorkReminderSummary(checkNotNull(original), integrationSnapshot) }
                             if (!awaitingEditScope) item("work-integration-actions") {
                                 WorkIntegrationActions(checkNotNull(original), integrationPlatform, integrationSnapshot?.settings)
                             }
@@ -1029,7 +1029,8 @@ internal fun WorkZoneField(value: String, onChange: (String) -> Unit) {
 
 @Composable
 private fun WorkReadOnly(work: CalendarWork, options: CalendarFormOptions, store: CalendarStore,
-    onRegistryTarget: ((GlobalRegistryTarget) -> Unit)?, openUri: (String) -> Unit, onClientCard: (Long) -> Unit) {
+    onRegistryTarget: ((GlobalRegistryTarget) -> Unit)?, openUri: (String) -> Unit, onClientCard: (Long) -> Unit,
+    showReminders: Boolean, reminderSnapshot: CalendarIntegrationSnapshot?) {
     val data = work.draft
     val scope = rememberCoroutineScope()
     var externalError by remember { mutableStateOf(false) }
@@ -1129,6 +1130,11 @@ private fun WorkReadOnly(work: CalendarWork, options: CalendarFormOptions, store
             WorkDetailRow(Icons.Default.Email, email, onClick = { open("mailto:" + calendarUriComponent(email, keepAt = true)) })
         }
         if (data.notes.isNotBlank()) WorkDetailRow(Icons.Default.Notes, data.notes)
+        if (showReminders) {
+            val summary = reminderSnapshot?.let { workReminderSummaryText(work, it) }
+            WorkDetailRow(Icons.Default.Notifications, stringResource(Res.string.p7b_reminders_short), summary)
+            if (summary == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(start = 40.dp))
+        }
         if (externalError) CalendarFeedback(Res.string.work_external_unavailable)
     }
 }

@@ -357,6 +357,25 @@ class CalendarRepositoryTest {
         assertFalse(calendar.hasActiveInstallation(uuid))
     }
 
+    @Test fun dashboardUpcomingKeepsOverlappingWorksAndFutureQueueSeparately() = fixture { _, calendar ->
+        val active = (0..13).map { minute ->
+            val command = CalendarSave(draft(timed = true).copy(title = "Active $minute",
+                schedule = WorkSchedule(WorkTimeMode.TIMED, zone,
+                    listOf(WorkDay(0, LocalTime(7, minute), LocalTime(9, 0))))))
+            val result = calendar.save(command)
+            if (result is CalendarSaveResult.Conflicts) saved(calendar.save(command, result.confirmation))
+            else saved(result)
+        }
+        val future = saved(calendar.save(CalendarSave(draft(timed = true))))
+        val dashboard = calendar.upcoming(today, null, 1, includeOngoing = true)
+        assertEquals(active + future, dashboard.map { it.key })
+        assertEquals(active.first(), calendar.upcoming(today, null, 1).single().key)
+        val newest = dashboard.first { it.key == active.last() }
+        assertEquals(Instant.parse("2026-11-27T09:00:00Z"), newest.nextDashboardBoundary(clock.now()))
+        assertEquals(Instant.parse("2026-11-27T09:00:00Z"),
+            dashboard.last().nextDashboardBoundary(clock.now()))
+    }
+
     @Test fun upcomingOrdersByNextWorkingDayBeforeApplyingLimit() = fixture { _, calendar ->
         val multiday = saved(calendar.save(CalendarSave(draft().copy(date = today.shift(-2),
             schedule = WorkSchedule(WorkTimeMode.DATE_ONLY, zone, listOf(WorkDay(0), WorkDay(4)))))))

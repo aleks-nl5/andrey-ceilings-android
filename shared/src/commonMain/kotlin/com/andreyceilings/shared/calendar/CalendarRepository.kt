@@ -79,7 +79,8 @@ class CalendarRepository(
 
     fun exact(key: WorkOccurrenceKey): CalendarWork? = database.transactionWithResult { locate(key)?.work }
 
-    fun upcoming(since: LocalDate, projectUuid: String?, limit: Int, typeCode: String? = null): List<CalendarWork> = database.transactionWithResult {
+    fun upcoming(since: LocalDate, projectUuid: String?, limit: Int, typeCode: String? = null,
+        includeOngoing: Boolean = false): List<CalendarWork> = database.transactionWithResult {
         require(limit > 0)
         val now = clock.now()
         val zone = settings().zone
@@ -87,9 +88,16 @@ class CalendarRepository(
             (projectUuid == null || work.draft.projectUuid == projectUuid) &&
             (typeCode == null || work.draft.typeCode == typeCode)
         val order = compareBy<CalendarWork> { it.nextStart(now) }.then(workOrder)
+        fun future(work: CalendarWork) = work.nextStart(now)?.let { it > now } == true
+        fun select(ordered: List<CalendarWork>): List<CalendarWork> =
+            if (includeOngoing) ordered.filterNot(::future) + ordered.filter(::future).take(limit)
+            else ordered.take(limit)
         val near = readPeriod(WorkDateRange(since, since.shift(34)), zone).filter(::matches).sortedWith(order)
-        if (near.size >= limit && near[limit - 1].nextStart(now)?.toLocalDateTime(zone)?.date?.let { it <= since.shift(32) } == true)
-            return@transactionWithResult near.take(limit)
+        // The dashboard must not lose later-starting work when many older intervals overlap.
+        // Keep all ongoing work and a bounded queue of future work; other consumers are unchanged.
+        val nearCandidates = if (includeOngoing) near.filter(::future) else near
+        if (nearCandidates.size >= limit && nearCandidates[limit - 1].nextStart(now)?.toLocalDateTime(zone)?.date?.let { it <= since.shift(32) } == true)
+            return@transactionWithResult select(near)
 
         val ids = queries.selectUpcomingCalendarWorkIds(since.shift(-2).dayNumber(), projectUuid).executeAsList()
         val records = load(ids)
@@ -110,10 +118,10 @@ class CalendarRepository(
                 (typeCode == null || record.draft.typeCode == typeCode)) record.dates(WorkDateRange(start, far))
                 .filter { it.dayNumber() !in suppressed &&
                     record.identityDate(it).dayNumber() !in reserved[record.row.rootUuid].orEmpty() }
-                .map(record::toWork).filter(::matches).take(limit).toList() else emptyList()
+                .map(record::toWork).filter(::matches).filter { !includeOngoing || future(it) }.take(limit).toList() else emptyList()
             dynamic + overrides.mapNotNull { hydrate(record, it, complete) }.filter(::matches)
         }
-        (near + exact).distinctBy { it.key }.filter(::matches).sortedWith(order).take(limit)
+        select((near + exact).distinctBy { it.key }.filter(::matches).sortedWith(order))
     }
 
     fun hasActiveInstallation(projectUuid: String): Boolean =
