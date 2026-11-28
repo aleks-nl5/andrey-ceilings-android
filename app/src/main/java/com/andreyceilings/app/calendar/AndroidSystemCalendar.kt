@@ -28,6 +28,10 @@ import com.andreyceilings.app.R
 import com.andreyceilings.shared.calendar.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -422,7 +426,9 @@ internal class AndroidSystemCalendar(
                     val work = exact[mapping.key]
                     when {
                         work?.draft?.status == WorkStatus.COMPLETED ||
-                            work?.draft?.status?.active == true && !syncAllowed(plan.snapshot, work, suspended) ->
+                            work?.draft?.status?.active == true && !syncAllowed(plan.snapshot, work, suspended) ||
+                            work != null && previous?.id == mapping.calendarId &&
+                                mapping.key !in eligible && !work.upcoming(now) ->
                             state.save("left_events", state.leaving + mapping.encoded)
                         work == null || work.draft.status == WorkStatus.CANCELLED ||
                             mapping.key !in eligible && work.upcoming(now) ||
@@ -696,12 +702,39 @@ internal class AndroidSystemCalendar(
 
         fun invalidate() { _revision.update { it + 1 } }
 
+        // Provider notifications may arrive in bursts, including after our own writes.
+        // Serialize admission and conflate requests before inspecting the durable queue.
+        // Do not cancel running work: it may be inside an ownership-checked provider batch.
+        private val syncRequests = Channel<Context>(Channel.CONFLATED)
+        private val syncAdmission = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private const val SYNC_NOW = "calendar-sync-now"
+
+        init {
+            syncAdmission.launch {
+                for (context in syncRequests) {
+                    try {
+                        val manager = WorkManager.getInstance(context)
+                        // Wait for admission to finish before examining the queue again.
+                        // A pending successor will read the latest DB/provider state.
+                        val states = runCatching {
+                            manager.getWorkInfosForUniqueWork(SYNC_NOW).get().map { it.state }
+                        }.getOrNull()
+                        if (states == null || needsCalendarSyncSuccessor(states)) {
+                            manager.enqueueUniqueWork(SYNC_NOW, ExistingWorkPolicy.APPEND_OR_REPLACE,
+                                OneTimeWorkRequestBuilder<CalendarSystemSyncWorker>().build()).result.get()
+                        }
+                        manager.enqueueUniquePeriodicWork("calendar-sync-periodic", ExistingPeriodicWorkPolicy.KEEP,
+                            PeriodicWorkRequestBuilder<CalendarSystemSyncWorker>(1, TimeUnit.HOURS).build()).result.get()
+                    } catch (_: Exception) {
+                        // Do not log event details. Existing periodic work and the next request can retry.
+                        android.util.Log.w("CalendarIntegration", "Calendar sync admission unavailable")
+                    }
+                }
+            }
+        }
+
         fun enqueue(context: Context) {
-            val manager = WorkManager.getInstance(context)
-            manager.enqueueUniqueWork("calendar-sync-now", ExistingWorkPolicy.APPEND_OR_REPLACE,
-                OneTimeWorkRequestBuilder<CalendarSystemSyncWorker>().build())
-            manager.enqueueUniquePeriodicWork("calendar-sync-periodic", ExistingPeriodicWorkPolicy.KEEP,
-                PeriodicWorkRequestBuilder<CalendarSystemSyncWorker>(1, TimeUnit.HOURS).build())
+            syncRequests.trySend(context.applicationContext)
         }
 
         fun reportFailure(failed: Boolean) {

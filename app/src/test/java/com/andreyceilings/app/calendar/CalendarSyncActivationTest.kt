@@ -1,5 +1,6 @@
 package com.andreyceilings.app.calendar
 
+import androidx.work.WorkInfo
 import com.andreyceilings.shared.calendar.*
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -31,6 +32,19 @@ class CalendarSyncActivationTest {
         val disabled = before.copy(settings = CalendarIntegrationSettings(syncEnabled = false))
         assertFalse(syncAllowed(disabled, recurring, suspended))
         assertTrue(syncAllowed(disabled.copy(occurrences = mapOf(recurring.key to on)), recurring, suspended))
+    }
+
+    @Test fun syncAdmissionKeepsOnlyOnePendingSuccessorWithoutCancellingRunningWork() {
+        val running = WorkInfo.State.RUNNING
+        val queued = WorkInfo.State.ENQUEUED
+        val blocked = WorkInfo.State.BLOCKED
+        val succeeded = WorkInfo.State.SUCCEEDED
+        assertTrue(needsCalendarSyncSuccessor(emptyList()))
+        assertTrue(needsCalendarSyncSuccessor(listOf(running)))
+        assertFalse(needsCalendarSyncSuccessor(listOf(running, blocked)))
+        assertFalse(needsCalendarSyncSuccessor(listOf(queued)))
+        assertFalse(needsCalendarSyncSuccessor(listOf(succeeded, queued)))
+        assertTrue(needsCalendarSyncSuccessor(listOf(succeeded, WorkInfo.State.FAILED, WorkInfo.State.CANCELLED)))
     }
 
     private fun snapshot(sync: Boolean, rules: Map<WorkOccurrenceKey, CalendarWorkIntegration>) =

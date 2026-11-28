@@ -159,13 +159,27 @@ class CalendarProviderIntegrationTest {
                 assertTrue(device.pendingInserts.isEmpty())
                 assertTrue(device.exports.any { it.split('|')[1] == recreated })
 
+                // A past recurring occurrence can remain PLANNED without a future interval.
+                // Moving the destination must preserve its history without holding the move open.
+                val pastDate = (Clock.System.now() - 3.days).toLocalDateTime(TimeZone.UTC).date
+                val historicalDraft = work.copy(date = pastDate,
+                    recurrence = WorkRecurrence(pastDate, WorkFrequency.DAILY, count = 1))
+                val historical = store.save(CalendarSave(historicalDraft)) as CalendarSaveResult.Saved
+                val pastWork = checkNotNull(store.exact(historical.key))
+                system.manualExport(pastWork.key, pastWork.version, managed = true)
+                val historicalId = device.exports.single {
+                    it.split('|')[2] == "${pastWork.key.rootUuid}/${pastWork.key.originalDate}"
+                }.split('|')[1]
                 val secondCalendar = system.createLocalCalendar("libellaro-second-$token")
                 val secondId = secondCalendar.substringBefore(':').toLong()
                 calendarIds += secondId
                 system.selectDestination(secondCalendar, move = true)
                 system.reconcile()
-                assertEquals(setOf(unrelated, leftId), events().map { it[0] }.toSet())
+                assertEquals(setOf(unrelated, leftId, historicalId), events().map { it[0] }.toSet())
                 assertEquals(1, events(secondId).size)
+                assertNull(device.previousDestination)
+                assertTrue(device.leaving.any { it.split('|')[1] == historicalId })
+                assertEquals(WorkStatus.PLANNED, store.exact(historical.key)?.draft?.status)
                 assertEquals(individual.key, store.exact(individual.key)?.key)
 
                 val once = create(3)
