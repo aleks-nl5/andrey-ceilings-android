@@ -180,15 +180,17 @@ fun UpcomingEventsCard(
                         val dateStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
                         val timeStyle = MaterialTheme.typography.titleMedium
                         val badgeSize = with(density) {
-                            val dateWidth = measurer.measure(AnnotatedString(event.dateLabel), style = dateStyle,
-                                maxLines = 1, softWrap = false).size.width.toDp()
-                            val timeWidth = measurer.measure(AnnotatedString(event.timeLabel), style = timeStyle,
-                                maxLines = 1, softWrap = false).size.width.toDp()
-                            ((maxOf(dateWidth, timeWidth) + 4.dp) / .58f).coerceIn(96.dp, 128.dp)
+                            val dateSize = measurer.measure(AnnotatedString(event.dateLabel), style = dateStyle,
+                                maxLines = 1, softWrap = false).size
+                            val timeSize = measurer.measure(AnnotatedString(event.timeLabel), style = timeStyle,
+                                maxLines = 1, softWrap = false).size
+                            val width = (maxOf(dateSize.width, timeSize.width).toDp() + 4.dp) / .58f
+                            val height = ((dateSize.height + timeSize.height).toDp() + 4.dp) / .45f
+                            maxOf(width, height).coerceIn(96.dp, 128.dp)
                         }
                         Box(Modifier.size(badgeSize), contentAlignment = Alignment.Center) {
                             Icon(Icons.Default.CalendarToday, null, Modifier.size(badgeSize), tint = foreground)
-                            Column(Modifier.width(badgeSize * .58f).offset(y = badgeSize * .125f),
+                            Column(Modifier.width(badgeSize * .58f).offset(y = badgeSize * .145f),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(event.dateLabel, Modifier.fillMaxWidth(), style = dateStyle, color = foreground,
                                     textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)

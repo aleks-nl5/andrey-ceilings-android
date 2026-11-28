@@ -141,7 +141,7 @@ class CalendarStore(
                 access {
                     val settings = repository.settings()
                     val today = clock.now().toLocalDateTime(settings.zone).date
-                    fillUpcoming(UpcomingKey(today, null, 12, null))
+                    fillUpcoming(UpcomingKey(today, null, 12, null, includeOngoing = true))
                     fill(PeriodKey(periodOf(today, mode, settings.firstWeekday ?: systemFirstDay), settings.zone), changes.value)
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -202,8 +202,16 @@ class CalendarStore(
         }?.works ?: repository.upcoming(key.since, key.projectUuid, key.limit, key.typeCode, key.includeOngoing).also { works ->
             val validUntil = works.mapNotNull { if (key.includeOngoing) it.nextDashboardBoundary(now) else it.nextBoundary(now) }.minOrNull()
             upcomingCache.update { current ->
-                (current.toList().filter { it.first != key }.takeLast(15) +
-                    (key to CachedUpcoming(revision, refresh, works, validUntil))).toMap()
+                val projection = key to CachedUpcoming(revision, refresh, works, validUntil)
+                // A dashboard projection contains every item in the ordinary chronological
+                // limit too. Warm that cache without another DB read.
+                val additions = if (key.includeOngoing) {
+                    val limited = works.take(key.limit)
+                    listOf(projection, key.copy(includeOngoing = false) to CachedUpcoming(revision, refresh,
+                        limited, limited.mapNotNull { it.nextBoundary(now) }.minOrNull()))
+                } else listOf(projection)
+                val keys = additions.mapTo(mutableSetOf()) { it.first }
+                (current.toList().filter { it.first !in keys }.takeLast(16 - additions.size) + additions).toMap()
             }
         }
     }
