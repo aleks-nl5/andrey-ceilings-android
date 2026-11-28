@@ -6,6 +6,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,11 +21,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -175,28 +176,21 @@ fun UpcomingEventsCard(
                         top = 5.dp, bottom = 5.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (closest) 4.dp else 6.dp)) {
                     if (closest) {
-                        // The same CalendarToday glyph as the calendar's Today button,
-                        // with both labels inside its body, not in a separate container.
-                        val dateStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
-                        val timeStyle = MaterialTheme.typography.titleMedium
-                        val badgeSize = with(density) {
-                            val dateSize = measurer.measure(AnnotatedString(event.dateLabel), style = dateStyle,
-                                maxLines = 1, softWrap = false).size
-                            val timeSize = measurer.measure(AnnotatedString(event.timeLabel), style = timeStyle,
-                                maxLines = 1, softWrap = false).size
-                            val width = (maxOf(dateSize.width, timeSize.width).toDp() + 4.dp) / .58f
-                            val height = ((dateSize.height + timeSize.height).toDp() + 4.dp) / .45f
-                            maxOf(width, height).coerceIn(96.dp, 128.dp)
-                        }
-                        Box(Modifier.size(badgeSize), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.CalendarToday, null, Modifier.size(badgeSize), tint = foreground)
-                            Column(Modifier.width(badgeSize * .58f).offset(y = badgeSize * .145f),
-                                horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(event.dateLabel, Modifier.fillMaxWidth(), style = dateStyle, color = foreground,
-                                    textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(event.timeLabel, Modifier.fillMaxWidth(), style = timeStyle, color = foreground,
-                                    textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
+                        val badgeShape = RoundedCornerShape(10.dp)
+                        Column(
+                            Modifier.width(88.dp)
+                                .background(Color.Black.copy(alpha = .07f), badgeShape)
+                                .border(1.dp, foreground.copy(alpha = .16f), badgeShape)
+                                .padding(horizontal = 4.dp, vertical = 7.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(event.dateLabel, Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                            HorizontalDivider(color = foreground.copy(alpha = .18f),
+                                modifier = Modifier.padding(horizontal = 4.dp))
+                            Text(event.timeLabel, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium,
+                                textAlign = TextAlign.Center)
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text(event.description, style = MaterialTheme.typography.titleMedium,
