@@ -12,6 +12,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -66,10 +69,26 @@ class CalendarStore(
         }
     }
 
-    val integrationChanges: Flow<Unit> = kotlinx.coroutines.flow.merge(
-        changes.map { Unit },
-        database.calendarIntegrationsQueries.observeIntegrations().asFlow().map { Unit },
-    )
+    val integrationChanges: Flow<Unit> = flow {
+        // A Compose collector can outlive its old encrypted session during restore.
+        // Do not subscribe at all when collection starts after session closure.
+        if (closed.value) return@flow
+        emitAll(kotlinx.coroutines.flow.merge(
+            changes.map { Unit },
+            database.calendarIntegrationsQueries.observeIntegrations().asFlow()
+                .catch { failure ->
+                    // close() marks the session closed before cancelling its scope and
+                    // before Android closes the driver. A listener already waiting for
+                    // the physical read lease can still be rejected after cancellation.
+                    // Only that retired-session failure is benign; live-session errors
+                    // and cancellation must remain visible.
+                    if (!closed.value || failure is CancellationException || failure !is IllegalStateException) {
+                        throw failure
+                    }
+                }
+                .map { Unit },
+        ).takeWhile { !closed.value })
+    }
 
     fun observeIntegrationChanges(onChange: suspend () -> Unit) {
         scope.launch { integrationChanges.collect { onChange() } }
