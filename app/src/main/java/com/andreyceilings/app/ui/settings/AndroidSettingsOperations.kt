@@ -1,0 +1,588 @@
+package com.andreyceilings.app.ui.settings
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.runtime.*
+import androidx.documentfile.provider.DocumentFile
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.andreyceilings.app.BuildConfig
+import com.andreyceilings.app.R
+import com.andreyceilings.app.data.PerformanceDiagnosticsLog
+import com.andreyceilings.app.data.PerformanceDiagnosticsSettings
+import com.andreyceilings.app.data.backup.AutomaticBackupScheduler
+import com.andreyceilings.app.data.backup.AutomaticBackupSettings
+import com.andreyceilings.app.data.backup.BackupPasswordStore
+import com.andreyceilings.app.data.backup.BackupSchedule
+import com.andreyceilings.app.data.db.CeilingsDatabase
+import com.andreyceilings.app.data.db.DatabaseStartupDiagnostics
+import com.andreyceilings.app.data.security.PortableBackupManager
+import com.andreyceilings.app.data.security.PortableBackupPayload
+import com.andreyceilings.app.data.security.SqlCipherRestoreManager
+import com.andreyceilings.shared.navigation.SettingsPage
+import com.andreyceilings.shared.settings.BackupPeriod
+import com.andreyceilings.shared.settings.RestoreAction
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Holds only in-memory operation state so a configuration change can finish a SAF round trip. */
+internal class AndroidSettingsOperations(private val context: Application) : ViewModel() {
+    private var page: SettingsPage? = null
+    private var pageVisit = 0
+    private var database: CeilingsDatabase? = null
+
+    var portableBusy by mutableStateOf(false)
+        private set
+    var portableStatus by mutableStateOf<String?>(null)
+        private set
+    var portableReady by mutableStateOf(false)
+        private set
+    private var pendingPortable: ByteArray? = null
+
+    var restoreBusy by mutableStateOf(false)
+        private set
+    var restoreStatus by mutableStateOf<String?>(null)
+        private set
+    private var restoreAction: RestoreAction? = null
+    private var restorePassword: CharArray? = null
+    private var pendingRestore by mutableStateOf<PortableBackupPayload.Contents?>(null)
+    val restoreConfirming get() = pendingRestore != null
+    val clearsPreV22Estimates get() = pendingRestore?.clearsPreV22Estimates == true
+    var reopenedDatabase by mutableStateOf<CeilingsDatabase?>(null)
+        private set
+
+    var periodic by mutableStateOf(false)
+        private set
+    var background by mutableStateOf(false)
+        private set
+    var schedule by mutableStateOf(BackupSchedule.DAILY)
+        private set
+    var folderLabel by mutableStateOf<String?>(null)
+        private set
+    var passwordSaved by mutableStateOf(false)
+        private set
+    var automaticStatus by mutableStateOf<String?>(null)
+        private set
+    var confirmingDisable by mutableStateOf(false)
+        private set
+    private var folderPickerOpen = false
+
+    var databaseCheckResult by mutableStateOf<String?>(null)
+        private set
+    var databaseCheckBusy by mutableStateOf(false)
+        private set
+    private var lastWalCheckpoint: String? = null
+
+    var databaseDumpBusy by mutableStateOf(false)
+        private set
+    var databaseDumpStatus by mutableStateOf<String?>(null)
+        private set
+    var databaseDumpReady by mutableStateOf(false)
+        private set
+    private var pendingDatabaseDump: File? = null
+
+    var performanceEnabled by mutableStateOf(false)
+        private set
+    var performanceStatus by mutableStateOf<String?>(null)
+        private set
+    var performanceBusy by mutableStateOf(false)
+        private set
+
+    fun showPage(next: SettingsPage?, currentDatabase: CeilingsDatabase?) {
+        if (database !== currentDatabase) {
+            database = currentDatabase
+            lastWalCheckpoint = null
+            databaseCheckResult = null
+        }
+        if (page == next) return
+        if (page == SettingsPage.BACKUP) {
+            clearPortable()
+            confirmingDisable = false
+        }
+        if (page == SettingsPage.RESTORE) {
+            clearRestorePassword()
+            dismissRestore()
+        }
+        if (page == SettingsPage.DIAGNOSTICS) clearDatabaseDump()
+        page = next
+        pageVisit++
+        if (next == SettingsPage.DIAGNOSTICS && BuildConfig.DEBUG) {
+            performanceEnabled = PerformanceDiagnosticsSettings.isEnabled(context)
+        }
+        if (next == SettingsPage.BACKUP) {
+            periodic = AutomaticBackupSettings.periodicEnabled(context)
+            background = AutomaticBackupSettings.backgroundEnabled(context)
+            schedule = AutomaticBackupSettings.schedule(context)
+            folderLabel = folderName(BackupPasswordStore.folder(context))
+            passwordSaved = runCatching {
+                BackupPasswordStore.readPassword(context)?.let { it.fill(Char.MIN_VALUE); true } ?: false
+            }.getOrDefault(false)
+        }
+    }
+
+    fun createPortable(db: CeilingsDatabase, value: String) {
+        if (portableBusy || value.length < 10) return
+        portableBusy = true
+        portableStatus = context.getString(R.string.p8a_native_portable_work)
+        val secret = value.toCharArray()
+        val visit = pageVisit
+        viewModelScope.launch {
+            var bytes: ByteArray? = null
+            try {
+                withContext(Dispatchers.IO) { bytes = PortableBackupManager.create(context, db, secret) }
+                if (page != SettingsPage.BACKUP || pageVisit != visit) {
+                    portableStatus = context.getString(R.string.p8a_native_portable_abandoned)
+                    return@launch
+                }
+                pendingPortable = bytes
+                bytes = null
+                portableReady = true
+                portableStatus = context.getString(R.string.p8a_native_portable_ready)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                portableStatus = context.getString(R.string.p8a_native_portable_create_error)
+            } finally {
+                secret.fill(Char.MIN_VALUE)
+                bytes?.fill(0)
+                if (!portableReady) portableBusy = false
+            }
+        }
+    }
+
+    fun launchPortable(launch: () -> Unit) {
+        if (!portableReady) return
+        portableReady = false
+        runCatching(launch).onFailure {
+            clearPortable()
+            portableBusy = false
+            portableStatus = context.getString(R.string.p8a_native_picker_output_error)
+        }
+    }
+
+    fun portableResult(destination: Uri?) {
+        val bytes = pendingPortable
+        pendingPortable = null
+        if (destination == null || bytes == null) {
+            bytes?.fill(0)
+            portableBusy = false
+            portableStatus = context.getString(R.string.p8a_native_portable_cancelled)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    openOutput(destination) { it.write(bytes) }
+                }
+                portableStatus = context.getString(R.string.p8a_native_portable_saved)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                portableStatus = context.getString(R.string.p8a_native_portable_save_error)
+            } finally {
+                bytes.fill(0)
+                portableBusy = false
+            }
+        }
+    }
+
+    fun chooseRestoreFile(action: RestoreAction, password: String, launch: () -> Unit) {
+        if (restoreBusy || restoreConfirming || password.isEmpty()) return
+        restoreBusy = true
+        restoreAction = action
+        restorePassword = password.toCharArray()
+        runCatching(launch).onFailure {
+            clearRestorePassword()
+            restoreBusy = false
+            restoreStatus = context.getString(R.string.p8a_native_restore_picker_error)
+        }
+    }
+
+    fun restoreFileResult(uri: Uri?) {
+        val password = restorePassword
+        val action = restoreAction
+        restorePassword = null
+        restoreAction = null
+        if (uri == null || password == null || action == null) {
+            password?.fill(Char.MIN_VALUE)
+            restoreBusy = false
+            restoreStatus = context.getString(R.string.p8a_native_restore_cancelled)
+            return
+        }
+        val visit = pageVisit
+        viewModelScope.launch {
+            var verified: PortableBackupPayload.Contents? = null
+            try {
+                restoreStatus = context.getString(R.string.p8a_native_restore_verifying)
+                withContext(Dispatchers.IO) {
+                    val envelope = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: error(context.getString(R.string.p8a_native_read_error))
+                    try {
+                        check(envelope.isNotEmpty())
+                        verified = PortableBackupManager.validate(context, envelope, password)
+                    } finally {
+                        envelope.fill(0)
+                    }
+                }
+                restoreStatus = context.getString(R.string.p8a_native_restore_verified)
+                if (action == RestoreAction.RESTORE && page == SettingsPage.RESTORE && pageVisit == visit) {
+                    pendingRestore = verified
+                    verified = null
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                restoreStatus = context.getString(R.string.p8a_native_restore_invalid)
+            } finally {
+                password.fill(Char.MIN_VALUE)
+                verified?.wipe()
+                restoreBusy = false
+            }
+        }
+    }
+
+    fun dismissRestore() {
+        pendingRestore?.wipe()
+        pendingRestore = null
+    }
+
+    fun confirmRestore(currentDatabase: CeilingsDatabase?) {
+        val contents = pendingRestore ?: return
+        pendingRestore = null
+        restoreBusy = true
+        viewModelScope.launch {
+            try {
+                restoreStatus = context.getString(R.string.p8a_native_restore_running)
+                val restored = try {
+                    withContext(Dispatchers.IO) {
+                        if (currentDatabase == null) SqlCipherRestoreManager.restoreUnavailable(context, contents, confirmed = true)
+                        else SqlCipherRestoreManager.restore(context, contents)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    reopenedDatabase = withContext(Dispatchers.IO) { runCatching { CeilingsDatabase.get(context) }.getOrNull() }
+                    val diagnostic = DatabaseStartupDiagnostics.report(failure)
+                    restoreStatus = context.getString(R.string.p8a_native_restore_failed, diagnostic.code)
+                    return@launch
+                }
+                reopenedDatabase = restored
+                restoreStatus = context.getString(R.string.p8a_native_restore_ok)
+                restoreStatus = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.getString(R.string.p8a_native_restore_ok) + "\n" + context.getString(
+                            R.string.p8a_native_counts, restored.clients().count(), restored.projects().count(),
+                            restored.measurements().count(), restored.estimates().count(), restored.priceItems().count(),
+                        )
+                    }.getOrElse { context.getString(R.string.p8a_native_restore_counts_error) }
+                }
+            } finally {
+                contents.wipe()
+                restoreBusy = false
+            }
+        }
+    }
+
+    fun takeReopenedDatabase(): CeilingsDatabase? = reopenedDatabase.also { reopenedDatabase = null }
+
+    fun chooseFolder(launch: () -> Unit) {
+        if (folderPickerOpen) return
+        folderPickerOpen = true
+        runCatching(launch).onFailure {
+            folderPickerOpen = false
+            automaticStatus = context.getString(R.string.p8a_native_folder_picker_error)
+        }
+    }
+
+    fun folderResult(uri: Uri?) {
+        folderPickerOpen = false
+        if (uri == null) {
+            automaticStatus = context.getString(R.string.p8a_native_folder_cancelled)
+            return
+        }
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+            BackupPasswordStore.setFolder(context, uri)
+            folderLabel = folderName(uri)
+            automaticStatus = context.getString(R.string.p8a_native_folder_saved)
+        }.onFailure { automaticStatus = context.getString(R.string.p8a_native_folder_error) }
+    }
+
+    fun saveAutomaticPassword(value: String) {
+        val secret = value.toCharArray()
+        try {
+            BackupPasswordStore.savePassword(context, secret)
+            passwordSaved = true
+            automaticStatus = context.getString(R.string.p8a_native_password_saved)
+        } catch (_: Exception) {
+            automaticStatus = context.getString(R.string.p8a_native_password_error)
+        } finally {
+            secret.fill(Char.MIN_VALUE)
+        }
+    }
+
+    fun setPeriodic(enabled: Boolean) {
+        if (enabled) {
+            enableAutomatic {
+                AutomaticBackupScheduler.enable(context, schedule)
+                AutomaticBackupSettings.setPeriodicEnabled(context, true)
+                periodic = true
+            }
+        } else if (!AutomaticBackupSettings.backgroundEnabled(context)) {
+            confirmingDisable = true
+        } else {
+            AutomaticBackupScheduler.disablePeriodic(context)
+            AutomaticBackupSettings.setPeriodicEnabled(context, false)
+            periodic = false
+        }
+    }
+
+    fun setBackground(enabled: Boolean) {
+        if (enabled) {
+            enableAutomatic {
+                AutomaticBackupSettings.setBackgroundEnabled(context, true)
+                background = true
+            }
+        } else if (!AutomaticBackupSettings.periodicEnabled(context)) {
+            confirmingDisable = true
+        } else {
+            AutomaticBackupSettings.setBackgroundEnabled(context, false)
+            background = false
+        }
+    }
+
+    private fun enableAutomatic(enable: () -> Unit) {
+        runCatching {
+            check(BackupPasswordStore.folder(context) != null) { context.getString(R.string.p8a_native_requires_folder) }
+            val saved = BackupPasswordStore.readPassword(context) ?: error(context.getString(R.string.p8a_native_requires_password))
+            saved.fill(Char.MIN_VALUE)
+            enable()
+            automaticStatus = null
+        }.onFailure { automaticStatus = it.message ?: context.getString(R.string.p8a_native_automatic_error) }
+    }
+
+    fun setPeriod(period: BackupPeriod) {
+        schedule = BackupSchedule.valueOf(period.name)
+        AutomaticBackupSettings.setSchedule(context, schedule)
+        if (AutomaticBackupSettings.periodicEnabled(context)) AutomaticBackupScheduler.enable(context, schedule)
+    }
+
+    fun dismissDisable() {
+        confirmingDisable = false
+    }
+
+    fun confirmDisable() {
+        if (!confirmingDisable) return
+        runCatching {
+            AutomaticBackupScheduler.disableAll(context)
+            AutomaticBackupSettings.setPeriodicEnabled(context, false)
+            AutomaticBackupSettings.setBackgroundEnabled(context, false)
+            BackupPasswordStore.folder(context)?.let { uri ->
+                val folder = checkNotNull(DocumentFile.fromTreeUri(context, uri))
+                val deleted = folder.listFiles()
+                    .filter { it.name?.matches(Regex("СтеляПро_\\d{8}_\\d{6}\\.stpb")) == true }
+                    .map { it.delete() }
+                check(deleted.all { it })
+            }
+            automaticStatus = context.getString(R.string.p8a_native_automatic_disabled)
+        }.onFailure { automaticStatus = context.getString(R.string.p8a_native_disable_error) }
+        periodic = AutomaticBackupSettings.periodicEnabled(context)
+        background = AutomaticBackupSettings.backgroundEnabled(context)
+        confirmingDisable = false
+    }
+
+    private fun clearPortable() {
+        pendingPortable?.fill(0)
+        pendingPortable = null
+        if (portableReady) portableBusy = false
+        portableReady = false
+    }
+
+    private fun clearRestorePassword() {
+        restorePassword?.fill(Char.MIN_VALUE)
+        restorePassword = null
+        restoreAction = null
+    }
+
+    private fun PortableBackupPayload.Contents.wipe() {
+        database.fill(0)
+        passphrase.fill(0)
+    }
+
+    private fun folderName(uri: Uri?): String? = uri?.let { it.lastPathSegment ?: it.toString() }
+
+    private fun openOutput(uri: Uri, write: (java.io.OutputStream) -> Unit) {
+        context.contentResolver.openOutputStream(uri, "w")?.use(write)
+            ?: error(context.getString(R.string.p8a_native_write_error))
+    }
+
+    override fun onCleared() {
+        clearPortable()
+        clearRestorePassword()
+        dismissRestore()
+        clearDatabaseDump()
+    }
+
+    fun inspectDatabase(db: CeilingsDatabase) {
+        val previousCheckpoint = lastWalCheckpoint
+        checkDatabase(db, R.string.p8a_native_db_check_error, { inspectDatabase(context, db, previousCheckpoint) }) {
+            databaseCheckResult = it
+        }
+    }
+
+    fun checkpoint(db: CeilingsDatabase) {
+        checkDatabase(db, R.string.p8a_native_checkpoint_error, { db.checkpoint(CeilingsDatabase.WalMode.PASSIVE) }) { status ->
+            val args = arrayOf(status.busy, status.frames, status.checkpointed)
+            lastWalCheckpoint = context.getString(R.string.p8a_native_checkpoint_short, *args)
+            databaseCheckResult = context.getString(R.string.p8a_native_checkpoint, *args)
+        }
+    }
+
+    private fun <T> checkDatabase(
+        db: CeilingsDatabase,
+        errorMessage: Int,
+        operation: suspend () -> T,
+        onResult: (T) -> Unit,
+    ) {
+        if (databaseCheckBusy) return
+        databaseCheckBusy = true
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { operation() }
+                if (database === db) onResult(result)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (database === db) databaseCheckResult = context.getString(errorMessage)
+            } finally {
+                databaseCheckBusy = false
+            }
+        }
+    }
+
+    fun prepareDatabaseDump(db: CeilingsDatabase) {
+        if (databaseDumpBusy) return
+        databaseDumpBusy = true
+        val visit = pageVisit
+        viewModelScope.launch {
+            var snapshot: File? = null
+            try {
+                withContext(Dispatchers.IO) { snapshot = createDatabaseDump(context, db) }
+                if (page != SettingsPage.DIAGNOSTICS || pageVisit != visit) return@launch
+                pendingDatabaseDump = snapshot
+                snapshot = null
+                databaseDumpReady = true
+                databaseDumpStatus = context.getString(R.string.p8a_native_dump_ready)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                databaseDumpStatus = context.getString(R.string.p8a_native_dump_prepare_error)
+            } finally {
+                snapshot?.delete()
+                if (!databaseDumpReady) databaseDumpBusy = false
+            }
+        }
+    }
+
+    fun launchDatabaseDump(launch: () -> Unit) {
+        if (!databaseDumpReady) return
+        databaseDumpReady = false
+        runCatching(launch).onFailure {
+            clearDatabaseDump()
+            databaseDumpBusy = false
+            databaseDumpStatus = context.getString(R.string.p8a_native_picker_output_error)
+        }
+    }
+
+    fun databaseDumpResult(destination: Uri?) {
+        val source = pendingDatabaseDump
+        pendingDatabaseDump = null
+        if (destination == null || source == null) {
+            source?.delete()
+            databaseDumpBusy = false
+            databaseDumpStatus = if (source == null) context.getString(R.string.p8a_native_dump_cancelled)
+                else context.getString(R.string.p8a_native_dump_verified_cancelled)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    openOutput(destination) { output -> source.inputStream().use { it.copyTo(output) } }
+                }
+                databaseDumpStatus = context.getString(R.string.p8a_native_dump_saved)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                databaseDumpStatus = context.getString(R.string.p8a_native_dump_error)
+            } finally {
+                source.delete()
+                databaseDumpBusy = false
+            }
+        }
+    }
+
+    private fun clearDatabaseDump() {
+        pendingDatabaseDump?.delete()
+        pendingDatabaseDump = null
+        if (databaseDumpReady) databaseDumpBusy = false
+        databaseDumpReady = false
+    }
+
+    fun setPerformanceEnabled(enabled: Boolean) {
+        if (!BuildConfig.DEBUG) return
+        PerformanceDiagnosticsSettings.setEnabled(context, enabled)
+        performanceEnabled = enabled
+    }
+
+    fun clearPerformanceLog() {
+        if (!BuildConfig.DEBUG) return
+        performanceStatus = if (PerformanceDiagnosticsLog.clear(context)) context.getString(R.string.p8a_native_perf_cleared)
+            else context.getString(R.string.p8a_native_perf_clear_error)
+    }
+
+    fun launchPerformanceLog(launch: () -> Unit) {
+        if (!BuildConfig.DEBUG || performanceBusy) return
+        performanceBusy = true
+        runCatching(launch).onFailure {
+            performanceBusy = false
+            performanceStatus = context.getString(R.string.p8a_native_picker_output_error)
+        }
+    }
+
+    fun performanceLogResult(destination: Uri?) {
+        if (!BuildConfig.DEBUG) return
+        if (destination == null) {
+            performanceStatus = context.getString(R.string.p8a_native_perf_cancelled)
+            performanceBusy = false
+            return
+        }
+        viewModelScope.launch {
+            try {
+                performanceStatus = withContext(Dispatchers.IO) {
+                    val bytes = PerformanceDiagnosticsLog.readForExport(context)
+                    try {
+                        if (bytes.isEmpty()) context.getString(R.string.p8a_native_perf_empty)
+                        else {
+                            openOutput(destination) { it.write(bytes) }
+                            context.getString(R.string.p8a_native_perf_saved)
+                        }
+                    } finally {
+                        bytes.fill(0)
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                performanceStatus = context.getString(R.string.p8a_native_perf_error)
+            } finally {
+                performanceBusy = false
+            }
+        }
+    }
+}

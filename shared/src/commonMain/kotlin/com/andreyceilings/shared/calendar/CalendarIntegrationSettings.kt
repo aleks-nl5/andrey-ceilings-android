@@ -5,7 +5,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -31,36 +30,18 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-fun CalendarAndNotificationSettings(
-    store: CalendarStore?, showWeekNumbers: Boolean, onShowWeekNumbersChange: ((Boolean) -> Unit)?,
-) {
-    var open by remember(store) { mutableStateOf(false) }
-    OutlinedButton(onClick = { open = !open }, enabled = store != null, modifier = Modifier.fillMaxWidth()) {
-        Icon(Icons.Default.CalendarMonth, null)
-        Spacer(Modifier.width(8.dp))
-        Text(stringResource(Res.string.p7b_settings))
-    }
-    if (!open || store == null) return
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        CalendarSettingsSection(store, showWeekNumbers, onShowWeekNumbersChange, nested = true)
-        CalendarIntegrationSettings(store)
-    }
-}
-
-@Composable
-private fun CalendarIntegrationSettings(store: CalendarStore) {
+internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Boolean) {
     val platform = LocalCalendarIntegrationPlatform.current
     val options = calendarOptionsState(store).data()
     val snapshot = integrationSnapshotState(store)
     val coroutine = rememberCoroutineScope()
-    var page by remember { mutableStateOf<StringResource?>(null) }
     var failure by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var disable by remember { mutableStateOf(false) }
     var moveTo by remember { mutableStateOf<String?>(null) }
     var typeEditor by remember { mutableStateOf<CalendarWorkType?>(null) }
-    val choices by produceState(emptyList<CalendarDestinationChoice>(), platform?.revision, page) {
-        if (platform != null && page == Res.string.p7b_system) {
+    val choices by produceState(emptyList<CalendarDestinationChoice>(), platform?.revision, reminders) {
+        if (platform != null && !reminders) {
             try { value = platform.choices() }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { failure = true }
@@ -78,133 +59,128 @@ private fun CalendarIntegrationSettings(store: CalendarStore) {
         }
     }
 
-    for (label in listOf(Res.string.p7b_reminders, Res.string.p7b_system)) {
-        OutlinedButton(onClick = { page = if (page == label) null else label; failure = false },
-            modifier = Modifier.fillMaxWidth()) { Text(stringResource(label)) }
-        if (page != label) continue
-        if (platform == null) {
-            CalendarFeedback(Res.string.p7b_unsupported, ContextFeedbackKind.INFO)
-            continue
+    if (platform == null) {
+        CalendarFeedback(Res.string.p7b_unsupported, ContextFeedbackKind.INFO)
+        return
+    }
+    if (failure) CalendarFeedback(Res.string.p7b_action_failed)
+    if (snapshot == null) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        return
+    }
+    val settings = snapshot.settings
+    if (platform.restorePending) {
+        CalendarFeedback(Res.string.p7b_restore_pending, ContextFeedbackKind.WARNING)
+        TextButton(onClick = { perform { platform.confirmRestore() } }, enabled = !busy) {
+            Text(stringResource(Res.string.p7b_confirm_restore))
         }
-        if (snapshot == null) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            continue
-        }
-        val settings = snapshot.settings
-        if (platform.restorePending) {
-            CalendarFeedback(Res.string.p7b_restore_pending, ContextFeedbackKind.WARNING)
-            TextButton(onClick = { perform { platform.confirmRestore() } }, enabled = !busy) {
-                Text(stringResource(Res.string.p7b_confirm_restore))
+    }
+    if (reminders) {
+        IntegrationSwitch(Res.string.p7b_reminders, settings.remindersEnabled, !busy) { enabled ->
+            perform {
+                store.updateIntegrationSettings { it.copy(remindersEnabled = enabled) }
+                platform.remindersChanged()
             }
         }
-        if (label == Res.string.p7b_reminders) {
-            IntegrationSwitch(Res.string.p7b_reminders, settings.remindersEnabled, !busy) { enabled ->
-                perform {
-                    store.updateIntegrationSettings { it.copy(remindersEnabled = enabled) }
-                    platform.remindersChanged()
-                }
+        if (!platform.remindersReady) {
+            CalendarFeedback(Res.string.p7b_reminder_access_unavailable, ContextFeedbackKind.WARNING)
+            TextButton(onClick = platform::requestReminders, enabled = !busy) {
+                Text(stringResource(Res.string.p7b_allow_reminders))
             }
-            if (!platform.remindersReady) {
-                CalendarFeedback(Res.string.p7b_reminder_access_unavailable, ContextFeedbackKind.WARNING)
-                TextButton(onClick = platform::requestReminders, enabled = !busy) {
-                    Text(stringResource(Res.string.p7b_allow_reminders))
-                }
+        }
+        Text(stringResource(if (platform.exactAlarmsGranted) Res.string.p7b_exact_allowed else Res.string.p7b_exact_denied),
+            style = MaterialTheme.typography.bodyMedium)
+        if (!platform.exactAlarmsGranted) TextButton(onClick = platform::requestExactAlarms) {
+            Text(stringResource(Res.string.p7b_exact_open))
+        }
+        IntegrationSwitch(Res.string.p7b_lock_full, !settings.privateLockscreen, !busy) { full ->
+            perform {
+                store.updateIntegrationSettings { it.copy(privateLockscreen = !full) }
+                platform.remindersChanged()
             }
-            Text(stringResource(if (platform.exactAlarmsGranted) Res.string.p7b_exact_allowed else Res.string.p7b_exact_denied),
-                style = MaterialTheme.typography.bodyMedium)
-            if (!platform.exactAlarmsGranted) TextButton(onClick = platform::requestExactAlarms) {
-                Text(stringResource(Res.string.p7b_exact_open))
+        }
+        options?.types.orEmpty().forEach { type ->
+            TextButton(onClick = { typeEditor = type }, enabled = !busy) { Text(calendarTypeLabel(type)) }
+        }
+    } else {
+        Text(stringResource(Res.string.p7b_free_busy), style = MaterialTheme.typography.titleSmall)
+        if (!platform.readCalendarGranted) TextButton(onClick = { platform.requestCalendarAccess(false) }) {
+            Text(stringResource(Res.string.p7b_allow_read))
+        }
+        (platform.busySelection - choices.map { it.identity }.toSet()).takeIf { it.isNotEmpty() }?.let {
+            CalendarFeedback(Res.string.p7b_busy_unknown, ContextFeedbackKind.WARNING)
+            TextButton(enabled = !busy, onClick = { perform { platform.selectBusy(emptySet()) } }) {
+                Text(stringResource(Res.string.p7b_clear_busy))
             }
-            IntegrationSwitch(Res.string.p7b_lock_full, !settings.privateLockscreen, !busy) { full ->
-                perform {
-                    store.updateIntegrationSettings { it.copy(privateLockscreen = !full) }
-                    platform.remindersChanged()
-                }
+        }
+        choices.forEach { choice ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(choice.identity in platform.busySelection, onCheckedChange = {
+                    val selected = if (it) platform.busySelection + choice.identity else platform.busySelection - choice.identity
+                    perform { platform.selectBusy(selected) }
+                }, enabled = !busy)
+                Text(choice.label, style = MaterialTheme.typography.bodyMedium)
             }
-            options?.types.orEmpty().forEach { type ->
-                TextButton(onClick = { typeEditor = type }, enabled = !busy) { Text(calendarTypeLabel(type)) }
+        }
+        HorizontalDivider()
+        if (!platform.writeCalendarGranted) TextButton(onClick = { platform.requestCalendarAccess(true) }) {
+            Text(stringResource(Res.string.p7b_allow_write))
+        }
+        val current = choices.firstOrNull { it.identity == platform.destination }
+        CalendarMenu(current?.label ?: stringResource(Res.string.p7b_destination), fillWidth = true) {
+            choices.filter { it.writable }.forEach { choice ->
+                CalendarMenuItem(text = { Text(choice.label) }, onClick = {
+                    if (choice.identity != platform.destination) {
+                        if (platform.destination == null) perform { platform.selectDestination(choice.identity, false) }
+                        else moveTo = choice.identity
+                    }
+                })
             }
-        } else {
-            Text(stringResource(Res.string.p7b_free_busy), style = MaterialTheme.typography.titleSmall)
-            if (!platform.readCalendarGranted) TextButton(onClick = { platform.requestCalendarAccess(false) }) {
-                Text(stringResource(Res.string.p7b_allow_read))
-            }
-            (platform.busySelection - choices.map { it.identity }.toSet()).takeIf { it.isNotEmpty() }?.let {
-                CalendarFeedback(Res.string.p7b_busy_unknown, ContextFeedbackKind.WARNING)
-                TextButton(enabled = !busy, onClick = { perform { platform.selectBusy(emptySet()) } }) {
-                    Text(stringResource(Res.string.p7b_clear_busy))
-                }
-            }
-            choices.forEach { choice ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(choice.identity in platform.busySelection, onCheckedChange = {
-                        val selected = if (it) platform.busySelection + choice.identity else platform.busySelection - choice.identity
-                        perform { platform.selectBusy(selected) }
-                    }, enabled = !busy)
-                    Text(choice.label, style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-            HorizontalDivider()
-            if (!platform.writeCalendarGranted) TextButton(onClick = { platform.requestCalendarAccess(true) }) {
-                Text(stringResource(Res.string.p7b_allow_write))
-            }
-            val current = choices.firstOrNull { it.identity == platform.destination }
-            CalendarMenu(current?.label ?: stringResource(Res.string.p7b_destination), fillWidth = true) {
-                choices.filter { it.writable }.forEach { choice ->
-                    CalendarMenuItem(text = { Text(choice.label) }, onClick = {
-                        if (choice.identity != platform.destination) {
-                            if (platform.destination == null) perform { platform.selectDestination(choice.identity, false) }
-                            else moveTo = choice.identity
-                        }
-                    })
-                }
-                if (platform.writeCalendarGranted && !platform.restorePending) {
-                    CalendarMenuItem(text = { Text(stringResource(Res.string.p7b_create_destination)) }, onClick = {
-                        perform {
-                            val target = platform.createDestination()
-                            if (platform.destination == null) platform.selectDestination(target, false)
-                            else if (target != platform.destination) moveTo = target
-                        }
-                    })
-                }
-            }
-            IntegrationSwitch(Res.string.p7b_sync, settings.syncEnabled, !busy &&
-                (settings.syncEnabled || platform.writeCalendarGranted && current?.writable == true && !platform.restorePending)) {
-                if (it) perform { platform.enableSync() } else disable = true
-            }
-            if (platform.failed || platform.problems.isNotEmpty() || platform.destination != null && current == null) {
-                CalendarFeedback(syncFailureLabel(platform.failureReason), ContextFeedbackKind.WARNING)
-                TextButton(onClick = platform::retry, enabled = !platform.retrying) {
-                    Text(stringResource(if (platform.retrying) Res.string.p7b_sync_retrying else Res.string.work_reload))
-                }
-            } else if (settings.syncEnabled) {
-                Text(stringResource(Res.string.p7b_sync_enabled), style = MaterialTheme.typography.labelMedium)
-            }
-            options?.types.orEmpty().forEach { type ->
-                val rules = snapshot.types[type.code] ?: CalendarTypeIntegration()
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(calendarTypeLabel(type), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    Switch(rules.syncEnabled, onCheckedChange = {
-                        perform { store.saveTypeIntegration(type.code, rules.copy(syncEnabled = it)) }
-                    }, enabled = !busy)
-                }
-            }
-            Text(stringResource(Res.string.p7b_export_fields), style = MaterialTheme.typography.titleSmall)
-            CalendarExportField.entries.forEach { field ->
-                IntegrationSwitch(field.label(), field in settings.exportFields, !busy) {
-                    val selected = it
+            if (platform.writeCalendarGranted && !platform.restorePending) {
+                CalendarMenuItem(text = { Text(stringResource(Res.string.p7b_create_destination)) }, onClick = {
                     perform {
-                        store.updateIntegrationSettings { current ->
-                            val fields = if (selected) current.exportFields + field else current.exportFields - field
-                            current.copy(exportFields = fields)
-                        }
+                        val target = platform.createDestination()
+                        if (platform.destination == null) platform.selectDestination(target, false)
+                        else if (target != platform.destination) moveTo = target
+                    }
+                })
+            }
+        }
+        IntegrationSwitch(Res.string.p7b_sync, settings.syncEnabled, !busy &&
+            (settings.syncEnabled || platform.writeCalendarGranted && current?.writable == true && !platform.restorePending)) {
+            if (it) perform { platform.enableSync() } else disable = true
+        }
+        if (platform.failed || platform.problems.isNotEmpty() || platform.destination != null && current == null) {
+            CalendarFeedback(syncFailureLabel(platform.failureReason), ContextFeedbackKind.WARNING)
+            TextButton(onClick = platform::retry, enabled = !platform.retrying) {
+                Text(stringResource(if (platform.retrying) Res.string.p7b_sync_retrying else Res.string.work_reload))
+            }
+        } else if (settings.syncEnabled) {
+            Text(stringResource(Res.string.p7b_sync_enabled), style = MaterialTheme.typography.labelMedium)
+        }
+        options?.types.orEmpty().forEach { type ->
+            val rules = snapshot.types[type.code] ?: CalendarTypeIntegration()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(calendarTypeLabel(type), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Switch(rules.syncEnabled, onCheckedChange = {
+                    perform { store.saveTypeIntegration(type.code, rules.copy(syncEnabled = it)) }
+                }, enabled = !busy)
+            }
+        }
+        Text(stringResource(Res.string.p7b_export_fields), style = MaterialTheme.typography.titleSmall)
+        CalendarExportField.entries.forEach { field ->
+            IntegrationSwitch(field.label(), field in settings.exportFields, !busy) {
+                val selected = it
+                perform {
+                    store.updateIntegrationSettings { current ->
+                        val fields = if (selected) current.exportFields + field else current.exportFields - field
+                        current.copy(exportFields = fields)
                     }
                 }
             }
         }
-        if (failure) CalendarFeedback(Res.string.p7b_action_failed)
     }
-    if (disable && platform != null) AlertDialog(
+    if (disable) AlertDialog(
         onDismissRequest = { disable = false },
         title = { Text(stringResource(Res.string.p7b_disable_sync)) },
         dismissButton = { TextButton(onClick = { disable = false; perform { platform.disableSync(true) } }) {
@@ -214,22 +190,22 @@ private fun CalendarIntegrationSettings(store: CalendarStore) {
             Text(stringResource(Res.string.p7b_leave_exports))
         } },
     )
-    moveTo?.takeIf { platform != null }?.let { target ->
+    moveTo?.let { target ->
         AlertDialog(
             onDismissRequest = { moveTo = null },
             title = { Text(stringResource(Res.string.p7b_destination)) },
             dismissButton = { TextButton(onClick = {
                 moveTo = null
-                perform { checkNotNull(platform).selectDestination(target, true) }
+                perform { platform.selectDestination(target, true) }
             }) { Text(stringResource(Res.string.work_move)) } },
             confirmButton = { TextButton(onClick = {
                 moveTo = null
-                perform { checkNotNull(platform).selectDestination(target, false) }
+                perform { platform.selectDestination(target, false) }
             }) { Text(stringResource(Res.string.p7b_leave_exports)) } },
         )
     }
     val selectedType = typeEditor
-    if (selectedType != null && snapshot != null) {
+    if (selectedType != null) {
         val current = snapshot.types[selectedType.code] ?: CalendarTypeIntegration()
         var rules by remember(selectedType) { mutableStateOf(current.reminders ?: standardReminderRules) }
         var valid by remember(selectedType) { mutableStateOf(true) }

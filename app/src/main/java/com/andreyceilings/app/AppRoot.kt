@@ -81,6 +81,9 @@ import com.andreyceilings.shared.theme.CeilingsEdgeDefaults
 import com.andreyceilings.shared.theme.CeilingsEdgeGradient
 import com.andreyceilings.shared.navigation.AppHeader
 import com.andreyceilings.shared.navigation.AppNavigationState
+import com.andreyceilings.shared.settings.SettingsScreen
+import com.andreyceilings.shared.settings.settingsPageTitle
+import com.andreyceilings.app.ui.settings.androidSettingsPlatform
 import com.andreyceilings.shared.navigation.AppPredictiveBackSurface
 import com.andreyceilings.shared.navigation.AppQuickCreate
 import com.andreyceilings.shared.navigation.AppRoute
@@ -178,6 +181,10 @@ private fun CeilingsAppContent(
     }
     val measurementFullscreen by measurementCreateNavigationGuard.fullscreen.collectAsState()
     val tab = navigation.current
+    val settingsVisible = tab == AppTab.SETTINGS && !navigation.quickMeasurement
+    val settingsPlatform = androidSettingsPlatform(
+        navigation.settingsPage.takeIf { settingsVisible }, database, databaseStatus, onDatabaseReplaced,
+    )
     val registryState = rememberSaveableStateHolder()
     var sessionGeneration by remember { mutableIntStateOf(0) }
     var lastDatabase by remember { mutableStateOf(database) }
@@ -338,7 +345,7 @@ private fun CeilingsAppContent(
     val showGlobalSearch = !isMeasurementDetailsOpen && when {
         navigation.measurementProjectPicker -> true
         tab == AppTab.OBJECTS -> isProjectDetailsOpen
-        tab == AppTab.MEASUREMENTS || tab == AppTab.ESTIMATES || tab == AppTab.PRICES -> false
+        tab == AppTab.MEASUREMENTS || tab == AppTab.ESTIMATES || tab == AppTab.PRICES || tab == AppTab.SETTINGS -> false
         else -> true
     }
     var openSearch by rememberSaveable { mutableStateOf(false) }
@@ -729,10 +736,12 @@ private fun CeilingsAppContent(
 
     // Overlay the app bars on a full-screen content layer. The screen can scroll
     // underneath the transparent bars, while its initial content respects their insets.
+    val backDestination = navigation.back()
     AppPredictiveBackSurface(
         progress = predictiveBackProgress.asState(),
         fromLeftEdge = predictiveBackFromLeft,
-        destinationTitle = appRouteDisplayTitle(navigation.back().current),
+        destinationTitle = if (backDestination.current == AppTab.SETTINGS) settingsPageTitle(backDestination.settingsPage)
+            else appRouteDisplayTitle(backDestination.current),
         modifier = Modifier.fillMaxSize()
     ) {
         Box(
@@ -740,7 +749,7 @@ private fun CeilingsAppContent(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .then(if (tab == AppTab.OBJECTS) Modifier.dismissCardSwipeOnInteraction(cardSwipes) else Modifier)
-                .nestedScroll(if (isProjectDetailsOpen || isMeasurementDetailsOpen) passiveDetailsScroll
+                .nestedScroll(if (settingsVisible || isProjectDetailsOpen || isMeasurementDetailsOpen) passiveDetailsScroll
                     else contentOnlyHeaderScroll)
         ) {
         val useCeilingInCalculator: (com.andreyceilings.shared.estimate.FrozenPolygonGeometry) -> Unit = { source ->
@@ -770,6 +779,39 @@ private fun CeilingsAppContent(
             if (navigation.quickMeasurement) {
                 MeasurementsHost(database, navigation, measurementPrecision, measurementCreateNavigationGuard, ::updateNavigation,
                     onUseMeasurement = useCeilingInCalculator, headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction)
+            } else if (settingsVisible) {
+                SettingsScreen(
+                    page = navigation.settingsPage,
+                    onOpen = { updateNavigation(navigation.openSettingsPage(it)) },
+                    onBack = { updateNavigation(navigation.back()) },
+                    onPriceList = { updateNavigation(navigation.navigate(AppTab.PRICES)) },
+                    themeMode = themeMode,
+                    onThemeChange = onThemeModeChange,
+                    appLanguage = appLanguage,
+                    calendarStore = calendarStore,
+                    showWeekNumbers = showWeekNumbers,
+                    onShowWeekNumbersChange = ::setShowWeekNumbers,
+                    precision = measurementPrecision,
+                    onPrecisionChange = { selected ->
+                        capturedCalculatorPrecision = null
+                        measurementPrecision = selected
+                        precisionPreferences.edit().putString("measurement_precision", selected.name).apply()
+                    },
+                    dashboardPreferences = dashboardPreferences,
+                    onDashboardPreferences = { next ->
+                        // Finish a requested auto-apply even if its page closes during the write.
+                        withContext(NonCancellable) {
+                            val saved = withContext(Dispatchers.IO) {
+                                dashboardStorage.edit().putString("layout", next.encode()).commit()
+                            }
+                            if (saved) dashboardPreferences = next
+                            saved
+                        }
+                    },
+                    platform = settingsPlatform,
+                    bottomBarPadding = PaddingValues(bottom = if (WindowInsets.isImeVisible) 0.dp else 72.dp),
+                    modifier = Modifier.nestedScroll(screenScrollConnection),
+                )
             } else if (tab == AppTab.OBJECTS || tab == AppTab.MEASUREMENTS || tab == AppTab.ESTIMATES || tab == AppTab.PRICES || tab == AppTab.CALENDAR) {
                 Box(
                     Modifier.fillMaxSize().nestedScroll(screenScrollConnection)
@@ -910,26 +952,6 @@ private fun CeilingsAppContent(
                             hardWallMeters = hardWallMeters, onHardWallMeters = { hardWallMeters = it },
                             complexity = complexity, onComplexity = { complexity = it }
                         )
-                        AppTab.SETTINGS -> SettingsScreen(
-                            databaseStatus, database, onDatabaseReplaced, themeMode, onThemeModeChange,
-                            onOpenPriceList = { openNested(AppTab.PRICES) },
-                            dashboardPreferences = dashboardPreferences,
-                            onDashboardPreferences = { next ->
-                                val saved = withContext(Dispatchers.IO) {
-                                    dashboardStorage.edit().putString("layout", next.encode()).commit()
-                                }
-                                if (saved) dashboardPreferences = next
-                                saved
-                            },
-                            appLanguage = appLanguage,
-                            showWeekNumbers = showWeekNumbers, onShowWeekNumbersChange = ::setShowWeekNumbers,
-                            measurementPrecision = measurementPrecision,
-                            onMeasurementPrecision = { selected ->
-                                capturedCalculatorPrecision = null
-                                measurementPrecision = selected
-                                precisionPreferences.edit().putString("measurement_precision", selected.name).apply()
-                            }
-                        )
                         else -> Unit
                     }
                 }
@@ -939,7 +961,7 @@ private fun CeilingsAppContent(
 
         // As the original address moves into the top safe area, it takes the
         // place of СтеляПро. On a true return to the top, the chrome reappears.
-        if (!isMeasurementDetailsOpen && (!isProjectDetailsOpen || projectTitleProgress < 0.95f)) AppHeader(
+        if (!settingsVisible && !isMeasurementDetailsOpen && (!isProjectDetailsOpen || projectTitleProgress < 0.95f)) AppHeader(
             collapsedFraction = if (isProjectDetailsOpen) 0f
                 else topAppBarScrollBehavior.state.collapsedFraction,
             // The objects/clients sticky glass reaches the screen's top edge.

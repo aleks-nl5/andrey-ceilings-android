@@ -23,7 +23,34 @@ class AppNavigationStateTest {
         val state = AppNavigationState().selectTab(AppRoute.SETTINGS).navigate(AppRoute.PRICES)
         assertEquals(AppRoute.PRICES, state.current)
         assertEquals(AppRoute.SETTINGS, state.back().current)
+        assertEquals(SettingsPage.ROOT, state.back().settingsPage)
+        assertEquals(state, AppNavigationState.restore(state.snapshot()))
         assertEquals(AppRoute.DASHBOARD, state.back().back().current)
+    }
+
+    @Test fun settingsUsesTheSameBackStackAfterRecreation() {
+        val origin = AppNavigationState().selectTab(AppRoute.OBJECTS)
+        val settings = origin.navigate(AppRoute.SETTINGS)
+        val group = settings.openSettingsPage(SettingsPage.DATA)
+        val restore = group.openSettingsPage(SettingsPage.RESTORE)
+        val recreated = AppNavigationState.restore(restore.snapshot())
+
+        assertEquals(restore, recreated)
+        assertEquals(group, recreated.back())
+        assertEquals(settings, recreated.back().back())
+        assertEquals(origin, recreated.back().back().back())
+        assertSame(settings, settings.openSettingsPage(SettingsPage.RESTORE))
+        assertSame(origin, origin.openSettingsPage(SettingsPage.DATA))
+    }
+
+    @Test fun settingsSnapshotsIgnoreInvalidOrMisplacedChildren() {
+        assertEquals(SettingsPage.ROOT, AppNavigationState.restore(listOf("SETTINGS", "SETTINGS_PAGE:unknown")).settingsPage)
+        assertEquals(SettingsPage.ROOT, AppNavigationState.restore(listOf("PRICES", "SETTINGS_PAGE:RESTORE")).settingsPage)
+        assertEquals(SettingsPage.ROOT, AppNavigationState.restore(
+            listOf("SETTINGS", "SETTINGS_PAGE:DATA", "SETTINGS_PAGE:RESTORE")
+        ).settingsPage)
+        val child = AppNavigationState().navigate(AppRoute.SETTINGS).openSettingsPage(SettingsPage.DATA)
+        assertEquals(SettingsPage.ROOT, child.selectTab(AppRoute.OBJECTS).settingsPage)
     }
 
     @Test fun replaceDoesNotPushHistory() {
