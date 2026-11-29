@@ -14,10 +14,13 @@ import com.andreyceilings.app.data.PerformanceDiagnosticsSettings
 import com.andreyceilings.app.data.backup.AutomaticBackupScheduler
 import com.andreyceilings.app.data.backup.AutomaticBackupSettings
 import com.andreyceilings.app.data.backup.BackupPasswordStore
+import com.andreyceilings.app.data.backup.BackupFileNames
 import com.andreyceilings.app.data.backup.BackupSchedule
 import com.andreyceilings.app.data.db.CeilingsDatabase
 import com.andreyceilings.app.data.db.DatabaseStartupDiagnostics
 import com.andreyceilings.app.data.security.PortableBackupManager
+import com.andreyceilings.app.data.security.PortableBackupEnvelope
+import com.andreyceilings.shared.db.UnsupportedDatabaseVersion
 import com.andreyceilings.app.data.security.PortableBackupPayload
 import com.andreyceilings.app.data.security.SqlCipherRestoreManager
 import com.andreyceilings.shared.navigation.SettingsPage
@@ -285,8 +288,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                     withContext(Dispatchers.IO) {
                         timedBackup("validate", { phase -> publishRestoreValidationPhase(visit, phase) }) { phase ->
                             phase(BackupPhase.READING)
-                            val envelope = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                                ?: error(context.getString(R.string.p8a_native_read_error))
+                            val envelope = readPortableEnvelope(uri)
                             try {
                                 check(envelope.isNotEmpty())
                                 verified = PortableBackupManager.validate(context, envelope, password, phase)
@@ -305,9 +307,12 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
                 if (page == SettingsPage.RESTORE && pageVisit == visit) {
-                    restoreStatus = context.getString(R.string.p8a_native_restore_invalid)
+                    val version = generateSequence<Throwable>(failure) { it.cause }.take(12)
+                        .filterIsInstance<UnsupportedDatabaseVersion>().firstOrNull()
+                    restoreStatus = if (version == null) context.getString(R.string.p8a_native_restore_invalid)
+                        else context.getString(R.string.p8a_native_restore_schema, version.found, version.minimum, version.maximum)
                 }
             } finally {
                 password.fill(Char.MIN_VALUE)
@@ -483,7 +488,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
             BackupPasswordStore.folder(context)?.let { uri ->
                 val folder = checkNotNull(DocumentFile.fromTreeUri(context, uri))
                 val deleted = folder.listFiles()
-                    .filter { it.name?.matches(Regex("СтеляПро_\\d{8}_\\d{6}\\.stpb")) == true }
+                    .filter { it.isFile && BackupFileNames.automaticStamp(it.name) != null }
                     .map { it.delete() }
                 check(deleted.all { it })
             }
@@ -552,6 +557,23 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     }
 
     private fun folderName(uri: Uri?): String? = uri?.let { it.lastPathSegment ?: it.toString() }
+
+    private fun readPortableEnvelope(uri: Uri): ByteArray {
+        val descriptor = context.contentResolver.openAssetFileDescriptor(uri, "r")
+            ?: error(context.getString(R.string.p8a_native_read_error))
+        descriptor.use { asset ->
+            val length = asset.length
+            val statSize = asset.parcelFileDescriptor.statSize
+            // A pipe/provider can advertise a length without a real backing file.
+            // Spool those streams before trusting their size for heap allocation.
+            val backedLength = length >= 0L && statSize >= 0L &&
+                asset.startOffset >= 0L && length <= statSize - asset.startOffset
+            asset.createInputStream().use { input ->
+                return if (backedLength) PortableBackupEnvelope.readEnvelope(input, length)
+                    else PortableBackupEnvelope.readUnknownLengthEnvelope(input, context.cacheDir)
+            }
+        }
+    }
 
     private fun openOutput(uri: Uri, write: (java.io.OutputStream) -> Unit) {
         context.contentResolver.openOutputStream(uri, "w")?.use(write)

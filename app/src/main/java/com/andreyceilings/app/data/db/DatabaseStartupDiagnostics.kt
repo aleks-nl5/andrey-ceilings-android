@@ -3,6 +3,7 @@ package com.andreyceilings.app.data.db
 import com.andreyceilings.shared.db.EncryptedDatabaseOpenFailure
 import com.andreyceilings.shared.db.SchemaFingerprintMismatch
 import com.andreyceilings.shared.db.MigrationStatementFailure
+import com.andreyceilings.shared.db.UnsupportedDatabaseVersion
 
 internal class DatabaseStartupFailure(val stage: Stage, cause: Throwable) : IllegalStateException("Database startup failed", cause) {
     enum class Stage { RECOVERY, KEY, SESSION }
@@ -17,7 +18,9 @@ internal object DatabaseStartupDiagnostics {
         val chain = generateSequence(failure) { it.cause }.take(12).toList()
         val encrypted = chain.filterIsInstance<EncryptedDatabaseOpenFailure>().firstOrNull()
         val startup = chain.filterIsInstance<DatabaseStartupFailure>().firstOrNull()
+        val unsupported = chain.filterIsInstance<UnsupportedDatabaseVersion>().firstOrNull()
         val baseCode = when {
+            unsupported != null -> "DB-VERSION-${unsupported.found}-${unsupported.minimum}-${unsupported.maximum}"
             encrypted != null -> "DB-${encrypted.stage.name}" +
                 if (encrypted.fromVersion != null && encrypted.toVersion != null) "-${encrypted.fromVersion}-${encrypted.toVersion}" else ""
             startup != null -> "DB-${startup.stage.name}"

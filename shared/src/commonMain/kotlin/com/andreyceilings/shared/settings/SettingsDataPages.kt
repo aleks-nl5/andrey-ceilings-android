@@ -17,7 +17,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.andreyceilings.shared.estimate.preV22EstimateRestoreWarning
 import com.andreyceilings.shared.resources.*
 import com.andreyceilings.shared.ui.ContextFeedbackIcon
 import com.andreyceilings.shared.ui.ContextFeedbackKind
@@ -120,7 +119,6 @@ internal fun RestoreSettings(restore: RestoreUi, databaseAvailable: Boolean) {
             destructive = true,
         ) {
             Text(stringResource(if (databaseAvailable) Res.string.p8a_restore_message else Res.string.p8a_restore_recovery_message))
-            if (restore.clearsPreV22Estimates) Text(preV22EstimateRestoreWarning())
         }
     }
 }

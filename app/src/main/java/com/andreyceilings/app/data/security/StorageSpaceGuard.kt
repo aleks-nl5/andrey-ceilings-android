@@ -46,7 +46,7 @@ internal object StorageSpaceGuard {
             boundedAdd(size, file.length().coerceAtLeast(0L))
         }
 
-    /** Snapshot in cache + independent integrity-check copy in databases/. */
+    /** Conservative headroom for a private snapshot and verification workspace. */
     internal fun bytesForBackup(databaseBytes: Long): Long =
         boundedAdd(boundedMultiply(databaseBytes, 2L), OPERATION_MARGIN)
 
@@ -57,7 +57,7 @@ internal object StorageSpaceGuard {
             OPERATION_MARGIN
         )
 
-    /** Only used for an imported archive before its source DB is validated. */
+    /** Conservative headroom for an imported archive, including unknown-length SAF staging. */
     internal fun bytesForImportValidation(importedBytes: Long): Long =
         boundedAdd(boundedMultiply(importedBytes, 3L), OPERATION_MARGIN)
 

@@ -8,9 +8,6 @@ import com.andreyceilings.app.data.db.CeilingsDatabase
 import com.andreyceilings.app.data.security.PortableBackupManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /** Creates one password-protected portable backup in the folder selected by the user. */
 class AutomaticBackupWorker(
@@ -34,23 +31,23 @@ class AutomaticBackupWorker(
 
             val database = CeilingsDatabase.get(applicationContext)
             backup = PortableBackupManager.create(applicationContext, database, password)
-            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            val tempName = ".stpb_$stamp.partial"
-            partial = folder.createFile("application/octet-stream", tempName)
+            val finalName = BackupFileNames.automatic()
+            check(folder.findFile(finalName) == null)
+            partial = folder.createFile(BackupFileNames.MIME, BackupFileNames.partial())
                 ?: return@withContext Result.retry()
             applicationContext.contentResolver.openOutputStream(partial.uri, "w").use { stream ->
                 checkNotNull(stream) { "Не вдалося відкрити файл резервної копії." }
                 stream.write(backup)
                 stream.flush()
             }
-            val finalName = "СтеляПро_$stamp.stpb"
             check(partial.renameTo(finalName)) { "Не вдалося завершити запис резервної копії." }
+            check(partial.name == finalName)
             partial = null
 
             // Keep the five newest backups created by this worker. Other files are untouched.
             folder.listFiles()
-                .filter { it.name?.matches(Regex("СтеляПро_\\d{8}_\\d{6}\\.stpb")) == true }
-                .sortedByDescending { it.name }
+                .filter { it.isFile && BackupFileNames.automaticStamp(it.name) != null }
+                .sortedWith(compareByDescending<DocumentFile> { BackupFileNames.automaticStamp(it.name) }.thenByDescending { it.name })
                 .drop(5)
                 .forEach { it.delete() }
             Result.success()

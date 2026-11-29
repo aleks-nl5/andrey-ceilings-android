@@ -254,7 +254,9 @@ internal class CeilingsDatabase private constructor(
                 // helper now powers WAL in this production entry point.
                 val driver = ProductionDatabaseGate.wrap(
                     createEncryptedPrototypeDriver(
-                        context, key, DATABASE_NAME, enableWalForTesting = true, initializePriceCatalog = true
+                        context, key, DATABASE_NAME, enableWalForTesting = true, initializePriceCatalog = true,
+                        requireExistingSchema = live.exists(),
+                        minimumExistingVersion = com.andreyceilings.shared.db.PriceCatalogSchema.minimumSupportedVersion
                     )
                 )
                 return try {

@@ -4,6 +4,8 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.InputStream
+import java.io.File
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
@@ -27,6 +29,8 @@ internal object PortableBackupEnvelope {
     private const val NONCE_BYTES = 12
     private const val TAG_BITS = 128
     private const val MAX_PAYLOAD_BYTES = 512 * 1024 * 1024
+    private const val HEADER_BYTES = 9 + 4 + 4 + 1 + 1 + 4 + SALT_BYTES + NONCE_BYTES
+    private const val TAG_BYTES = TAG_BITS / 8
 
     /** Encrypts a payload using a password-derived AES-256-GCM key. */
     fun seal(payload: ByteArray, password: CharArray, onKeyDerived: () -> Unit = {}): ByteArray {
@@ -57,19 +61,27 @@ internal object PortableBackupEnvelope {
             onKeyDerived()
             cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_BITS, nonce))
             cipher.updateAAD(header)
-            val encrypted = cipher.doFinal(payload)
-            header + encrypted
+            val encryptedSize = cipher.getOutputSize(payload.size)
+            check(encryptedSize == payload.size + TAG_BYTES)
+            val result = ByteArray(header.size + encryptedSize)
+            header.copyInto(result)
+            try {
+                check(cipher.doFinal(payload, 0, payload.size, result, header.size) == encryptedSize)
+                result
+            } catch (failure: Throwable) {
+                result.fill(0)
+                throw failure
+            }
         } finally {
             key.fill(0)
         }
     }
 
-    /** Authenticates and decrypts an envelope; wrong passwords fail closed. */
-    fun open(envelope: ByteArray, password: CharArray, onKeyDerived: () -> Unit = {}): ByteArray {
-        require(envelope.size >= MAGIC.length + 4 + 4 + 1 + 1 + 4 + SALT_BYTES + NONCE_BYTES + 16) {
-            "Файл резервної копії пошкоджений або неповний."
-        }
-        val input = DataInputStream(ByteArrayInputStream(envelope))
+    private data class Header(val iterations: Int, val payloadSize: Int, val salt: ByteArray, val nonce: ByteArray)
+
+    private fun parseHeader(header: ByteArray): Header {
+        check(header.size == HEADER_BYTES)
+        val input = DataInputStream(ByteArrayInputStream(header))
         val magic = ByteArray(MAGIC.length).also(input::readFully)
         require(String(magic, Charsets.US_ASCII) == MAGIC) { "Це не файл резервної копії СтеляПро." }
         val version = input.readInt()
@@ -81,14 +93,71 @@ internal object PortableBackupEnvelope {
         val payloadSize = input.readInt()
         require(saltSize == SALT_BYTES && nonceSize == NONCE_BYTES) { "Некоректний заголовок резервної копії." }
         require(payloadSize in 1..MAX_PAYLOAD_BYTES) { "Некоректний розмір резервної копії." }
-        require(envelope.size.toLong() == (MAGIC.length + 4 + 4 + 1 + 1 + 4 + saltSize + nonceSize + payloadSize + 16).toLong()) {
-            "Файл резервної копії обрізаний або містить зайві дані."
-        }
-
         val salt = ByteArray(saltSize).also(input::readFully)
         val nonce = ByteArray(nonceSize).also(input::readFully)
-        val headerSize = envelope.size - input.available()
+        return Header(iterations, payloadSize, salt, nonce)
+    }
+
+    /** Bound SAF reads by the validated header before allocating the body. */
+    fun readEnvelope(source: InputStream, declaredLength: Long): ByteArray {
+        require(declaredLength in (HEADER_BYTES + TAG_BYTES + 1L)..(HEADER_BYTES + TAG_BYTES + MAX_PAYLOAD_BYTES.toLong()))
+        val input = DataInputStream(source)
+        val header = ByteArray(HEADER_BYTES).also(input::readFully)
+        val parsed = parseHeader(header)
+        val size = HEADER_BYTES + parsed.payloadSize + TAG_BYTES
+        require(declaredLength == size.toLong())
+        val envelope = ByteArray(size)
+        try {
+            header.copyInto(envelope)
+            input.readFully(envelope, HEADER_BYTES, envelope.size - HEADER_BYTES)
+            require(input.read() == -1)
+            return envelope
+        } catch (failure: Throwable) {
+            envelope.fill(0)
+            throw failure
+        }
+    }
+
+    /** Unknown-length providers must supply the entire bounded body before allocation. */
+    fun readUnknownLengthEnvelope(source: InputStream, cacheDir: File): ByteArray {
+        val input = DataInputStream(source)
+        val header = ByteArray(HEADER_BYTES).also(input::readFully)
+        val parsed = parseHeader(header)
+        val temporary = File.createTempFile("portable_ciphertext_", ".tmp", cacheDir)
+        try {
+            temporary.outputStream().use { out ->
+                out.write(header)
+                val buffer = ByteArray(64 * 1024)
+                var remaining = parsed.payloadSize + TAG_BYTES
+                try {
+                    while (remaining > 0) {
+                        val count = minOf(remaining, buffer.size)
+                        input.readFully(buffer, 0, count)
+                        out.write(buffer, 0, count)
+                        remaining -= count
+                    }
+                    require(input.read() == -1)
+                } finally {
+                    buffer.fill(0)
+                }
+            }
+            return temporary.inputStream().use { readEnvelope(it, temporary.length()) }
+        } finally {
+            temporary.delete()
+        }
+    }
+
+    /** Authenticates and decrypts an envelope; wrong passwords fail closed. */
+    fun open(envelope: ByteArray, password: CharArray, onKeyDerived: () -> Unit = {}): ByteArray {
+        require(envelope.size >= HEADER_BYTES + TAG_BYTES) {
+            "Файл резервної копії пошкоджений або неповний."
+        }
+        val headerSize = HEADER_BYTES
         val header = envelope.copyOfRange(0, headerSize)
+        val (iterations, payloadSize, salt, nonce) = parseHeader(header)
+        require(envelope.size.toLong() == (HEADER_BYTES + payloadSize + TAG_BYTES).toLong()) {
+            "Файл резервної копії обрізаний або містить зайві дані."
+        }
         val key = deriveKey(password, salt, iterations)
         return try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")

@@ -12,6 +12,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.andreyceilings.app.BuildConfig
 import com.andreyceilings.app.R
 import com.andreyceilings.app.data.db.CeilingsDatabase
+import com.andreyceilings.app.data.backup.BackupFileNames
 import com.andreyceilings.shared.navigation.SettingsPage
 import com.andreyceilings.shared.settings.*
 
@@ -31,7 +32,7 @@ internal fun androidSettingsPlatform(
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree(), operations::folderResult)
     val backup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), operations::restoreFileResult)
     val portable = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/octet-stream"), operations::portableResult,
+        ActivityResultContracts.CreateDocument(BackupFileNames.MIME), operations::portableResult,
     )
     val databaseDump = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream"), operations::databaseDumpResult,
@@ -42,7 +43,7 @@ internal fun androidSettingsPlatform(
 
     SideEffect { operations.showPage(page, database) }
     LaunchedEffect(operations.portableReady, page) {
-        if (page == SettingsPage.BACKUP) operations.launchPortable { portable.launch("stelapro-portable-backup.stpb") }
+        if (page == SettingsPage.BACKUP) operations.launchPortable { portable.launch(BackupFileNames.manual()) }
     }
     LaunchedEffect(operations.databaseDumpReady, page) {
         if (BuildConfig.DEBUG && page == SettingsPage.DIAGNOSTICS) operations.launchDatabaseDump {

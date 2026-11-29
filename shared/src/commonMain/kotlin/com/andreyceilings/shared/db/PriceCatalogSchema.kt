@@ -21,6 +21,9 @@ object PriceCatalogSchema : SqlSchema<QueryResult.Value<Unit>> {
         verifyCalendarStructure(driver, version)
     }
 
+    // The production support floor is explicit, not automatically the latest version.
+    // Historical generated migrations remain available to isolated test fixtures.
+    const val minimumSupportedVersion: Long = 26L
     override val version: Long get() = PrototypeDatabase.Schema.version
 
     override fun create(driver: SqlDriver): QueryResult.Value<Unit> {

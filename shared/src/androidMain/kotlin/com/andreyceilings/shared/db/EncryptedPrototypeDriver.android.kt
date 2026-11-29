@@ -8,6 +8,9 @@ import app.cash.sqldelight.db.AfterVersion
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
+class UnsupportedDatabaseVersion(val found: Long, val minimum: Long, val maximum: Long) :
+    IllegalStateException("Unsupported database schema version: $found (supported $minimum..$maximum)")
+
 enum class EncryptedDatabaseOpenStage { CREATE, MIGRATE, OPEN, SCHEMA, WAL, CORRUPTION }
 class EncryptedDatabaseOpenFailure(val stage: EncryptedDatabaseOpenStage, cause: Throwable,
     val fromVersion: Long? = null, val toVersion: Long? = null) : IllegalStateException("Encrypted database open failed: ${stage.name}", cause)
@@ -30,6 +33,7 @@ fun createEncryptedPrototypeDriver(
     enableWalForTesting: Boolean = false,
     initializePriceCatalog: Boolean = false,
     requireExistingSchema: Boolean = false,
+    minimumExistingVersion: Long? = null,
     beforeMigration: ((SqlDriver, Long) -> Unit)? = null
 ): SqlDriver {
     require(passphrase.size == 32) { "Expected a 256-bit database passphrase" }
@@ -54,6 +58,9 @@ fun createEncryptedPrototypeDriver(
         }
         override fun migrate(driver: SqlDriver, oldVersion: Long, newVersion: Long, vararg callbacks: AfterVersion): QueryResult.Value<Unit> =
             try {
+                if (minimumExistingVersion != null && oldVersion < minimumExistingVersion) {
+                    throw UnsupportedDatabaseVersion(oldVersion, minimumExistingVersion, schema.version)
+                }
                 beforeMigration?.invoke(driver, oldVersion)
                 if(oldVersion in 8L..10L)verifyPointPlacementStructure(driver,oldVersion)
                 schema.migrate(driver,oldVersion,newVersion,*callbacks)
@@ -66,6 +73,13 @@ fun createEncryptedPrototypeDriver(
             override fun onConfigure(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 super.onConfigure(db)
                 db.setForeignKeyConstraintsEnabled(true)
+            }
+
+            override fun onDowngrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                if (minimumExistingVersion != null) {
+                    throw UnsupportedDatabaseVersion(oldVersion.toLong(), minimumExistingVersion, newVersion.toLong())
+                }
+                super.onDowngrade(db, oldVersion, newVersion)
             }
 
             override fun onCorruption(db: androidx.sqlite.db.SupportSQLiteDatabase) {
