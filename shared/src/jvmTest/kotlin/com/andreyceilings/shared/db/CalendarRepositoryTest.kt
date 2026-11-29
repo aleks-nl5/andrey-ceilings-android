@@ -1,9 +1,17 @@
 package com.andreyceilings.shared.db
 
+import app.cash.sqldelight.Query
+import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.andreyceilings.shared.calendar.*
 import com.andreyceilings.shared.objects.ObjectsClientsStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.withTimeout
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
@@ -16,6 +24,42 @@ class CalendarRepositoryTest {
     private val today = LocalDate(2026, 11, 27)
     private val zone = TimeZone.UTC
     private val clock = object : Clock { override fun now() = Instant.parse("2026-11-27T08:00:00Z") }
+
+    @Test fun integrationObserverCanFinishWhenListenerRegistrationRacesSessionClose() = runBlocking {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            PriceCatalogSchema.create(driver)
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val guarded = object : SqlDriver by driver {
+                override fun addListener(vararg queryKeys: String, listener: Query.Listener) {
+                    if ("calendar_integration_settings" in queryKeys) {
+                        // Model a listener waiting on Android's exclusive restore fence.
+                        entered.countDown()
+                        check(release.await(5, TimeUnit.SECONDS)) { "Listener was not released" }
+                        error("Retired driver rejected listener registration")
+                    }
+                    driver.addListener(*queryKeys, listener = listener)
+                }
+            }
+            val store = CalendarStore(PrototypeDatabase(guarded), clock)
+            try {
+                val collecting = async(Dispatchers.Default) { store.integrationChanges.toList() }
+                try {
+                    assertTrue(entered.await(5, TimeUnit.SECONDS), "Integration listener did not start")
+                    store.close()
+                } finally {
+                    release.countDown()
+                }
+                withTimeout(5_000) { collecting.await() }
+                // A late collector must complete without touching the old driver.
+                assertEquals(emptyList<Unit>(), withTimeout(5_000) { store.integrationChanges.toList() })
+            } finally {
+                release.countDown()
+                store.closeAndAwait()
+            }
+        }
+        Unit
+    }
 
     @Test fun exactMovedBeyondSearchHorizonAndStaleFormCannotReviveTombstone() = fixture { _, calendar ->
         val first = saved(calendar.save(CalendarSave(draft(recurrence = WorkRecurrence(today, WorkFrequency.WEEKLY)))))
