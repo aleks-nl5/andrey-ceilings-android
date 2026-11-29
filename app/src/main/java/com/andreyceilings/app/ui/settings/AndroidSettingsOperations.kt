@@ -327,7 +327,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         }
     }
 
-    fun setPeriodic(enabled: Boolean) {
+    fun changeScheduledBackup(enabled: Boolean) {
         if (enabled) {
             enableAutomatic {
                 AutomaticBackupScheduler.enable(context, schedule)
@@ -343,7 +343,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         }
     }
 
-    fun setBackground(enabled: Boolean) {
+    fun changeBackgroundBackup(enabled: Boolean) {
         if (enabled) {
             enableAutomatic {
                 AutomaticBackupSettings.setBackgroundEnabled(context, true)
@@ -534,7 +534,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         databaseDumpReady = false
     }
 
-    fun setPerformanceEnabled(enabled: Boolean) {
+    fun changePerformanceLogging(enabled: Boolean) {
         if (!BuildConfig.DEBUG) return
         PerformanceDiagnosticsSettings.setEnabled(context, enabled)
         performanceEnabled = enabled
