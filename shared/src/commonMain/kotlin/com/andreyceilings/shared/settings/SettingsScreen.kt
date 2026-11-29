@@ -34,6 +34,11 @@ import com.andreyceilings.shared.ui.CeilingsScreenScaffold
 import com.andreyceilings.shared.ui.CeilingsFab
 import com.andreyceilings.shared.ui.CeilingsFabProfile
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.testTag
+import com.andreyceilings.shared.ui.ceilingsFloatingOutlineAlpha
 import com.andreyceilings.shared.ui.ContextFeedbackIcon
 import com.andreyceilings.shared.ui.ContextFeedbackKind
 import org.jetbrains.compose.resources.StringResource
@@ -67,8 +72,6 @@ fun SettingsScreen(
     val rootScroll = rememberScrollState()
     val detailScroll = remember(page) { ScrollState(0) }
     val scroll = if (page == SettingsPage.ROOT) rootScroll else detailScroll
-    val backVisible = page != SettingsPage.ROOT && scroll.value > 0 && !platform.restore.blocksNavigation
-    val backProgress by animateFloatAsState(if (backVisible) 1f else 0f)
     CeilingsScreenScaffold(
         modifier = modifier,
         contentPadding = bottomBarPadding,
@@ -101,20 +104,20 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (page != SettingsPage.ROOT && backProgress > 0f) {
-                val label = stringResource(Res.string.p8a_back)
-                CeilingsFab(onBack, label, Modifier.align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = padding.calculateBottomPadding() + 8.dp),
-                    profile = CeilingsFabProfile.COMPACT, progress = backProgress, enabled = backVisible) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = backProgress))
-                }
+            if (page != SettingsPage.ROOT) {
+                SettingsBackFab(
+                    scroll = scroll,
+                    blocked = platform.restore.blocksNavigation,
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                        .padding(end = 16.dp, bottom = padding.calculateBottomPadding() + 8.dp),
+                    onBack = onBack,
+                )
             }
         },
     ) { padding ->
         pages.SaveableStateProvider(page.name) {
             Column(
-                Modifier.fillMaxSize().verticalScroll(scroll)
+                Modifier.fillMaxSize().testTag("settings-scroll").verticalScroll(scroll)
                     .padding(padding).padding(horizontal = 16.dp, vertical = 12.dp)
                     .padding(bottom = if (page == SettingsPage.ROOT && platform.version != null) 24.dp
                         else if (page != SettingsPage.ROOT) 64.dp else 0.dp),
@@ -197,6 +200,42 @@ fun SettingsScreen(
                 dismissOnBackPress = false, dismissOnClickOutside = false,
             ),
         )
+    }
+}
+
+/**
+ * Match the registry's always-mounted animated CeilingsFab in the scaffold
+ * overlay. Observe scrolling in this composition, not in the parent that
+ * supplies a subcomposed overlay. Use the accepted compact editor styling.
+ */
+@Composable
+private fun SettingsBackFab(
+    scroll: ScrollState,
+    blocked: Boolean,
+    modifier: Modifier,
+    onBack: () -> Unit,
+) {
+    val scrolled by remember(scroll) { derivedStateOf { scroll.value > 0 } }
+    val visible = scrolled && !blocked
+    val progress by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = 190),
+    )
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.background.luminance() < 0.4f
+    CeilingsFab(
+        onClick = onBack,
+        actionLabel = stringResource(Res.string.p8a_back),
+        modifier = modifier,
+        actionModifier = Modifier.testTag("settings-back-fab"),
+        profile = CeilingsFabProfile.COMPACT,
+        progress = progress,
+        enabled = visible,
+        containerColor = if (dark) scheme.surfaceContainerHigh else Color.White,
+        outlineAlpha = ceilingsFloatingOutlineAlpha(dark),
+    ) {
+        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null,
+            modifier = Modifier.size(23.dp), tint = scheme.onSurface.copy(alpha = progress))
     }
 }
 
