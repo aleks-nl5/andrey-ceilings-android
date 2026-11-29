@@ -43,9 +43,12 @@ fun createEncryptedPrototypeDriver(
             check(!requireExistingSchema) { "Snapshot does not contain a supported database schema" }
             schema.create(driver)
             if (!initializePriceCatalog) {
-                val calendar = PrototypeDatabase(driver).workCalendarQueries
-                calendar.seedCalendarTypes()
-                calendar.seedCalendarSettings()
+                val database = PrototypeDatabase(driver)
+                database.workCalendarQueries.seedCalendarTypes()
+                database.workCalendarQueries.seedCalendarSettings()
+                // Bare-schema databases omit the starter price catalog, not mandatory
+                // calendar defaults. Match the v26 invariant on fresh creation only.
+                database.calendarIntegrationsQueries.seedIntegrationSettings()
             }
             QueryResult.Unit
         }

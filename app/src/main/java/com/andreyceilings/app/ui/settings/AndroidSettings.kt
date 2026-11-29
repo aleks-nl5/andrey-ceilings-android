@@ -85,6 +85,7 @@ internal fun androidSettingsPlatform(
         ),
         restore = RestoreUi(
             busy = operations.restoreBusy,
+            blocksNavigation = operations.blocksNavigation,
             status = operations.restoreStatus,
             confirming = operations.restoreConfirming,
             clearsPreV22Estimates = operations.clearsPreV22Estimates,

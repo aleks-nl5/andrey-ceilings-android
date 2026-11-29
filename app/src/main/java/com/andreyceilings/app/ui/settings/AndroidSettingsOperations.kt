@@ -45,6 +45,8 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
 
     var restoreBusy by mutableStateOf(false)
         private set
+    private var replacingDatabase by mutableStateOf(false)
+    val blocksNavigation: Boolean get() = replacingDatabase || reopenedDatabase != null
     var restoreStatus by mutableStateOf<String?>(null)
         private set
     private var restoreAction: RestoreAction? = null
@@ -251,8 +253,10 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     }
 
     fun confirmRestore(currentDatabase: CeilingsDatabase?) {
+        if (replacingDatabase) return
         val contents = pendingRestore ?: return
         pendingRestore = null
+        replacingDatabase = true
         restoreBusy = true
         viewModelScope.launch {
             try {
@@ -283,6 +287,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
             } finally {
                 contents.wipe()
                 restoreBusy = false
+                replacingDatabase = false
             }
         }
     }
@@ -358,13 +363,22 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     }
 
     private fun enableAutomatic(enable: () -> Unit) {
-        runCatching {
-            check(BackupPasswordStore.folder(context) != null) { context.getString(R.string.p8a_native_requires_folder) }
-            val saved = BackupPasswordStore.readPassword(context) ?: error(context.getString(R.string.p8a_native_requires_password))
+        try {
+            if (BackupPasswordStore.folder(context) == null) {
+                automaticStatus = context.getString(R.string.p8a_native_requires_folder)
+                return
+            }
+            val saved = BackupPasswordStore.readPassword(context)
+            if (saved == null) {
+                automaticStatus = context.getString(R.string.p8a_native_requires_password)
+                return
+            }
             saved.fill(Char.MIN_VALUE)
             enable()
             automaticStatus = null
-        }.onFailure { automaticStatus = it.message ?: context.getString(R.string.p8a_native_automatic_error) }
+        } catch (_: Exception) {
+            automaticStatus = context.getString(R.string.p8a_native_automatic_error)
+        }
     }
 
     fun setPeriod(period: BackupPeriod) {

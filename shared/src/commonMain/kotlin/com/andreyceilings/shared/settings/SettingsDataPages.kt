@@ -68,6 +68,7 @@ internal fun BackupSettings(portable: PortableBackupUi, automatic: AutomaticBack
             onDismiss = automatic.dismissDisable,
             confirm = Res.string.p8a_disable_confirm,
             onConfirm = automatic.confirmDisable,
+            destructive = true,
         ) { Text(stringResource(Res.string.p8a_disable_message)) }
     }
 }
@@ -116,6 +117,7 @@ internal fun RestoreSettings(restore: RestoreUi, databaseAvailable: Boolean) {
             onDismiss = restore.dismissRestore,
             confirm = Res.string.p8a_restore_confirm,
             onConfirm = restore.confirmRestore,
+            destructive = true,
         ) {
             Text(stringResource(if (databaseAvailable) Res.string.p8a_restore_message else Res.string.p8a_restore_recovery_message))
             if (restore.clearsPreV22Estimates) Text(preV22EstimateRestoreWarning())
@@ -236,6 +238,7 @@ private fun SettingsConfirmation(
     confirm: StringResource,
     onConfirm: () -> Unit,
     confirmEnabled: Boolean = true,
+    destructive: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     AlertDialog(
@@ -248,8 +251,15 @@ private fun SettingsConfirmation(
                 content = content,
             )
         },
-        confirmButton = { TextButton(onClick = onConfirm, enabled = confirmEnabled) { Text(stringResource(confirm)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.p5d_cancel)) } },
+        confirmButton = {
+            if (destructive) TextButton(onClick = onDismiss) { Text(stringResource(Res.string.p5d_cancel)) }
+            else TextButton(onClick = onConfirm, enabled = confirmEnabled) { Text(stringResource(confirm)) }
+        },
+        dismissButton = {
+            if (destructive) TextButton(onClick = onConfirm, enabled = confirmEnabled) {
+                Text(stringResource(confirm), color = MaterialTheme.colorScheme.error)
+            } else TextButton(onClick = onDismiss) { Text(stringResource(Res.string.p5d_cancel)) }
+        },
         shape = MaterialTheme.shapes.extraLarge,
         containerColor = MaterialTheme.colorScheme.surface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,

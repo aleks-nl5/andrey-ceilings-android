@@ -18,6 +18,7 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -209,12 +210,10 @@ private fun CeilingsAppContent(
     val predictiveBackProgress = remember { Animatable(0f) }
     val predictiveBackFromLeft = remember { mutableStateOf(true) }
     val context = LocalContext.current
-    val dashboardStorage = remember(context) {
-        context.applicationContext.getSharedPreferences("dashboard_preferences", Context.MODE_PRIVATE)
+    val dashboardSettings: DashboardSettingsSession = androidx.lifecycle.viewmodel.compose.viewModel {
+        DashboardSettingsSession(context.applicationContext as android.app.Application)
     }
-    var dashboardPreferences by remember(dashboardStorage) {
-        mutableStateOf(DashboardPreferences.decode(dashboardStorage.getString("layout", null)))
-    }
+    val dashboardPreferences = dashboardSettings.preferences
     val calendarStore = remember(database) { database?.objectsClientsStore?.calendar }
     val calendarStorage = remember(context) { context.getSharedPreferences("calendar_display", 0) }
     var calendarMode by remember(calendarStorage) {
@@ -233,8 +232,8 @@ private fun CeilingsAppContent(
     val firstWeekday = kotlinx.datetime.DayOfWeek.entries[(java.util.Calendar.getInstance().firstDayOfWeek + 5) % 7]
     LaunchedEffect(calendarStore, calendarMode, firstWeekday) { calendarStore?.warmCurrentPeriod(calendarMode, firstWeekday) }
     var calendarEditor by remember(database) { mutableStateOf<CalendarEditorRoute?>(null) }
-    LaunchedEffect(notificationWork, calendarStore, calendarEditor == null) {
-        if (notificationWork != null && calendarStore != null) {
+    LaunchedEffect(notificationWork, calendarStore, calendarEditor == null, settingsPlatform.restore.blocksNavigation) {
+        if (!settingsPlatform.restore.blocksNavigation && notificationWork != null && calendarStore != null) {
             if (calendarEditor == null) {
                 calendarEditor = CalendarEditorRoute.Open(notificationWork)
                 onNotificationOpened()
@@ -337,6 +336,7 @@ private fun CeilingsAppContent(
         navigation = next
     }
     fun updateNavigation(proposed: AppNavigationState) {
+        if (settingsPlatform.restore.blocksNavigation) return
         applyNavigation(measurementCreateNavigationGuard.transition(navigation, proposed, ::applyNavigation))
     }
 
@@ -356,7 +356,7 @@ private fun CeilingsAppContent(
     var repeatedSearchRoute by remember { mutableStateOf<AppTab?>(null) }
     val searchRequest = if (tab == repeatedSearchRoute) searchGeneration else 0
     fun navigateTo(target: AppTab, clients: Boolean = false, query: String = "") {
-        if (target == tab) return
+        if (settingsPlatform.restore.blocksNavigation || target == tab) return
         calendarReturnOverlay = null
         if (target == AppTab.OBJECTS) {
             objectsStartInClients = clients
@@ -368,7 +368,7 @@ private fun CeilingsAppContent(
     }
 
     fun openNested(target: AppTab, query: String = "", clients: Boolean = false) {
-        if (target == tab) return
+        if (settingsPlatform.restore.blocksNavigation || target == tab) return
         initialSearch = query
         if (target == AppTab.OBJECTS) {
             objectsStartInClients = clients
@@ -378,8 +378,8 @@ private fun CeilingsAppContent(
         updateNavigation(navigation.navigate(target))
     }
 
-    LaunchedEffect(notificationCalendar, calendarStore, calendarEditor == null, projectCalendar == null) {
-        if (notificationCalendar && calendarStore != null && calendarEditor == null && projectCalendar == null) {
+    LaunchedEffect(notificationCalendar, calendarStore, calendarEditor == null, projectCalendar == null, settingsPlatform.restore.blocksNavigation) {
+        if (!settingsPlatform.restore.blocksNavigation && notificationCalendar && calendarStore != null && calendarEditor == null && projectCalendar == null) {
             openSearch = false
             openNested(AppTab.CALENDAR)
             onNotificationCalendarOpened()
@@ -524,7 +524,7 @@ private fun CeilingsAppContent(
     // Android only provides gesture progress. KMP owns the destination and CMP the preview.
     // Keep the callback composed unconditionally; dialogs may take Back precedence.
     PredictiveBackHandler(enabled = tab != AppTab.DASHBOARD || navigation.quickMeasurement) { events ->
-        if (measurementCreateNavigationGuard.blocksExit(navigation)) {
+        if (settingsPlatform.restore.blocksNavigation || measurementCreateNavigationGuard.blocksExit(navigation)) {
             // Consume the gesture without preview or navigation while Save owns the screen.
             events.collect { }
             return@PredictiveBackHandler
@@ -798,16 +798,9 @@ private fun CeilingsAppContent(
                         precisionPreferences.edit().putString("measurement_precision", selected.name).apply()
                     },
                     dashboardPreferences = dashboardPreferences,
-                    onDashboardPreferences = { next ->
-                        // Finish a requested auto-apply even if its page closes during the write.
-                        withContext(NonCancellable) {
-                            val saved = withContext(Dispatchers.IO) {
-                                dashboardStorage.edit().putString("layout", next.encode()).commit()
-                            }
-                            if (saved) dashboardPreferences = next
-                            saved
-                        }
-                    },
+                    onDashboardPreferences = dashboardSettings::save,
+                    dashboardSaving = dashboardSettings.saving,
+                    dashboardSaveFailed = dashboardSettings.saveFailed,
                     platform = settingsPlatform,
                     bottomBarPadding = PaddingValues(bottom = if (WindowInsets.isImeVisible) 0.dp else 72.dp),
                     modifier = Modifier.nestedScroll(screenScrollConnection),
@@ -1113,7 +1106,9 @@ private fun CeilingsAppContent(
             darkTheme = useDarkTheme,
             onSelect = { navigateTo(it) },
             onQuickCreate = { target ->
-                if (database == null) {
+                if (settingsPlatform.restore.blocksNavigation) {
+                    Unit
+                } else if (database == null) {
                     Toast.makeText(context, "Захищена база зараз недоступна", Toast.LENGTH_SHORT).show()
                 } else {
                     when (target) {
@@ -1133,4 +1128,39 @@ private fun CeilingsAppContent(
 internal class MeasurementEditorSession : androidx.lifecycle.ViewModel() {
     val navigationGuard = com.andreyceilings.shared.measurement.MeasurementCreateNavigationGuard()
     override fun onCleared() { navigationGuard.quoteSession.clear() }
+}
+
+// One activity-retained owner for both the dashboard and its auto-apply editor.
+// A page exit or configuration change cannot start a second concurrent write.
+internal class DashboardSettingsSession(application: android.app.Application) : androidx.lifecycle.ViewModel() {
+    private val storage = application.getSharedPreferences("dashboard_preferences", Context.MODE_PRIVATE)
+    var preferences by mutableStateOf(DashboardPreferences.decode(storage.getString("layout", null)))
+        private set
+    var saving by mutableStateOf(false)
+        private set
+    var saveFailed by mutableStateOf(false)
+        private set
+
+    fun save(next: DashboardPreferences) {
+        if (saving || next == preferences) return
+        saving = true
+        saveFailed = false
+        viewModelScope.launch {
+            try {
+                withContext(NonCancellable) {
+                    val saved = withContext(Dispatchers.IO) {
+                        storage.edit().putString("layout", next.encode()).commit()
+                    }
+                    if (saved) preferences = next
+                    else saveFailed = true
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                saveFailed = true
+            } finally {
+                saving = false
+            }
+        }
+    }
 }

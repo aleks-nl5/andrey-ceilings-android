@@ -52,7 +52,9 @@ fun SettingsScreen(
     precision: MeasurementPrecision,
     onPrecisionChange: (MeasurementPrecision) -> Unit,
     dashboardPreferences: DashboardPreferences,
-    onDashboardPreferences: suspend (DashboardPreferences) -> Boolean,
+    onDashboardPreferences: (DashboardPreferences) -> Unit,
+    dashboardSaving: Boolean,
+    dashboardSaveFailed: Boolean,
     platform: SettingsPlatform,
     bottomBarPadding: PaddingValues,
     modifier: Modifier = Modifier,
@@ -123,7 +125,7 @@ fun SettingsScreen(
                     SettingsPage.APPEARANCE ->
                         SettingsLink(SettingsPage.DASHBOARD, Res.string.p8a_appearance_description, Icons.Default.Dashboard, onOpen)
                     SettingsPage.DASHBOARD -> SettingsCard {
-                        DashboardAppearanceSettings(dashboardPreferences, onDashboardPreferences)
+                        DashboardAppearanceSettings(dashboardPreferences, onDashboardPreferences, dashboardSaving, dashboardSaveFailed)
                     }
                     SettingsPage.DATA -> {
                         SettingsLink(SettingsPage.BACKUP, Res.string.p8a_backup_description, Icons.Default.Backup, onOpen)
@@ -142,6 +144,20 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+    if (platform.restore.blocksNavigation) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(stringResource(Res.string.p8a_restore_in_progress)) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(Res.string.p8a_restore_wait))
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            } },
+            confirmButton = {},
+            properties = androidx.compose.ui.window.DialogProperties(
+                dismissOnBackPress = false, dismissOnClickOutside = false,
+            ),
+        )
     }
 }
 

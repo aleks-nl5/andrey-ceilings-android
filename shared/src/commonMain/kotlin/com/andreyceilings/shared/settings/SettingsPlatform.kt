@@ -41,6 +41,7 @@ data class RestoreUi(
     val chooseBackup: (RestoreAction, String) -> Unit,
     val dismissRestore: () -> Unit,
     val confirmRestore: () -> Unit,
+    val blocksNavigation: Boolean = false,
 )
 
 data class DatabaseSettingsUi(
