@@ -507,7 +507,7 @@ class CalendarRepositoryTest {
         assertFalse(integrations.snapshot().types.containsKey(free.code))
         assertFalse(calendar.deleteUnusedType(free.code))
         assertTrue(calendar.canDeleteType(used.code))
-        val key = saved(calendar.save(CalendarSave(draft().copy(typeCode = used.code))))
+        val key = saved(calendar.save(CalendarSave(draft(recurrence = WorkRecurrence(today, WorkFrequency.WEEKLY)).copy(typeCode = used.code))))
         assertFalse(calendar.deleteUnusedType(used.code))
         val work = assertNotNull(calendar.exact(key))
         assertTrue(calendar.delete(key, work.version, CalendarEditScope.OCCURRENCE))

@@ -81,6 +81,12 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
         return
     }
     val settings = snapshot.settings
+    LaunchedEffect(snapshot.types) {
+        ruleDrafts.keys.toList().forEach { code ->
+            val persisted = snapshot.types[code]?.reminders ?: standardReminderRules
+            if (ruleDrafts[code] == persisted) ruleDrafts.remove(code)
+        }
+    }
     if (platform.restorePending) {
         CalendarFeedback(Res.string.p7b_restore_pending, ContextFeedbackKind.WARNING)
         TextButton(onClick = { perform { platform.confirmRestore() } }, enabled = !busy) {
@@ -89,29 +95,29 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
     }
     if (reminders) {
         SettingsCard(Res.string.p8a_general_reminders) {
-        IntegrationSwitch(Res.string.p7b_reminders, settings.remindersEnabled, !busy) { enabled ->
-            perform {
-                store.updateIntegrationSettings { it.copy(remindersEnabled = enabled) }
-                platform.remindersChanged()
+            IntegrationSwitch(Res.string.p7b_reminders, settings.remindersEnabled, !busy) { enabled ->
+                perform {
+                    store.updateIntegrationSettings { it.copy(remindersEnabled = enabled) }
+                    platform.remindersChanged()
+                }
             }
-        }
-        if (!platform.remindersReady) {
-            CalendarFeedback(Res.string.p7b_reminder_access_unavailable, ContextFeedbackKind.WARNING)
-            TextButton(onClick = platform::requestReminders, enabled = !busy) {
-                Text(stringResource(Res.string.p7b_allow_reminders))
+            if (!platform.remindersReady) {
+                CalendarFeedback(Res.string.p7b_reminder_access_unavailable, ContextFeedbackKind.WARNING)
+                TextButton(onClick = platform::requestReminders, enabled = !busy) {
+                    Text(stringResource(Res.string.p7b_allow_reminders))
+                }
             }
-        }
-        Text(stringResource(if (platform.exactAlarmsGranted) Res.string.p7b_exact_allowed else Res.string.p7b_exact_denied),
-            style = MaterialTheme.typography.bodyMedium)
-        if (!platform.exactAlarmsGranted) TextButton(onClick = platform::requestExactAlarms) {
-            Text(stringResource(Res.string.p7b_exact_open))
-        }
-        IntegrationSwitch(Res.string.p7b_lock_full, !settings.privateLockscreen, !busy) { full ->
-            perform {
-                store.updateIntegrationSettings { it.copy(privateLockscreen = !full) }
-                platform.remindersChanged()
+            Text(stringResource(if (platform.exactAlarmsGranted) Res.string.p7b_exact_allowed else Res.string.p7b_exact_denied),
+                style = MaterialTheme.typography.bodyMedium)
+            if (!platform.exactAlarmsGranted) TextButton(onClick = platform::requestExactAlarms) {
+                Text(stringResource(Res.string.p7b_exact_open))
             }
-        }
+            IntegrationSwitch(Res.string.p7b_lock_full, !settings.privateLockscreen, !busy) { full ->
+                perform {
+                    store.updateIntegrationSettings { it.copy(privateLockscreen = !full) }
+                    platform.remindersChanged()
+                }
+            }
         }
         SettingsCard(Res.string.p8a_type_reminders) {
             val types = options?.types.orEmpty()
@@ -145,7 +151,7 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
                                         perform {
                                             store.saveTypeIntegration(type.code,
                                                 current.copy(reminders = rules.takeUnless { it == standardReminderRules }))
-                                            ruleDrafts.remove(type.code)
+                                            // Keep the draft until the observed persisted value catches up.
                                         }
                                     }) { Text(stringResource(Res.string.oc_save)) }
                             }

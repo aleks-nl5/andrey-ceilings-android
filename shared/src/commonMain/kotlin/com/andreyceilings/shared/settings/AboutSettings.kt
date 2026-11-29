@@ -67,7 +67,7 @@ internal fun AboutSettings(version: AppVersion?) {
                 if (expanded) {
                     stringResource(release.notes).lines().filter(String::isNotBlank).forEach { line ->
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("•", style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(Res.string.p8a_history_bullet), style = MaterialTheme.typography.bodyMedium)
                             Text(line, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
