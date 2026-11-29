@@ -33,6 +33,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -41,6 +43,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.andreyceilings.shared.navigation.rememberRegistryScroll
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -157,6 +160,7 @@ fun PriceCatalogScreen(
             derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
         }
         val compactFilters = listIsScrolled || headerVisibleFraction < 0.99f
+        val titleFraction = headerVisibleFraction.coerceIn(0f, 1f)
         val direction = LocalLayoutDirection.current
         val top = contentPadding.calculateTopPadding()
         val headerSpace = top - minOf(top, AppHeaderHeight) * (1f - headerVisibleFraction.coerceIn(0f, 1f))
@@ -177,6 +181,7 @@ fun PriceCatalogScreen(
         val allLabel = stringResource(Res.string.p8a_price_all)
         val editLabel = stringResource(Res.string.p8a_price_edit)
         val deleteLabel = stringResource(Res.string.p6a_delete_swipe)
+        val deleteMenuLabel = stringResource(Res.string.oc_delete)
         val manageLabel = stringResource(Res.string.p8a_price_manage_categories)
         CeilingsScreenScaffold(
             windowInsets = WindowInsets(0, 0, 0, 0),
@@ -189,14 +194,21 @@ fun PriceCatalogScreen(
             header = { Spacer(Modifier.height(headerSpace)) },
             pinned = {
                 Column(
-                    Modifier.fillMaxWidth().padding(
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(
                         start = contentPadding.calculateStartPadding(direction),
                         end = contentPadding.calculateEndPadding(direction),
                         bottom = 5.dp
                     ),
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    if (titleFraction > 0f) Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().clipToBounds().layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints)
+                            val height = (placeable.height * titleFraction).roundToInt()
+                            layout(placeable.width, height) { placeable.placeRelative(0, height - placeable.height) }
+                        }
+                    ) {
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(Res.string.p8a_price_title), style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
@@ -391,7 +403,7 @@ fun PriceCatalogScreen(
                                                 }
                                             )
                                             DropdownMenuItem(
-                                                text = { Text(deleteLabel) },
+                                                text = { Text(deleteMenuLabel) },
                                                 onClick = {
                                                     actionsExpanded = false
                                                     requestDelete()
@@ -472,12 +484,14 @@ fun PriceCatalogScreen(
                 Text("Можна видалити лише категорію без активних позицій.")
                 editorError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             } },
-            confirmButton = { Button(enabled = databaseAvailable && !pending, onClick = {
+            dismissButton = { TextButton(enabled = databaseAvailable && !pending, onClick = {
                 runAction { onDeleteGroup(groupToDelete); deletingGroup = null }
-            }) { Text("Видалити") } },
-            dismissButton = { TextButton(enabled = !pending, onClick = {
+            }, colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                Text(stringResource(Res.string.oc_delete))
+            } },
+            confirmButton = { TextButton(enabled = !pending, onClick = {
                 deletingGroup = null; editorError = null
-            }) { Text("Скасувати") } }
+            }) { Text(stringResource(Res.string.p5d_cancel)) } }
         )
         managingGroups -> PriceGroupsDialog(
             groups, enabled = databaseAvailable && !pending,
@@ -511,10 +525,14 @@ fun PriceCatalogScreen(
                     Text("Історичні кошториси залишаться незмінними.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     editorError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 } },
-                confirmButton = { Button(enabled = databaseAvailable && !pending, onClick = {
+                dismissButton = { TextButton(enabled = databaseAvailable && !pending, onClick = {
                     runAction { onDelete(item); deleting = null }
-                }) { Text("Видалити") } },
-                dismissButton = { TextButton(enabled = !pending, onClick = { deleting = null }) { Text("Скасувати") } }
+                }, colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                    Text(stringResource(Res.string.oc_delete))
+                } },
+                confirmButton = { TextButton(enabled = !pending, onClick = { deleting = null }) {
+                    Text(stringResource(Res.string.p5d_cancel))
+                } }
             )
         }
     }

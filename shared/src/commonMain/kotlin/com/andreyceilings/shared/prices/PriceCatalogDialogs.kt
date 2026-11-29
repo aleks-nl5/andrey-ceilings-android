@@ -1,6 +1,9 @@
 package com.andreyceilings.shared.prices
 
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
+import com.andreyceilings.shared.resources.*
+import org.jetbrains.compose.resources.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -149,16 +152,28 @@ internal fun PriceGroupsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Категорії") },
-        text = { LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        text = { LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (groups.isEmpty()) item { Text("Категорій поки немає. Створіть першу категорію.") }
             items(groups, key = { it.uuid }) { group ->
-                Column(Modifier.fillMaxWidth()) {
-                    Text(group.name, style = MaterialTheme.typography.titleSmall)
+                Column(Modifier.fillMaxWidth().padding(top = 5.dp)) {
+                    Text(group.name, style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                     Text("${group.defaultUnit ?: "Одиниця вручну"} · ${group.defaultQuantityMode.label} · ${group.defaultPlacementKind.label}",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row {
-                        TextButton(enabled = enabled, onClick = { onEdit(group) }) { Text("Змінити") }
-                        TextButton(enabled = enabled, onClick = { onDelete(group) }) { Text("Видалити") }
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(enabled = enabled, onClick = { onDelete(group) },
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                            Text(stringResource(Res.string.oc_delete))
+                        }
+                        TextButton(enabled = enabled, onClick = { onEdit(group) }) {
+                            Text(stringResource(Res.string.p8a_price_change))
+                        }
+                    }
+                    if (group.uuid != groups.lastOrNull()?.uuid) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
             }

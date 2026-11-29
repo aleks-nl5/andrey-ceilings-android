@@ -82,8 +82,8 @@
     <string name="p8a_hide_password">Приховати пароль</string>
     <string name="p8a_show_password">Показати пароль</string>
     <string name="p8a_brand">Libellaro</string>
-    <string name="p8a_slogan">From measurement to masterpiece.</string>
-    <string name="p8a_slogan_ukrainian">Від заміру до шедевру.</string>
+    <string name="p8a_slogan">From measurement to masterpiece</string>
+    <string name="p8a_slogan_ukrainian">Від заміру до шедевру</string>
     <string name="p8a_version">Версія %1$s · Збірка %2$s</string>
     <string name="p8a_version_unavailable">Версію та номер збірки не вдалося визначити.</string>
     <string name="p8a_history">Історія змін</string>
@@ -109,4 +109,5 @@
     <string name="p8a_price_add">Додати позицію</string>
     <string name="p8a_price_edit">Редагувати</string>
     <string name="p8a_price_actions">Дії з позицією %1$s</string>
+    <string name="p8a_price_change">Змінити</string>
 </resources>
