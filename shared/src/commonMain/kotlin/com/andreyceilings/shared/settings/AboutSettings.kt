@@ -8,12 +8,12 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.andreyceilings.shared.resources.*
 import kotlinx.coroutines.CancellationException
@@ -43,15 +43,22 @@ private val licenses = listOf(
 internal fun AboutSettings(version: AppVersion?) {
     val current = version?.name?.substringBefore('-')
     SettingsCard {
-        Text(stringResource(Res.string.p8a_brand), style = MaterialTheme.typography.headlineSmall)
-        Text(stringResource(Res.string.p8a_slogan), style = MaterialTheme.typography.bodyMedium)
-        SettingsStatus(if (version == null) stringResource(Res.string.p8a_version_unavailable)
-            else stringResource(Res.string.p8a_version, version.name, version.build.toString()))
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(Res.string.p8a_brand), style = MaterialTheme.typography.headlineSmall,
+                textAlign = TextAlign.Center)
+            Text(stringResource(Res.string.p8a_slogan), style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center)
+            Text(if (version == null) stringResource(Res.string.p8a_version_unavailable)
+                else stringResource(Res.string.p8a_version, version.name, version.build.toString()),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center)
+        }
     }
     SettingsCard(Res.string.p8a_history) {
         releases.forEach { release ->
             key(release.version) {
-                var expanded by rememberSaveable(current) { mutableStateOf(release.version == current) }
+                var expanded by remember(current) { mutableStateOf(release.version == current) }
                 ExpandableRow(release.version, expanded, onClick = { expanded = !expanded })
                 if (expanded) {
                     stringResource(release.notes).lines().filter(String::isNotBlank).forEach { line ->
@@ -63,7 +70,7 @@ internal fun AboutSettings(version: AppVersion?) {
         }
     }
     SettingsCard(Res.string.p8a_licenses) {
-        var expandedAsset by rememberSaveable { mutableStateOf<String?>(null) }
+        var expandedAsset by remember { mutableStateOf<String?>(null) }
         licenses.forEach { entry ->
             val open = expandedAsset == entry.asset
             ExpandableRow(stringResource(entry.libraries), open, entry.license) {

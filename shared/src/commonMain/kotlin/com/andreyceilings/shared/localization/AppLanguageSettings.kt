@@ -11,6 +11,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.material3.Text
@@ -23,6 +24,7 @@ import com.andreyceilings.shared.resources.Res
 import com.andreyceilings.shared.resources.app_language
 import com.andreyceilings.shared.resources.language_system
 import com.andreyceilings.shared.resources.language_ukrainian
+import com.andreyceilings.shared.resources.language_ukrainian_short
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -45,7 +47,12 @@ fun AppLanguageSettings(state: AppLanguageState) {
         CeilingsPopupMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { (preference, label) ->
                 DropdownMenuItem(
-                    text = { Text(label) },
+                    text = {
+                        Text(
+                            if (preference == ukrainian) stringResource(Res.string.language_ukrainian_short) else label,
+                            modifier = Modifier.semantics { contentDescription = label },
+                        )
+                    },
                     leadingIcon = { RadioButton(selected = state.preference == preference, onClick = null) },
                     onClick = {
                         state.select(preference)

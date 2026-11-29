@@ -108,6 +108,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         if (page == SettingsPage.RESTORE) {
             clearRestorePassword()
             dismissRestore()
+            restoreStatus = null
         }
         if (page == SettingsPage.DIAGNOSTICS) clearDatabaseDump()
         page = next
@@ -212,7 +213,9 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         if (uri == null || password == null || action == null) {
             password?.fill(Char.MIN_VALUE)
             restoreBusy = false
-            restoreStatus = context.getString(R.string.p8a_native_restore_cancelled)
+            if (page == SettingsPage.RESTORE && password != null && action != null) {
+                restoreStatus = context.getString(R.string.p8a_native_restore_cancelled)
+            }
             return
         }
         val visit = pageVisit
@@ -230,15 +233,19 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                         envelope.fill(0)
                     }
                 }
-                restoreStatus = context.getString(R.string.p8a_native_restore_verified)
-                if (action == RestoreAction.RESTORE && page == SettingsPage.RESTORE && pageVisit == visit) {
-                    pendingRestore = verified
-                    verified = null
+                if (page == SettingsPage.RESTORE && pageVisit == visit) {
+                    restoreStatus = context.getString(R.string.p8a_native_restore_verified)
+                    if (action == RestoreAction.RESTORE) {
+                        pendingRestore = verified
+                        verified = null
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                restoreStatus = context.getString(R.string.p8a_native_restore_invalid)
+                if (page == SettingsPage.RESTORE && pageVisit == visit) {
+                    restoreStatus = context.getString(R.string.p8a_native_restore_invalid)
+                }
             } finally {
                 password.fill(Char.MIN_VALUE)
                 verified?.wipe()

@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.andreyceilings.shared.db.newRecordUuid
 import com.andreyceilings.shared.resources.*
@@ -79,7 +80,12 @@ internal fun CalendarSettingsSection(store: CalendarStore) {
                 Icon(typeIcon(type), null, tint = typeColor(type))
                 Text(calendarTypeLabel(type), Modifier.weight(1f).padding(horizontal = 8.dp))
                 if (type.archived) Icon(Icons.Default.Archive, stringResource(Res.string.work_archive))
-                TextButton(onClick = { editor = type }) { Text(stringResource(Res.string.work_type_duration) + " · " + type.durationMinutes) }
+                TextButton(onClick = { editor = type }) {
+                    Text(stringResource(Res.string.work_type_duration_label))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(Res.string.work_type_duration_value, type.durationMinutes),
+                        Modifier.widthIn(min = 60.dp), textAlign = TextAlign.End)
+                }
             }
         }
     }
