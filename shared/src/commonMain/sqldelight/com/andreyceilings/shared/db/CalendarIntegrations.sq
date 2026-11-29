@@ -63,6 +63,9 @@ ON CONFLICT(typeCode) DO UPDATE SET customReminders = excluded.customReminders, 
 clearTypeReminderRules:
 DELETE FROM calendar_type_reminders WHERE typeCode = ?;
 
+deleteTypeIntegration:
+DELETE FROM calendar_type_integrations WHERE typeCode = ?;
+
 insertTypeReminderRule:
 INSERT INTO calendar_type_reminders VALUES (?, ?, ?, ?);
 

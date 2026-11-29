@@ -45,6 +45,10 @@ internal class CeilingsDatabase private constructor(
     fun measurements() = measurementDao
     fun priceItems() = priceDao
     fun estimates() = estimateDao
+
+    /** Same active series count as the dashboard/registry; versions and tombstones are not extra estimates. */
+    fun activeEstimateCount(): Long = database.registryQueries.dashboardQuoteCounts().executeAsOne()
+        .let { it.individualCount + it.consolidatedCount }
     fun estimateNumberSettings() = numberingSettingsDao
 
     val changeTracker = SqlDelightChangeTracker(database)
@@ -254,7 +258,9 @@ internal class CeilingsDatabase private constructor(
                 // helper now powers WAL in this production entry point.
                 val driver = ProductionDatabaseGate.wrap(
                     createEncryptedPrototypeDriver(
-                        context, key, DATABASE_NAME, enableWalForTesting = true, initializePriceCatalog = true
+                        context, key, DATABASE_NAME, enableWalForTesting = true, initializePriceCatalog = true,
+                        requireExistingSchema = live.exists(),
+                        minimumExistingVersion = com.andreyceilings.shared.db.PriceCatalogSchema.minimumSupportedVersion
                     )
                 )
                 return try {

@@ -756,9 +756,9 @@ fun ObjectsClientsScreen(
                             }
                         }) { Text(stringResource(Res.string.oc_delete), color = MaterialTheme.colorScheme.error) }
                     }
-                    if (isClient) deleteAction() else cancelAction()
+                    deleteAction()
                     Spacer(Modifier.weight(1f))
-                    if (isClient) cancelAction() else deleteAction()
+                    cancelAction()
                 }
             }
         )

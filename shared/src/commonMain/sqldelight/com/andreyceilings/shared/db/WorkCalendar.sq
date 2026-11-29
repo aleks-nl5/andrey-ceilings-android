@@ -140,6 +140,12 @@ INSERT OR IGNORE INTO calendar_settings(id) VALUES (1);
 selectCalendarTypes:
 SELECT * FROM calendar_types ORDER BY label IS NOT NULL, code;
 
+countCalendarTypeReferences:
+SELECT count(*) FROM calendar_works WHERE typeCode = ?;
+
+deleteCustomCalendarType:
+DELETE FROM calendar_types WHERE code = ? AND label IS NOT NULL;
+
 selectCalendarSettings:
 SELECT * FROM calendar_settings WHERE id = 1;
 

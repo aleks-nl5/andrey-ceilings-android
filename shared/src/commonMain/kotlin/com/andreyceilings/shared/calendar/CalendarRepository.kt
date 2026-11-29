@@ -64,6 +64,23 @@ class CalendarRepository(
             type.durationMinutes.toLong(), type.archived.sql())
     }
 
+    /** Delete unused custom types; retain referenced types as hidden history, including tombstones. */
+    fun deleteType(code: String): Boolean = database.transactionWithResult {
+        queries.claimCalendarWrite()
+        val type = types().firstOrNull { it.code == code && it.label != null }
+            ?: return@transactionWithResult false
+        if (queries.countCalendarTypeReferences(code).executeAsOne() == 0L) {
+            database.calendarIntegrationsQueries.clearTypeReminderRules(code)
+            database.calendarIntegrationsQueries.deleteTypeIntegration(code)
+            queries.deleteCustomCalendarType(code)
+        } else if (!type.archived) {
+            // Keep the original label, icon, colour, defaults and all work references.
+            queries.saveCalendarType(type.code, type.label, type.color.toLong(), type.icon,
+                type.durationMinutes.toLong(), 1L)
+        }
+        true
+    }
+
     fun period(range: WorkDateRange, displayZone: TimeZone): List<CalendarWork> = database.transactionWithResult {
         readPeriod(range, displayZone)
     }

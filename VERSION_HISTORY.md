@@ -2,20 +2,27 @@
 
 > **Історія версій, актуальна звірка 03.11.2026.** Ранні нотатки з текстом «Draft PR #23», Go, Room та DELETE описують минулі стани, не поточний `main`. PR #66 і #68 merged, Windows JDBC RETURNING виправлено, Android SQLCipher працює з WAL; далі [CMP Measurement Editor A/B](docs/CMP_MEASUREMENT_EDITOR_PLAN.md). Наявна БД тестова й сумісність застарілих креслень не є вимогою.
 
-> **Історичний стан PR #23 (29.10.2026; PR згодом merged):** Android-калькулятор переведено на shared Kotlin KMP; Go/AAR і gomobile видалено. Кодовий HEAD `ae326a73` пройшов [Android CI 40903911505](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/40903911505) і [Windows/iOS CI 40903911291](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/40903911291); власник підтвердив на телефоні розрахунки, кошториси та PDF у новому KMP APK. Відкритий PR #23 не об'єднано з `main`. Історичні Go/Room записи нижче не є описом поточного runtime. Версія у `app/build.gradle.kts` зараз `0.6.2` з номером GitHub Actions для тестових збірок.
+> **Історичний стан PR #23 (29.10.2026; PR згодом merged):** Android-калькулятор переведено на shared Kotlin KMP; Go/AAR і gomobile видалено. Кодовий HEAD `ae326a73` пройшов [Android CI 40903911505](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/40903911505) і [Windows/iOS CI 40903911291](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/40903911291); власник підтвердив на телефоні розрахунки, кошториси та PDF у новому KMP APK. Відкритий PR #23 не об'єднано з `main`. Історичні Go/Room записи нижче не є описом поточного runtime. Версія у `app/build.gradle.kts` на той момент `0.6.2` з номером GitHub Actions для тестових збірок.
 
 
 > Документ узагальнює історію розробки за доступними GitHub Pull Request, змінами гілок і зафіксованими результатами тестування. Це журнал етапів роботи, а не твердження, що кожен пункт уже пройшов повний регресійний тест на пристрої.
 
 ## Поточна версія
 
-- **Базова версія застосунку:** `0.6.1`
-- **Тестові збірки GitHub Actions:** після інтеграції відповідної конфігурації можуть мати версію `0.6.1-<номер запуску>`.
+- **Базова версія у P8A Draft PR #190:** `0.6.4` (підготовка, FULL і злиття ще не підтверджено).
+- **Тестові збірки GitHub Actions:** `0.6.4-ci<versionCode>` для CI; наявна монотонна політика versionCode збережена.
 - **Android package:** `com.andreyceilings.app`
 - **Основна гілка:** `main`
 - **Репозиторій:** [aleks-nl5/andrey-ceilings-android](https://github.com/aleks-nl5/andrey-ceilings-android)
 
 ## Історія змін
+
+### 0.6.4 — P8A (Draft PR #190, 29.11.2026)
+
+- Окремі сторінки налаштувань, палітри, відомості й ліцензії, оновлення календарних налаштувань.
+- Оптимізовані ручні й автоматичні копії, нові `.lbrb`, імпорт `.stpb` зі схемою v26; формат шифрування не змінено.
+- Підтверджене власником приймання E6: 18/18 на QUICK #355, `4fb0566`; фінальний перегляд і FULL ще не завершені.
+
 
 ### Підготовка застосунку та базові функції
 

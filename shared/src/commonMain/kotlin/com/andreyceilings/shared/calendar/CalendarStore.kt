@@ -321,6 +321,7 @@ class CalendarStore(
     suspend fun cancelFollowing(key: WorkOccurrenceKey, version: Long) = access { repository.cancelFollowing(key, version) }
     suspend fun saveSettings(settings: CalendarSettings) = access { repository.saveSettings(settings) }
     suspend fun saveType(type: CalendarWorkType) = access { repository.saveType(type) }
+    suspend fun deleteType(code: String) = access { repository.deleteType(code) }
 
     private fun <T> observe(previous: T? = null, trigger: Flow<*> = changes, read: () -> T): Flow<CalendarRead<T>> {
         var last = previous

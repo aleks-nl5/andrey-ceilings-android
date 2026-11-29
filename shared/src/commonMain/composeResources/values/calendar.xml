@@ -86,7 +86,9 @@
     <string name="work_type_label">Назва типу</string>
     <string name="work_type_color">Колір (HEX)</string>
     <string name="work_type_icon">Іконка</string>
-    <string name="work_type_duration">Типова тривалість, хв</string>
+    <string name="work_type_duration">Тривалість, хв</string>
+    <string name="work_type_duration_label">Тривалість</string>
+    <string name="work_type_duration_value">%1$d хв</string>
     <string name="work_archive">Архівувати</string>
     <string name="work_unarchive">Відновити тип</string>
     <string name="work_monday">Пн</string>

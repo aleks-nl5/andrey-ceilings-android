@@ -12,7 +12,7 @@ import java.io.File
 /**
  * Reads old encrypted Room-v2 files with the SQLCipher AndroidX SQLite helper,
  * NOT with Room runtime or Room-generated code. Originals are never overwritten.
- * This bridge is required for existing installs and legacy .stpb backup imports.
+ * Historical Room-v2 migration proof helper; no production backup-import callers remain.
  */
 internal object LegacyRoomDatabaseImporter {
     private fun readSnapshot(context: Context, source: File, key: ByteArray): LegacyRoomSnapshot {

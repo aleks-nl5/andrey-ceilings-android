@@ -7,6 +7,7 @@
     <string name="app_language">Мова</string>
     <string name="language_system">Системна</string>
     <string name="language_ukrainian">Українська</string>
+    <string name="language_ukrainian_short">🇺🇦 UA</string>
     <plurals name="client_project_count">
         <item quantity="one">%1$d об’єкт</item>
         <item quantity="few">%1$d об’єкти</item>

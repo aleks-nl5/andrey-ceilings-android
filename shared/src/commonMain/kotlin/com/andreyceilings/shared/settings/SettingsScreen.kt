@@ -1,0 +1,320 @@
+package com.andreyceilings.shared.settings
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import com.andreyceilings.shared.calculation.MeasurementPrecision
+import com.andreyceilings.shared.calendar.CalendarAndNotificationSettings
+import com.andreyceilings.shared.calendar.CalendarSettingsSection
+import com.andreyceilings.shared.calendar.CalendarStore
+import com.andreyceilings.shared.calendar.WeekNumbersSetting
+import com.andreyceilings.shared.dashboard.DashboardAppearanceSettings
+import com.andreyceilings.shared.dashboard.DashboardPreferences
+import com.andreyceilings.shared.estimate.EstimateNumberSettingsSection
+import com.andreyceilings.shared.localization.AppLanguageSettings
+import com.andreyceilings.shared.localization.AppLanguageState
+import com.andreyceilings.shared.navigation.SettingsPage
+import com.andreyceilings.shared.resources.*
+import com.andreyceilings.shared.theme.ThemeMode
+import com.andreyceilings.shared.theme.ThemeCycleAction
+import com.andreyceilings.shared.ui.CeilingsPinnedContent
+import com.andreyceilings.shared.ui.CeilingsScreenScaffold
+import com.andreyceilings.shared.ui.CeilingsHeaderBackAction
+import androidx.compose.ui.platform.testTag
+import com.andreyceilings.shared.ui.ContextFeedbackIcon
+import com.andreyceilings.shared.ui.ContextFeedbackKind
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+
+@Composable
+fun SettingsScreen(
+    page: SettingsPage,
+    onOpen: (SettingsPage) -> Unit,
+    onBack: () -> Unit,
+    onPriceList: () -> Unit,
+    themeMode: ThemeMode,
+    onThemeChange: (ThemeMode) -> Unit,
+    appLanguage: AppLanguageState,
+    calendarStore: CalendarStore?,
+    showWeekNumbers: Boolean,
+    onShowWeekNumbersChange: (Boolean) -> Unit,
+    precision: MeasurementPrecision,
+    onPrecisionChange: (MeasurementPrecision) -> Unit,
+    dashboardPreferences: DashboardPreferences,
+    onDashboardPreferences: (DashboardPreferences) -> Unit,
+    dashboardSaving: Boolean,
+    dashboardSaveFailed: Boolean,
+    platform: SettingsPlatform,
+    bottomBarPadding: PaddingValues,
+    modifier: Modifier = Modifier,
+) {
+    val pages = rememberSaveableStateHolder()
+    // Share a single page-owned scroll state between the content and the actual
+    // header. Root remains saveable; detail pages reset on re-entry.
+    val rootScroll = rememberScrollState()
+    val detailScroll = remember(page) { ScrollState(0) }
+    val scroll = if (page == SettingsPage.ROOT) rootScroll else detailScroll
+    CeilingsScreenScaffold(
+        modifier = modifier,
+        contentPadding = bottomBarPadding,
+        bottomGradient = false,
+        header = {
+            CeilingsPinnedContent {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = 56.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (page == SettingsPage.ROOT) {
+                        IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(Res.string.p8a_back))
+                        }
+                    } else {
+                        val scrolled by remember(scroll) { derivedStateOf { scroll.value > 0 } }
+                        CeilingsHeaderBackAction(
+                            scrolled = scrolled,
+                            blocked = platform.restore.blocksNavigation,
+                            onBack = onBack,
+                            actionModifier = Modifier.testTag(if (scrolled) "settings-back-fab" else "settings-back-arrow"),
+                        )
+                    }
+                    Text(
+                        settingsPageTitle(page),
+                        Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    if (page == SettingsPage.ROOT) {
+                        ThemeCycleAction(themeMode, onThemeChange, Modifier.size(48.dp))
+                        AppLanguageSettings(appLanguage)
+                    }
+                }
+            }
+        },
+        overlay = { padding ->
+            if (page == SettingsPage.ROOT) platform.version?.let { version ->
+                Text(version.name, Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = padding.calculateBottomPadding() + 6.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+    ) { padding ->
+        pages.SaveableStateProvider(page.name) {
+            Column(
+                Modifier.fillMaxSize().testTag("settings-scroll").verticalScroll(scroll)
+                    .padding(padding).padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(bottom = if (page == SettingsPage.ROOT && platform.version != null) 24.dp else 0.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                when (page) {
+                    SettingsPage.ROOT -> {
+                        SettingsLink(Res.string.p8a_prices, Res.string.p8a_prices_description, Icons.Default.PriceChange, onPriceList)
+                        SettingsLink(SettingsPage.CALENDAR, Res.string.p8a_calendar_description, Icons.Default.CalendarMonth, onOpen)
+                        SettingsLink(SettingsPage.CALCULATIONS, Res.string.p8a_calculations_description, Icons.Default.Calculate, onOpen)
+                        SettingsLink(SettingsPage.APPEARANCE, Res.string.p8a_appearance_description, Icons.Default.Palette, onOpen)
+                        SettingsLink(SettingsPage.DATA, Res.string.p8a_data_description, Icons.Default.Backup, onOpen)
+                        SettingsLink(SettingsPage.SYSTEM, Res.string.p8a_system_description, Icons.Default.Build, onOpen)
+                    }
+                    SettingsPage.CALENDAR -> {
+                        SettingsCard { WeekNumbersSetting(showWeekNumbers, onShowWeekNumbersChange) }
+                        if (calendarStore == null) {
+                            SettingsStatus(stringResource(Res.string.p8a_calendar_unavailable))
+                        } else {
+                            SettingsLink(SettingsPage.CALENDAR_WORK, Res.string.p8a_work_description, Icons.Default.CalendarMonth, onOpen)
+                            SettingsLink(SettingsPage.CALENDAR_REMINDERS, Res.string.p8a_reminders_description, Icons.Default.Notifications, onOpen)
+                            SettingsLink(SettingsPage.CALENDAR_SYSTEM, Res.string.p8a_calendar_sync_description, Icons.Default.Sync, onOpen)
+                        }
+                    }
+                    SettingsPage.CALENDAR_WORK, SettingsPage.CALENDAR_SYSTEM -> {
+                        SettingsCard {
+                            if (calendarStore == null) SettingsStatus(stringResource(Res.string.p8a_calendar_unavailable))
+                            else if (page == SettingsPage.CALENDAR_WORK) CalendarSettingsSection(calendarStore)
+                            else CalendarAndNotificationSettings(calendarStore, reminders = false)
+                        }
+                    }
+                    SettingsPage.CALENDAR_REMINDERS -> {
+                        if (calendarStore == null) SettingsCard {
+                            SettingsStatus(stringResource(Res.string.p8a_calendar_unavailable))
+                        } else CalendarAndNotificationSettings(calendarStore, reminders = true)
+                    }
+                    SettingsPage.CALCULATIONS -> {
+                        SettingsCard { PrecisionSetting(precision, onPrecisionChange) }
+                        SettingsCard(Res.string.p8a_estimates) { EstimateNumberSettingsSection() }
+                    }
+                    SettingsPage.APPEARANCE -> {
+                        SettingsLink(SettingsPage.PALETTE, Res.string.p8a_palette_description, Icons.Default.Palette, onOpen)
+                        SettingsLink(SettingsPage.DASHBOARD, Res.string.p8a_appearance_description, Icons.Default.Dashboard, onOpen)
+                    }
+                    SettingsPage.PALETTE -> PaletteSettings()
+                    SettingsPage.DASHBOARD -> SettingsCard {
+                        DashboardAppearanceSettings(dashboardPreferences, onDashboardPreferences, dashboardSaving, dashboardSaveFailed)
+                    }
+                    SettingsPage.DATA -> {
+                        SettingsLink(SettingsPage.BACKUP, Res.string.p8a_backup_description, Icons.Default.Backup, onOpen)
+                        SettingsLink(SettingsPage.RESTORE, Res.string.p8a_restore_description, Icons.Default.Restore, onOpen)
+                    }
+                    SettingsPage.SYSTEM -> {
+                        SettingsLink(SettingsPage.DATABASE, Res.string.p8a_database_description, Icons.Default.Lock, onOpen)
+                        if (platform.diagnostics.testExportAvailable || platform.diagnostics.performance != null) {
+                            SettingsLink(SettingsPage.DIAGNOSTICS, Res.string.p8a_diagnostics_description, Icons.Default.Build, onOpen)
+                        }
+                        SettingsLink(SettingsPage.ABOUT, Res.string.p8a_about_description, Icons.Default.Info, onOpen)
+                    }
+                    SettingsPage.BACKUP -> BackupSettings(platform.backup, platform.automaticBackup, platform.database.available)
+                    SettingsPage.RESTORE -> RestoreSettings(platform.restore, platform.database.available)
+                    SettingsPage.DATABASE -> DatabaseSettings(platform.database)
+                    SettingsPage.DIAGNOSTICS -> DiagnosticsSettings(platform.diagnostics, platform.database.available)
+                    SettingsPage.ABOUT -> AboutSettings(platform.version)
+                }
+            }
+
+        }
+    }
+    if (platform.restore.blocksNavigation) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(stringResource(Res.string.p8a_restore_in_progress)) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(Res.string.p8a_restore_wait))
+                BackupPhaseProgress(platform.restore.phase)
+            } },
+            confirmButton = {},
+            properties = androidx.compose.ui.window.DialogProperties(
+                dismissOnBackPress = false, dismissOnClickOutside = false,
+            ),
+        )
+    }
+}
+
+
+@Composable
+fun settingsPageTitle(page: SettingsPage): String = stringResource(page.title)
+
+private val SettingsPage.title: StringResource get() = when (this) {
+    SettingsPage.ROOT -> Res.string.settings_action
+    SettingsPage.CALENDAR -> Res.string.p7b_settings
+    SettingsPage.CALENDAR_WORK -> Res.string.p7b_calendar
+    SettingsPage.CALENDAR_REMINDERS -> Res.string.p7b_reminders
+    SettingsPage.CALENDAR_SYSTEM -> Res.string.p7b_system
+    SettingsPage.CALCULATIONS -> Res.string.p8a_calculations
+    SettingsPage.APPEARANCE -> Res.string.p6c_appearance
+    SettingsPage.DASHBOARD -> Res.string.p6c_dashboard
+    SettingsPage.PALETTE -> Res.string.p8a_palette
+    SettingsPage.DATA -> Res.string.p8a_data
+    SettingsPage.BACKUP -> Res.string.p8a_backup
+    SettingsPage.RESTORE -> Res.string.p8a_restore
+    SettingsPage.SYSTEM -> Res.string.p8a_system
+    SettingsPage.DATABASE -> Res.string.p8a_database
+    SettingsPage.DIAGNOSTICS -> Res.string.p8a_diagnostics
+    SettingsPage.ABOUT -> Res.string.p8a_about
+}
+
+@Composable
+private fun SettingsLink(page: SettingsPage, description: StringResource, icon: ImageVector, onOpen: (SettingsPage) -> Unit) =
+    SettingsLink(page.title, description, icon) { onOpen(page) }
+
+@Composable
+private fun SettingsLink(title: StringResource, description: StringResource, icon: ImageVector, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Row(
+            Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(title), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    stringResource(description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+internal fun SettingsCard(title: StringResource? = null, content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (title != null) Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun PrecisionSetting(precision: MeasurementPrecision, onChange: (MeasurementPrecision) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        val title = stringResource(Res.string.p8a_precision)
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        ContextFeedbackIcon(stringResource(Res.string.p8a_precision_help), title, ContextFeedbackKind.HELP)
+    }
+    SettingsChoiceField(
+        selected = precision,
+        options = MeasurementPrecision.entries,
+        title = Res.string.p8a_precision_step,
+        label = { it.label },
+        onChange = onChange,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun <T> SettingsChoiceField(
+    selected: T,
+    options: List<T>,
+    title: StringResource,
+    label: @Composable (T) -> String,
+    enabled: Boolean = true,
+    onChange: (T) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val expanded = open && enabled
+    ExposedDropdownMenuBox(expanded, onExpandedChange = { open = it && enabled }) {
+        OutlinedTextField(
+            value = label(selected),
+            onValueChange = {},
+            readOnly = true,
+            enabled = enabled,
+            label = { Text(stringResource(title)) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled).fillMaxWidth(),
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { open = false },
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 4.dp,
+        ) {
+            options.forEach { option ->
+                DropdownMenuItem(text = { Text(label(option)) }, onClick = { open = false; onChange(option) })
+            }
+        }
+    }
+}

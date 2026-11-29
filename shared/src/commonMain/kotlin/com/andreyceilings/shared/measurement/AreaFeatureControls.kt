@@ -85,7 +85,7 @@ fun AreaFeatureControls(model: MeasurementEditModel, enabled: Boolean, inWorkspa
     }
     if(a.deleteConfirm)AlertDialog(onDismissRequest=model::cancelAreaDelete,title={Text("Видалити фігуру?")},
         text={Text("Фігуру буде вилучено після загального Save. Заявлена кількість залишиться.")},
-        confirmButton={TextButton(onClick=model::deleteArea){Text("Видалити")}},dismissButton={TextButton(onClick=model::cancelAreaDelete){Text("Скасувати")}})
+        dismissButton={TextButton(onClick=model::deleteArea){Text("Видалити", color=MaterialTheme.colorScheme.error)}},confirmButton={TextButton(onClick=model::cancelAreaDelete){Text("Скасувати")}})
     a.quantityConfirm?.let {id ->
         val e=model.areaElements().find {it.uuid==id}
         val qty=if(e!=null)areaQuantityMilli(areas.filter {it.elementUuid==id},e.unit!!) else 0

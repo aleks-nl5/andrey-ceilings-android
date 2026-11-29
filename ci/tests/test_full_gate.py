@@ -141,6 +141,19 @@ class FullGateTest(unittest.TestCase):
         self.assertNotIn("p5a-android-workspace", android_workflow)
         self.assertIn("android-failure-diagnostics", android_workflow)
 
+    def test_quick_only_selects_current_schema_regressions(self):
+        root = Path(__file__).resolve().parents[2]
+        quick = (root / ".github/workflows/draft-impact-feedback.yml").read_text()
+        for cls, method in (
+            ("EstimateV22MigrationTest", "currentRepeatedContourChangesPreserveIssuedDocuments"),
+            ("ConsolidatedMigrationTest", "currentConsolidatedReopenAndCorruptionAudit"),
+            ("CalendarMigrationTest", "currentCalendarIntegrationReopenAndCorruptionAudit"),
+        ):
+            self.assertNotIn(f"--tests '*{cls}'", quick)
+            self.assertIn(f"--tests '*{cls}.{method}'", quick)
+        full = (root / ".github/workflows/android-debug-apk.yml").read_text()
+        self.assertIn(":shared:verifySqlDelightMigration", full)
+
     def test_unknown_inputs_and_missing_group_are_red(self):
         base = (("windows", "deep", "success"), ("apple", "deep", "success"))
         for event, draft, classification, mode, data, groups in (

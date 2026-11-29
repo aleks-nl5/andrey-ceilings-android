@@ -38,6 +38,11 @@ object AutomaticBackupSettings {
         prefs(context).edit().putBoolean(KEY_BACKGROUND, enabled).apply()
     }
 
+    /** Disable both triggers atomically before asynchronous file cleanup. */
+    fun disableBoth(context: Context) {
+        prefs(context).edit().putBoolean(KEY_PERIODIC, false).putBoolean(KEY_BACKGROUND, false).apply()
+    }
+
     /** Remove only the retired trigger preference, without touching backup files or credentials. */
     fun removeLegacyDatabaseChangeMode(context: Context) {
         val preferences = prefs(context)

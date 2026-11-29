@@ -151,7 +151,8 @@ fun CeilingsTheme(
     typography: Typography = ceilingsTypography(),
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(colorScheme = ceilingsColorScheme(darkTheme), typography = typography,
+    val palette = LocalPaletteEnvironment.current
+    MaterialTheme(colorScheme = palette.scheme(darkTheme), typography = typography,
         shapes = CeilingsShapes, content = content)
 }
 

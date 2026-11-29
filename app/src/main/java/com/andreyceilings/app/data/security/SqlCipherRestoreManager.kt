@@ -4,6 +4,7 @@ import android.content.Context
 import com.andreyceilings.app.data.db.CeilingsDatabase
 import java.io.File
 import java.io.FileOutputStream
+import com.andreyceilings.shared.settings.BackupPhase
 
 /**
  * Staged SQLCipher restore with a durable encrypted rollback snapshot.
@@ -80,21 +81,30 @@ internal object SqlCipherRestoreManager {
         context: Context,
         contents: PortableBackupPayload.Contents,
         onCheckpoint: ((RestoreCheckpoint) -> Unit)? = null
-    ): CeilingsDatabase =
+    ): CeilingsDatabase = restoreWithProgress(context, contents, {}, onCheckpoint)
+
+    fun restoreWithProgress(context: Context, contents: PortableBackupPayload.Contents,
+        onPhase: (BackupPhase) -> Unit,
+        onCheckpoint: ((RestoreCheckpoint) -> Unit)? = null): CeilingsDatabase =
         CeilingsDatabase.withExclusiveRestoreLock {
             synchronized(this) {
-                restoreLocked(context.applicationContext, contents, onCheckpoint)
+                restoreLocked(context.applicationContext, contents, onCheckpoint, onPhase = onPhase)
             }
         }
 
     /** Explicit UI confirmation is required; there must be no live session/driver. */
     fun restoreUnavailable(context: Context, contents: PortableBackupPayload.Contents, confirmed: Boolean,
+        onCheckpoint: ((RestoreCheckpoint) -> Unit)? = null): CeilingsDatabase =
+        restoreUnavailableWithProgress(context, contents, confirmed, {}, onCheckpoint)
+
+    fun restoreUnavailableWithProgress(context: Context, contents: PortableBackupPayload.Contents, confirmed: Boolean,
+        onPhase: (BackupPhase) -> Unit,
         onCheckpoint: ((RestoreCheckpoint) -> Unit)? = null): CeilingsDatabase {
         check(confirmed) { "Підтвердіть відновлення недоступної бази." }
         return CeilingsDatabase.withExclusiveRestoreLock {
             synchronized(this) {
                 check(!CeilingsDatabase.hasOpenSession()) { "База вже відкрита. Повторіть звичайний імпорт." }
-                restoreLocked(context.applicationContext,contents,onCheckpoint,rawRecovery=true)
+                restoreLocked(context.applicationContext,contents,onCheckpoint,rawRecovery=true, onPhase = onPhase)
             }
         }
     }
@@ -121,8 +131,10 @@ internal object SqlCipherRestoreManager {
         contents: PortableBackupPayload.Contents,
         onCheckpoint: ((RestoreCheckpoint) -> Unit)?,
         stageOutput: (File) -> FileOutputStream = { FileOutputStream(it) },
-        rawRecovery: Boolean = false
+        rawRecovery: Boolean = false,
+        onPhase: (BackupPhase) -> Unit = {}
     ): CeilingsDatabase {
+        onPhase(BackupPhase.PREPARING_RESTORE)
         recoverIfNeeded(context)
         val live = context.getDatabasePath(CeilingsDatabase.DATABASE_NAME)
         val parent = checkNotNull(live.parentFile)
@@ -149,8 +161,10 @@ internal object SqlCipherRestoreManager {
                 out.write(contents.database, firstChunk, contents.database.size - firstChunk)
                 out.fd.sync()
             }
+            onPhase(BackupPhase.VERIFYING)
             PortableBackupManager.verifyEncryptedSnapshot(context, stage, contents.passphrase)
 
+            onPhase(BackupPhase.ROLLBACK)
             com.andreyceilings.app.calendar.CalendarReminderRuntime.pauseForRestore(context)
             if(rawRecovery) {
                 check(!CeilingsDatabase.hasOpenSession())
@@ -174,6 +188,7 @@ internal object SqlCipherRestoreManager {
                 DatabaseKeyManager.beginPendingRestore(context)
             }
             pending = true
+            onPhase(BackupPhase.INSTALLING)
             onCheckpoint?.invoke(RestoreCheckpoint.AFTER_MARKER)
             CeilingsDatabase.closeAndReset()
             // The rollback snapshot already includes every committed WAL frame.
@@ -186,8 +201,10 @@ internal object SqlCipherRestoreManager {
             DatabaseKeyManager.replacePassphrase(context, contents.passphrase)
             onCheckpoint?.invoke(RestoreCheckpoint.AFTER_KEY_REPLACED)
             installing = true
+            onPhase(BackupPhase.REOPENING)
             val restored = CeilingsDatabase.get(context)
             check(restored.checkIntegrity()) { "Імпортована БД не пройшла integrity_check." }
+            onPhase(BackupPhase.FINALIZING)
             DatabaseKeyManager.finishPendingRestore(context)
             pending = false
             if(!rawRecovery) rollback.delete()
@@ -195,6 +212,7 @@ internal object SqlCipherRestoreManager {
         } catch (failure: Throwable) {
             if (pending) {
                 try {
+                    onPhase(BackupPhase.RECOVERING)
                     CeilingsDatabase.closeAndReset()
                     recoverIfNeeded(context)
                     pending = false

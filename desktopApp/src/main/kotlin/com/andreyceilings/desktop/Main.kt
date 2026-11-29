@@ -270,7 +270,7 @@ private fun DesktopPriceHost(
         Box(Modifier.fillMaxSize()
             .then(if (selectedTab == AppRoute.OBJECTS) Modifier.dismissCardSwipeOnInteraction(cardSwipes) else Modifier)
             .nestedScroll(
-            if (isProjectDetailsOpen) passiveDetailsScroll
+            if (isProjectDetailsOpen || selectedTab == AppRoute.PRICES) passiveDetailsScroll
             else topScrollBehavior.nestedScrollConnection
         )) {
             val routeSlot = if (selectedTab == AppRoute.MEASUREMENTS && isMeasurementDetailsOpen)
@@ -405,9 +405,10 @@ private fun DesktopPriceHost(
                     groups = priceGroups.orEmpty(),
                     rowsReady = items != null && priceGroups != null,
                     databaseAvailable = true,
+                    onBack = { onNavigate(navigation.back(availableRoutes)) },
                     contentPadding = PaddingValues(
                         start = 24.dp, end = 24.dp,
-                        top = AppHeaderHeight + 16.dp,
+                        top = 0.dp,
                         bottom = if (measurementFullscreen) 8.dp else FloatingBarHeight + 16.dp
                     ),
                     onSave = { original, draft ->
@@ -480,7 +481,7 @@ private fun DesktopPriceHost(
                 }
             }
             }
-            if (!isMeasurementDetailsOpen && (!isProjectDetailsOpen || projectTitleProgress < 0.95f)) AppHeader(
+            if (selectedTab != AppRoute.PRICES && !isMeasurementDetailsOpen && (!isProjectDetailsOpen || projectTitleProgress < 0.95f)) AppHeader(
                 collapsedFraction = if (isProjectDetailsOpen) 0f
                     else topScrollBehavior.state.collapsedFraction,
                 shadeOpacity = 0.50f + 0.43f * topScrollBehavior.state.collapsedFraction,

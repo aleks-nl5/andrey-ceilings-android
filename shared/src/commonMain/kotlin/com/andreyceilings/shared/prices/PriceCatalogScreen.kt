@@ -1,6 +1,44 @@
 package com.andreyceilings.shared.prices
 
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
+import com.andreyceilings.shared.ui.CeilingsScreenScaffold
+import com.andreyceilings.shared.objects.CardSwipeState
+import com.andreyceilings.shared.objects.CompactObjectsSearchField
+import com.andreyceilings.shared.objects.ObjectsClientsCreateFab
+import com.andreyceilings.shared.objects.SwipeActionsSurface
+import com.andreyceilings.shared.objects.SwipeTrayAction
+import com.andreyceilings.shared.objects.dismissCardSwipeOnInteraction
+import com.andreyceilings.shared.ui.CeilingsHeaderBackAction
+import com.andreyceilings.shared.ui.CeilingsPinnedContent
+import com.andreyceilings.shared.resources.*
+import org.jetbrains.compose.resources.stringResource
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.andreyceilings.shared.navigation.rememberRegistryScroll
 
@@ -22,13 +60,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,10 +75,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineStart
@@ -68,9 +103,17 @@ fun PriceCatalogScreen(
     onDelete: suspend (item: PriceCatalogItem) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(16.dp),
-    rowsReady: Boolean = true
+    rowsReady: Boolean = true,
+    onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val swipeState = remember { CardSwipeState() }
+    var openSwipe by swipeState.opened
+    var searchFocused by remember { mutableStateOf(false) }
+    var filterMenu by remember { mutableStateOf(false) }
+    fun dismissSearch() { focus.clearFocus(); keyboard?.hide() }
     var search by rememberSaveable { mutableStateOf("") }
     var selectedCategory by rememberSaveable { mutableStateOf<String?>(null) }
     var itemEditor by remember { mutableStateOf<PriceItemEditor?>(null) }
@@ -91,16 +134,17 @@ fun PriceCatalogScreen(
 
     fun openEditor(item: PriceCatalogItem?, mode: PriceEditorMode) {
         if (!pending && databaseAvailable) {
+            swipeState.dismiss()
+            dismissSearch()
             itemEditor = PriceItemEditor.open(item, mode == PriceEditorMode.QUICK)
             editorError = null
         }
     }
 
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier.fillMaxSize().dismissCardSwipeOnInteraction(swipeState)) {
         val desktopLayout = maxWidth >= 760.dp
         val rowKeys = remember(databaseAvailable, rowsReady, items, visible, desktopLayout, selectedCategory, search) {
             if (!databaseAvailable || !rowsReady) null else buildList<String> {
-                addAll(listOf("heading", "search", "categories", "manage-categories"))
                 if (desktopLayout && visible.isNotEmpty()) add("columns")
                 when {
                     selectedCategory != null && visible.isEmpty() && search.isBlank() -> add("category-empty")
@@ -111,60 +155,153 @@ fun PriceCatalogScreen(
             }
         }
         val listState = rememberRegistryScroll(rowKeys, resetKey = search)
+        val listIsScrolled by remember(listState) {
+            derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
+        }
+        val compactFilters = listIsScrolled
+        val direction = LocalLayoutDirection.current
+        val top = contentPadding.calculateTopPadding()
+        val bottom = contentPadding.calculateBottomPadding()
+        val canAdd = databaseAvailable && !pending && !searchFocused && itemEditor == null &&
+            !managingGroups && groupEditor == null && deleting == null && deletingGroup == null
+        LaunchedEffect(listState) {
+            snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+                if (scrolling) swipeState.dismiss()
+            }
+        }
+        LaunchedEffect(listState) {
+            listState.interactionSource.interactions.collect { interaction ->
+                if (interaction is DragInteraction.Start) dismissSearch()
+            }
+        }
+        LaunchedEffect(compactFilters) { if (!compactFilters) filterMenu = false }
+        val allLabel = stringResource(Res.string.p8a_price_all)
+        val editLabel = stringResource(Res.string.p8a_price_edit)
+        val deleteLabel = stringResource(Res.string.p6a_delete_swipe)
+        val deleteMenuLabel = stringResource(Res.string.oc_delete)
+        val manageLabel = stringResource(Res.string.p8a_price_manage_categories)
+        CeilingsScreenScaffold(
+            windowInsets = WindowInsets(0, 0, 0, 0),
+            contentPadding = PaddingValues(
+                start = contentPadding.calculateStartPadding(direction),
+                end = contentPadding.calculateEndPadding(direction),
+                bottom = bottom + 88.dp
+            ),
+            bottomGradient = false,
+            header = {
+                Column {
+                    Spacer(Modifier.height(top))
+                    CeilingsPinnedContent {
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .padding(start = (contentPadding.calculateStartPadding(direction) - 8.dp).coerceAtLeast(0.dp),
+                                    end = contentPadding.calculateEndPadding(direction))
+                                .heightIn(min = 56.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CeilingsHeaderBackAction(
+                                scrolled = listIsScrolled,
+                                blocked = pending,
+                                onBack = { swipeState.dismiss(); dismissSearch(); onBack() },
+                            )
+                            Column(Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 8.dp)) {
+                                Text(stringResource(Res.string.p8a_price_title), style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                Text(stringResource(Res.string.p8a_price_subtitle), style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Button(
+                                enabled = databaseAvailable && !pending,
+                                onClick = {
+                                    swipeState.dismiss(); dismissSearch(); editorError = null; managingGroups = true
+                                },
+                                modifier = Modifier.semantics { contentDescription = manageLabel }
+                            ) { Text(stringResource(Res.string.p8a_price_categories)) }
+                        }
+                    }
+                }
+            },
+            pinned = {
+                Column(
+                    Modifier.fillMaxWidth().padding(
+                        start = contentPadding.calculateStartPadding(direction),
+                        end = contentPadding.calculateEndPadding(direction),
+                        bottom = 5.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    if (databaseAvailable) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            CompactObjectsSearchField(
+                                value = search,
+                                onChange = { search = it; swipeState.dismiss() },
+                                onClear = { search = ""; swipeState.dismiss() },
+                                onFocusChange = { searchFocused = it; if (it) swipeState.dismiss() },
+                                placeholder = stringResource(Res.string.p6c_search),
+                                modifier = Modifier.weight(1f)
+                            )
+                            AnimatedVisibility(visible = compactFilters,
+                                enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) {
+                                Box {
+                                    IconButton(onClick = { dismissSearch(); swipeState.dismiss(); filterMenu = true }) {
+                                        Icon(Icons.Default.Tune, stringResource(Res.string.p6c_filters),
+                                            tint = if (selectedCategory != null) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    CeilingsPopupMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }) {
+                                        DropdownMenuItem(text = { Text(allLabel) },
+                                            trailingIcon = { if (selectedCategory == null) Icon(Icons.Default.Check, null) },
+                                            onClick = { selectedCategory = null; filterMenu = false })
+                                        categories.forEach { category ->
+                                            DropdownMenuItem(text = { Text(category.name) },
+                                                trailingIcon = { if (selectedCategory == category.uuid) Icon(Icons.Default.Check, null) },
+                                                onClick = { selectedCategory = category.uuid; filterMenu = false })
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        AnimatedVisibility(visible = !compactFilters,
+                            enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                item(key = "all") {
+                                    FilterChip(selected = selectedCategory == null,
+                                        onClick = { selectedCategory = null; swipeState.dismiss(); dismissSearch() },
+                                        label = { Text(allLabel) })
+                                }
+                                items(categories, key = { "cat-${it.uuid}" }) { category ->
+                                    FilterChip(selected = selectedCategory == category.uuid,
+                                        onClick = { selectedCategory = category.uuid; swipeState.dismiss(); dismissSearch() },
+                                        label = { Text(category.name) })
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            overlay = {
+                ObjectsClientsCreateFab(
+                    visible = canAdd,
+                    actionLabel = stringResource(Res.string.p8a_price_add),
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                        .padding(end = contentPadding.calculateEndPadding(direction) + 6.dp, bottom = bottom + 4.dp),
+                    onClick = { openEditor(null, PriceEditorMode.FULL) }
+                )
+            }
+        ) { listPadding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().imePadding(),
             state = listState,
-            contentPadding = contentPadding,
+            contentPadding = listPadding,
             verticalArrangement = Arrangement.spacedBy(if (desktopLayout) 6.dp else 7.dp)
         ) {
-            item(key = "heading") {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Прайс-лист", style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface)
-                        Text("Ціни для нових кошторисів",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Button(onClick = { openEditor(null, PriceEditorMode.FULL) },
-                        enabled = databaseAvailable && !pending) { Text("Додати") }
-                }
-            }
             if (!databaseAvailable) {
                 item(key = "unavailable") {
                     Text("Захищена база ще відкривається або недоступна. Зміни прайсу тимчасово вимкнено.",
                         color = MaterialTheme.colorScheme.error)
                 }
             } else {
-                item(key = "search") {
-                    OutlinedTextField(
-                        value = search, onValueChange = { search = it },
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences), label = { Text("Пошук за назвою або кодом") },
-                        singleLine = true, modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                item(key = "categories") {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item(key = "all") {
-                            FilterChip(selected = selectedCategory == null,
-                                onClick = { selectedCategory = null }, label = { Text("Усі") })
-                        }
-                        items(categories, key = { "cat-${it.uuid}" }) { category ->
-                            FilterChip(
-                                selected = selectedCategory == category.uuid,
-                                onClick = { selectedCategory = category.uuid },
-                                label = { Text(category.name) }
-                            )
-                        }
-                    }
-                }
-                item(key = "manage-categories") {
-                    TextButton(enabled = databaseAvailable && !pending, onClick = {
-                        editorError = null; managingGroups = true
-                    }) { Text("Керувати категоріями") }
-                }
                 if (desktopLayout && visible.isNotEmpty()) {
                     item(key = "columns") {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
@@ -190,6 +327,15 @@ fun PriceCatalogScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     else -> items(visible, key = { "price-${it.id}" }) { item ->
+                        val swipeId = "price-${item.id}"
+                        val rowWasOpen = openSwipe?.id == swipeId
+                        val requestEdit: () -> Unit = { openEditor(item, PriceEditorMode.FULL) }
+                        val requestDelete: () -> Unit = {
+                            swipeState.dismiss()
+                            dismissSearch()
+                            if (databaseAvailable && !pending) { editorError = null; deleting = item }
+                        }
+                        val cardContent: @Composable () -> Unit = {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -218,12 +364,12 @@ fun PriceCatalogScreen(
                             } else {
                                 var actionsExpanded by remember(item.id) { mutableStateOf(false) }
                                 Row(
-                                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Column(
-                                        Modifier.weight(1f).clickable { openEditor(item, PriceEditorMode.FULL) },
+                                        Modifier.weight(1f).clickable { if (rowWasOpen) swipeState.dismiss() else requestEdit() },
                                         verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         Text(
@@ -239,14 +385,15 @@ fun PriceCatalogScreen(
                                             maxLines = 1
                                         )
                                     }
-                                    TextButton(onClick = { openEditor(item, PriceEditorMode.QUICK) }) {
+                                    TextButton(onClick = { if (rowWasOpen) swipeState.dismiss() else openEditor(item, PriceEditorMode.QUICK) }) {
                                         Text("${PriceCatalogRules.formatSalePrice(item.price)} ₴")
                                     }
+                                    val actionsLabel = stringResource(Res.string.p8a_price_actions, item.title)
                                     androidx.compose.foundation.layout.Box {
                                         IconButton(
-                                            onClick = { actionsExpanded = true },
+                                            onClick = { if (rowWasOpen) swipeState.dismiss() else { dismissSearch(); actionsExpanded = true } },
                                             modifier = Modifier.semantics {
-                                                contentDescription = "Дії з позицією ${item.title}"
+                                                contentDescription = actionsLabel
                                             }
                                         ) {
                                             Text("⋮", style = MaterialTheme.typography.titleMedium)
@@ -256,18 +403,17 @@ fun PriceCatalogScreen(
                                             onDismissRequest = { actionsExpanded = false }
                                         ) {
                                             DropdownMenuItem(
-                                                text = { Text("Редагувати") },
+                                                text = { Text(editLabel) },
                                                 onClick = {
                                                     actionsExpanded = false
-                                                    openEditor(item, PriceEditorMode.FULL)
+                                                    requestEdit()
                                                 }
                                             )
                                             DropdownMenuItem(
-                                                text = { Text("Видалити") },
+                                                text = { Text(deleteMenuLabel) },
                                                 onClick = {
                                                     actionsExpanded = false
-                                                    editorError = null
-                                                    deleting = item
+                                                    requestDelete()
                                                 }
                                             )
                                         }
@@ -275,9 +421,29 @@ fun PriceCatalogScreen(
                                 }
                             }
                         }
+                        }
+                        if (desktopLayout) cardContent() else {
+                            SwipeActionsSurface(
+                                id = swipeId, actions = emptyList(), openSwipe = openSwipe,
+                                onSwipeOpen = { openSwipe = it; dismissSearch() },
+                                onSwipeClose = { swipeState.dismiss() },
+                                onDelete = requestDelete, onAction = {},
+                                trayActions = listOf(SwipeTrayAction(editLabel, Icons.Default.Edit,
+                                    enabled = databaseAvailable && !pending, onClick = requestEdit)),
+                                modifier = Modifier.clipToBounds().semantics {
+                                    customActions = listOf(
+                                        CustomAccessibilityAction(editLabel) { requestEdit(); true },
+                                        CustomAccessibilityAction(deleteLabel) { requestDelete(); true }
+                                    )
+                                },
+                                deleteTrayHeight = 60.dp,
+                                content = cardContent
+                            )
+                        }
                     }
                 }
             }
+        }
         }
     }
 
@@ -325,12 +491,14 @@ fun PriceCatalogScreen(
                 Text("Можна видалити лише категорію без активних позицій.")
                 editorError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             } },
-            confirmButton = { Button(enabled = databaseAvailable && !pending, onClick = {
+            dismissButton = { TextButton(enabled = databaseAvailable && !pending, onClick = {
                 runAction { onDeleteGroup(groupToDelete); deletingGroup = null }
-            }) { Text("Видалити") } },
-            dismissButton = { TextButton(enabled = !pending, onClick = {
+            }, colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                Text(stringResource(Res.string.oc_delete))
+            } },
+            confirmButton = { TextButton(enabled = !pending, onClick = {
                 deletingGroup = null; editorError = null
-            }) { Text("Скасувати") } }
+            }) { Text(stringResource(Res.string.p5d_cancel)) } }
         )
         managingGroups -> PriceGroupsDialog(
             groups, enabled = databaseAvailable && !pending,
@@ -364,10 +532,14 @@ fun PriceCatalogScreen(
                     Text("Історичні кошториси залишаться незмінними.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     editorError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 } },
-                confirmButton = { Button(enabled = databaseAvailable && !pending, onClick = {
+                dismissButton = { TextButton(enabled = databaseAvailable && !pending, onClick = {
                     runAction { onDelete(item); deleting = null }
-                }) { Text("Видалити") } },
-                dismissButton = { TextButton(enabled = !pending, onClick = { deleting = null }) { Text("Скасувати") } }
+                }, colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                    Text(stringResource(Res.string.oc_delete))
+                } },
+                confirmButton = { TextButton(enabled = !pending, onClick = { deleting = null }) {
+                    Text(stringResource(Res.string.p5d_cancel))
+                } }
             )
         }
     }

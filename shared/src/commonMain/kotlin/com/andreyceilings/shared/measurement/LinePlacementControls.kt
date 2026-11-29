@@ -108,7 +108,7 @@ internal fun LinePlacementControls(
     }
     if(state.lineDeleteConfirm)AlertDialog(onDismissRequest=model::cancelLineDelete,title={Text("Видалити вибраний сегмент?")},
         text={Text("Заявлена кількість залишиться. Зміна потрапить в один Save усієї стелі; доступне Undo.")},
-        confirmButton={TextButton(onClick=model::deleteLine){Text("Видалити лінію")}},dismissButton={TextButton(onClick=model::cancelLineDelete){Text("Скасувати")}})
+        dismissButton={TextButton(onClick=model::deleteLine){Text("Видалити лінію", color=MaterialTheme.colorScheme.error)}},confirmButton={TextButton(onClick=model::cancelLineDelete){Text("Скасувати")}})
     state.lengthConfirm?.let {id ->
         val length=lines.filter {it.elementUuid==id && !it.unresolved}.sumOf {it.lengthMm}
         AlertDialog(onDismissRequest={model.requestDeclaredLength(null)},title={Text("Взяти довжину з креслення?")},

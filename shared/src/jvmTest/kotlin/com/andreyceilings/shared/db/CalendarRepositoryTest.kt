@@ -491,6 +491,46 @@ class CalendarRepositoryTest {
         saved(calendar.save(CalendarSave(draft().copy(typeCode = type.code, date = today.shift(1)))))
     }
 
+    @Test fun deleteCustomTypeRemovesUnusedAndHidesReferencedTypes() = fixture { db, calendar ->
+        val free = CalendarWorkType("free-test", "Unused", 0x123456, "other", 45, false)
+        val used = free.copy(code = "used-test", label = "Used")
+        calendar.saveType(free)
+        calendar.saveType(used)
+        val integrations = CalendarIntegrationRepository(db)
+        val defaults = CalendarTypeIntegration(setOf(ReminderRule(ReminderDay.FIRST, 0, 15)))
+        integrations.saveType(free.code, defaults)
+        integrations.saveType(used.code, defaults)
+        assertFalse(calendar.deleteType("MEASURE"))
+        assertTrue(calendar.deleteType(free.code))
+        assertFalse(calendar.types().any { it.code == free.code })
+        assertFalse(integrations.snapshot().types.containsKey(free.code))
+        assertFalse(calendar.deleteType(free.code))
+
+        val key = saved(calendar.save(CalendarSave(draft(recurrence = WorkRecurrence(today, WorkFrequency.WEEKLY)).copy(typeCode = used.code))))
+        val deletedOnly = free.copy(code = "deleted-only", label = "Deleted work")
+        calendar.saveType(deletedOnly)
+        val deletedKey = saved(calendar.save(CalendarSave(draft().copy(typeCode = deletedOnly.code))))
+        val deletedWork = assertNotNull(calendar.exact(deletedKey))
+        assertTrue(calendar.delete(deletedKey, deletedWork.version, CalendarEditScope.OCCURRENCE))
+        assertTrue(calendar.deleteType(deletedOnly.code))
+        assertEquals(deletedOnly.copy(archived = true), calendar.types().single { it.code == deletedOnly.code })
+        assertNull(calendar.exact(deletedKey))
+
+        assertTrue(calendar.deleteType(used.code))
+        assertEquals(used.copy(archived = true), calendar.types().single { it.code == used.code })
+        assertEquals(defaults, integrations.snapshot().types[used.code])
+        assertEquals(used.code, calendar.exact(key)?.draft?.typeCode)
+        assertEquals(used.code, calendar.exact(WorkOccurrenceKey(key.rootUuid, today.shift(7)))?.draft?.typeCode)
+        assertFailsWith<IllegalArgumentException> {
+            calendar.save(CalendarSave(draft().copy(typeCode = used.code, date = today.shift(2))))
+        }
+        val work = assertNotNull(calendar.exact(key))
+        assertTrue(calendar.delete(key, work.version, CalendarEditScope.OCCURRENCE))
+        assertTrue(calendar.deleteType(used.code))
+        assertEquals(defaults, integrations.snapshot().types[used.code])
+
+    }
+
     private fun fixture(assertions: (PrototypeDatabase, CalendarRepository) -> Unit) {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             driver.execute(null, "PRAGMA foreign_keys = ON", 0)

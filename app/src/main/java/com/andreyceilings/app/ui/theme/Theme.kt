@@ -1,5 +1,10 @@
 package com.andreyceilings.app.ui.theme
 
+import android.os.Build
+import androidx.compose.ui.platform.LocalContext
+import com.andreyceilings.shared.theme.ThemePalette
+import com.andreyceilings.shared.theme.PaletteEnvironment
+import com.andreyceilings.shared.theme.LocalPaletteEnvironment
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ColumnScope
@@ -56,13 +61,21 @@ typealias ThemeMode = com.andreyceilings.shared.theme.ThemeMode
 @Composable
 fun CeilingsTheme(
     mode: ThemeMode = ThemeMode.SYSTEM,
+    palette: ThemePalette = ThemePalette.LIBELLARO,
+    onPaletteChange: (ThemePalette) -> Unit = {},
     content: @Composable () -> Unit
 ) {
-    com.andreyceilings.shared.theme.CeilingsTheme(
-        darkTheme = mode.usesDarkColors(isSystemInDarkTheme()),
-        typography = AppTypography,
-        content = content
-    )
+    val context = LocalContext.current
+    val dark = mode.usesDarkColors(isSystemInDarkTheme())
+    val dynamicLight = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) dynamicLightColorScheme(context) else null
+    val dynamicDark = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) dynamicDarkColorScheme(context) else null
+    CompositionLocalProvider(LocalPaletteEnvironment provides PaletteEnvironment(
+        palette, dark, dynamicLight, dynamicDark, onPaletteChange
+    )) {
+        com.andreyceilings.shared.theme.CeilingsTheme(
+            darkTheme = dark, typography = AppTypography, content = content
+        )
+    }
 }
 
 /** Shared theme picker: a one-tap cycling icon in the app bar and three choices in Settings. */
@@ -73,26 +86,8 @@ fun ThemeModeSelector(
     compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val icon = when (mode) {
-        ThemeMode.LIGHT -> Icons.Default.LightMode
-        ThemeMode.DARK -> Icons.Default.DarkMode
-        ThemeMode.SYSTEM -> Icons.Default.SettingsBrightness
-    }
-
     if (compact) {
-        IconButton(
-            onClick = {
-                val nextMode = when (mode) {
-                    ThemeMode.LIGHT -> ThemeMode.DARK
-                    ThemeMode.DARK -> ThemeMode.SYSTEM
-                    ThemeMode.SYSTEM -> ThemeMode.LIGHT
-                }
-                onModeChange(nextMode)
-            },
-            modifier = modifier
-        ) {
-            Icon(icon, contentDescription = "Тема: ${mode.label}. Натисніть, щоб змінити")
-        }
+        com.andreyceilings.shared.theme.ThemeCycleAction(mode, onModeChange, modifier)
     } else {
         Row(
             modifier = modifier.fillMaxWidth(),

@@ -5,9 +5,6 @@ import com.andreyceilings.app.calendar.CalendarDeviceState
 import kotlinx.coroutines.runBlocking
 import com.andreyceilings.shared.calendar.*
 import com.andreyceilings.shared.db.removeEmptyCalendarSchema
-import com.andreyceilings.shared.db.createEncryptedPrototypeDriver
-import com.andreyceilings.shared.db.PriceNameUniquenessProof
-import com.andreyceilings.shared.db.verifyCalendarContents
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
@@ -38,6 +35,14 @@ import com.andreyceilings.shared.db.ProjectRepository
 import com.andreyceilings.shared.estimate.ImmutableEstimateDraft
 import com.andreyceilings.shared.estimate.ImmutableEstimateLine
 import com.andreyceilings.shared.estimate.ImmutableEstimateRepository
+import com.andreyceilings.shared.estimate.ConsolidatedEstimateRepository
+import com.andreyceilings.shared.estimate.ConsolidatedDocumentRef
+import com.andreyceilings.shared.estimate.ConsolidatedSave
+import com.andreyceilings.shared.estimate.ConsolidatedDraft
+import com.andreyceilings.shared.estimate.ConsolidatedDiscount
+import com.andreyceilings.shared.estimate.consolidatedSourceProof
+import com.andreyceilings.shared.livepricing.QuoteDiscountMode
+import com.andreyceilings.shared.db.newRecordUuid
 import com.andreyceilings.shared.localization.AndroidAppLanguageStorage
 import com.andreyceilings.shared.localization.AppLanguage
 import com.andreyceilings.shared.localization.AppLanguagePreference
@@ -102,145 +107,56 @@ class EstimateRevisionPortableRestoreTest {
         )
     }
 
-    @Test fun preV22PortableRestorePurgesOnlyEstimatesAndPreservesSourceBytes() {
+    @Test fun unsupportedDatabaseVersionsAreRejectedWithoutMutatingSourceOrLiveDatabase(): Unit = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val sourceName = "legacy-estimate-v21-source.db"
+        val live = CeilingsDatabase.get(context)
+        val originalKey = DatabaseKeyManager.getOrCreatePassphrase(context)
+        val originalClients = live.clients().count()
+        val sourceName = "unsupported-restore-source.db"
         val source = context.getDatabasePath(sourceName)
-        val key = ByteArray(32) { 21 }
-        val password = "Test pre-v22 estimate backup".toCharArray()
-        context.deleteDatabase(sourceName)
+        val key = ByteArray(32) { 25 }
+        val password = "Test unsupported backup".toCharArray()
         try {
             System.loadLibrary("sqlcipher")
-            val fixture = AndroidSqliteDriver(EstimateV22MigrationProof.v21Schema, context, sourceName,
-                factory = SupportOpenHelperFactory(key.copyOf())).use { driver ->
-                EstimateV22MigrationProof.seed(driver)
-            }
-            val sourceBytes = source.readBytes()
-            val payload = PortableBackupPayload.encode(sourceBytes, key)
-            val envelope = try { PortableBackupEnvelope.seal(payload, password) } finally { payload.fill(0) }
-            val baselineKey = DatabaseKeyManager.getOrCreatePassphrase(context)
-            val baseline = PortableBackupManager.createVerifiedSnapshot(context, CeilingsDatabase.get(context))
-            val baselineBytes = baseline.readBytes()
-            try {
-                val validated = PortableBackupManager.validate(context, envelope, password)
-                try {
-                    assertTrue(validated.clearsPreV22Estimates)
-                    assertArrayEquals(sourceBytes, validated.database)
-                    val restored = SqlCipherRestoreManager.restore(context, validated)
-                    assertTrue(restored.checkIntegrity())
-                    assertTrue(EstimateV22MigrationProof.counts(restored.driver).values.all { it == 0L })
-                    assertEquals("in_progress", ProjectRepository(restored.database).find(fixture.projectId)?.status)
-                    assertEquals("paid", ProjectRepository(restored.database).find(fixture.projectId)?.paymentStatus)
-                    assertEquals(fixture.measurementUuid, MeasurementRepository(restored.database).findByUuid(fixture.measurementUuid)?.uuid)
-                    assertArrayEquals(sourceBytes, source.readBytes())
-                } finally {
-                    validated.database.fill(0)
-                    validated.passphrase.fill(0)
+            for (version in listOf(21L, 23L, 24L, 25L, PriceCatalogSchema.version + 1)) {
+                context.deleteDatabase(sourceName)
+                val schema = if (version == 21L) EstimateV22MigrationProof.v21Schema else PriceCatalogSchema
+                AndroidSqliteDriver(schema, context, sourceName,
+                    factory = SupportOpenHelperFactory(key.copyOf())).use { driver ->
+                    when (version) {
+                        21L -> EstimateV22MigrationProof.seed(driver)
+                        23L -> removeEmptyConsolidatedSchema(driver)
+                        24L -> removeEmptyCalendarSchema(driver)
+                        25L -> com.andreyceilings.shared.db.removeCalendarIntegrationsSchema(driver)
+                    }
+                    driver.execute(null, "PRAGMA user_version = $version", 0)
                 }
-            } finally {
-                try { SqlCipherRestoreManager.restore(context, PortableBackupPayload.Contents(baselineBytes, baselineKey)) }
-                finally { baseline.delete(); baselineBytes.fill(0); baselineKey.fill(0); sourceBytes.fill(0) }
+                val bytes = source.readBytes()
+                val payload = PortableBackupPayload.encode(bytes, key)
+                val envelope = try { PortableBackupEnvelope.seal(payload, password) } finally { payload.fill(0) }
+                try {
+                    fun assertUnsupported(action: () -> Unit) {
+                        val failure = checkNotNull(runCatching(action).exceptionOrNull())
+                        val incompatible = generateSequence(failure) { it.cause }
+                            .filterIsInstance<com.andreyceilings.shared.db.UnsupportedDatabaseVersion>().firstOrNull()
+                        assertEquals(version, checkNotNull(incompatible).found)
+                    }
+                    assertUnsupported { PortableBackupManager.verifyEncryptedSnapshot(context, source, key) }
+                    assertUnsupported { PortableBackupManager.validate(context, envelope, password) }
+                    assertUnsupported { SqlCipherRestoreManager.restore(context, PortableBackupPayload.Contents(bytes, key)) }
+                    assertArrayEquals(bytes, source.readBytes())
+                    org.junit.Assert.assertSame(live, CeilingsDatabase.get(context))
+                    assertEquals(originalClients, live.clients().count())
+                    val activeKey = DatabaseKeyManager.getOrCreatePassphrase(context)
+                    try { assertArrayEquals(originalKey, activeKey) } finally { activeKey.fill(0) }
+                    assertTrue(live.checkIntegrity())
+                } finally { bytes.fill(0); envelope.fill(0) }
             }
         } finally {
+            context.deleteDatabase(sourceName)
+            originalKey.fill(0)
             password.fill(Char.MIN_VALUE)
             key.fill(0)
-            context.deleteDatabase(sourceName)
-            }
-    }
-
-    @Test fun v24EncryptedBackupPassesCalendarPreflightAndPreservesSourceBytes() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val name = "calendar-v24-restore-source.db"
-        val migratedName = "calendar-v24-migrated-copy.db"
-        val source = context.getDatabasePath(name)
-        val passphrase = ByteArray(32) { 24 }
-        context.deleteDatabase(name)
-        context.deleteDatabase(migratedName)
-        try {
-            System.loadLibrary("sqlcipher")
-            val (projectId, revisionUuid, expectedDetails) = AndroidSqliteDriver(PriceCatalogSchema, context, name,
-                factory = SupportOpenHelperFactory(passphrase.copyOf())).use { driver ->
-                val db = PrototypeDatabase(driver)
-                val fixture = MeasurementPricingFixture.seed(db)
-                val quotes = ImmutableEstimateRepository(db)
-                val saved = quotes.saveIndividual(
-                    FrozenIndividualEstimateProof.command(db, fixture), 2026, 600)
-                val details = checkNotNull(quotes.revision(saved.initialRevisionUuid)).detailsJson
-                removeEmptyCalendarSchema(driver)
-                driver.execute(null, "PRAGMA user_version = 24", 0)
-                PriceCatalogSchema.verifyStructure(driver, 24)
-                Triple(fixture.projectId, saved.initialRevisionUuid, details)
-            }
-            val before = source.readBytes()
-            try {
-                PortableBackupManager.verifyEncryptedSnapshot(context, source, passphrase)
-                assertArrayEquals(before, source.readBytes())
-
-                // Open a separate encrypted copy through the production Android driver.
-                // Keep the original v24 backup immutable, including on migration failure.
-                source.copyTo(context.getDatabasePath(migratedName))
-                val day = LocalDate(2026, 12, 1)
-                val draft = CalendarWorkDraft(day, WorkSchedule(WorkTimeMode.DATE_ONLY, TimeZone.UTC,
-                    listOf(WorkDay(0))), "Migrated calendar work", "MEASURE")
-                val workKey = createEncryptedPrototypeDriver(context, passphrase, migratedName,
-                    enableWalForTesting = true, initializePriceCatalog = true, requireExistingSchema = true).use { driver ->
-                    assertEquals(PriceCatalogSchema.version, PriceNameUniquenessProof.scalar(driver, "PRAGMA user_version"))
-                    PriceCatalogSchema.verifyStructure(driver)
-                    verifyCalendarContents(driver)
-                    val db = PrototypeDatabase(driver)
-                    val project = checkNotNull(ProjectRepository(db).find(projectId))
-                    assertEquals(expectedDetails, ImmutableEstimateRepository(db).revision(revisionUuid)?.detailsJson)
-                    val calendar = CalendarRepository(db)
-                    assertEquals(4, calendar.types().size)
-                    assertTrue(calendar.period(WorkDateRange(day, day), TimeZone.UTC).isEmpty())
-                    val result = calendar.save(CalendarSave(draft.copy(projectUuid = project.uuid)))
-                    assertTrue(result is CalendarSaveResult.Saved)
-                    (result as CalendarSaveResult.Saved).key
-                }
-                createEncryptedPrototypeDriver(context, passphrase, migratedName,
-                    enableWalForTesting = true, initializePriceCatalog = true, requireExistingSchema = true).use { driver ->
-                    val db = PrototypeDatabase(driver)
-                    val project = checkNotNull(ProjectRepository(db).find(projectId))
-                    assertEquals(expectedDetails, ImmutableEstimateRepository(db).revision(revisionUuid)?.detailsJson)
-                    assertEquals(draft.copy(projectUuid = project.uuid), CalendarRepository(db).exact(workKey)?.draft)
-                }
-                assertArrayEquals(before, source.readBytes())
-            } finally { before.fill(0) }
-        } finally {
-            passphrase.fill(0)
-            context.deleteDatabase(migratedName)
-            context.deleteDatabase(name)
-        }
-    }
-
-    @Test fun v23EncryptedBackupPassesPreflightWithoutChangingSourceBytes() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val name = "consolidated-v23-restore-source.db"
-        val source = context.getDatabasePath(name)
-        val key = ByteArray(32) { 24 }
-        context.deleteDatabase(name)
-        try {
-            System.loadLibrary("sqlcipher")
-            AndroidSqliteDriver(PriceCatalogSchema, context, name,
-                factory = SupportOpenHelperFactory(key.copyOf())).use { driver ->
-                val database = PrototypeDatabase(driver)
-                val fixture = MeasurementPricingFixture.seed(database)
-                ImmutableEstimateRepository(database).saveIndividual(
-                    FrozenIndividualEstimateProof.command(database, fixture), 2026, 600)
-                removeEmptyConsolidatedSchema(driver)
-                driver.execute(null, "PRAGMA user_version = 23", 0)
-                PriceCatalogSchema.verifyStructure(driver, 23)
-            }
-            val original = source.readBytes()
-            try {
-                PortableBackupManager.verifyEncryptedSnapshot(context, source, key)
-                assertArrayEquals(original, source.readBytes())
-            } finally {
-                original.fill(0)
-            }
-        } finally {
-            key.fill(0)
-            context.deleteDatabase(name)
         }
     }
 
@@ -281,6 +197,25 @@ class EstimateRevisionPortableRestoreTest {
             val customGroup = PriceGroupRepository(original.database).create("Éclairage • Моя група", 13100L, "шт.")
             val prices = PriceRepository(original.database)
             prices.createInGroup("localization.backup.custom", "Éclairage • Моя позиція", customGroup, 123.45, 13200L)
+            // The diagnostic/restore summary must count current quote series, not the
+            // obsolete estimates table, and must not count every historical revision.
+            val countBeforeCurrentQuotes = original.activeEstimateCount()
+            val fixture = MeasurementPricingFixture.seed(original.database)
+            val issued = repo.saveIndividual(FrozenIndividualEstimateProof.command(original.database, fixture), 2026, 13300L)
+            val exact = checkNotNull(repo.exactIndividual(issued.seriesUuid, issued.initialRevisionUuid))
+            val owner = checkNotNull(ProjectRepository(original.database).find(fixture.projectId))
+            val consolidated = ConsolidatedEstimateRepository(original.database)
+            val ref = ConsolidatedDocumentRef(fixture.measurementUuid, exact.seriesUuid, exact.revisionUuid,
+                exact.frozen.consolidatedSourceProof())
+            val command = ConsolidatedSave(newRecordUuid(), owner.id, owner.uuid, null, null,
+                ConsolidatedDraft("Portable consolidated count", ConsolidatedDiscount(QuoteDiscountMode.FIXED, 100), listOf(ref)))
+            val consolidatedFirst = consolidated.save(command, LocalDate(2026, 11, 29), 13400L)
+            val consolidatedSecond = consolidated.save(command.copy(operationUuid = newRecordUuid(),
+                expectedHead = consolidatedFirst.revisionUuid, basedOn = consolidatedFirst.revisionUuid,
+                draft = command.draft.copy(title = "Portable consolidated count v2")), LocalDate(2026, 11, 29), 13500L)
+            assertEquals(consolidatedFirst.seriesUuid, consolidatedSecond.seriesUuid)
+            val expectedEstimateCount = countBeforeCurrentQuotes + 2L
+            assertEquals(expectedEstimateCount, original.activeEstimateCount())
             val catalogBefore = prices.all()
             val groupsBefore = PriceGroupRepository(original.database).all()
             val revisionsBefore = repo.revisions(first.seriesUuid)
@@ -354,6 +289,9 @@ class EstimateRevisionPortableRestoreTest {
             assertTrue(replaced.checkIntegrity())
 
             fun verifyAll(db: CeilingsDatabase) {
+                assertEquals(expectedEstimateCount, db.activeEstimateCount())
+                assertEquals("Portable consolidated count v2", ConsolidatedEstimateRepository(db.database)
+                    .read(consolidatedSecond.revisionUuid)?.frozen?.draft?.title)
                 val restoredCalendar = CalendarRepository(db.database)
                 val integration = runBlocking { db.objectsClientsStore.calendar.integrationSnapshot() }
                 assertEquals(integrationSettings, integration.settings)

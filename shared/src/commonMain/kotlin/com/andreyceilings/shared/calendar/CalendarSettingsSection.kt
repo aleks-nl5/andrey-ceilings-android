@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.andreyceilings.shared.db.newRecordUuid
 import com.andreyceilings.shared.resources.*
@@ -27,17 +28,7 @@ import kotlinx.datetime.TimeZone
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-fun CalendarSettingsSection(store: CalendarStore?, showWeekNumbers: Boolean = true,
-    onShowWeekNumbersChange: ((Boolean) -> Unit)? = null,
-    nested: Boolean = false) {
-    var open by remember(store) { mutableStateOf(false) }
-    OutlinedButton(onClick = { open = !open }, enabled = store != null, modifier = Modifier.fillMaxWidth()) {
-        Icon(Icons.Default.CalendarMonth, null)
-        Spacer(Modifier.width(8.dp))
-        Text(stringResource(if (nested) Res.string.p7b_calendar else Res.string.work_settings))
-    }
-    if (!open || store == null) return
-    if (onShowWeekNumbersChange != null) WeekNumbersSetting(showWeekNumbers, onShowWeekNumbersChange)
+internal fun CalendarSettingsSection(store: CalendarStore) {
     val read = calendarOptionsState(store)
     val options = read.data()
     if (options == null) {
@@ -84,12 +75,16 @@ fun CalendarSettingsSection(store: CalendarStore?, showWeekNumbers: Boolean = tr
                 Icon(Icons.Default.Add, stringResource(Res.string.work_add_type))
             }
         }
-        options.types.forEach { type ->
+        options.types.filterNot { it.archived }.forEach { type ->
             Row(Modifier.fillMaxWidth().clickable { editor = type }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(typeIcon(type), null, tint = typeColor(type))
                 Text(calendarTypeLabel(type), Modifier.weight(1f).padding(horizontal = 8.dp))
-                if (type.archived) Icon(Icons.Default.Archive, stringResource(Res.string.work_archive))
-                TextButton(onClick = { editor = type }) { Text(stringResource(Res.string.work_type_duration) + " · " + type.durationMinutes) }
+                TextButton(onClick = { editor = type }) {
+                    Text(stringResource(Res.string.work_type_duration_label))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(Res.string.work_type_duration_value, type.durationMinutes),
+                        Modifier.widthIn(min = 60.dp), textAlign = TextAlign.End)
+                }
             }
         }
     }
@@ -113,12 +108,44 @@ private fun CalendarTypeEditor(type: CalendarWorkType, store: CalendarStore, onC
     var pickingColor by remember(type) { mutableStateOf(false) }
     var icon by remember(type) { mutableStateOf(type.icon) }
     var duration by remember(type) { mutableStateOf(type.durationMinutes.toString()) }
-    var archived by remember(type) { mutableStateOf(type.archived) }
     var error by remember(type) { mutableStateOf(false) }
     var busy by remember(type) { mutableStateOf(false) }
+    var confirmingDelete by remember(type) { mutableStateOf(false) }
+    val canDelete = !type.label.isNullOrBlank()
+    var deleteRejected by remember(type) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val parsedColor = color.toIntOrNull(16)?.takeIf { color.length == 6 && it in 0..16777215 }
     val parsedDuration = duration.toIntOrNull()?.takeIf { it in 1..1439 }
+    if (confirmingDelete) {
+        AlertDialog(onDismissRequest = { if (!busy) confirmingDelete = false },
+            title = { Text(stringResource(Res.string.p8a_delete_type_title)) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(calendarTypeLabel(type), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(Res.string.p8a_delete_type_explanation))
+            } },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            if (store.deleteType(type.code)) onClose()
+                            else {
+                                deleteRejected = true
+                                confirmingDelete = false
+                            }
+                        } catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { error = true; confirmingDelete = false }
+                        finally { busy = false }
+                    }
+                }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                    Text(stringResource(Res.string.oc_delete))
+                }
+            },
+            confirmButton = { TextButton(enabled = !busy, onClick = { confirmingDelete = false }) {
+                Text(stringResource(Res.string.p5d_cancel))
+            } })
+        return
+    }
     AlertDialog(onDismissRequest = { if (!busy) onClose() },
         title = { Text(if (type.label == "") stringResource(Res.string.work_add_type) else calendarTypeLabel(type)) },
         text = {
@@ -144,13 +171,10 @@ private fun CalendarTypeEditor(type: CalendarWorkType, store: CalendarStore, onC
                             }
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(archived, { archived = it })
-                        Text(stringResource(Res.string.work_archive))
-                    }
                 }
                 WorkField(duration, Res.string.work_type_duration, error = parsedDuration == null, keyboard = KeyboardType.Number) { duration = it }
                 if (error) CalendarFeedback(Res.string.work_save_failed)
+                if (deleteRejected) CalendarFeedback(Res.string.p8a_delete_type_rejected)
             }
         },
         confirmButton = {
@@ -160,14 +184,22 @@ private fun CalendarTypeEditor(type: CalendarWorkType, store: CalendarStore, onC
                     scope.launch {
                         try {
                             store.saveType(type.copy(label = label, color = checkNotNull(parsedColor),
-                                icon = icon, durationMinutes = checkNotNull(parsedDuration), archived = archived))
+                                icon = icon, durationMinutes = checkNotNull(parsedDuration)))
                             onClose()
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: Exception) { error = true }
                         finally { busy = false }
                     }
                 }) { Text(stringResource(Res.string.oc_save)) }
-        }, dismissButton = { TextButton(onClick = onClose, enabled = !busy) { Text(stringResource(Res.string.p5d_cancel)) } })
+        }, dismissButton = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (canDelete) TextButton(enabled = !busy, onClick = { confirmingDelete = true },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                    Text(stringResource(Res.string.oc_delete))
+                }
+                TextButton(onClick = onClose, enabled = !busy) { Text(stringResource(Res.string.p5d_cancel)) }
+            }
+        })
     if (pickingColor) CalendarColorPicker(color, onClose = { pickingColor = false }) { color = it; pickingColor = false }
 }
 
