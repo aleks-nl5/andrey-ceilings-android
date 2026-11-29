@@ -43,7 +43,6 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.andreyceilings.shared.navigation.rememberRegistryScroll
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -194,7 +193,7 @@ fun PriceCatalogScreen(
             header = { Spacer(Modifier.height(headerSpace)) },
             pinned = {
                 Column(
-                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(
+                    Modifier.fillMaxWidth().padding(
                         start = contentPadding.calculateStartPadding(direction),
                         end = contentPadding.calculateEndPadding(direction),
                         bottom = 5.dp
