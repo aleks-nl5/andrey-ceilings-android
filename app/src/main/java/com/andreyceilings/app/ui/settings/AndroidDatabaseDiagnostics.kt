@@ -52,7 +52,7 @@ internal suspend fun inspectDatabase(context: Context, db: CeilingsDatabase, las
     return listOf(
         context.getString(
             R.string.p8a_native_counts, db.clients().count(), db.projects().count(),
-            db.measurements().count(), db.estimates().count(), db.priceItems().count(),
+            db.measurements().count(), db.activeEstimateCount(), db.priceItems().count(),
         ),
         context.getString(
             R.string.p8a_native_sqlite, wal.journalMode, pageSize, pageCount,

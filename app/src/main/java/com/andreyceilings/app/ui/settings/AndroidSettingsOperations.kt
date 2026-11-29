@@ -372,7 +372,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                     runCatching {
                         context.getString(R.string.p8a_native_restore_ok) + "\n" + context.getString(
                             R.string.p8a_native_counts, restored.clients().count(), restored.projects().count(),
-                            restored.measurements().count(), restored.estimates().count(), restored.priceItems().count(),
+                            restored.measurements().count(), restored.activeEstimateCount(), restored.priceItems().count(),
                         )
                     }.getOrElse { context.getString(R.string.p8a_native_restore_counts_error) }
                 }

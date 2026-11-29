@@ -35,6 +35,14 @@ import com.andreyceilings.shared.db.ProjectRepository
 import com.andreyceilings.shared.estimate.ImmutableEstimateDraft
 import com.andreyceilings.shared.estimate.ImmutableEstimateLine
 import com.andreyceilings.shared.estimate.ImmutableEstimateRepository
+import com.andreyceilings.shared.estimate.ConsolidatedEstimateRepository
+import com.andreyceilings.shared.estimate.ConsolidatedDocumentRef
+import com.andreyceilings.shared.estimate.ConsolidatedSave
+import com.andreyceilings.shared.estimate.ConsolidatedDraft
+import com.andreyceilings.shared.estimate.ConsolidatedDiscount
+import com.andreyceilings.shared.estimate.consolidatedSourceProof
+import com.andreyceilings.shared.livepricing.QuoteDiscountMode
+import com.andreyceilings.shared.db.newRecordUuid
 import com.andreyceilings.shared.localization.AndroidAppLanguageStorage
 import com.andreyceilings.shared.localization.AppLanguage
 import com.andreyceilings.shared.localization.AppLanguagePreference
@@ -189,6 +197,25 @@ class EstimateRevisionPortableRestoreTest {
             val customGroup = PriceGroupRepository(original.database).create("Éclairage • Моя група", 13100L, "шт.")
             val prices = PriceRepository(original.database)
             prices.createInGroup("localization.backup.custom", "Éclairage • Моя позиція", customGroup, 123.45, 13200L)
+            // The diagnostic/restore summary must count current quote series, not the
+            // obsolete estimates table, and must not count every historical revision.
+            val countBeforeCurrentQuotes = original.activeEstimateCount()
+            val fixture = MeasurementPricingFixture.seed(original.database)
+            val issued = repo.saveIndividual(FrozenIndividualEstimateProof.command(original.database, fixture), 2026, 13300L)
+            val exact = checkNotNull(repo.exactIndividual(issued.seriesUuid, issued.initialRevisionUuid))
+            val owner = checkNotNull(ProjectRepository(original.database).find(fixture.projectId))
+            val consolidated = ConsolidatedEstimateRepository(original.database)
+            val ref = ConsolidatedDocumentRef(fixture.measurementUuid, exact.seriesUuid, exact.revisionUuid,
+                exact.frozen.consolidatedSourceProof())
+            val command = ConsolidatedSave(newRecordUuid(), owner.id, owner.uuid, null, null,
+                ConsolidatedDraft("Portable consolidated count", ConsolidatedDiscount(QuoteDiscountMode.FIXED, 100), listOf(ref)))
+            val consolidatedFirst = consolidated.save(command, LocalDate(2026, 11, 29), 13400L)
+            val consolidatedSecond = consolidated.save(command.copy(operationUuid = newRecordUuid(),
+                expectedHead = consolidatedFirst.revisionUuid, basedOn = consolidatedFirst.revisionUuid,
+                draft = command.draft.copy(title = "Portable consolidated count v2")), LocalDate(2026, 11, 29), 13500L)
+            assertEquals(consolidatedFirst.seriesUuid, consolidatedSecond.seriesUuid)
+            val expectedEstimateCount = countBeforeCurrentQuotes + 2L
+            assertEquals(expectedEstimateCount, original.activeEstimateCount())
             val catalogBefore = prices.all()
             val groupsBefore = PriceGroupRepository(original.database).all()
             val revisionsBefore = repo.revisions(first.seriesUuid)
@@ -262,6 +289,9 @@ class EstimateRevisionPortableRestoreTest {
             assertTrue(replaced.checkIntegrity())
 
             fun verifyAll(db: CeilingsDatabase) {
+                assertEquals(expectedEstimateCount, db.activeEstimateCount())
+                assertEquals("Portable consolidated count v2", ConsolidatedEstimateRepository(db.database)
+                    .read(consolidatedSecond.revisionUuid)?.frozen?.draft?.title)
                 val restoredCalendar = CalendarRepository(db.database)
                 val integration = runBlocking { db.objectsClientsStore.calendar.integrationSnapshot() }
                 assertEquals(integrationSettings, integration.settings)

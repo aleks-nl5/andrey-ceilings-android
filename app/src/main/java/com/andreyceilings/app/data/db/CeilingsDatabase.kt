@@ -45,6 +45,10 @@ internal class CeilingsDatabase private constructor(
     fun measurements() = measurementDao
     fun priceItems() = priceDao
     fun estimates() = estimateDao
+
+    /** Same active series count as the dashboard/registry; versions and tombstones are not extra estimates. */
+    fun activeEstimateCount(): Long = database.registryQueries.dashboardQuoteCounts().executeAsOne()
+        .let { it.individualCount + it.consolidatedCount }
     fun estimateNumberSettings() = numberingSettingsDao
 
     val changeTracker = SqlDelightChangeTracker(database)
