@@ -37,6 +37,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import com.andreyceilings.shared.ui.ceilingsFloatingOutlineAlpha
 import com.andreyceilings.shared.ui.ContextFeedbackIcon
@@ -68,7 +69,7 @@ fun SettingsScreen(
 ) {
     val pages = rememberSaveableStateHolder()
     // Share a single page-owned scroll state between the content and the actual
-    // scaffold overlay. Root remains saveable; detail pages reset on re-entry.
+    // header. Root remains saveable; detail pages reset on re-entry.
     val rootScroll = rememberScrollState()
     val detailScroll = remember(page) { ScrollState(0) }
     val scroll = if (page == SettingsPage.ROOT) rootScroll else detailScroll
@@ -82,8 +83,12 @@ fun SettingsScreen(
                     Modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = 56.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(Res.string.p8a_back))
+                    if (page == SettingsPage.ROOT) {
+                        IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(Res.string.p8a_back))
+                        }
+                    } else {
+                        SettingsBackFab(scroll, platform.restore.blocksNavigation, onBack)
                     }
                     Text(
                         settingsPageTitle(page),
@@ -104,23 +109,13 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (page != SettingsPage.ROOT) {
-                SettingsBackFab(
-                    scroll = scroll,
-                    blocked = platform.restore.blocksNavigation,
-                    modifier = Modifier.align(Alignment.BottomEnd)
-                        .padding(end = 16.dp, bottom = padding.calculateBottomPadding() + 8.dp),
-                    onBack = onBack,
-                )
-            }
         },
     ) { padding ->
         pages.SaveableStateProvider(page.name) {
             Column(
                 Modifier.fillMaxSize().testTag("settings-scroll").verticalScroll(scroll)
                     .padding(padding).padding(horizontal = 16.dp, vertical = 12.dp)
-                    .padding(bottom = if (page == SettingsPage.ROOT && platform.version != null) 24.dp
-                        else if (page != SettingsPage.ROOT) 64.dp else 0.dp),
+                    .padding(bottom = if (page == SettingsPage.ROOT && platform.version != null) 24.dp else 0.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 when (page) {
@@ -204,38 +199,42 @@ fun SettingsScreen(
 }
 
 /**
- * Match the registry's always-mounted animated CeilingsFab in the scaffold
- * overlay. Observe scrolling in this composition, not in the parent that
- * supplies a subcomposed overlay. Use the accepted compact editor styling.
+ * The original header arrow stays in its existing slot. Like the project-details
+ * action, only the circle and shadow fade in as content leaves the top.
+ * A single action stays clickable throughout; no second bottom button.
  */
 @Composable
 private fun SettingsBackFab(
     scroll: ScrollState,
     blocked: Boolean,
-    modifier: Modifier,
     onBack: () -> Unit,
 ) {
     val scrolled by remember(scroll) { derivedStateOf { scroll.value > 0 } }
-    val visible = scrolled && !blocked
     val progress by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
+        targetValue = if (scrolled) 1f else 0f,
         animationSpec = tween(durationMillis = 190),
     )
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.background.luminance() < 0.4f
-    CeilingsFab(
-        onClick = onBack,
-        actionLabel = stringResource(Res.string.p8a_back),
-        modifier = modifier,
-        actionModifier = Modifier.testTag("settings-back-fab"),
-        profile = CeilingsFabProfile.COMPACT,
-        progress = progress,
-        enabled = visible,
-        containerColor = if (dark) scheme.surfaceContainerHigh else Color.White,
-        outlineAlpha = ceilingsFloatingOutlineAlpha(dark),
-    ) {
-        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null,
-            modifier = Modifier.size(23.dp), tint = scheme.onSurface.copy(alpha = progress))
+    val restingTint = LocalContentColor.current
+    // Preserve the original 48dp title slot while allowing the accepted
+    // 56dp compact FAB drawing area (including its shadow) to remain centered.
+    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        CeilingsFab(
+            onClick = onBack,
+            actionLabel = stringResource(Res.string.p8a_back),
+            modifier = Modifier.requiredSize(CeilingsFabProfile.COMPACT.drawSize),
+            actionModifier = Modifier.testTag(if (scrolled) "settings-back-fab" else "settings-back-arrow"),
+            profile = CeilingsFabProfile.COMPACT,
+            progress = progress,
+            enabled = !blocked,
+            containerColor = Color.White,
+            outlineAlpha = ceilingsFloatingOutlineAlpha(dark),
+        ) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null,
+                modifier = Modifier.size(24.dp),
+                tint = lerp(restingTint, Color(0xFF202124), progress))
+        }
     }
 }
 

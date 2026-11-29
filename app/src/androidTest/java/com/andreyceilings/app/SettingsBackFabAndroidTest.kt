@@ -64,17 +64,26 @@ class SettingsBackFabAndroidTest {
                 )
             }
         }
+        val arrow = compose.onNodeWithTag("settings-back-arrow", useUnmergedTree = true)
         val fab = compose.onNodeWithTag("settings-back-fab", useUnmergedTree = true)
-        fab.assertIsNotEnabled()
+        arrow.assertIsEnabled().assertHasClickAction()
+        fab.assertDoesNotExist()
+        val arrowCenter = arrow.fetchSemanticsNode().boundsInRoot.center
         compose.onNodeWithTag("settings-scroll").performTouchInput { swipeUp() }
         compose.waitForIdle()
-        fab.assertIsEnabled().assertIsDisplayed().assertHasClickAction().performClick()
+        fab.assertIsEnabled().assertIsDisplayed().assertHasClickAction()
+        arrow.assertDoesNotExist()
+        assertEquals(arrowCenter, fab.fetchSemanticsNode().boundsInRoot.center,
+            "The back FAB must occupy the original header-arrow position")
+        fab.performClick()
         compose.runOnIdle { assertEquals(SettingsPage.APPEARANCE, page.value) }
         compose.runOnIdle { page.value = SettingsPage.PALETTE }
         compose.waitForIdle()
-        fab.assertIsNotEnabled()
+        arrow.assertIsEnabled()
+        fab.assertDoesNotExist()
         compose.runOnIdle { page.value = SettingsPage.ROOT }
         compose.waitForIdle()
+        arrow.assertDoesNotExist()
         fab.assertDoesNotExist()
     }
 }
