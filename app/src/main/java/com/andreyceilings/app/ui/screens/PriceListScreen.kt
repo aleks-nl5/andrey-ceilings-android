@@ -27,7 +27,7 @@ import kotlinx.coroutines.withContext
  * price validation, identity logic or CRUD rules remain in this screen.
  */
 @Composable
-internal fun PriceListScreen(database: CeilingsDatabase?, darkTheme: Boolean) {
+internal fun PriceListScreen(database: CeilingsDatabase?, darkTheme: Boolean, headerVisibleFraction: Float = 1f) {
     val store = remember(database) {
         database?.let {
             PriceCatalogStore(PriceRepository(it.database), nowMillis = System::currentTimeMillis)
@@ -46,6 +46,7 @@ internal fun PriceListScreen(database: CeilingsDatabase?, darkTheme: Boolean) {
             groups = groups.orEmpty(),
             rowsReady = catalog != null && groups != null,
             databaseAvailable = store != null,
+            headerVisibleFraction = headerVisibleFraction,
             // AppRoot already applies 16.dp on each side, just like Settings.
             // Avoid another nested 16.dp that made Price List appear too narrow.
             contentPadding = PaddingValues(

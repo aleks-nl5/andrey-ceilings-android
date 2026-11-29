@@ -101,4 +101,12 @@
     <string name="p8a_release_060">Перша зафіксована версія застосунку.\nКлієнти, об’єкти, заміри, прайс-лист, розрахунок площі й кошториси з експортом PDF.\nДіагностика SQLCipher та експорт зашифрованої тестової копії бази.</string>
     <string name="p8a_restore_in_progress">Відновлення бази даних</string>
     <string name="p8a_restore_wait">Дочекайтеся завершення відновлення, перш ніж продовжувати роботу.</string>
+    <string name="p8a_price_title">Прайс-лист</string>
+    <string name="p8a_price_subtitle">Ціни для нових кошторисів</string>
+    <string name="p8a_price_categories">Категорії</string>
+    <string name="p8a_price_manage_categories">Керувати категоріями</string>
+    <string name="p8a_price_all">Усі</string>
+    <string name="p8a_price_add">Додати позицію</string>
+    <string name="p8a_price_edit">Редагувати</string>
+    <string name="p8a_price_actions">Дії з позицією %1$s</string>
 </resources>

@@ -861,7 +861,8 @@ private fun CeilingsAppContent(
                             PaddingValues(top = topContentPadding, bottom = bottomContentPadding), initialSearch, searchRequest,
                             headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
                             requestedQuote = requestedQuote, onQuoteRequestConsumed = { requestedQuote = null })
-                        AppTab.PRICES -> PriceListScreen(database, darkTheme = useDarkTheme)
+                        AppTab.PRICES -> PriceListScreen(database, darkTheme = useDarkTheme,
+                            headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction)
                         AppTab.CALENDAR -> WorkCalendarScreen(calendarStore, calendarMode, ::setCalendarMode,
                             onEdit = { calendarEditor = it }, contentPadding = PaddingValues(top = topContentPadding, bottom = bottomContentPadding),
                             systemFirstDay = firstWeekday, showWeekNumbers = showWeekNumbers)

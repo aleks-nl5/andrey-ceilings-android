@@ -225,7 +225,7 @@ private fun CatalogUnitField(
     Box(Modifier.fillMaxWidth()) {
         OutlinedTextField(value = value, onValueChange = onChange, label = { Text(label) },
             singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth().then(modifier),
-            trailingIcon = { OutlinedIconButton(enabled = enabled, onClick = { expanded = true }) { Icon(Icons.Default.ArrowDropDown, label) } })
+            trailingIcon = { IconButton(enabled = enabled, onClick = { expanded = true }) { Icon(Icons.Default.ArrowDropDown, label) } })
         CeilingsPopupMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
             options.forEach { option -> DropdownMenuItem(text = { Text(option) },
                 onClick = { expanded = false; onChange(option) }) }
