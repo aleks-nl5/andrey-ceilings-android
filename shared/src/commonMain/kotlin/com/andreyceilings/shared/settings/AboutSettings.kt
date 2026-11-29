@@ -47,8 +47,12 @@ internal fun AboutSettings(version: AppVersion?) {
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(Res.string.p8a_brand), style = MaterialTheme.typography.headlineSmall,
                 textAlign = TextAlign.Center)
-            Text(stringResource(Res.string.p8a_slogan), style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center)
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(stringResource(Res.string.p8a_slogan), Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                Text(stringResource(Res.string.p8a_slogan_ukrainian), Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            }
             Text(if (version == null) stringResource(Res.string.p8a_version_unavailable)
                 else stringResource(Res.string.p8a_version, version.name, version.build.toString()),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

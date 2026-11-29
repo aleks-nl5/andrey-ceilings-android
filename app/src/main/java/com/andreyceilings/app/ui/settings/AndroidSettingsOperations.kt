@@ -86,6 +86,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     var databaseDumpReady by mutableStateOf(false)
         private set
     private var pendingDatabaseDump: File? = null
+    private var databaseDumpPickerVisit: Int? = null
 
     var performanceEnabled by mutableStateOf(false)
         private set
@@ -93,6 +94,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         private set
     var performanceBusy by mutableStateOf(false)
         private set
+    private var performancePickerVisit: Int? = null
 
     fun showPage(next: SettingsPage?, currentDatabase: CeilingsDatabase?) {
         if (database !== currentDatabase) {
@@ -110,7 +112,15 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
             dismissRestore()
             restoreStatus = null
         }
-        if (page == SettingsPage.DIAGNOSTICS) clearDatabaseDump()
+        if (page == SettingsPage.DATABASE) {
+            lastWalCheckpoint = null
+            databaseCheckResult = null
+        }
+        if (page == SettingsPage.DIAGNOSTICS) {
+            clearDatabaseDump()
+            databaseDumpStatus = null
+            performanceStatus = null
+        }
         page = next
         pageVisit++
         if (next == SettingsPage.DIAGNOSTICS && BuildConfig.DEBUG) {
@@ -471,16 +481,19 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         operation: suspend () -> T,
         onResult: (T) -> Unit,
     ) {
-        if (databaseCheckBusy) return
+        if (databaseCheckBusy || page != SettingsPage.DATABASE) return
+        val visit = pageVisit
         databaseCheckBusy = true
         viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { operation() }
-                if (database === db) onResult(result)
+                if (database === db && page == SettingsPage.DATABASE && pageVisit == visit) onResult(result)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (database === db) databaseCheckResult = context.getString(errorMessage)
+                if (database === db && page == SettingsPage.DATABASE && pageVisit == visit) {
+                    databaseCheckResult = context.getString(errorMessage)
+                }
             } finally {
                 databaseCheckBusy = false
             }
@@ -488,14 +501,14 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     }
 
     fun prepareDatabaseDump(db: CeilingsDatabase) {
-        if (databaseDumpBusy) return
+        if (databaseDumpBusy || page != SettingsPage.DIAGNOSTICS) return
         databaseDumpBusy = true
         val visit = pageVisit
         viewModelScope.launch {
             var snapshot: File? = null
             try {
                 withContext(Dispatchers.IO) { snapshot = createDatabaseDump(context, db) }
-                if (page != SettingsPage.DIAGNOSTICS || pageVisit != visit) return@launch
+                if (database !== db || !isDiagnosticsVisit(visit)) return@launch
                 pendingDatabaseDump = snapshot
                 snapshot = null
                 databaseDumpReady = true
@@ -503,7 +516,9 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                databaseDumpStatus = context.getString(R.string.p8a_native_dump_prepare_error)
+                if (database === db && isDiagnosticsVisit(visit)) {
+                    databaseDumpStatus = context.getString(R.string.p8a_native_dump_prepare_error)
+                }
             } finally {
                 snapshot?.delete()
                 if (!databaseDumpReady) databaseDumpBusy = false
@@ -512,9 +527,11 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     }
 
     fun launchDatabaseDump(launch: () -> Unit) {
-        if (!databaseDumpReady) return
+        if (!databaseDumpReady || page != SettingsPage.DIAGNOSTICS) return
         databaseDumpReady = false
+        databaseDumpPickerVisit = pageVisit
         runCatching(launch).onFailure {
+            databaseDumpPickerVisit = null
             clearDatabaseDump()
             databaseDumpBusy = false
             databaseDumpStatus = context.getString(R.string.p8a_native_picker_output_error)
@@ -522,13 +539,17 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     }
 
     fun databaseDumpResult(destination: Uri?) {
+        val visit = databaseDumpPickerVisit ?: return
+        databaseDumpPickerVisit = null
         val source = pendingDatabaseDump
         pendingDatabaseDump = null
-        if (destination == null || source == null) {
+        if (destination == null || source == null || !isDiagnosticsVisit(visit)) {
             source?.delete()
             databaseDumpBusy = false
-            databaseDumpStatus = if (source == null) context.getString(R.string.p8a_native_dump_cancelled)
-                else context.getString(R.string.p8a_native_dump_verified_cancelled)
+            if (isDiagnosticsVisit(visit)) {
+                databaseDumpStatus = if (source == null) context.getString(R.string.p8a_native_dump_cancelled)
+                    else context.getString(R.string.p8a_native_dump_verified_cancelled)
+            }
             return
         }
         viewModelScope.launch {
@@ -536,17 +557,20 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                 withContext(Dispatchers.IO) {
                     openOutput(destination) { output -> source.inputStream().use { it.copyTo(output) } }
                 }
-                databaseDumpStatus = context.getString(R.string.p8a_native_dump_saved)
+                if (isDiagnosticsVisit(visit)) databaseDumpStatus = context.getString(R.string.p8a_native_dump_saved)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                databaseDumpStatus = context.getString(R.string.p8a_native_dump_error)
+                if (isDiagnosticsVisit(visit)) databaseDumpStatus = context.getString(R.string.p8a_native_dump_error)
             } finally {
                 source.delete()
                 databaseDumpBusy = false
             }
         }
     }
+
+    private fun isDiagnosticsVisit(visit: Int): Boolean =
+        page == SettingsPage.DIAGNOSTICS && pageVisit == visit
 
     private fun clearDatabaseDump() {
         pendingDatabaseDump?.delete()
@@ -568,9 +592,11 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     }
 
     fun launchPerformanceLog(launch: () -> Unit) {
-        if (!BuildConfig.DEBUG || performanceBusy) return
+        if (!BuildConfig.DEBUG || performanceBusy || page != SettingsPage.DIAGNOSTICS) return
         performanceBusy = true
+        performancePickerVisit = pageVisit
         runCatching(launch).onFailure {
+            performancePickerVisit = null
             performanceBusy = false
             performanceStatus = context.getString(R.string.p8a_native_picker_output_error)
         }
@@ -578,14 +604,16 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
 
     fun performanceLogResult(destination: Uri?) {
         if (!BuildConfig.DEBUG) return
-        if (destination == null) {
-            performanceStatus = context.getString(R.string.p8a_native_perf_cancelled)
+        val visit = performancePickerVisit ?: return
+        performancePickerVisit = null
+        if (destination == null || !isDiagnosticsVisit(visit)) {
+            if (isDiagnosticsVisit(visit)) performanceStatus = context.getString(R.string.p8a_native_perf_cancelled)
             performanceBusy = false
             return
         }
         viewModelScope.launch {
             try {
-                performanceStatus = withContext(Dispatchers.IO) {
+                val status = withContext(Dispatchers.IO) {
                     val bytes = PerformanceDiagnosticsLog.readForExport(context)
                     try {
                         if (bytes.isEmpty()) context.getString(R.string.p8a_native_perf_empty)
@@ -597,10 +625,11 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                         bytes.fill(0)
                     }
                 }
+                if (isDiagnosticsVisit(visit)) performanceStatus = status
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                performanceStatus = context.getString(R.string.p8a_native_perf_error)
+                if (isDiagnosticsVisit(visit)) performanceStatus = context.getString(R.string.p8a_native_perf_error)
             } finally {
                 performanceBusy = false
             }

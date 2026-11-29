@@ -1,6 +1,7 @@
 package com.andreyceilings.shared.settings
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -87,8 +88,10 @@ fun SettingsScreen(
         },
     ) { padding ->
         pages.SaveableStateProvider(page.name) {
+            // Keep the root's position, but each detail-page visit starts at the top.
+            val scroll = if (page == SettingsPage.ROOT) rememberScrollState() else remember { ScrollState(0) }
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                Modifier.fillMaxSize().verticalScroll(scroll)
                     .padding(padding).padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
