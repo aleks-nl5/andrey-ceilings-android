@@ -108,6 +108,7 @@ jobs:
           --tests '*ConsolidatedEstimateRepositoryTest' --tests '*ConsolidatedMigrationTest.currentConsolidatedReopenAndCorruptionAudit'
           --tests '*WorkRecurrenceTest' --tests '*CalendarRepositoryTest' --tests '*CalendarMigrationTest.currentCalendarIntegrationReopenAndCorruptionAudit'
           --tests '*CalendarIntegrationPolicyTest' --tests '*CalendarWeekNumberTest' --tests '*ContactMessengerLinksTest'
+          --tests '*ThemePaletteTest' --tests '*CeilingsThemeTest'
           --stacktrace --warning-mode all
       - name: Verify unsigned release candidate for trusted signing
         shell: bash

@@ -59,9 +59,13 @@ class ThemePaletteTest {
     }
 
     private fun assertCardHierarchy(s: androidx.compose.material3.ColorScheme) {
-        for (card in listOf(s.surface, s.surfaceContainer, s.surfaceContainerLow)) {
-            assertTrue(abs(card.luminance() - s.background.luminance()) > 0.018f,
-                "Card blends into screen background: $card / ${s.background}")
+        // Match the established CeilingsThemeTest role-specific hierarchy:
+        // regular card surfaces need >0.009; emphasized low-container cards >0.018.
+        // surfaceContainer follows the regular card role in Libellaro and adapted palettes.
+        for ((card, minimumDelta) in listOf(s.surface to 0.009f,
+            s.surfaceContainer to 0.009f, s.surfaceContainerLow to 0.018f)) {
+            assertTrue(abs(card.luminance() - s.background.luminance()) > minimumDelta,
+                "Card blends into screen background: $card / ${s.background}, minimum delta $minimumDelta")
             assertTrue(contrast(card, s.onSurface) >= 4.5f)
             assertTrue(contrast(card, s.onSurfaceVariant) >= 4.5f)
         }
