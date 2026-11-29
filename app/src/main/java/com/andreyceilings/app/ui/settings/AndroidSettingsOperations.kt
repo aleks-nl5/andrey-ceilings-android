@@ -27,6 +27,10 @@ import android.os.SystemClock
 import com.andreyceilings.shared.settings.RestoreAction
 import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,6 +50,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     var portableReady by mutableStateOf(false)
         private set
     private var pendingPortable: ByteArray? = null
+    private var portablePickerVisit: Int? = null
 
     var restoreBusy by mutableStateOf(false)
         private set
@@ -56,6 +61,11 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     var restoreStatus by mutableStateOf<String?>(null)
         private set
     private var restoreAction: RestoreAction? = null
+    private var restorePickerVisit: Int? = null
+    private var restoreValidationJob: Job? = null
+    // Cancelled native validation may still be unwinding on IO. Serialize a new visit's
+    // validation behind that cleanup without keeping the old visit's UI busy.
+    private val restoreValidationMutex = Mutex()
     private var restorePassword: CharArray? = null
     private var pendingRestore by mutableStateOf<PortableBackupPayload.Contents?>(null)
     val restoreConfirming get() = pendingRestore != null
@@ -78,6 +88,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     var confirmingDisable by mutableStateOf(false)
         private set
     private var folderPickerOpen = false
+    private var folderPickerVisit: Int? = null
 
     var databaseCheckResult by mutableStateOf<String?>(null)
         private set
@@ -111,12 +122,22 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         if (page == next) return
         if (page == SettingsPage.BACKUP) {
             clearPortable()
+            portableStatus = null
+            automaticStatus = null
             confirmingDisable = false
         }
         if (page == SettingsPage.RESTORE) {
             clearRestorePassword()
             dismissRestore()
             restoreStatus = null
+            // A read-only preflight belongs to this visit, not to the restore transaction.
+            // Never interrupt an explicitly confirmed replacement or its recovery.
+            if (!replacingDatabase && restoreValidationJob != null) {
+                restoreValidationJob?.cancel()
+                restoreValidationJob = null
+                restoreBusy = false
+                restorePhase = null
+            }
         }
         if (page == SettingsPage.DATABASE) {
             lastWalCheckpoint = null
@@ -144,7 +165,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     }
 
     fun createPortable(db: CeilingsDatabase, value: String) {
-        if (portableBusy || value.length < 10) return
+        if (page != SettingsPage.BACKUP || portableBusy || value.length < 10) return
         portableBusy = true
         portablePhase = BackupPhase.SNAPSHOT
         portableStatus = context.getString(R.string.p8a_native_portable_work)
@@ -154,14 +175,11 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
             var bytes: ByteArray? = null
             try {
                 withContext(Dispatchers.IO) {
-                    timedBackup("create", { portablePhase = it }) { phase ->
+                    timedBackup("create", { phase -> publishPortablePhase(visit, phase) }) { phase ->
                         bytes = PortableBackupManager.create(context, db, secret, phase)
                     }
                 }
-                if (page != SettingsPage.BACKUP || pageVisit != visit) {
-                    portableStatus = context.getString(R.string.p8a_native_portable_abandoned)
-                    return@launch
-                }
+                if (!isVisit(SettingsPage.BACKUP, visit)) return@launch
                 pendingPortable = bytes
                 bytes = null
                 portableReady = true
@@ -170,7 +188,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                portableStatus = context.getString(R.string.p8a_native_portable_create_error)
+                if (isVisit(SettingsPage.BACKUP, visit)) portableStatus = context.getString(R.string.p8a_native_portable_create_error)
             } finally {
                 secret.fill(Char.MIN_VALUE)
                 bytes?.fill(0)
@@ -180,9 +198,11 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     }
 
     fun launchPortable(launch: () -> Unit) {
-        if (!portableReady) return
+        if (!portableReady || page != SettingsPage.BACKUP) return
         portableReady = false
+        portablePickerVisit = pageVisit
         runCatching(launch).onFailure {
+            portablePickerVisit = null
             clearPortable()
             portableBusy = false
             portablePhase = null
@@ -191,28 +211,30 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     }
 
     fun portableResult(destination: Uri?) {
+        val visit = portablePickerVisit ?: return
+        portablePickerVisit = null
         val bytes = pendingPortable
         pendingPortable = null
-        if (destination == null || bytes == null) {
+        if (destination == null || bytes == null || !isVisit(SettingsPage.BACKUP, visit)) {
             bytes?.fill(0)
             portableBusy = false
             portablePhase = null
-            portableStatus = context.getString(R.string.p8a_native_portable_cancelled)
+            if (isVisit(SettingsPage.BACKUP, visit)) portableStatus = context.getString(R.string.p8a_native_portable_cancelled)
             return
         }
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    timedBackup("export", { portablePhase = it }) { phase ->
+                    timedBackup("export", { phase -> publishPortablePhase(visit, phase) }) { phase ->
                         phase(BackupPhase.SAVING)
                         openOutput(destination) { it.write(bytes) }
                     }
                 }
-                portableStatus = context.getString(R.string.p8a_native_portable_saved)
+                if (isVisit(SettingsPage.BACKUP, visit)) portableStatus = context.getString(R.string.p8a_native_portable_saved)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                portableStatus = context.getString(R.string.p8a_native_portable_save_error)
+                if (isVisit(SettingsPage.BACKUP, visit)) portableStatus = context.getString(R.string.p8a_native_portable_save_error)
             } finally {
                 bytes.fill(0)
                 portableBusy = false
@@ -222,12 +244,15 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     }
 
     fun chooseRestoreFile(action: RestoreAction, password: String, launch: () -> Unit) {
-        if (restoreBusy || restoreConfirming || password.isEmpty()) return
+        if (page != SettingsPage.RESTORE || restoreBusy || restoreConfirming || restorePickerVisit != null || password.isEmpty()) return
+        restorePickerVisit = pageVisit
+        restoreStatus = null
         restoreBusy = true
         restorePhase = BackupPhase.CHOOSING_SOURCE
         restoreAction = action
         restorePassword = password.toCharArray()
         runCatching(launch).onFailure {
+            restorePickerVisit = null
             clearRestorePassword()
             restoreBusy = false
             restorePhase = null
@@ -236,34 +261,38 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     }
 
     fun restoreFileResult(uri: Uri?) {
+        val visit = restorePickerVisit ?: return
+        restorePickerVisit = null
         val password = restorePassword
         val action = restoreAction
         restorePassword = null
         restoreAction = null
-        if (uri == null || password == null || action == null) {
+        if (uri == null || password == null || action == null || !isVisit(SettingsPage.RESTORE, visit)) {
             password?.fill(Char.MIN_VALUE)
             restoreBusy = false
             restorePhase = null
-            if (page == SettingsPage.RESTORE && password != null && action != null) {
+            if (isVisit(SettingsPage.RESTORE, visit) && password != null && action != null) {
                 restoreStatus = context.getString(R.string.p8a_native_restore_cancelled)
             }
             return
         }
-        val visit = pageVisit
-        viewModelScope.launch {
+        restoreStatus = context.getString(R.string.p8a_native_restore_verifying)
+        restorePhase = BackupPhase.READING
+        restoreValidationJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             var verified: PortableBackupPayload.Contents? = null
             try {
-                restoreStatus = context.getString(R.string.p8a_native_restore_verifying)
-                withContext(Dispatchers.IO) {
-                    timedBackup("validate", { restorePhase = it }) { phase ->
-                        phase(BackupPhase.READING)
-                        val envelope = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                            ?: error(context.getString(R.string.p8a_native_read_error))
-                        try {
-                            check(envelope.isNotEmpty())
-                            verified = PortableBackupManager.validate(context, envelope, password, phase)
-                        } finally {
-                            envelope.fill(0)
+                restoreValidationMutex.withLock {
+                    withContext(Dispatchers.IO) {
+                        timedBackup("validate", { phase -> publishRestoreValidationPhase(visit, phase) }) { phase ->
+                            phase(BackupPhase.READING)
+                            val envelope = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                                ?: error(context.getString(R.string.p8a_native_read_error))
+                            try {
+                                check(envelope.isNotEmpty())
+                                verified = PortableBackupManager.validate(context, envelope, password, phase)
+                            } finally {
+                                envelope.fill(0)
+                            }
                         }
                     }
                 }
@@ -283,8 +312,11 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
             } finally {
                 password.fill(Char.MIN_VALUE)
                 verified?.wipe()
-                restoreBusy = false
-                restorePhase = null
+                if (isVisit(SettingsPage.RESTORE, visit)) {
+                    restoreValidationJob = null
+                    restoreBusy = false
+                    restorePhase = null
+                }
             }
         }
     }
@@ -341,16 +373,21 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     fun takeReopenedDatabase(): CeilingsDatabase? = reopenedDatabase.also { reopenedDatabase = null }
 
     fun chooseFolder(launch: () -> Unit) {
-        if (folderPickerOpen) return
+        if (page != SettingsPage.BACKUP || folderPickerOpen) return
         folderPickerOpen = true
+        folderPickerVisit = pageVisit
         runCatching(launch).onFailure {
             folderPickerOpen = false
+            folderPickerVisit = null
             automaticStatus = context.getString(R.string.p8a_native_folder_picker_error)
         }
     }
 
     fun folderResult(uri: Uri?) {
+        val visit = folderPickerVisit ?: return
+        folderPickerVisit = null
         folderPickerOpen = false
+        if (!isVisit(SettingsPage.BACKUP, visit)) return
         if (uri == null) {
             automaticStatus = context.getString(R.string.p8a_native_folder_cancelled)
             return
@@ -455,6 +492,22 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         periodic = AutomaticBackupSettings.periodicEnabled(context)
         background = AutomaticBackupSettings.backgroundEnabled(context)
         confirmingDisable = false
+    }
+
+    private fun isVisit(expected: SettingsPage, visit: Int): Boolean =
+        page == expected && pageVisit == visit
+
+    // Publish worker phases on the UI owner and never revive a departed visit.
+    private fun publishPortablePhase(visit: Int, phase: BackupPhase) {
+        viewModelScope.launch {
+            if (portableBusy && isVisit(SettingsPage.BACKUP, visit)) portablePhase = phase
+        }
+    }
+
+    private fun publishRestoreValidationPhase(visit: Int, phase: BackupPhase) {
+        viewModelScope.launch {
+            if (restoreBusy && !replacingDatabase && isVisit(SettingsPage.RESTORE, visit)) restorePhase = phase
+        }
     }
 
     // Only technical phase names and elapsed milliseconds; never paths, keys,
