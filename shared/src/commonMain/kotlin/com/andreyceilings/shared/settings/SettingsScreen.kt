@@ -228,12 +228,12 @@ private fun SettingsBackFab(
             profile = CeilingsFabProfile.COMPACT,
             progress = progress,
             enabled = !blocked,
-            containerColor = Color.White,
+            containerColor = if (dark) scheme.surfaceContainerHigh else Color.White,
             outlineAlpha = ceilingsFloatingOutlineAlpha(dark),
         ) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null,
                 modifier = Modifier.size(24.dp),
-                tint = lerp(restingTint, Color(0xFF202124), progress))
+                tint = lerp(restingTint, scheme.onSurface, progress))
         }
     }
 }
