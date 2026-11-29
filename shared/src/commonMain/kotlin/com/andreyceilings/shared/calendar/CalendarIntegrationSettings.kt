@@ -120,7 +120,7 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
             }
         }
         SettingsCard(Res.string.p8a_type_reminders) {
-            val types = options?.types.orEmpty()
+            val types = options?.types.orEmpty().filterNot { it.archived }
             types.forEachIndexed { index, type ->
                 key(type.code) {
                     val expanded = expandedType == type.code
@@ -131,7 +131,7 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(typeIcon(type), null, tint = typeColor(type))
-                        Text(calendarTypeLabel(type), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                        Text(calendarTypeLabel(type), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                         Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
                     }
                     AnimatedVisibility(expanded, enter = expandVertically() + fadeIn(),
@@ -139,7 +139,8 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
                         val current = snapshot.types[type.code] ?: CalendarTypeIntegration()
                         val rules = ruleDrafts[type.code] ?: current.reminders ?: standardReminderRules
                         var valid by remember { mutableStateOf(true) }
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             ReminderRuleFields(rules, emptyList(), dayTimeMode = null,
                                 onValid = { valid = it }) { ruleDrafts[type.code] = it }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -174,9 +175,10 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
         }
         if (choices.isNotEmpty()) {
             val selectedLabels = choices.filter { it.identity in platform.busySelection }.map { it.label }
-            CalendarMenu(selectedLabels.takeIf { it.isNotEmpty() }?.joinToString(", ")
+            CalendarMenu(selectedLabels.singleOrNull()
                 ?: stringResource(Res.string.p8a_busy_choose),
-                fillWidth = true, keepOpenOnLabelChange = true, labelMaxLines = Int.MAX_VALUE) {
+                fillWidth = true, keepOpenOnLabelChange = true,
+                stackedLabels = selectedLabels.takeIf { it.size > 1 }.orEmpty()) {
                 choices.forEach { choice ->
                     val checked = choice.identity in platform.busySelection
                     DropdownMenuItem(
@@ -228,7 +230,7 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
         } else if (settings.syncEnabled) {
             Text(stringResource(Res.string.p7b_sync_enabled), style = MaterialTheme.typography.labelMedium)
         }
-        options?.types.orEmpty().forEach { type ->
+        options?.types.orEmpty().filterNot { it.archived }.forEach { type ->
             val rules = snapshot.types[type.code] ?: CalendarTypeIntegration()
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(calendarTypeLabel(type), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -479,20 +481,29 @@ private fun ReminderRuleFields(rules: Set<ReminderRule>, days: List<Int>, dayTim
     }.getOrNull()
     val incomplete = typed == null
     LaunchedEffect(incomplete) { onValid(!incomplete) }
-    rules.sortedWith(compareBy({ it.day }, { it.offset }, { it.leadDays }, { it.minute })).forEach { rule ->
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            val day = if (rule.day == ReminderDay.DAY) (rule.offset + 1).toString() else stringResource(rule.day.label())
-            val timing = if (localTime(rule.day)) {
-                (rule.minute / 60).toString().padStart(2, '0') + ":" + (rule.minute % 60).toString().padStart(2, '0')
-            } else stringResource(Res.string.p7b_minutes_count, rule.minute)
-            Text(if (!localTime(rule.day) && rule.leadDays == 0 && rule.minute == 0)
-                "$day · " + stringResource(Res.string.p7b_at_start)
-            else stringResource(Res.string.p7b_rule_summary, day, rule.leadDays, timing), Modifier.weight(1f),
-                style = MaterialTheme.typography.bodySmall)
-            IconButton(onClick = { change(rules - rule) }) { Icon(Icons.Default.Delete, stringResource(Res.string.oc_delete)) }
+    val grouped = rules.sortedWith(compareBy({ it.day }, { it.offset }, { it.leadDays }, { it.minute }))
+        .groupBy { it.day to it.offset }
+    grouped.entries.forEachIndexed { index, (target, group) ->
+        if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Text(reminderTargetLabel(target), style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            group.forEach { rule ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(workReminderLabel(rule, !localTime(rule.day), false),
+                        Modifier.weight(1f).padding(start = 8.dp),
+                        style = MaterialTheme.typography.bodyMedium)
+                    IconButton(onClick = { change(rules - rule) }) {
+                        Icon(Icons.Default.Delete, stringResource(Res.string.oc_delete), Modifier.size(20.dp))
+                    }
+                }
+            }
         }
     }
-    CalendarMenu(if (offset < 0) stringResource(kind.label()) else stringResource(Res.string.p7b_day_number, offset + 1)) {
+    if (rules.isNotEmpty()) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    CalendarMenu(if (offset < 0) stringResource(kind.label()) else stringResource(Res.string.p7b_day_number, offset + 1),
+        fillWidth = true) {
         for (item in listOf(ReminderDay.FIRST, ReminderDay.LATER, ReminderDay.DATE)) {
             CalendarMenuItem(text = { Text(stringResource(item.label())) }, onClick = {
                 kind = item

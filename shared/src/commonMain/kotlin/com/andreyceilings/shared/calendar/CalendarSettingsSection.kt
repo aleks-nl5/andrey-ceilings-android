@@ -75,11 +75,10 @@ internal fun CalendarSettingsSection(store: CalendarStore) {
                 Icon(Icons.Default.Add, stringResource(Res.string.work_add_type))
             }
         }
-        options.types.forEach { type ->
+        options.types.filterNot { it.archived }.forEach { type ->
             Row(Modifier.fillMaxWidth().clickable { editor = type }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(typeIcon(type), null, tint = typeColor(type))
                 Text(calendarTypeLabel(type), Modifier.weight(1f).padding(horizontal = 8.dp))
-                if (type.archived) Icon(Icons.Default.Archive, stringResource(Res.string.work_archive))
                 TextButton(onClick = { editor = type }) {
                     Text(stringResource(Res.string.work_type_duration_label))
                     Spacer(Modifier.width(8.dp))
@@ -109,34 +108,28 @@ private fun CalendarTypeEditor(type: CalendarWorkType, store: CalendarStore, onC
     var pickingColor by remember(type) { mutableStateOf(false) }
     var icon by remember(type) { mutableStateOf(type.icon) }
     var duration by remember(type) { mutableStateOf(type.durationMinutes.toString()) }
-    var archived by remember(type) { mutableStateOf(type.archived) }
     var error by remember(type) { mutableStateOf(false) }
     var busy by remember(type) { mutableStateOf(false) }
     var confirmingDelete by remember(type) { mutableStateOf(false) }
-    var canDelete by remember(type) { mutableStateOf(false) }
+    val canDelete = !type.label.isNullOrBlank()
     var deleteRejected by remember(type) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(store, type.code) {
-        if (!type.label.isNullOrBlank()) {
-            try { canDelete = store.canDeleteType(type.code) }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { canDelete = false }
-        }
-    }
     val parsedColor = color.toIntOrNull(16)?.takeIf { color.length == 6 && it in 0..16777215 }
     val parsedDuration = duration.toIntOrNull()?.takeIf { it in 1..1439 }
     if (confirmingDelete) {
         AlertDialog(onDismissRequest = { if (!busy) confirmingDelete = false },
             title = { Text(stringResource(Res.string.p8a_delete_type_title)) },
-            text = { Text(calendarTypeLabel(type)) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(calendarTypeLabel(type), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(Res.string.p8a_delete_type_explanation))
+            } },
             dismissButton = {
                 TextButton(enabled = !busy, onClick = {
                     busy = true
                     scope.launch {
                         try {
-                            if (store.deleteUnusedType(type.code)) onClose()
+                            if (store.deleteType(type.code)) onClose()
                             else {
-                                canDelete = false
                                 deleteRejected = true
                                 confirmingDelete = false
                             }
@@ -178,10 +171,6 @@ private fun CalendarTypeEditor(type: CalendarWorkType, store: CalendarStore, onC
                             }
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(archived, { archived = it })
-                        Text(stringResource(Res.string.work_archive))
-                    }
                 }
                 WorkField(duration, Res.string.work_type_duration, error = parsedDuration == null, keyboard = KeyboardType.Number) { duration = it }
                 if (error) CalendarFeedback(Res.string.work_save_failed)
@@ -195,7 +184,7 @@ private fun CalendarTypeEditor(type: CalendarWorkType, store: CalendarStore, onC
                     scope.launch {
                         try {
                             store.saveType(type.copy(label = label, color = checkNotNull(parsedColor),
-                                icon = icon, durationMinutes = checkNotNull(parsedDuration), archived = archived))
+                                icon = icon, durationMinutes = checkNotNull(parsedDuration)))
                             onClose()
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: Exception) { error = true }

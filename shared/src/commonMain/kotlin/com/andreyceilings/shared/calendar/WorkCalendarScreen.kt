@@ -593,14 +593,25 @@ internal fun CalendarFeedback(message: StringResource, kind: ContextFeedbackKind
 internal fun CalendarMenu(label: String, modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null, fillWidth: Boolean = false, menuModifier: Modifier = Modifier,
     keepOpenOnLabelChange: Boolean = false, labelMaxLines: Int = 1,
+    stackedLabels: List<String> = emptyList(),
     options: @Composable ColumnScope.() -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     LaunchedEffect(label) { if (!keepOpenOnLabelChange) expanded = false }
     Box(modifier) {
         OutlinedButton(onClick = { expanded = !expanded }, modifier = (if (fillWidth) Modifier.fillMaxWidth() else Modifier).heightIn(min = 48.dp),
-            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 2.dp)) {
+            contentPadding = if (stackedLabels.isEmpty()) PaddingValues(horizontal = 9.dp, vertical = 2.dp)
+                else PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
             if (leading != null) { leading(); Spacer(Modifier.width(6.dp)) }
-            Text(label, maxLines = labelMaxLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (stackedLabels.isEmpty()) {
+                Text(label, maxLines = labelMaxLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            } else {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    stackedLabels.forEach { name ->
+                        Text(name, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+            }
             Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp))
         }
         CeilingsPopupMenu(expanded, { expanded = false }, modifier = menuModifier) {

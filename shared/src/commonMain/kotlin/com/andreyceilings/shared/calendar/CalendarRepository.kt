@@ -64,18 +64,20 @@ class CalendarRepository(
             type.durationMinutes.toLong(), type.archived.sql())
     }
 
-    /** All references count, including cancelled, historical and soft-deleted works. */
-    fun canDeleteType(code: String): Boolean = database.transactionWithResult {
-        types().any { it.code == code && it.label != null } &&
-            queries.countCalendarTypeReferences(code).executeAsOne() == 0L
-    }
-
-    fun deleteUnusedType(code: String): Boolean = database.transactionWithResult {
+    /** Delete unused custom types; retain referenced types as hidden history, including tombstones. */
+    fun deleteType(code: String): Boolean = database.transactionWithResult {
         queries.claimCalendarWrite()
-        if (!canDeleteType(code)) return@transactionWithResult false
-        database.calendarIntegrationsQueries.clearTypeReminderRules(code)
-        database.calendarIntegrationsQueries.deleteTypeIntegration(code)
-        queries.deleteCustomCalendarType(code)
+        val type = types().firstOrNull { it.code == code && it.label != null }
+            ?: return@transactionWithResult false
+        if (queries.countCalendarTypeReferences(code).executeAsOne() == 0L) {
+            database.calendarIntegrationsQueries.clearTypeReminderRules(code)
+            database.calendarIntegrationsQueries.deleteTypeIntegration(code)
+            queries.deleteCustomCalendarType(code)
+        } else if (!type.archived) {
+            // Keep the original label, icon, colour, defaults and all work references.
+            queries.saveCalendarType(type.code, type.label, type.color.toLong(), type.icon,
+                type.durationMinutes.toLong(), 1L)
+        }
         true
     }
 

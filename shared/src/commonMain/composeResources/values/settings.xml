@@ -115,6 +115,7 @@
     <string name="p8a_type_reminders">Нагадування за типами робіт</string>
     <string name="p8a_busy_choose">Оберіть календарі</string>
     <string name="p8a_delete_type_title">Видалити тип роботи?</string>
-    <string name="p8a_delete_type_rejected">Тип роботи вже використовується або недоступний для видалення.</string>
+    <string name="p8a_delete_type_rejected">Тип роботи недоступний для видалення.</string>
+    <string name="p8a_delete_type_explanation">Тип зникне зі списків вибору та налаштувань. Раніше створені роботи й повторення збережуть свій тип та його налаштування.</string>
     <string name="p8a_history_bullet">•</string>
 </resources>
