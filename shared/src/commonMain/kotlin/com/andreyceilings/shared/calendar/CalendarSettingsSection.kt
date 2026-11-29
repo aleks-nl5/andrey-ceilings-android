@@ -112,9 +112,47 @@ private fun CalendarTypeEditor(type: CalendarWorkType, store: CalendarStore, onC
     var archived by remember(type) { mutableStateOf(type.archived) }
     var error by remember(type) { mutableStateOf(false) }
     var busy by remember(type) { mutableStateOf(false) }
+    var confirmingDelete by remember(type) { mutableStateOf(false) }
+    var canDelete by remember(type) { mutableStateOf(false) }
+    var deleteRejected by remember(type) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(store, type.code) {
+        if (!type.label.isNullOrBlank()) {
+            try { canDelete = store.canDeleteType(type.code) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { canDelete = false }
+        }
+    }
     val parsedColor = color.toIntOrNull(16)?.takeIf { color.length == 6 && it in 0..16777215 }
     val parsedDuration = duration.toIntOrNull()?.takeIf { it in 1..1439 }
+    if (confirmingDelete) {
+        AlertDialog(onDismissRequest = { if (!busy) confirmingDelete = false },
+            title = { Text(stringResource(Res.string.p8a_delete_type_title)) },
+            text = { Text(calendarTypeLabel(type)) },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            if (store.deleteUnusedType(type.code)) onClose()
+                            else {
+                                canDelete = false
+                                deleteRejected = true
+                                confirmingDelete = false
+                            }
+                        } catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { error = true; confirmingDelete = false }
+                        finally { busy = false }
+                    }
+                }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                    Text(stringResource(Res.string.oc_delete))
+                }
+            },
+            confirmButton = { TextButton(enabled = !busy, onClick = { confirmingDelete = false }) {
+                Text(stringResource(Res.string.p5d_cancel))
+            } })
+        return
+    }
     AlertDialog(onDismissRequest = { if (!busy) onClose() },
         title = { Text(if (type.label == "") stringResource(Res.string.work_add_type) else calendarTypeLabel(type)) },
         text = {
@@ -147,6 +185,7 @@ private fun CalendarTypeEditor(type: CalendarWorkType, store: CalendarStore, onC
                 }
                 WorkField(duration, Res.string.work_type_duration, error = parsedDuration == null, keyboard = KeyboardType.Number) { duration = it }
                 if (error) CalendarFeedback(Res.string.work_save_failed)
+                if (deleteRejected) CalendarFeedback(Res.string.p8a_delete_type_rejected)
             }
         },
         confirmButton = {
@@ -163,7 +202,15 @@ private fun CalendarTypeEditor(type: CalendarWorkType, store: CalendarStore, onC
                         finally { busy = false }
                     }
                 }) { Text(stringResource(Res.string.oc_save)) }
-        }, dismissButton = { TextButton(onClick = onClose, enabled = !busy) { Text(stringResource(Res.string.p5d_cancel)) } })
+        }, dismissButton = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (canDelete) TextButton(enabled = !busy, onClick = { confirmingDelete = true },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                    Text(stringResource(Res.string.oc_delete))
+                }
+                TextButton(onClick = onClose, enabled = !busy) { Text(stringResource(Res.string.p5d_cancel)) }
+            }
+        })
     if (pickingColor) CalendarColorPicker(color, onClose = { pickingColor = false }) { color = it; pickingColor = false }
 }
 

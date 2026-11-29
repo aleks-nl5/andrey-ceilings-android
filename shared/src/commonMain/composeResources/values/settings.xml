@@ -95,7 +95,7 @@
     <string name="p8a_license_cipher">SQLCipher та SQLCipher for Android</string>
     <string name="p8a_license_libtomcrypt">LibTomCrypt (у складі SQLCipher)</string>
     <string name="p8a_license_inter">Шрифт Inter</string>
-    <string name="p8a_release_063">Робочий календар із плануванням робіт та відображенням подій на головній панелі.\nНагадування, перегляд зайнятості та одностороння синхронізація із системним календарем.\nНалаштування розділено на сторінки. Додано явний вибір теми та офлайн-відомості про Libellaro.</string>
+    <string name="p8a_release_063">Робочий календар із плануванням робіт та відображенням подій на головній панелі.\nНагадування, перегляд зайнятості та одностороння синхронізація із системним календарем.\nНалаштування розділено на сторінки. Додано офлайн-відомості про Libellaro.</string>
     <string name="p8a_release_062">Оновлені екрани прайсу, клієнтів, об’єктів і замірів.\nСпільний редактор контуру й елементів стелі, розрахунок вартості з позицій прайсу.\nІндивідуальні та зведені кошториси зі збереженими версіями, короткими номерами й експортом PDF.\nЄдині списки об’єктів, замірів і кошторисів та налаштування блоків головної панелі.</string>
     <string name="p8a_release_061">Переносні копії .stpb із паролем і перевіркою цілісності.\nОкремі дії перевірки та відновлення копії.\nАвтоматичне резервування з вибором папки, графіком і збереженням п’ятьох останніх копій.</string>
     <string name="p8a_release_060">Перша зафіксована версія застосунку.\nКлієнти, об’єкти, заміри, прайс-лист, розрахунок площі й кошториси з експортом PDF.\nДіагностика SQLCipher та експорт зашифрованої тестової копії бази.</string>
@@ -110,4 +110,12 @@
     <string name="p8a_price_edit">Редагувати</string>
     <string name="p8a_price_actions">Дії з позицією %1$s</string>
     <string name="p8a_price_change">Змінити</string>
+    <string name="p8a_theme_cycle">Тема: %1$s. Натисніть, щоб змінити</string>
+    <string name="p8a_general_reminders">Загальні налаштування</string>
+    <string name="p8a_type_reminders">Нагадування за типами робіт</string>
+    <string name="p8a_expanded">Розгорнуто</string>
+    <string name="p8a_collapsed">Згорнуто</string>
+    <string name="p8a_busy_choose">Оберіть календарі</string>
+    <string name="p8a_delete_type_title">Видалити тип роботи?</string>
+    <string name="p8a_delete_type_rejected">Тип роботи вже використовується або недоступний для видалення.</string>
 </resources>

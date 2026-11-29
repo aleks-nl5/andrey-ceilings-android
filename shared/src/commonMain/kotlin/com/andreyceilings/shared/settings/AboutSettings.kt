@@ -66,7 +66,10 @@ internal fun AboutSettings(version: AppVersion?) {
                 ExpandableRow(release.version, expanded, onClick = { expanded = !expanded })
                 if (expanded) {
                     stringResource(release.notes).lines().filter(String::isNotBlank).forEach { line ->
-                        Text(line, style = MaterialTheme.typography.bodyMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("•", style = MaterialTheme.typography.bodyMedium)
+                            Text(line, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        }
                     }
                 }
                 if (release != releases.last()) HorizontalDivider()

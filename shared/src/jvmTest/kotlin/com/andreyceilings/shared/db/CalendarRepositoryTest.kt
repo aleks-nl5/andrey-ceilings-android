@@ -491,6 +491,31 @@ class CalendarRepositoryTest {
         saved(calendar.save(CalendarSave(draft().copy(typeCode = type.code, date = today.shift(1)))))
     }
 
+    @Test fun deleteUnusedCustomTypeCleansDefaultsAndProtectsAllReferences() = fixture { db, calendar ->
+        val free = CalendarWorkType("free-test", "Unused", 0x123456, "other", 45, false)
+        val used = free.copy(code = "used-test", label = "Used")
+        calendar.saveType(free)
+        calendar.saveType(used)
+        val integrations = CalendarIntegrationRepository(db)
+        val defaults = CalendarTypeIntegration(setOf(ReminderRule(ReminderDay.FIRST, 0, 15)))
+        integrations.saveType(free.code, defaults)
+        integrations.saveType(used.code, defaults)
+        assertFalse(calendar.deleteUnusedType("MEASURE"))
+        assertTrue(calendar.canDeleteType(free.code))
+        assertTrue(calendar.deleteUnusedType(free.code))
+        assertFalse(calendar.types().any { it.code == free.code })
+        assertFalse(integrations.snapshot().types.containsKey(free.code))
+        assertFalse(calendar.deleteUnusedType(free.code))
+        assertTrue(calendar.canDeleteType(used.code))
+        val key = saved(calendar.save(CalendarSave(draft().copy(typeCode = used.code))))
+        assertFalse(calendar.deleteUnusedType(used.code))
+        val work = assertNotNull(calendar.exact(key))
+        assertTrue(calendar.delete(key, work.version, CalendarEditScope.OCCURRENCE))
+        assertFalse(calendar.canDeleteType(used.code))
+        assertFalse(calendar.deleteUnusedType(used.code))
+        assertEquals(defaults, integrations.snapshot().types[used.code])
+    }
+
     private fun fixture(assertions: (PrototypeDatabase, CalendarRepository) -> Unit) {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             driver.execute(null, "PRAGMA foreign_keys = ON", 0)

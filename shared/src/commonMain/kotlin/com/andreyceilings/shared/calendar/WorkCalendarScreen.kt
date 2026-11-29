@@ -592,14 +592,15 @@ internal fun CalendarFeedback(message: StringResource, kind: ContextFeedbackKind
 @Composable
 internal fun CalendarMenu(label: String, modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null, fillWidth: Boolean = false, menuModifier: Modifier = Modifier,
+    keepOpenOnLabelChange: Boolean = false, labelMaxLines: Int = 1,
     options: @Composable ColumnScope.() -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    LaunchedEffect(label) { expanded = false }
+    LaunchedEffect(label) { if (!keepOpenOnLabelChange) expanded = false }
     Box(modifier) {
         OutlinedButton(onClick = { expanded = !expanded }, modifier = (if (fillWidth) Modifier.fillMaxWidth() else Modifier).heightIn(min = 48.dp),
             contentPadding = PaddingValues(horizontal = 9.dp, vertical = 2.dp)) {
             if (leading != null) { leading(); Spacer(Modifier.width(6.dp)) }
-            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Text(label, maxLines = labelMaxLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp))
         }
         CeilingsPopupMenu(expanded, { expanded = false }, modifier = menuModifier) {

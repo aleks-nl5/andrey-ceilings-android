@@ -73,26 +73,8 @@ fun ThemeModeSelector(
     compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val icon = when (mode) {
-        ThemeMode.LIGHT -> Icons.Default.LightMode
-        ThemeMode.DARK -> Icons.Default.DarkMode
-        ThemeMode.SYSTEM -> Icons.Default.SettingsBrightness
-    }
-
     if (compact) {
-        IconButton(
-            onClick = {
-                val nextMode = when (mode) {
-                    ThemeMode.LIGHT -> ThemeMode.DARK
-                    ThemeMode.DARK -> ThemeMode.SYSTEM
-                    ThemeMode.SYSTEM -> ThemeMode.LIGHT
-                }
-                onModeChange(nextMode)
-            },
-            modifier = modifier
-        ) {
-            Icon(icon, contentDescription = "Тема: ${mode.label}. Натисніть, щоб змінити")
-        }
+        com.andreyceilings.shared.theme.ThemeCycleAction(mode, onModeChange, modifier)
     } else {
         Row(
             modifier = modifier.fillMaxWidth(),

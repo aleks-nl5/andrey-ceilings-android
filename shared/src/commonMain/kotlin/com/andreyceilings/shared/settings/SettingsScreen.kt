@@ -14,8 +14,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.andreyceilings.shared.calculation.MeasurementPrecision
 import com.andreyceilings.shared.calendar.CalendarAndNotificationSettings
@@ -30,8 +28,8 @@ import com.andreyceilings.shared.localization.AppLanguageState
 import com.andreyceilings.shared.navigation.SettingsPage
 import com.andreyceilings.shared.resources.*
 import com.andreyceilings.shared.theme.ThemeMode
+import com.andreyceilings.shared.theme.ThemeCycleAction
 import com.andreyceilings.shared.ui.CeilingsPinnedContent
-import com.andreyceilings.shared.ui.CeilingsPopupMenu
 import com.andreyceilings.shared.ui.CeilingsScreenScaffold
 import com.andreyceilings.shared.ui.ContextFeedbackIcon
 import com.andreyceilings.shared.ui.ContextFeedbackKind
@@ -80,10 +78,18 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.titleLarge,
                     )
                     if (page == SettingsPage.ROOT) {
-                        SettingsThemeAction(themeMode, onThemeChange)
+                        ThemeCycleAction(themeMode, onThemeChange, Modifier.size(48.dp))
                         AppLanguageSettings(appLanguage)
                     }
                 }
+            }
+        },
+        overlay = { padding ->
+            if (page == SettingsPage.ROOT) platform.version?.let { version ->
+                Text(version.name, Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = padding.calculateBottomPadding() + 6.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
     ) { padding ->
@@ -92,7 +98,8 @@ fun SettingsScreen(
             val scroll = if (page == SettingsPage.ROOT) rememberScrollState() else remember { ScrollState(0) }
             Column(
                 Modifier.fillMaxSize().verticalScroll(scroll)
-                    .padding(padding).padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(padding).padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(bottom = if (page == SettingsPage.ROOT && platform.version != null) 24.dp else 0.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 when (page) {
@@ -114,12 +121,17 @@ fun SettingsScreen(
                             SettingsLink(SettingsPage.CALENDAR_SYSTEM, Res.string.p8a_calendar_sync_description, Icons.Default.Sync, onOpen)
                         }
                     }
-                    SettingsPage.CALENDAR_WORK, SettingsPage.CALENDAR_REMINDERS, SettingsPage.CALENDAR_SYSTEM -> {
+                    SettingsPage.CALENDAR_WORK, SettingsPage.CALENDAR_SYSTEM -> {
                         SettingsCard {
                             if (calendarStore == null) SettingsStatus(stringResource(Res.string.p8a_calendar_unavailable))
                             else if (page == SettingsPage.CALENDAR_WORK) CalendarSettingsSection(calendarStore)
-                            else CalendarAndNotificationSettings(calendarStore, reminders = page == SettingsPage.CALENDAR_REMINDERS)
+                            else CalendarAndNotificationSettings(calendarStore, reminders = false)
                         }
+                    }
+                    SettingsPage.CALENDAR_REMINDERS -> {
+                        if (calendarStore == null) SettingsCard {
+                            SettingsStatus(stringResource(Res.string.p8a_calendar_unavailable))
+                        } else CalendarAndNotificationSettings(calendarStore, reminders = true)
                     }
                     SettingsPage.CALCULATIONS -> {
                         SettingsCard { PrecisionSetting(precision, onPrecisionChange) }
@@ -231,43 +243,6 @@ internal fun SettingsCard(title: StringResource? = null, content: @Composable Co
         }
     }
 }
-
-@Composable
-private fun SettingsThemeAction(mode: ThemeMode, onChange: (ThemeMode) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    val current = themeLabel(mode)
-    Box {
-        IconButton(
-            onClick = { expanded = true },
-            modifier = Modifier.size(48.dp).semantics { stateDescription = current },
-        ) {
-            Icon(
-                when (mode) {
-                    ThemeMode.SYSTEM -> Icons.Default.SettingsBrightness
-                    ThemeMode.LIGHT -> Icons.Default.LightMode
-                    ThemeMode.DARK -> Icons.Default.DarkMode
-                },
-                stringResource(Res.string.p8a_theme),
-            )
-        }
-        CeilingsPopupMenu(expanded, onDismissRequest = { expanded = false }) {
-            ThemeMode.entries.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(themeLabel(option)) },
-                    leadingIcon = { RadioButton(option == mode, onClick = null) },
-                    onClick = { expanded = false; onChange(option) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun themeLabel(mode: ThemeMode): String = stringResource(when (mode) {
-    ThemeMode.SYSTEM -> Res.string.language_system
-    ThemeMode.LIGHT -> Res.string.p8a_theme_light
-    ThemeMode.DARK -> Res.string.p8a_theme_dark
-})
 
 @Composable
 private fun PrecisionSetting(precision: MeasurementPrecision, onChange: (MeasurementPrecision) -> Unit) {

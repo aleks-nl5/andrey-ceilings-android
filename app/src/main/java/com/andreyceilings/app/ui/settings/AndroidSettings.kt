@@ -53,7 +53,7 @@ internal fun androidSettingsPlatform(
         operations.takeReopenedDatabase()?.let(onReplaced)
     }
 
-    val showVersion = page == SettingsPage.ABOUT
+    val showVersion = page == SettingsPage.ABOUT || page == SettingsPage.ROOT
     val version = remember(context, showVersion) {
         if (!showVersion) return@remember null
         runCatching {

@@ -64,6 +64,21 @@ class CalendarRepository(
             type.durationMinutes.toLong(), type.archived.sql())
     }
 
+    /** All references count, including cancelled, historical and soft-deleted works. */
+    fun canDeleteType(code: String): Boolean = database.transactionWithResult {
+        types().any { it.code == code && it.label != null } &&
+            queries.countCalendarTypeReferences(code).executeAsOne() == 0L
+    }
+
+    fun deleteUnusedType(code: String): Boolean = database.transactionWithResult {
+        queries.claimCalendarWrite()
+        if (!canDeleteType(code)) return@transactionWithResult false
+        database.calendarIntegrationsQueries.clearTypeReminderRules(code)
+        database.calendarIntegrationsQueries.deleteTypeIntegration(code)
+        queries.deleteCustomCalendarType(code)
+        true
+    }
+
     fun period(range: WorkDateRange, displayZone: TimeZone): List<CalendarWork> = database.transactionWithResult {
         readPeriod(range, displayZone)
     }

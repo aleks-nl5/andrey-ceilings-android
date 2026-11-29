@@ -1,6 +1,17 @@
 package com.andreyceilings.shared.calendar
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import com.andreyceilings.shared.settings.SettingsCard
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
@@ -39,7 +50,8 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
     var busy by remember { mutableStateOf(false) }
     var disable by remember { mutableStateOf(false) }
     var moveTo by remember { mutableStateOf<String?>(null) }
-    var typeEditor by remember { mutableStateOf<CalendarWorkType?>(null) }
+    var expandedType by remember { mutableStateOf<String?>(null) }
+    val ruleDrafts = remember { mutableStateMapOf<String, Set<ReminderRule>>() }
     val choices by produceState(emptyList<CalendarDestinationChoice>(), platform?.revision, reminders) {
         if (platform != null && !reminders) {
             try { value = platform.choices() }
@@ -76,6 +88,7 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
         }
     }
     if (reminders) {
+        SettingsCard(Res.string.p8a_general_reminders) {
         IntegrationSwitch(Res.string.p7b_reminders, settings.remindersEnabled, !busy) { enabled ->
             perform {
                 store.updateIntegrationSettings { it.copy(remindersEnabled = enabled) }
@@ -99,8 +112,48 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
                 platform.remindersChanged()
             }
         }
-        options?.types.orEmpty().forEach { type ->
-            TextButton(onClick = { typeEditor = type }, enabled = !busy) { Text(calendarTypeLabel(type)) }
+        }
+        SettingsCard(Res.string.p8a_type_reminders) {
+            val types = options?.types.orEmpty()
+            types.forEachIndexed { index, type ->
+                key(type.code) {
+                    val expanded = expandedType == type.code
+                    val state = stringResource(if (expanded) Res.string.p8a_expanded else Res.string.p8a_collapsed)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable(enabled = !busy) { expandedType = if (expanded) null else type.code }
+                        .semantics { stateDescription = state },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(typeIcon(type), null, tint = typeColor(type))
+                        Text(calendarTypeLabel(type), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                        Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
+                    }
+                    AnimatedVisibility(expanded, enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()) {
+                        val current = snapshot.types[type.code] ?: CalendarTypeIntegration()
+                        val rules = ruleDrafts[type.code] ?: current.reminders ?: standardReminderRules
+                        var valid by remember { mutableStateOf(true) }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            ReminderRuleFields(rules, emptyList(), dayTimeMode = null,
+                                onValid = { valid = it }) { ruleDrafts[type.code] = it }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                TextButton(enabled = !busy, onClick = { ruleDrafts[type.code] = standardReminderRules }) {
+                                    Text(stringResource(Res.string.p7b_standard_rules))
+                                }
+                                TextButton(enabled = !busy && valid && rules != (current.reminders ?: standardReminderRules),
+                                    onClick = {
+                                        perform {
+                                            store.saveTypeIntegration(type.code,
+                                                current.copy(reminders = rules.takeUnless { it == standardReminderRules }))
+                                            ruleDrafts.remove(type.code)
+                                        }
+                                    }) { Text(stringResource(Res.string.oc_save)) }
+                            }
+                        }
+                    }
+                    if (index < types.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+            }
         }
     } else {
         Text(stringResource(Res.string.p7b_free_busy), style = MaterialTheme.typography.titleSmall)
@@ -113,13 +166,24 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
                 Text(stringResource(Res.string.p7b_clear_busy))
             }
         }
-        choices.forEach { choice ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(choice.identity in platform.busySelection, onCheckedChange = {
-                    val selected = if (it) platform.busySelection + choice.identity else platform.busySelection - choice.identity
-                    perform { platform.selectBusy(selected) }
-                }, enabled = !busy)
-                Text(choice.label, style = MaterialTheme.typography.bodyMedium)
+        if (choices.isNotEmpty()) {
+            val selectedLabels = choices.filter { it.identity in platform.busySelection }.map { it.label }
+            CalendarMenu(selectedLabels.takeIf { it.isNotEmpty() }?.joinToString(", ")
+                ?: stringResource(Res.string.p8a_busy_choose),
+                fillWidth = true, keepOpenOnLabelChange = true, labelMaxLines = Int.MAX_VALUE) {
+                choices.forEach { choice ->
+                    val checked = choice.identity in platform.busySelection
+                    DropdownMenuItem(
+                        text = { Text(choice.label) },
+                        leadingIcon = { Checkbox(checked, onCheckedChange = null, enabled = !busy) },
+                        enabled = !busy,
+                        onClick = {
+                            val selected = if (checked) platform.busySelection - choice.identity
+                                else platform.busySelection + choice.identity
+                            perform { platform.selectBusy(selected) }
+                        }
+                    )
+                }
             }
         }
         HorizontalDivider()
@@ -204,26 +268,7 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
             }) { Text(stringResource(Res.string.p7b_leave_exports)) } },
         )
     }
-    val selectedType = typeEditor
-    if (selectedType != null) {
-        val current = snapshot.types[selectedType.code] ?: CalendarTypeIntegration()
-        var rules by remember(selectedType) { mutableStateOf(current.reminders ?: standardReminderRules) }
-        var valid by remember(selectedType) { mutableStateOf(true) }
-        AlertDialog(
-            onDismissRequest = { if (!busy) typeEditor = null },
-            title = { Text(calendarTypeLabel(selectedType)) },
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-                ReminderRuleFields(rules, emptyList(), dayTimeMode = null, onValid = { valid = it }) { rules = it }
-                TextButton(onClick = { rules = standardReminderRules }) { Text(stringResource(Res.string.p7b_standard_rules)) }
-            } },
-            dismissButton = { TextButton(onClick = { typeEditor = null }) { Text(stringResource(Res.string.p5d_cancel)) } },
-            confirmButton = { TextButton(enabled = !busy && valid, onClick = {
-                typeEditor = null
-                perform { store.saveTypeIntegration(selectedType.code,
-                    current.copy(reminders = rules.takeUnless { it == standardReminderRules })) }
-            }) { Text(stringResource(Res.string.oc_save)) } },
-        )
-    }
+
 }
 
 @Composable
