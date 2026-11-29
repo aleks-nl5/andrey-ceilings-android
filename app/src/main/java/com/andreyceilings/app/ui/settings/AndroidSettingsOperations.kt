@@ -15,6 +15,7 @@ import com.andreyceilings.app.data.backup.AutomaticBackupScheduler
 import com.andreyceilings.app.data.backup.AutomaticBackupSettings
 import com.andreyceilings.app.data.backup.BackupPasswordStore
 import com.andreyceilings.app.data.backup.BackupFileNames
+import com.andreyceilings.app.data.backup.automaticBackupPublication
 import com.andreyceilings.app.data.backup.BackupSchedule
 import com.andreyceilings.app.data.db.CeilingsDatabase
 import com.andreyceilings.app.data.db.DatabaseStartupDiagnostics
@@ -32,6 +33,9 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
@@ -87,6 +91,8 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     var passwordSaved by mutableStateOf(false)
         private set
     var automaticStatus by mutableStateOf<String?>(null)
+        private set
+    var automaticBusy by mutableStateOf(false)
         private set
     var confirmingDisable by mutableStateOf(false)
         private set
@@ -174,7 +180,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         portableStatus = context.getString(R.string.p8a_native_portable_work)
         val secret = value.toCharArray()
         val visit = pageVisit
-        viewModelScope.launch {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             var bytes: ByteArray? = null
             try {
                 withContext(Dispatchers.IO) {
@@ -225,7 +231,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
             if (isVisit(SettingsPage.BACKUP, visit)) portableStatus = context.getString(R.string.p8a_native_portable_cancelled)
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 withContext(Dispatchers.IO) {
                     timedBackup("export", { phase -> publishPortablePhase(visit, phase) }) { phase ->
@@ -286,12 +292,16 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
             try {
                 restoreValidationMutex.withLock {
                     withContext(Dispatchers.IO) {
+                        val ioContext = currentCoroutineContext()
                         timedBackup("validate", { phase -> publishRestoreValidationPhase(visit, phase) }) { phase ->
                             phase(BackupPhase.READING)
-                            val envelope = readPortableEnvelope(uri)
+                            val envelope = readPortableEnvelope(uri) { ioContext.ensureActive() }
                             try {
                                 check(envelope.isNotEmpty())
-                                verified = PortableBackupManager.validate(context, envelope, password, phase)
+                                verified = PortableBackupManager.validate(context, envelope, password) {
+                                    ioContext.ensureActive()
+                                    phase(it)
+                                }
                             } finally {
                                 envelope.fill(0)
                             }
@@ -338,12 +348,12 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         replacingDatabase = true
         restoreBusy = true
         restorePhase = BackupPhase.PREPARING_RESTORE
-        viewModelScope.launch {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 restoreStatus = context.getString(R.string.p8a_native_restore_running)
                 val restored = try {
                     withContext(Dispatchers.IO) {
-                        timedBackup("restore", { restorePhase = it }) { phase ->
+                        timedBackup("restore", { phase -> viewModelScope.launch { if (replacingDatabase) restorePhase = phase } }) { phase ->
                             if (currentDatabase == null) SqlCipherRestoreManager.restoreUnavailableWithProgress(context, contents, confirmed = true, onPhase = phase)
                             else SqlCipherRestoreManager.restoreWithProgress(context, contents, phase)
                         }
@@ -378,7 +388,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     fun takeReopenedDatabase(): CeilingsDatabase? = reopenedDatabase.also { reopenedDatabase = null }
 
     fun chooseFolder(launch: () -> Unit) {
-        if (page != SettingsPage.BACKUP || folderPickerOpen) return
+        if (page != SettingsPage.BACKUP || folderPickerOpen || automaticBusy) return
         folderPickerOpen = true
         folderPickerVisit = pageVisit
         runCatching(launch).onFailure {
@@ -392,7 +402,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         val visit = folderPickerVisit ?: return
         folderPickerVisit = null
         folderPickerOpen = false
-        if (!isVisit(SettingsPage.BACKUP, visit)) return
+        if (!isVisit(SettingsPage.BACKUP, visit) || automaticBusy) return
         if (uri == null) {
             automaticStatus = context.getString(R.string.p8a_native_folder_cancelled)
             return
@@ -402,15 +412,18 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                 uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
             )
             BackupPasswordStore.setFolder(context, uri)
+            automaticBackupPublication.invalidate()
             folderLabel = folderName(uri)
             automaticStatus = context.getString(R.string.p8a_native_folder_saved)
         }.onFailure { automaticStatus = context.getString(R.string.p8a_native_folder_error) }
     }
 
     fun saveAutomaticPassword(value: String) {
+        if (automaticBusy || page != SettingsPage.BACKUP) return
         val secret = value.toCharArray()
         try {
             BackupPasswordStore.savePassword(context, secret)
+            automaticBackupPublication.invalidate()
             passwordSaved = true
             automaticStatus = context.getString(R.string.p8a_native_password_saved)
         } catch (_: Exception) {
@@ -421,10 +434,16 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     }
 
     fun changeScheduledBackup(enabled: Boolean) {
+        if (automaticBusy || page != SettingsPage.BACKUP) return
         if (enabled) {
             enableAutomatic {
-                AutomaticBackupScheduler.enable(context, schedule)
                 AutomaticBackupSettings.setPeriodicEnabled(context, true)
+                try {
+                    AutomaticBackupScheduler.enable(context, schedule)
+                } catch (failure: Exception) {
+                    AutomaticBackupSettings.setPeriodicEnabled(context, false)
+                    throw failure
+                }
                 periodic = true
             }
         } else if (!AutomaticBackupSettings.backgroundEnabled(context)) {
@@ -437,6 +456,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     }
 
     fun changeBackgroundBackup(enabled: Boolean) {
+        if (automaticBusy || page != SettingsPage.BACKUP) return
         if (enabled) {
             enableAutomatic {
                 AutomaticBackupSettings.setBackgroundEnabled(context, true)
@@ -470,6 +490,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     }
 
     fun setPeriod(period: BackupPeriod) {
+        if (automaticBusy || page != SettingsPage.BACKUP) return
         schedule = BackupSchedule.valueOf(period.name)
         AutomaticBackupSettings.setSchedule(context, schedule)
         if (AutomaticBackupSettings.periodicEnabled(context)) AutomaticBackupScheduler.enable(context, schedule)
@@ -480,23 +501,40 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     }
 
     fun confirmDisable() {
-        if (!confirmingDisable) return
-        runCatching {
-            AutomaticBackupScheduler.disableAll(context)
-            AutomaticBackupSettings.setPeriodicEnabled(context, false)
-            AutomaticBackupSettings.setBackgroundEnabled(context, false)
-            BackupPasswordStore.folder(context)?.let { uri ->
-                val folder = checkNotNull(DocumentFile.fromTreeUri(context, uri))
-                val deleted = folder.listFiles()
-                    .filter { it.isFile && BackupFileNames.automaticStamp(it.name) != null }
-                    .map { it.delete() }
-                check(deleted.all { it })
-            }
-            automaticStatus = context.getString(R.string.p8a_native_automatic_disabled)
-        }.onFailure { automaticStatus = context.getString(R.string.p8a_native_disable_error) }
-        periodic = AutomaticBackupSettings.periodicEnabled(context)
-        background = AutomaticBackupSettings.backgroundEnabled(context)
+        if (!confirmingDisable || automaticBusy || page != SettingsPage.BACKUP) return
+        val visit = pageVisit
+        val uri = BackupPasswordStore.folder(context)
         confirmingDisable = false
+        automaticBusy = true
+        // Stop new work immediately; an old worker may still be unwinding native IO.
+        AutomaticBackupSettings.disableBoth(context)
+        automaticBackupPublication.invalidate()
+        periodic = false
+        background = false
+        automaticStatus = context.getString(R.string.p8a_native_disable_running)
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    AutomaticBackupScheduler.disableAll(context)
+                    automaticBackupPublication.mutex.withLock {
+                        uri?.let {
+                            val folder = checkNotNull(DocumentFile.fromTreeUri(context, it))
+                            val deleted = folder.listFiles()
+                                .filter { file -> file.isFile && BackupFileNames.automaticStamp(file.name) != null }
+                                .map { file -> file.delete() }
+                            check(deleted.all { it })
+                        }
+                    }
+                }
+                if (isVisit(SettingsPage.BACKUP, visit)) automaticStatus = context.getString(R.string.p8a_native_automatic_disabled)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (isVisit(SettingsPage.BACKUP, visit)) automaticStatus = context.getString(R.string.p8a_native_disable_error)
+            } finally {
+                automaticBusy = false
+            }
+        }
     }
 
     private fun isVisit(expected: SettingsPage, visit: Int): Boolean =
@@ -558,7 +596,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
 
     private fun folderName(uri: Uri?): String? = uri?.let { it.lastPathSegment ?: it.toString() }
 
-    private fun readPortableEnvelope(uri: Uri): ByteArray {
+    private fun readPortableEnvelope(uri: Uri, checkActive: () -> Unit): ByteArray {
         val descriptor = context.contentResolver.openAssetFileDescriptor(uri, "r")
             ?: error(context.getString(R.string.p8a_native_read_error))
         descriptor.use { asset ->
@@ -569,8 +607,8 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
             val backedLength = length >= 0L && statSize >= 0L &&
                 asset.startOffset >= 0L && length <= statSize - asset.startOffset
             asset.createInputStream().use { input ->
-                return if (backedLength) PortableBackupEnvelope.readEnvelope(input, length)
-                    else PortableBackupEnvelope.readUnknownLengthEnvelope(input, context.cacheDir)
+                return if (backedLength) PortableBackupEnvelope.readEnvelope(input, length, checkActive)
+                    else PortableBackupEnvelope.readUnknownLengthEnvelope(input, context.cacheDir, checkActive)
             }
         }
     }
@@ -631,7 +669,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         if (!BuildConfig.DEBUG || databaseDumpBusy || page != SettingsPage.DIAGNOSTICS) return
         databaseDumpBusy = true
         val visit = pageVisit
-        viewModelScope.launch {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             var snapshot: File? = null
             try {
                 withContext(Dispatchers.IO) { snapshot = createDatabaseDump(context, db) }
@@ -679,7 +717,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
             }
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 withContext(Dispatchers.IO) {
                     openOutput(destination) { output -> source.inputStream().use { it.copyTo(output) } }

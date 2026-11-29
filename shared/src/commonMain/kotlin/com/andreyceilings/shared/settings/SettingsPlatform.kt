@@ -36,6 +36,7 @@ data class AutomaticBackupUi(
     val savePassword: (String) -> Unit,
     val dismissDisable: () -> Unit,
     val confirmDisable: () -> Unit,
+    val busy: Boolean = false,
 )
 
 enum class RestoreAction { VERIFY, RESTORE }

@@ -41,24 +41,25 @@ internal fun BackupSettings(portable: PortableBackupUi, automatic: AutomaticBack
     SettingsCard {
         var password by remember { mutableStateOf("") }
         SettingsHelpTitle(Res.string.p8a_auto_backup, Res.string.p8a_auto_help)
-        SettingsToggle(Res.string.p8a_backup_periodic, automatic.periodic, automatic.setPeriodic)
+        SettingsToggle(Res.string.p8a_backup_periodic, automatic.periodic, automatic.setPeriodic, enabled = !automatic.busy)
         SettingsChoiceField(
             selected = automatic.period, options = BackupPeriod.entries, title = Res.string.p8a_period,
-            enabled = automatic.periodic, label = { stringResource(it.label) }, onChange = automatic.setPeriod,
+            enabled = automatic.periodic && !automatic.busy, label = { stringResource(it.label) }, onChange = automatic.setPeriod,
         )
-        SettingsToggle(Res.string.p8a_backup_background, automatic.background, automatic.setBackground)
+        SettingsToggle(Res.string.p8a_backup_background, automatic.background, automatic.setBackground, enabled = !automatic.busy)
         SettingsStatus(automatic.folder?.let { stringResource(Res.string.p8a_backup_folder, it) }
             ?: stringResource(Res.string.p8a_no_folder))
-        OutlinedButton(onClick = automatic.chooseFolder, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = automatic.chooseFolder, enabled = !automatic.busy, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(Res.string.p8a_choose_folder))
         }
         if (automatic.passwordSaved) SettingsStatus(stringResource(Res.string.p8a_saved_password))
-        PasswordField(password, { password = it }, Res.string.p8a_auto_password)
+        PasswordField(password, { password = it }, Res.string.p8a_auto_password, enabled = !automatic.busy)
         Button(
             onClick = { automatic.savePassword(password); password = "" },
-            enabled = password.length >= 10,
+            enabled = password.length >= 10 && !automatic.busy,
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(Res.string.p8a_save_password)) }
+        if (automatic.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         automatic.status?.let { SettingsStatus(it) }
     }
     if (automatic.confirmingDisable) {
@@ -213,13 +214,13 @@ private fun SettingsHelpTitle(title: StringResource, help: StringResource) {
 }
 
 @Composable
-private fun SettingsToggle(title: StringResource, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SettingsToggle(title: StringResource, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(stringResource(title), Modifier.weight(1f).padding(end = 8.dp))
-        Switch(checked, onCheckedChange = null)
+        Switch(checked, onCheckedChange = null, enabled = enabled)
     }
 }
 

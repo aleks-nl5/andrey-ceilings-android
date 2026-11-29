@@ -44,6 +44,9 @@ fun createEncryptedPrototypeDriver(
     val schema = if (initializePriceCatalog) PriceCatalogSchema else PrototypeDatabase.Schema
     val observedSchema = object : SqlSchema<QueryResult.Value<Unit>> by schema {
         override fun create(driver: SqlDriver) = openStep(EncryptedDatabaseOpenStage.CREATE) {
+            if (requireExistingSchema && minimumExistingVersion != null) {
+                throw UnsupportedDatabaseVersion(0L, minimumExistingVersion, schema.version)
+            }
             check(!requireExistingSchema) { "Snapshot does not contain a supported database schema" }
             schema.create(driver)
             if (!initializePriceCatalog) {

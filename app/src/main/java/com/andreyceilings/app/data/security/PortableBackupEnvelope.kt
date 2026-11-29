@@ -99,7 +99,7 @@ internal object PortableBackupEnvelope {
     }
 
     /** Bound SAF reads by the validated header before allocating the body. */
-    fun readEnvelope(source: InputStream, declaredLength: Long): ByteArray {
+    fun readEnvelope(source: InputStream, declaredLength: Long, checkActive: () -> Unit = {}): ByteArray {
         require(declaredLength in (HEADER_BYTES + TAG_BYTES + 1L)..(HEADER_BYTES + TAG_BYTES + MAX_PAYLOAD_BYTES.toLong()))
         val input = DataInputStream(source)
         val header = ByteArray(HEADER_BYTES).also(input::readFully)
@@ -109,7 +109,14 @@ internal object PortableBackupEnvelope {
         val envelope = ByteArray(size)
         try {
             header.copyInto(envelope)
-            input.readFully(envelope, HEADER_BYTES, envelope.size - HEADER_BYTES)
+            var offset = HEADER_BYTES
+            while (offset < envelope.size) {
+                checkActive()
+                val count = minOf(envelope.size - offset, 64 * 1024)
+                input.readFully(envelope, offset, count)
+                offset += count
+            }
+            checkActive()
             require(input.read() == -1)
             return envelope
         } catch (failure: Throwable) {
@@ -119,7 +126,7 @@ internal object PortableBackupEnvelope {
     }
 
     /** Unknown-length providers must supply the entire bounded body before allocation. */
-    fun readUnknownLengthEnvelope(source: InputStream, cacheDir: File): ByteArray {
+    fun readUnknownLengthEnvelope(source: InputStream, cacheDir: File, checkActive: () -> Unit = {}): ByteArray {
         val input = DataInputStream(source)
         val header = ByteArray(HEADER_BYTES).also(input::readFully)
         val parsed = parseHeader(header)
@@ -131,17 +138,19 @@ internal object PortableBackupEnvelope {
                 var remaining = parsed.payloadSize + TAG_BYTES
                 try {
                     while (remaining > 0) {
+                        checkActive()
                         val count = minOf(remaining, buffer.size)
                         input.readFully(buffer, 0, count)
                         out.write(buffer, 0, count)
                         remaining -= count
                     }
+                    checkActive()
                     require(input.read() == -1)
                 } finally {
                     buffer.fill(0)
                 }
             }
-            return temporary.inputStream().use { readEnvelope(it, temporary.length()) }
+            return temporary.inputStream().use { readEnvelope(it, temporary.length(), checkActive) }
         } finally {
             temporary.delete()
         }

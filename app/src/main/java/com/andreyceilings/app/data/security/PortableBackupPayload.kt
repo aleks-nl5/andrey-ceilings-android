@@ -73,7 +73,12 @@ internal object PortableBackupPayload {
             "Файл резервної копії пошкоджений або містить зайві дані."
         }
         val passphrase = ByteArray(PASSPHRASE_BYTES).also(input::readFully)
-        val database = ByteArray(dbSize).also(input::readFully)
-        return Contents(database, passphrase)
+        try {
+            val database = ByteArray(dbSize).also(input::readFully)
+            return Contents(database, passphrase)
+        } catch (failure: Throwable) {
+            passphrase.fill(0)
+            throw failure
+        }
     }
 }

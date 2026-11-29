@@ -69,6 +69,22 @@ class PortableBackupEnvelopeTest {
     }
 
     @Test
+    fun cancelledStreamReadLeavesNoSpool() {
+        val sealed = PortableBackupEnvelope.seal(payload, password)
+        assertThrows(java.util.concurrent.CancellationException::class.java) {
+            PortableBackupEnvelope.readUnknownLengthEnvelope(ByteArrayInputStream(sealed), temporary.root) {
+                throw java.util.concurrent.CancellationException()
+            }
+        }
+        org.junit.Assert.assertTrue(temporary.root.list().orEmpty().isEmpty())
+        assertThrows(java.util.concurrent.CancellationException::class.java) {
+            PortableBackupEnvelope.readEnvelope(ByteArrayInputStream(sealed), sealed.size.toLong()) {
+                throw java.util.concurrent.CancellationException()
+            }
+        }
+    }
+
+    @Test
     fun encryptionOutputMatchesOriginalV1WireFormat() {
         val sealed = PortableBackupEnvelope.seal(payload, password)
         val header = sealed.copyOfRange(0, 51)

@@ -78,6 +78,7 @@ internal fun androidSettingsPlatform(
             passwordSaved = operations.passwordSaved,
             status = operations.automaticStatus,
             confirmingDisable = operations.confirmingDisable,
+            busy = operations.automaticBusy,
             setPeriodic = operations::changeScheduledBackup,
             setBackground = operations::changeBackgroundBackup,
             setPeriod = operations::setPeriod,
