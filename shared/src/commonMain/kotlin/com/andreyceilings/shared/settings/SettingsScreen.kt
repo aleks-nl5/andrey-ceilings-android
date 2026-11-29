@@ -169,7 +169,7 @@ fun SettingsScreen(
             }
             // Only detail routes; root version footer and existing scroll policy stay intact.
             val backVisible = page != SettingsPage.ROOT && scroll.value > 0 && !platform.restore.blocksNavigation
-            val progress by animateFloatAsState(if (backVisible) 1f else 0f, label = "Settings back FAB")
+            val progress by animateFloatAsState(if (backVisible) 1f else 0f)
             if (progress > 0f) {
                 val label = stringResource(Res.string.p8a_back)
                 CeilingsFab(onBack, label, Modifier.align(Alignment.BottomEnd)
