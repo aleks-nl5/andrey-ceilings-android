@@ -1,5 +1,11 @@
 # P7B · Інтеграції календаря
 
+## Фінальне приймання — 29.11.2026
+
+P7 is complete: owner merged #187 at `dcf25ca6caea0c24fab840e95a86730482de3629`, schema v26, #49 closed. Owner accepted APK #350 (6/8, two physical overlap cases skipped) and separately backup/restore/reactivation; Google Calendar email suppression excluded. No new physical or performance evidence claimed. CMP FULL #1135 passed but Android #1398 crashed at retired CalendarStore integration observer registration after DB replacement. Repair #189 retains strict retired-session driver guards and terminates retired observers safely; Android #1399 exposed missing mandatory v26 settings seed in fresh bare-schema Android DBs, fixed in `58671cd572d445bac36c61120532a77d6d7daee1`. Exact repair head [QUICK #326](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/46204280692), [Android FULL #1400](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/46204402619), [CMP FULL #1137](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/46204423847) SUCCESS. Owner merged #189 at `a0698275a95cc342bdc50c646bbaade8123e4f86`. Post-merge [Android FULL #1401](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/46240824644) and [CMP FULL #1138](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/46240824589) SUCCESS on that exact SHA, jobs and receipts verified, Android instrumentation passed without retry. P7 acceptance gate fulfilled.
+
+Попередні записи нижче описують історичні стани; P7 закрито.
+
 [Draft PR #187](https://github.com/aleks-nl5/andrey-ceilings-android/pull/187) · [Issue #49](https://github.com/aleks-nl5/andrey-ceilings-android/issues/49) · `feat/p7b-calendar-integrations`
 
 ## Реалізація
