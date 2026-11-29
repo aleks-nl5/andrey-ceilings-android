@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# ARCHIVED: historical v9 positive upgrade proof; not part of QUICK/FULL.
+# Only usable on an isolated historical revision with pre-v26 production support.
 set -euo pipefail
 APP="com.andreyceilings.app"
 RUNNER="$APP.test/androidx.test.runner.AndroidJUnitRunner"

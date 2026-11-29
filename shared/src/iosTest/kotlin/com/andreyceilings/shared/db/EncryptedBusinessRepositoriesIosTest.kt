@@ -33,7 +33,12 @@ class EncryptedBusinessRepositoriesIosTest {
         recovery = SqlCipherRecovery.Fail,
     )
 
-    @Test fun calendarV24UpgradeAndEncryptedReopen(): Unit = runBlocking {
+    @Test fun currentCalendarEncryptedReopen(): Unit = runBlocking { calendarReopen(false) }
+
+    @kotlin.test.Ignore
+    @Test fun calendarV24UpgradeAndEncryptedReopen(): Unit = runBlocking { calendarReopen(true) }
+
+    private suspend fun calendarReopen(historical: Boolean) {
         val name = "libellaro-ios-calendar-${Random.nextLong().toString(16)}.db"
         val legacy = object : SqlSchema<QueryResult.Value<Unit>> {
             override val version = 24L
@@ -47,7 +52,7 @@ class EncryptedBusinessRepositoriesIosTest {
                 vararg callbacks: AfterVersion): QueryResult.Value<Unit> = error("Fixture cannot migrate")
         }
         try {
-            factory.create(legacy, config(name, 56)).use { driver ->
+            factory.create(if (historical) legacy else IosPriceCatalogSchema, config(name, 56)).use { driver ->
                 ClientRepository(PrototypeDatabase(driver)).create("Calendar migration fixture", createdAt = 1)
             }
             val key = factory.create(IosPriceCatalogSchema, config(name, 56)).use { driver ->
@@ -67,7 +72,12 @@ class EncryptedBusinessRepositoriesIosTest {
         } finally { factory.deleteDatabase(name) }
     }
 
-    @Test fun calendarV25IntegrationUpgradePersistsEncryptedRules(): Unit = runBlocking {
+    @Test fun currentCalendarIntegrationPersistsEncryptedRules(): Unit = runBlocking { integrationReopen(false) }
+
+    @kotlin.test.Ignore
+    @Test fun calendarV25IntegrationUpgradePersistsEncryptedRules(): Unit = runBlocking { integrationReopen(true) }
+
+    private suspend fun integrationReopen(historical: Boolean) {
         val name = "libellaro-ios-integrations-${Random.nextLong().toString(16)}.db"
         val date = LocalDate(2026, 12, 15)
         val draft = CalendarWorkDraft(date, WorkSchedule(WorkTimeMode.DATE_ONLY, TimeZone.UTC,
@@ -84,7 +94,7 @@ class EncryptedBusinessRepositoriesIosTest {
                 vararg callbacks: AfterVersion): QueryResult.Value<Unit> = error("Fixture cannot migrate")
         }
         try {
-            val key = factory.create(legacy, config(name, 57)).use { driver ->
+            val key = factory.create(if (historical) legacy else IosPriceCatalogSchema, config(name, 57)).use { driver ->
                 assertIs<CalendarSaveResult.Saved>(CalendarRepository(PrototypeDatabase(driver)).save(CalendarSave(draft))).key
             }
             val policy = CalendarWorkIntegration(reminderMode = ReminderMode.OFF, syncMode = CalendarSyncMode.ON)

@@ -99,7 +99,7 @@ class EstimateRevisionPortableRestoreTest {
         )
     }
 
-    @Test fun unsupportedDatabaseVersionsAreRejectedWithoutMutatingSourceOrLiveDatabase() {
+    @Test fun unsupportedDatabaseVersionsAreRejectedWithoutMutatingSourceOrLiveDatabase(): Unit = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val live = CeilingsDatabase.get(context)
         val originalKey = DatabaseKeyManager.getOrCreatePassphrase(context)

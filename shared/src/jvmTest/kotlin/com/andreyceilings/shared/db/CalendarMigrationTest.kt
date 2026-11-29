@@ -12,18 +12,28 @@ import java.nio.file.Files
 import kotlin.test.*
 
 class CalendarMigrationTest {
-    @Test fun populatedV24RollbackMigrationAndReopen() = upgrade {
+    @Test fun currentCalendarIntegrationReopenAndCorruptionAudit() = reopen(false) {
         JdbcSqliteDriver("jdbc:sqlite:${it.absolutePath}")
     }
 
-    @Test fun encryptedWindowsMigrationAndCalendarReopen() {
+    @Test fun currentEncryptedWindowsCalendarIntegrationReopenAndCorruptionAudit() = windows(false)
+
+    @kotlin.test.Ignore
+    @Test fun populatedV24RollbackMigrationAndReopen() = reopen(true) {
+        JdbcSqliteDriver("jdbc:sqlite:${it.absolutePath}")
+    }
+
+    @kotlin.test.Ignore
+    @Test fun encryptedWindowsMigrationAndCalendarReopen() = windows(true)
+
+    private fun windows(historical: Boolean) {
         if (!System.getProperty("os.name").startsWith("Windows", true)) return
         val key = ByteArray(32) { 25 }
-        try { upgrade { SqlCipherWindowsDriverFactory.open(it, key) } }
+        try { reopen(historical) { SqlCipherWindowsDriverFactory.open(it, key) } }
         finally { key.fill(0) }
     }
 
-    private fun upgrade(open: (File) -> SqlDriver) {
+    private fun reopen(historical: Boolean, open: (File) -> SqlDriver) {
         val directory = Files.createTempDirectory("work-calendar-migration").toFile()
         val file = directory.resolve("work.db")
         try {
@@ -35,22 +45,29 @@ class CalendarMigrationTest {
                 val quotes = ImmutableEstimateRepository(db)
                 val quote = quotes.saveIndividual(FrozenIndividualEstimateProof.command(db, source), 2026, 830)
                 val payload = assertNotNull(quotes.revision(quote.initialRevisionUuid)).detailsJson
-                removeEmptyCalendarSchema(driver)
-                driver.execute(null, "PRAGMA user_version = 24", 0)
-                PriceCatalogSchema.verifyStructure(driver, 24)
+                if (historical) {
+                    removeEmptyCalendarSchema(driver)
+                    driver.execute(null, "PRAGMA user_version = 24", 0)
+                    PriceCatalogSchema.verifyStructure(driver, 24)
+                } else {
+                    driver.execute(null, "PRAGMA user_version = ${PriceCatalogSchema.version}", 0)
+                    PriceCatalogSchema.verifyStructure(driver)
+                }
                 Triple(source.projectId, quote.initialRevisionUuid, payload)
             }
             val date = LocalDate(2026, 12, 1)
             val workKey = open(file).use { driver ->
                 driver.execute(null, "PRAGMA foreign_keys = ON", 0)
-                assertFailsWith<IllegalStateException> {
-                    PriceCatalogSchema.migrate(driver, 24, 25, AfterVersion(24) { error("Injected migration failure") })
-                }
-                PriceCatalogSchema.verifyStructure(driver, 24)
-                assertEquals(24L, PriceNameUniquenessProof.scalar(driver, "PRAGMA user_version"))
-                PriceCatalogSchema.migrate(driver, 24, 25)
-                driver.execute(null, "PRAGMA user_version = 25", 0)
-                PriceCatalogSchema.verifyStructure(driver, 25)
+                if (historical) {
+                    assertFailsWith<IllegalStateException> {
+                        PriceCatalogSchema.migrate(driver, 24, 25, AfterVersion(24) { error("Injected migration failure") })
+                    }
+                    PriceCatalogSchema.verifyStructure(driver, 24)
+                    assertEquals(24L, PriceNameUniquenessProof.scalar(driver, "PRAGMA user_version"))
+                    PriceCatalogSchema.migrate(driver, 24, 25)
+                    driver.execute(null, "PRAGMA user_version = 25", 0)
+                    PriceCatalogSchema.verifyStructure(driver, 25)
+                } else assertEquals(PriceCatalogSchema.version, PriceNameUniquenessProof.scalar(driver, "PRAGMA user_version"))
                 val db = PrototypeDatabase(driver)
                 val calendar = CalendarRepository(db)
                 assertEquals(4, calendar.types().size)
@@ -62,11 +79,13 @@ class CalendarMigrationTest {
                     CalendarWorkDraft(date, WorkSchedule(WorkTimeMode.DATE_ONLY, TimeZone.UTC, listOf(WorkDay(0))),
                         "Calendar-only content", "MEASURE", projectUuid = uuid)
                 ))).key
-                assertFailsWith<IllegalStateException> {
-                    PriceCatalogSchema.migrate(driver, 25, 26, AfterVersion(25) { error("Injected v26 failure") })
+                if (historical) {
+                    assertFailsWith<IllegalStateException> {
+                        PriceCatalogSchema.migrate(driver, 25, 26, AfterVersion(25) { error("Injected v26 failure") })
+                    }
+                    PriceCatalogSchema.verifyStructure(driver, 25)
+                    assertEquals(25L, PriceNameUniquenessProof.scalar(driver, "PRAGMA user_version"))
                 }
-                PriceCatalogSchema.verifyStructure(driver, 25)
-                assertEquals(25L, PriceNameUniquenessProof.scalar(driver, "PRAGMA user_version"))
                 assertEquals("Calendar-only content", calendar.exact(key)?.draft?.title)
                 key
             }
@@ -83,6 +102,14 @@ class CalendarMigrationTest {
                 assertEquals(rules, integrations.snapshot().overrides(workKey))
                 assertEquals("Calendar-only content", calendar.exact(workKey)?.draft?.title)
                 assertEquals("Europe/Kyiv", calendar.settings().zone.id)
+                verifyCalendarContents(driver)
+            }
+            open(file).use { driver ->
+                openDesktopPriceCatalog(driver, true)
+                val db = PrototypeDatabase(driver)
+                val rules = CalendarWorkIntegration(ReminderMode.OFF, syncMode = CalendarSyncMode.ON)
+                assertEquals(rules, CalendarIntegrationRepository(db).snapshot().overrides(workKey))
+                assertEquals("Calendar-only content", CalendarRepository(db).exact(workKey)?.draft?.title)
                 driver.execute(null, "DROP INDEX calendar_single_range", 0)
                 assertFails { verifyCalendarStructure(driver, PriceCatalogSchema.version) }
             }

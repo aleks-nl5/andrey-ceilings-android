@@ -103,10 +103,10 @@ jobs:
           --tests '*RegistryTest' --tests '*MeasurementCreateNavigationTest' --tests '*AppNavigationStateTest'
           --tests '*DashboardStoreTest' --tests '*UpcomingWorkEventsTest' --tests '*TransientQuoteTest'
           --tests '*EstimateNumberingTest' --tests '*EstimateNumberSettingsPersistenceTest'
-          --tests '*EstimateV22MigrationTest'
+          --tests '*EstimateV22MigrationTest.currentRepeatedContourChangesPreserveIssuedDocuments'
           --tests '*FrozenEstimateConcurrencyTest'
-          --tests '*ConsolidatedEstimateRepositoryTest' --tests '*ConsolidatedMigrationTest'
-          --tests '*WorkRecurrenceTest' --tests '*CalendarRepositoryTest' --tests '*CalendarMigrationTest'
+          --tests '*ConsolidatedEstimateRepositoryTest' --tests '*ConsolidatedMigrationTest.currentConsolidatedReopenAndCorruptionAudit'
+          --tests '*WorkRecurrenceTest' --tests '*CalendarRepositoryTest' --tests '*CalendarMigrationTest.currentCalendarIntegrationReopenAndCorruptionAudit'
           --tests '*CalendarIntegrationPolicyTest' --tests '*CalendarWeekNumberTest' --tests '*ContactMessengerLinksTest'
           --stacktrace --warning-mode all
       - name: Verify unsigned release candidate for trusted signing
