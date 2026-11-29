@@ -35,7 +35,7 @@ internal fun BackupSettings(portable: PortableBackupUi, automatic: AutomaticBack
             enabled = databaseAvailable && password.length >= 10 && !portable.busy,
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(Res.string.p8a_create_backup)) }
-        if (portable.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (portable.busy) BackupPhaseProgress(portable.phase)
         if (!databaseAvailable) SettingsStatus(stringResource(Res.string.p8a_db_unavailable))
         portable.status?.let { SettingsStatus(it) }
     }
@@ -85,7 +85,7 @@ internal fun RestoreSettings(restore: RestoreUi, databaseAvailable: Boolean) {
     SettingsCard {
         SettingsHelpTitle(Res.string.p8a_restore, Res.string.p8a_restore_help)
         if (!databaseAvailable) SettingsStatus(stringResource(Res.string.p8a_restore_db_unavailable))
-        if (restore.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (restore.busy) BackupPhaseProgress(restore.phase)
         restore.status?.let { SettingsStatus(it) }
         OutlinedButton(
             onClick = { action = RestoreAction.VERIFY },
@@ -122,6 +122,35 @@ internal fun RestoreSettings(restore: RestoreUi, databaseAvailable: Boolean) {
             Text(stringResource(if (databaseAvailable) Res.string.p8a_restore_message else Res.string.p8a_restore_recovery_message))
             if (restore.clearsPreV22Estimates) Text(preV22EstimateRestoreWarning())
         }
+    }
+}
+
+@Composable
+internal fun BackupPhaseProgress(phase: BackupPhase?) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        phase?.let {
+            Text(stringResource(when (it) {
+                BackupPhase.SNAPSHOT -> Res.string.p8a_phase_snapshot
+                BackupPhase.VERIFYING -> Res.string.p8a_phase_verifying
+                BackupPhase.PACKAGING -> Res.string.p8a_phase_packaging
+                BackupPhase.DERIVING_KEY -> Res.string.p8a_phase_deriving_key
+                BackupPhase.ENCRYPTING -> Res.string.p8a_phase_encrypting
+                BackupPhase.CHOOSING_DESTINATION -> Res.string.p8a_phase_choosing_destination
+                BackupPhase.SAVING -> Res.string.p8a_phase_saving
+                BackupPhase.CHOOSING_SOURCE -> Res.string.p8a_phase_choosing_source
+                BackupPhase.READING -> Res.string.p8a_phase_reading
+                BackupPhase.DECRYPTING -> Res.string.p8a_phase_decrypting
+                BackupPhase.UNPACKING -> Res.string.p8a_phase_unpacking
+                BackupPhase.MIGRATING -> Res.string.p8a_phase_migrating
+                BackupPhase.PREPARING_RESTORE -> Res.string.p8a_phase_preparing_restore
+                BackupPhase.ROLLBACK -> Res.string.p8a_phase_rollback
+                BackupPhase.INSTALLING -> Res.string.p8a_phase_installing
+                BackupPhase.REOPENING -> Res.string.p8a_phase_reopening
+                BackupPhase.FINALIZING -> Res.string.p8a_phase_finalizing
+                BackupPhase.RECOVERING -> Res.string.p8a_phase_recovering
+            }), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        LinearProgressIndicator(Modifier.fillMaxWidth())
     }
 }
 

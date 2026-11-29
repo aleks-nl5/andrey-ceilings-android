@@ -64,9 +64,11 @@ internal fun androidSettingsPlatform(
         }.getOrNull()
     }
     return SettingsPlatform(
-        backup = PortableBackupUi(operations.portableBusy, operations.portableStatus) { password ->
-            database?.let { operations.createPortable(it, password) }
-        },
+        backup = PortableBackupUi(
+            busy = operations.portableBusy, status = operations.portableStatus,
+            create = { password -> database?.let { operations.createPortable(it, password) } },
+            phase = operations.portablePhase,
+        ),
         automaticBackup = AutomaticBackupUi(
             periodic = operations.periodic,
             background = operations.background,
@@ -86,6 +88,7 @@ internal fun androidSettingsPlatform(
         restore = RestoreUi(
             busy = operations.restoreBusy,
             blocksNavigation = operations.blocksNavigation,
+            phase = operations.restorePhase,
             status = operations.restoreStatus,
             confirming = operations.restoreConfirming,
             clearsPreV22Estimates = operations.clearsPreV22Estimates,

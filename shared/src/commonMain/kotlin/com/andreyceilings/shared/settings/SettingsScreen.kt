@@ -187,7 +187,7 @@ fun SettingsScreen(
             title = { Text(stringResource(Res.string.p8a_restore_in_progress)) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(Res.string.p8a_restore_wait))
-                LinearProgressIndicator(Modifier.fillMaxWidth())
+                BackupPhaseProgress(platform.restore.phase)
             } },
             confirmButton = {},
             properties = androidx.compose.ui.window.DialogProperties(

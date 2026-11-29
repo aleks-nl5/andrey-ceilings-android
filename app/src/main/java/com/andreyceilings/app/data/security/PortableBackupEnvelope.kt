@@ -29,7 +29,7 @@ internal object PortableBackupEnvelope {
     private const val MAX_PAYLOAD_BYTES = 512 * 1024 * 1024
 
     /** Encrypts a payload using a password-derived AES-256-GCM key. */
-    fun seal(payload: ByteArray, password: CharArray): ByteArray {
+    fun seal(payload: ByteArray, password: CharArray, onKeyDerived: () -> Unit = {}): ByteArray {
         require(payload.isNotEmpty()) { "Резервна копія порожня." }
         require(payload.size <= MAX_PAYLOAD_BYTES) { "Резервна копія завелика." }
         require(password.size >= 10) { "Пароль має містити щонайменше 10 символів." }
@@ -54,6 +54,7 @@ internal object PortableBackupEnvelope {
         val key = deriveKey(password, salt, ITERATIONS)
         return try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            onKeyDerived()
             cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_BITS, nonce))
             cipher.updateAAD(header)
             val encrypted = cipher.doFinal(payload)
@@ -64,7 +65,7 @@ internal object PortableBackupEnvelope {
     }
 
     /** Authenticates and decrypts an envelope; wrong passwords fail closed. */
-    fun open(envelope: ByteArray, password: CharArray): ByteArray {
+    fun open(envelope: ByteArray, password: CharArray, onKeyDerived: () -> Unit = {}): ByteArray {
         require(envelope.size >= MAGIC.length + 4 + 4 + 1 + 1 + 4 + SALT_BYTES + NONCE_BYTES + 16) {
             "Файл резервної копії пошкоджений або неповний."
         }
@@ -88,13 +89,13 @@ internal object PortableBackupEnvelope {
         val nonce = ByteArray(nonceSize).also(input::readFully)
         val headerSize = envelope.size - input.available()
         val header = envelope.copyOfRange(0, headerSize)
-        val encrypted = envelope.copyOfRange(headerSize, envelope.size)
         val key = deriveKey(password, salt, iterations)
         return try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            onKeyDerived()
             cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_BITS, nonce))
             cipher.updateAAD(header)
-            cipher.doFinal(encrypted)
+            cipher.doFinal(envelope, headerSize, envelope.size - headerSize)
         } catch (_: javax.crypto.AEADBadTagException) {
             throw IllegalArgumentException("Неправильний пароль або файл резервної копії пошкоджений.")
         } finally {

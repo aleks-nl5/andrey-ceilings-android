@@ -1,9 +1,9 @@
 package com.andreyceilings.app.data.security
 
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.ByteBuffer
 import java.io.DataInputStream
-import java.io.DataOutputStream
 
 /**
  * Binary payload stored inside PortableBackupEnvelope.
@@ -30,17 +30,32 @@ internal object PortableBackupPayload {
         require(passphrase.size == PASSPHRASE_BYTES) {
             "Некоректний ключ бази даних."
         }
-        return ByteArrayOutputStream().use { bytes ->
-            DataOutputStream(bytes).use { out ->
-                out.write(MAGIC.toByteArray(Charsets.US_ASCII))
-                out.writeInt(VERSION)
-                out.writeInt(database.size)
-                out.write(passphrase)
-                out.write(database)
+        return payloadBuffer(database.size, passphrase).put(database).array()
+    }
+
+    /** Read the private verified snapshot directly into the final v1 payload. */
+    fun encodeSnapshot(snapshot: File, passphrase: ByteArray): ByteArray {
+        val size = snapshot.length()
+        require(size in 1L..MAX_DATABASE_BYTES.toLong()) { "Некоректний розмір файлу бази даних." }
+        require(passphrase.size == PASSPHRASE_BYTES) { "Некоректний ключ бази даних." }
+        val buffer = payloadBuffer(size.toInt(), passphrase)
+        val bytes = buffer.array()
+        try {
+            DataInputStream(snapshot.inputStream()).use { input ->
+                input.readFully(bytes, buffer.position(), size.toInt())
+                check(input.read() == -1) { "Файл резервної копії пошкоджений або містить зайві дані." }
             }
-            bytes.toByteArray()
+            return bytes
+        } catch (failure: Throwable) {
+            bytes.fill(0)
+            throw failure
         }
     }
+
+    private fun payloadBuffer(size: Int, passphrase: ByteArray): ByteBuffer =
+        ByteBuffer.allocate(MAGIC.length + 4 + 4 + PASSPHRASE_BYTES + size)
+            .put(MAGIC.toByteArray(Charsets.US_ASCII))
+            .putInt(VERSION).putInt(size).put(passphrase)
 
     fun decode(payload: ByteArray): Contents {
         require(payload.size >= MAGIC.length + 4 + 4 + PASSPHRASE_BYTES + 1) {

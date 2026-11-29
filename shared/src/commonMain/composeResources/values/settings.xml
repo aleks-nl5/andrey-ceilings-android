@@ -132,4 +132,22 @@
     <string name="p8a_palette_dynamic_available">Використовує кольори системної палітри Android.</string>
     <string name="p8a_palette_preview">Приклад оформлення</string>
     <string name="p8a_debug_only">Тестова діагностика доступна лише у DEBUG-збірці.</string>
+    <string name="p8a_phase_snapshot">Створення знімка бази</string>
+    <string name="p8a_phase_verifying">Перевірка цілісності та даних</string>
+    <string name="p8a_phase_packaging">Підготовка даних копії</string>
+    <string name="p8a_phase_deriving_key">Підготовка ключа шифрування</string>
+    <string name="p8a_phase_encrypting">Шифрування копії</string>
+    <string name="p8a_phase_choosing_destination">Вибір місця збереження</string>
+    <string name="p8a_phase_saving">Запис резервної копії</string>
+    <string name="p8a_phase_choosing_source">Вибір файлу копії</string>
+    <string name="p8a_phase_reading">Читання файлу копії</string>
+    <string name="p8a_phase_decrypting">Розшифрування копії</string>
+    <string name="p8a_phase_unpacking">Розпакування даних копії</string>
+    <string name="p8a_phase_migrating">Перетворення формату копії</string>
+    <string name="p8a_phase_preparing_restore">Підготовка відновлення</string>
+    <string name="p8a_phase_rollback">Підготовка безпечного відкату</string>
+    <string name="p8a_phase_installing">Встановлення відновленої бази</string>
+    <string name="p8a_phase_reopening">Відкриття й перевірка бази</string>
+    <string name="p8a_phase_finalizing">Завершення операції</string>
+    <string name="p8a_phase_recovering">Відновлення початкової бази</string>
 </resources>

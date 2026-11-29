@@ -8,20 +8,24 @@ import com.andreyceilings.app.data.db.LegacyRoomDatabaseImporter
 import com.andreyceilings.shared.db.createEncryptedPrototypeDriver
 import com.andreyceilings.shared.db.CatalogNameMigrationConflict
 import java.io.File
+import com.andreyceilings.shared.settings.BackupPhase
 
 /**
  * Portable .stpb backups for the encrypted SQLDelight database.
  * Legacy Room-v2 .stpb backups can be converted without Room runtime.
  */
 internal object PortableBackupManager {
-    fun create(context: Context, database: CeilingsDatabase, password: CharArray): ByteArray {
+    fun create(context: Context, database: CeilingsDatabase, password: CharArray,
+        onPhase: (BackupPhase) -> Unit = {}): ByteArray {
         val key = DatabaseKeyManager.getOrCreatePassphrase(context)
         var snapshot: File? = null
         try {
-            snapshot = createVerifiedSnapshot(context, database, key)
-            val payload = PortableBackupPayload.encode(snapshot.readBytes(), key)
+            snapshot = createVerifiedSnapshot(context, database, key, onPhase)
+            onPhase(BackupPhase.PACKAGING)
+            val payload = PortableBackupPayload.encodeSnapshot(snapshot, key)
             try {
-                return PortableBackupEnvelope.seal(payload, password)
+                onPhase(BackupPhase.DERIVING_KEY)
+                return PortableBackupEnvelope.seal(payload, password) { onPhase(BackupPhase.ENCRYPTING) }
             } finally {
                 payload.fill(0)
             }
@@ -32,26 +36,30 @@ internal object PortableBackupManager {
     }
 
     /** Manual encrypted export uses the same consistent image as portable backups. */
-    fun createVerifiedSnapshot(context: Context, database: CeilingsDatabase): File {
+    fun createVerifiedSnapshot(context: Context, database: CeilingsDatabase,
+        onPhase: (BackupPhase) -> Unit = {}): File {
         val key = DatabaseKeyManager.getOrCreatePassphrase(context)
         try {
-            return createVerifiedSnapshot(context, database, key)
+            return createVerifiedSnapshot(context, database, key, onPhase)
         } finally {
             key.fill(0)
         }
     }
 
     private fun createVerifiedSnapshot(
-        context: Context, database: CeilingsDatabase, key: ByteArray
+        context: Context, database: CeilingsDatabase, key: ByteArray,
+        onPhase: (BackupPhase) -> Unit
     ): File {
         // Must account for both the VACUUM INTO image and the separate
         // integrity-verification copy, even if the initial UI check passed.
+        onPhase(BackupPhase.SNAPSHOT)
         StorageSpaceGuard.requireForBackup(context, File(database.path))
         val snapshot = File.createTempFile("sqldelight_backup_", ".db", context.cacheDir)
         try {
             // SQLite VACUUM INTO requires a destination that does not yet exist.
             check(snapshot.delete()) { "Не вдалося підготувати тимчасовий файл знімка." }
             database.writeConsistentEncryptedSnapshot(snapshot)
+            onPhase(BackupPhase.VERIFYING)
             verifyEncryptedSnapshot(context, snapshot, key)
             return snapshot
         } catch (failure: Throwable) {
@@ -65,9 +73,12 @@ internal object PortableBackupManager {
      * snapshots are re-encrypted in the current SQLDelight format before restore.
      * A corrupt file or incorrect password never triggers an empty fallback.
      */
-    fun validate(context: Context, envelope: ByteArray, password: CharArray): PortableBackupPayload.Contents {
-        val payload = PortableBackupEnvelope.open(envelope, password)
+    fun validate(context: Context, envelope: ByteArray, password: CharArray,
+        onPhase: (BackupPhase) -> Unit = {}): PortableBackupPayload.Contents {
+        onPhase(BackupPhase.DERIVING_KEY)
+        val payload = PortableBackupEnvelope.open(envelope, password) { onPhase(BackupPhase.DECRYPTING) }
         try {
+            onPhase(BackupPhase.UNPACKING)
             val contents = PortableBackupPayload.decode(payload)
             val legacyName = "legacy_restore_${System.nanoTime()}.db"
             val convertedName = "converted_restore_${System.nanoTime()}.db"
@@ -77,6 +88,7 @@ internal object PortableBackupManager {
                 StorageSpaceGuard.requireForImportValidation(context, contents.database.size.toLong())
                 legacy.parentFile?.mkdirs()
                 legacy.writeBytes(contents.database)
+                onPhase(BackupPhase.VERIFYING)
                 val verification = runCatching {
                     checkedSnapshotSourceVersion(context, legacy, contents.passphrase)
                 }
@@ -92,9 +104,11 @@ internal object PortableBackupManager {
                 }
 
                 // Only a valid encrypted legacy Room-v2 schema is accepted here.
+                onPhase(BackupPhase.MIGRATING)
                 LegacyRoomDatabaseImporter.migrateToNewDatabase(
                     context, legacy, converted, contents.passphrase
                 )
+                onPhase(BackupPhase.VERIFYING)
                 verifyEncryptedSnapshot(context, converted, contents.passphrase)
                 val bytes = converted.readBytes()
                 contents.database.fill(0)

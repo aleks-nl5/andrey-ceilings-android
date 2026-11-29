@@ -10,7 +10,14 @@ data class SettingsPlatform(
     val version: AppVersion?,
 )
 
-data class PortableBackupUi(val busy: Boolean, val status: String?, val create: (String) -> Unit)
+enum class BackupPhase {
+    SNAPSHOT, VERIFYING, PACKAGING, DERIVING_KEY, ENCRYPTING, CHOOSING_DESTINATION, SAVING,
+    CHOOSING_SOURCE, READING, DECRYPTING, UNPACKING, MIGRATING, PREPARING_RESTORE,
+    ROLLBACK, INSTALLING, REOPENING, FINALIZING, RECOVERING,
+}
+
+data class PortableBackupUi(val busy: Boolean, val status: String?, val create: (String) -> Unit,
+    val phase: BackupPhase? = null)
 
 enum class BackupPeriod { DAILY, WEEKLY, MONTHLY }
 
@@ -42,6 +49,7 @@ data class RestoreUi(
     val dismissRestore: () -> Unit,
     val confirmRestore: () -> Unit,
     val blocksNavigation: Boolean = false,
+    val phase: BackupPhase? = null,
 )
 
 data class DatabaseSettingsUi(
