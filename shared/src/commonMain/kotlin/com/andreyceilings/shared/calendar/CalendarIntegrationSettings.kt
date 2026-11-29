@@ -175,10 +175,12 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
         }
         if (choices.isNotEmpty()) {
             val selectedLabels = choices.filter { it.identity in platform.busySelection }.map { it.label }
-            CalendarMenu(selectedLabels.singleOrNull()
-                ?: stringResource(Res.string.p8a_busy_choose),
-                fillWidth = true, keepOpenOnLabelChange = true,
-                stackedLabels = selectedLabels.takeIf { it.size > 1 }.orEmpty()) {
+            val selectionLabel = when (selectedLabels.size) {
+                0 -> stringResource(Res.string.p8a_busy_choose)
+                1 -> selectedLabels.single()
+                else -> stringResource(Res.string.p8a_busy_selected_count, selectedLabels.size)
+            }
+            CalendarMenu(selectionLabel, fillWidth = true, keepOpenOnLabelChange = true) {
                 choices.forEach { choice ->
                     val checked = choice.identity in platform.busySelection
                     DropdownMenuItem(
@@ -191,6 +193,15 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
                             perform { platform.selectBusy(selected) }
                         }
                     )
+                }
+            }
+            if (selectedLabels.size > 1) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    selectedLabels.forEach { name ->
+                        Text(name, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
