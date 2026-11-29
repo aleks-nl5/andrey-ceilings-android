@@ -45,7 +45,7 @@ internal fun androidSettingsPlatform(
         if (page == SettingsPage.BACKUP) operations.launchPortable { portable.launch("stelapro-portable-backup.stpb") }
     }
     LaunchedEffect(operations.databaseDumpReady, page) {
-        if (page == SettingsPage.DIAGNOSTICS) operations.launchDatabaseDump {
+        if (BuildConfig.DEBUG && page == SettingsPage.DIAGNOSTICS) operations.launchDatabaseDump {
             databaseDump.launch("andrey_ceilings_sqldelight_test.db")
         }
     }
@@ -112,7 +112,8 @@ internal fun androidSettingsPlatform(
         diagnostics = DiagnosticsUi(
             exportStatus = operations.databaseDumpStatus,
             exportBusy = operations.databaseDumpBusy,
-            exportDatabase = { database?.let(operations::prepareDatabaseDump) },
+            exportDatabase = { if (BuildConfig.DEBUG) database?.let(operations::prepareDatabaseDump) },
+            testExportAvailable = BuildConfig.DEBUG,
             performance = if (BuildConfig.DEBUG) PerformanceLogUi(
                 enabled = operations.performanceEnabled,
                 status = operations.performanceStatus,

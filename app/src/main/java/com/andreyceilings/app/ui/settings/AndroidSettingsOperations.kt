@@ -501,7 +501,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     }
 
     fun prepareDatabaseDump(db: CeilingsDatabase) {
-        if (databaseDumpBusy || page != SettingsPage.DIAGNOSTICS) return
+        if (!BuildConfig.DEBUG || databaseDumpBusy || page != SettingsPage.DIAGNOSTICS) return
         databaseDumpBusy = true
         val visit = pageVisit
         viewModelScope.launch {
@@ -527,7 +527,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     }
 
     fun launchDatabaseDump(launch: () -> Unit) {
-        if (!databaseDumpReady || page != SettingsPage.DIAGNOSTICS) return
+        if (!BuildConfig.DEBUG || !databaseDumpReady || page != SettingsPage.DIAGNOSTICS) return
         databaseDumpReady = false
         databaseDumpPickerVisit = pageVisit
         runCatching(launch).onFailure {

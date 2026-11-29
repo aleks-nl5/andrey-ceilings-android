@@ -24,6 +24,7 @@ import com.andreyceilings.app.data.backup.AutomaticBackupSettings
 import com.andreyceilings.app.ui.screens.AndroidEstimateDocumentExport
 import com.andreyceilings.app.ui.theme.CeilingsTheme
 import com.andreyceilings.app.ui.theme.ThemeMode
+import com.andreyceilings.shared.theme.ThemePalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -33,6 +34,7 @@ class MainActivity : ComponentActivity() {
     private val databaseState = mutableStateOf<CeilingsDatabase?>(null)
     private val storageWarning = mutableStateOf<String?>(null)
     private val themeMode = mutableStateOf(ThemeMode.SYSTEM)
+    private val themePalette = mutableStateOf(ThemePalette.LIBELLARO)
     private val notificationWork = mutableStateOf<WorkOccurrenceKey?>(null)
     private val notificationCalendar = mutableStateOf(false)
     private val startupFailure = mutableStateOf<DatabaseStartupDiagnostics.Report?>(null)
@@ -41,6 +43,12 @@ class MainActivity : ComponentActivity() {
         themeMode.value = mode
         getSharedPreferences("app_preferences", MODE_PRIVATE).edit()
             .putString("theme_mode", mode.name).apply()
+    }
+
+    private fun saveThemePalette(palette: ThemePalette) {
+        themePalette.value = palette
+        getSharedPreferences("app_preferences", MODE_PRIVATE).edit()
+            .putString("theme_palette", palette.name).apply()
     }
 
     override fun onStop() {
@@ -90,6 +98,8 @@ class MainActivity : ComponentActivity() {
             ThemeMode.valueOf(getSharedPreferences("app_preferences", MODE_PRIVATE)
                 .getString("theme_mode", ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name)
         }.getOrDefault(ThemeMode.SYSTEM)
+        themePalette.value = ThemePalette.fromPreference(
+            getSharedPreferences("app_preferences", MODE_PRIVATE).getString("theme_palette", null))
         val activityStartedAt = SystemClock.elapsedRealtime()
         lifecycleScope.launch {
             try {
@@ -120,7 +130,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
-            CeilingsTheme(mode = themeMode.value) {
+            CeilingsTheme(mode = themeMode.value, palette = themePalette.value, onPaletteChange = ::saveThemePalette) {
                 AndroidEstimateDocumentExport {
                     CeilingsApp(
                         themeMode = themeMode.value,

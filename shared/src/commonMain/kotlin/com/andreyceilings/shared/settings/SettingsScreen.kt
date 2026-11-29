@@ -31,6 +31,9 @@ import com.andreyceilings.shared.theme.ThemeMode
 import com.andreyceilings.shared.theme.ThemeCycleAction
 import com.andreyceilings.shared.ui.CeilingsPinnedContent
 import com.andreyceilings.shared.ui.CeilingsScreenScaffold
+import com.andreyceilings.shared.ui.CeilingsFab
+import com.andreyceilings.shared.ui.CeilingsFabProfile
+import androidx.compose.animation.core.animateFloatAsState
 import com.andreyceilings.shared.ui.ContextFeedbackIcon
 import com.andreyceilings.shared.ui.ContextFeedbackKind
 import org.jetbrains.compose.resources.StringResource
@@ -99,7 +102,8 @@ fun SettingsScreen(
             Column(
                 Modifier.fillMaxSize().verticalScroll(scroll)
                     .padding(padding).padding(horizontal = 16.dp, vertical = 12.dp)
-                    .padding(bottom = if (page == SettingsPage.ROOT && platform.version != null) 24.dp else 0.dp),
+                    .padding(bottom = if (page == SettingsPage.ROOT && platform.version != null) 24.dp
+                        else if (page != SettingsPage.ROOT) 64.dp else 0.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 when (page) {
@@ -137,8 +141,11 @@ fun SettingsScreen(
                         SettingsCard { PrecisionSetting(precision, onPrecisionChange) }
                         SettingsCard(Res.string.p8a_estimates) { EstimateNumberSettingsSection() }
                     }
-                    SettingsPage.APPEARANCE ->
+                    SettingsPage.APPEARANCE -> {
+                        SettingsLink(SettingsPage.PALETTE, Res.string.p8a_palette_description, Icons.Default.Palette, onOpen)
                         SettingsLink(SettingsPage.DASHBOARD, Res.string.p8a_appearance_description, Icons.Default.Dashboard, onOpen)
+                    }
+                    SettingsPage.PALETTE -> PaletteSettings()
                     SettingsPage.DASHBOARD -> SettingsCard {
                         DashboardAppearanceSettings(dashboardPreferences, onDashboardPreferences, dashboardSaving, dashboardSaveFailed)
                     }
@@ -148,7 +155,9 @@ fun SettingsScreen(
                     }
                     SettingsPage.SYSTEM -> {
                         SettingsLink(SettingsPage.DATABASE, Res.string.p8a_database_description, Icons.Default.Lock, onOpen)
-                        SettingsLink(SettingsPage.DIAGNOSTICS, Res.string.p8a_diagnostics_description, Icons.Default.Build, onOpen)
+                        if (platform.diagnostics.testExportAvailable || platform.diagnostics.performance != null) {
+                            SettingsLink(SettingsPage.DIAGNOSTICS, Res.string.p8a_diagnostics_description, Icons.Default.Build, onOpen)
+                        }
                         SettingsLink(SettingsPage.ABOUT, Res.string.p8a_about_description, Icons.Default.Info, onOpen)
                     }
                     SettingsPage.BACKUP -> BackupSettings(platform.backup, platform.automaticBackup, platform.database.available)
@@ -156,6 +165,18 @@ fun SettingsScreen(
                     SettingsPage.DATABASE -> DatabaseSettings(platform.database)
                     SettingsPage.DIAGNOSTICS -> DiagnosticsSettings(platform.diagnostics, platform.database.available)
                     SettingsPage.ABOUT -> AboutSettings(platform.version)
+                }
+            }
+            // Only detail routes; root version footer and existing scroll policy stay intact.
+            val backVisible = page != SettingsPage.ROOT && scroll.value > 0 && !platform.restore.blocksNavigation
+            val progress by animateFloatAsState(if (backVisible) 1f else 0f, label = "Settings back FAB")
+            if (progress > 0f) {
+                val label = stringResource(Res.string.p8a_back)
+                CeilingsFab(onBack, label, Modifier.align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = padding.calculateBottomPadding() + 4.dp),
+                    profile = CeilingsFabProfile.COMPACT, progress = progress, enabled = backVisible) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = progress))
                 }
             }
         }
@@ -188,6 +209,7 @@ private val SettingsPage.title: StringResource get() = when (this) {
     SettingsPage.CALCULATIONS -> Res.string.p8a_calculations
     SettingsPage.APPEARANCE -> Res.string.p6c_appearance
     SettingsPage.DASHBOARD -> Res.string.p6c_dashboard
+    SettingsPage.PALETTE -> Res.string.p8a_palette
     SettingsPage.DATA -> Res.string.p8a_data
     SettingsPage.BACKUP -> Res.string.p8a_backup
     SettingsPage.RESTORE -> Res.string.p8a_restore

@@ -59,6 +59,7 @@ data class DiagnosticsUi(
     val exportBusy: Boolean,
     val exportDatabase: () -> Unit,
     val performance: PerformanceLogUi?,
+    val testExportAvailable: Boolean = false,
 )
 
 data class PerformanceLogUi(

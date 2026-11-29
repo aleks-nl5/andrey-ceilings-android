@@ -147,7 +147,7 @@ internal fun DatabaseSettings(database: DatabaseSettingsUi) {
 
 @Composable
 internal fun DiagnosticsSettings(diagnostics: DiagnosticsUi, databaseAvailable: Boolean) {
-    SettingsCard {
+    if (diagnostics.testExportAvailable) SettingsCard {
         SettingsHelpTitle(Res.string.p8a_dump, Res.string.p8a_dump_help)
         if (!databaseAvailable) SettingsStatus(stringResource(Res.string.p8a_db_unavailable))
         if (diagnostics.exportBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -157,6 +157,9 @@ internal fun DiagnosticsSettings(diagnostics: DiagnosticsUi, databaseAvailable: 
             enabled = databaseAvailable && !diagnostics.exportBusy,
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(Res.string.p8a_dump_action)) }
+    }
+    if (!diagnostics.testExportAvailable && diagnostics.performance == null) {
+        SettingsCard { SettingsStatus(stringResource(Res.string.p8a_debug_only)) }
     }
     diagnostics.performance?.let { log ->
         SettingsCard {
