@@ -749,7 +749,7 @@ private fun CeilingsAppContent(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .then(if (tab == AppTab.OBJECTS) Modifier.dismissCardSwipeOnInteraction(cardSwipes) else Modifier)
-                .nestedScroll(if (settingsVisible || isProjectDetailsOpen || isMeasurementDetailsOpen) passiveDetailsScroll
+                .nestedScroll(if (settingsVisible || tab == AppTab.PRICES || isProjectDetailsOpen || isMeasurementDetailsOpen) passiveDetailsScroll
                     else contentOnlyHeaderScroll)
         ) {
         val useCeilingInCalculator: (com.andreyceilings.shared.estimate.FrozenPolygonGeometry) -> Unit = { source ->
@@ -808,7 +808,7 @@ private fun CeilingsAppContent(
             } else if (tab == AppTab.OBJECTS || tab == AppTab.MEASUREMENTS || tab == AppTab.ESTIMATES || tab == AppTab.PRICES || tab == AppTab.CALENDAR) {
                 Box(
                     Modifier.fillMaxSize().nestedScroll(screenScrollConnection)
-                        .padding(horizontal = if (tab == AppTab.OBJECTS || tab == AppTab.MEASUREMENTS) 0.dp else 16.dp)
+                        .padding(horizontal = if (tab == AppTab.OBJECTS || tab == AppTab.MEASUREMENTS || tab == AppTab.PRICES) 0.dp else 16.dp)
                 ) {
                     when (tab) {
                         AppTab.OBJECTS -> ObjectsClientsHost(
@@ -862,7 +862,7 @@ private fun CeilingsAppContent(
                             headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
                             requestedQuote = requestedQuote, onQuoteRequestConsumed = { requestedQuote = null })
                         AppTab.PRICES -> PriceListScreen(database, darkTheme = useDarkTheme,
-                            headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction)
+                            onBack = { updateNavigation(navigation.back()) })
                         AppTab.CALENDAR -> WorkCalendarScreen(calendarStore, calendarMode, ::setCalendarMode,
                             onEdit = { calendarEditor = it }, contentPadding = PaddingValues(top = topContentPadding, bottom = bottomContentPadding),
                             systemFirstDay = firstWeekday, showWeekNumbers = showWeekNumbers)
@@ -955,7 +955,7 @@ private fun CeilingsAppContent(
 
         // As the original address moves into the top safe area, it takes the
         // place of СтеляПро. On a true return to the top, the chrome reappears.
-        if (!settingsVisible && !isMeasurementDetailsOpen && (!isProjectDetailsOpen || projectTitleProgress < 0.95f)) AppHeader(
+        if (!settingsVisible && tab != AppTab.PRICES && !isMeasurementDetailsOpen && (!isProjectDetailsOpen || projectTitleProgress < 0.95f)) AppHeader(
             collapsedFraction = if (isProjectDetailsOpen) 0f
                 else topAppBarScrollBehavior.state.collapsedFraction,
             // The objects/clients sticky glass reaches the screen's top edge.

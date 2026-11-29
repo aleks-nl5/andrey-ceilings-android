@@ -8,7 +8,8 @@ import com.andreyceilings.shared.objects.ObjectsClientsCreateFab
 import com.andreyceilings.shared.objects.SwipeActionsSurface
 import com.andreyceilings.shared.objects.SwipeTrayAction
 import com.andreyceilings.shared.objects.dismissCardSwipeOnInteraction
-import com.andreyceilings.shared.navigation.AppHeaderHeight
+import com.andreyceilings.shared.ui.CeilingsHeaderBackAction
+import com.andreyceilings.shared.ui.CeilingsPinnedContent
 import com.andreyceilings.shared.resources.*
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.animation.AnimatedVisibility
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.material.icons.Icons
@@ -32,9 +34,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.layout.layout
-import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -104,7 +103,7 @@ fun PriceCatalogScreen(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     rowsReady: Boolean = true,
-    headerVisibleFraction: Float = 1f
+    onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -158,11 +157,9 @@ fun PriceCatalogScreen(
         val listIsScrolled by remember(listState) {
             derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
         }
-        val compactFilters = listIsScrolled || headerVisibleFraction < 0.99f
-        val titleFraction = headerVisibleFraction.coerceIn(0f, 1f)
+        val compactFilters = listIsScrolled
         val direction = LocalLayoutDirection.current
         val top = contentPadding.calculateTopPadding()
-        val headerSpace = top - minOf(top, AppHeaderHeight) * (1f - headerVisibleFraction.coerceIn(0f, 1f))
         val bottom = contentPadding.calculateBottomPadding()
         val canAdd = databaseAvailable && !pending && !searchFocused && itemEditor == null &&
             !managingGroups && groupEditor == null && deleting == null && deletingGroup == null
@@ -190,7 +187,40 @@ fun PriceCatalogScreen(
                 bottom = bottom + 88.dp
             ),
             bottomGradient = false,
-            header = { Spacer(Modifier.height(headerSpace)) },
+            header = {
+                Column {
+                    Spacer(Modifier.height(top))
+                    CeilingsPinnedContent {
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .padding(start = (contentPadding.calculateStartPadding(direction) - 8.dp).coerceAtLeast(0.dp),
+                                    end = contentPadding.calculateEndPadding(direction))
+                                .heightIn(min = 56.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CeilingsHeaderBackAction(
+                                scrolled = listIsScrolled,
+                                blocked = pending,
+                                onBack = { swipeState.dismiss(); dismissSearch(); onBack() },
+                            )
+                            Column(Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 8.dp)) {
+                                Text(stringResource(Res.string.p8a_price_title), style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                Text(stringResource(Res.string.p8a_price_subtitle), style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Button(
+                                enabled = databaseAvailable && !pending,
+                                onClick = {
+                                    swipeState.dismiss(); dismissSearch(); editorError = null; managingGroups = true
+                                },
+                                modifier = Modifier.semantics { contentDescription = manageLabel }
+                            ) { Text(stringResource(Res.string.p8a_price_categories)) }
+                        }
+                    }
+                }
+            },
             pinned = {
                 Column(
                     Modifier.fillMaxWidth().padding(
@@ -200,29 +230,6 @@ fun PriceCatalogScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    if (titleFraction > 0f) Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().clipToBounds().layout { measurable, constraints ->
-                            val placeable = measurable.measure(constraints)
-                            val height = (placeable.height * titleFraction).roundToInt()
-                            layout(placeable.width, height) { placeable.placeRelative(0, height - placeable.height) }
-                        }
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(Res.string.p8a_price_title), style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                            Text(stringResource(Res.string.p8a_price_subtitle), style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Button(
-                            enabled = databaseAvailable && !pending,
-                            onClick = {
-                                swipeState.dismiss(); dismissSearch(); editorError = null; managingGroups = true
-                            },
-                            modifier = Modifier.semantics { contentDescription = manageLabel }
-                        ) { Text(stringResource(Res.string.p8a_price_categories)) }
-                    }
                     if (databaseAvailable) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             CompactObjectsSearchField(

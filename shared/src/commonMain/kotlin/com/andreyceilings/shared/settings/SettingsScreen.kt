@@ -31,15 +31,8 @@ import com.andreyceilings.shared.theme.ThemeMode
 import com.andreyceilings.shared.theme.ThemeCycleAction
 import com.andreyceilings.shared.ui.CeilingsPinnedContent
 import com.andreyceilings.shared.ui.CeilingsScreenScaffold
-import com.andreyceilings.shared.ui.CeilingsFab
-import com.andreyceilings.shared.ui.CeilingsFabProfile
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.lerp
+import com.andreyceilings.shared.ui.CeilingsHeaderBackAction
 import androidx.compose.ui.platform.testTag
-import com.andreyceilings.shared.ui.ceilingsFloatingOutlineAlpha
 import com.andreyceilings.shared.ui.ContextFeedbackIcon
 import com.andreyceilings.shared.ui.ContextFeedbackKind
 import org.jetbrains.compose.resources.StringResource
@@ -88,7 +81,13 @@ fun SettingsScreen(
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(Res.string.p8a_back))
                         }
                     } else {
-                        SettingsBackFab(scroll, platform.restore.blocksNavigation, onBack)
+                        val scrolled by remember(scroll) { derivedStateOf { scroll.value > 0 } }
+                        CeilingsHeaderBackAction(
+                            scrolled = scrolled,
+                            blocked = platform.restore.blocksNavigation,
+                            onBack = onBack,
+                            actionModifier = Modifier.testTag(if (scrolled) "settings-back-fab" else "settings-back-arrow"),
+                        )
                     }
                     Text(
                         settingsPageTitle(page),
@@ -198,45 +197,6 @@ fun SettingsScreen(
     }
 }
 
-/**
- * The original header arrow stays in its existing slot. Like the project-details
- * action, only the circle and shadow fade in as content leaves the top.
- * A single action stays clickable throughout; no second bottom button.
- */
-@Composable
-private fun SettingsBackFab(
-    scroll: ScrollState,
-    blocked: Boolean,
-    onBack: () -> Unit,
-) {
-    val scrolled by remember(scroll) { derivedStateOf { scroll.value > 0 } }
-    val progress by animateFloatAsState(
-        targetValue = if (scrolled) 1f else 0f,
-        animationSpec = tween(durationMillis = 190),
-    )
-    val scheme = MaterialTheme.colorScheme
-    val dark = scheme.background.luminance() < 0.4f
-    val restingTint = LocalContentColor.current
-    // Preserve the original 48dp title slot while allowing the accepted
-    // 56dp compact FAB drawing area (including its shadow) to remain centered.
-    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-        CeilingsFab(
-            onClick = onBack,
-            actionLabel = stringResource(Res.string.p8a_back),
-            modifier = Modifier.requiredSize(CeilingsFabProfile.COMPACT.drawSize),
-            actionModifier = Modifier.testTag(if (scrolled) "settings-back-fab" else "settings-back-arrow"),
-            profile = CeilingsFabProfile.COMPACT,
-            progress = progress,
-            enabled = !blocked,
-            containerColor = if (dark) scheme.surfaceContainerHigh else Color.White,
-            outlineAlpha = ceilingsFloatingOutlineAlpha(dark),
-        ) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null,
-                modifier = Modifier.size(24.dp),
-                tint = lerp(restingTint, scheme.onSurface, progress))
-        }
-    }
-}
 
 @Composable
 fun settingsPageTitle(page: SettingsPage): String = stringResource(page.title)
