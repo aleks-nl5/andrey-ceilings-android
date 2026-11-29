@@ -39,8 +39,9 @@ internal fun PaletteSettings() {
                             ThemePalette.DYNAMIC -> Res.string.p8a_palette_dynamic
                         }), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     }
-                    if (palette == ThemePalette.DYNAMIC && !environment.dynamicAvailable) {
-                        Text(stringResource(Res.string.p8a_palette_dynamic_fallback),
+                    if (palette == ThemePalette.DYNAMIC) {
+                        Text(stringResource(if (environment.dynamicAvailable) Res.string.p8a_palette_dynamic_available
+                            else Res.string.p8a_palette_dynamic_fallback),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     MaterialTheme(colorScheme = environment.scheme(palette = palette),

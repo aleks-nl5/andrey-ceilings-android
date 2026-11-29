@@ -119,7 +119,7 @@
     <string name="p8a_delete_type_rejected">Тип роботи недоступний для видалення.</string>
     <string name="p8a_delete_type_explanation">Тип зникне зі списків вибору та налаштувань. Раніше створені роботи й повторення збережуть свій тип та його налаштування.</string>
     <string name="p8a_history_bullet">•</string>
-    <string name="p8a_palette">Колірні схеми</string>
+    <string name="p8a_palette">Тема</string>
     <string name="p8a_palette_description">Оберіть кольори інтерфейсу застосунку</string>
     <string name="p8a_palette_libellaro">Libellaro</string>
     <string name="p8a_palette_ocean">Океан</string>
@@ -129,6 +129,7 @@
     <string name="p8a_palette_lavender">Лаванда</string>
     <string name="p8a_palette_dynamic">Системна динамічна (Material You)</string>
     <string name="p8a_palette_dynamic_fallback">Динамічні кольори недоступні. Використовується Libellaro.</string>
+    <string name="p8a_palette_dynamic_available">Використовує кольори системної палітри Android.</string>
     <string name="p8a_palette_preview">Приклад оформлення</string>
     <string name="p8a_debug_only">Тестова діагностика доступна лише у DEBUG-збірці.</string>
 </resources>

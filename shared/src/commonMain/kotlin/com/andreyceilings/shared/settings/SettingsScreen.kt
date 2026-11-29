@@ -62,6 +62,13 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val pages = rememberSaveableStateHolder()
+    // Share a single page-owned scroll state between the content and the actual
+    // scaffold overlay. Root remains saveable; detail pages reset on re-entry.
+    val rootScroll = rememberScrollState()
+    val detailScroll = remember(page) { ScrollState(0) }
+    val scroll = if (page == SettingsPage.ROOT) rootScroll else detailScroll
+    val backVisible = page != SettingsPage.ROOT && scroll.value > 0 && !platform.restore.blocksNavigation
+    val backProgress by animateFloatAsState(if (backVisible) 1f else 0f)
     CeilingsScreenScaffold(
         modifier = modifier,
         contentPadding = bottomBarPadding,
@@ -94,11 +101,18 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (page != SettingsPage.ROOT && backProgress > 0f) {
+                val label = stringResource(Res.string.p8a_back)
+                CeilingsFab(onBack, label, Modifier.align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = padding.calculateBottomPadding() + 8.dp),
+                    profile = CeilingsFabProfile.COMPACT, progress = backProgress, enabled = backVisible) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = backProgress))
+                }
+            }
         },
     ) { padding ->
         pages.SaveableStateProvider(page.name) {
-            // Keep the root's position, but each detail-page visit starts at the top.
-            val scroll = if (page == SettingsPage.ROOT) rememberScrollState() else remember { ScrollState(0) }
             Column(
                 Modifier.fillMaxSize().verticalScroll(scroll)
                     .padding(padding).padding(horizontal = 16.dp, vertical = 12.dp)
@@ -167,18 +181,7 @@ fun SettingsScreen(
                     SettingsPage.ABOUT -> AboutSettings(platform.version)
                 }
             }
-            // Only detail routes; root version footer and existing scroll policy stay intact.
-            val backVisible = page != SettingsPage.ROOT && scroll.value > 0 && !platform.restore.blocksNavigation
-            val progress by animateFloatAsState(if (backVisible) 1f else 0f)
-            if (progress > 0f) {
-                val label = stringResource(Res.string.p8a_back)
-                CeilingsFab(onBack, label, Modifier.align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = padding.calculateBottomPadding() + 4.dp),
-                    profile = CeilingsFabProfile.COMPACT, progress = progress, enabled = backVisible) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = progress))
-                }
-            }
+
         }
     }
     if (platform.restore.blocksNavigation) {

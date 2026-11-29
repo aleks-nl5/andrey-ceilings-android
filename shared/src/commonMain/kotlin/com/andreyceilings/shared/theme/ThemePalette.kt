@@ -24,7 +24,8 @@ data class PaletteEnvironment(
     val dynamicAvailable: Boolean get() = dynamicLight != null && dynamicDark != null
     fun scheme(darkTheme: Boolean = dark, palette: ThemePalette = selected): ColorScheme =
         when (palette) {
-            ThemePalette.DYNAMIC -> (if (darkTheme) dynamicDark else dynamicLight) ?: ceilingsColorScheme(darkTheme)
+            ThemePalette.DYNAMIC -> (if (darkTheme) dynamicDark else dynamicLight)
+                ?.let { adaptPaletteSurfaces(it, darkTheme) } ?: ceilingsColorScheme(darkTheme)
             else -> fixedPaletteScheme(palette, darkTheme)
         }
 }
@@ -33,12 +34,34 @@ val LocalPaletteEnvironment = staticCompositionLocalOf { PaletteEnvironment() }
 
 fun fixedPaletteScheme(palette: ThemePalette, dark: Boolean): ColorScheme = when (palette) {
     ThemePalette.LIBELLARO, ThemePalette.DYNAMIC -> ceilingsColorScheme(dark)
-    ThemePalette.OCEAN -> if (dark) OceanDark else OceanLight
-    ThemePalette.FOREST -> if (dark) ForestDark else ForestLight
-    ThemePalette.GRAPHITE -> if (dark) GraphiteDark else GraphiteLight
-    ThemePalette.BRONZE -> if (dark) BronzeDark else BronzeLight
-    ThemePalette.LAVENDER -> if (dark) LavenderDark else LavenderLight
+    ThemePalette.OCEAN -> adaptPaletteSurfaces(if (dark) OceanDark else OceanLight, dark)
+    ThemePalette.FOREST -> adaptPaletteSurfaces(if (dark) ForestDark else ForestLight, dark)
+    ThemePalette.GRAPHITE -> adaptPaletteSurfaces(if (dark) GraphiteDark else GraphiteLight, dark)
+    ThemePalette.BRONZE -> adaptPaletteSurfaces(if (dark) BronzeDark else BronzeLight, dark)
+    ThemePalette.LAVENDER -> adaptPaletteSurfaces(if (dark) LavenderDark else LavenderLight, dark)
 }
+
+/**
+ * The accepted Libellaro UI uses surface as a card fill, not as the canvas.
+ * Native M3 often assigns identical surface/background colors. Map its existing
+ * neutral tone ramp to our card hierarchy for fixed and Android dynamic themes.
+ * Keep accents, text, outlines, statuses and gradient geometry unchanged.
+ */
+internal fun adaptPaletteSurfaces(scheme: ColorScheme, dark: Boolean): ColorScheme =
+    if (dark) scheme.copy(
+        surface = scheme.surfaceContainerHigh,
+        surfaceContainer = scheme.surfaceContainerHigh,
+        surfaceContainerLow = scheme.surfaceContainerHighest,
+        surfaceContainerHigh = scheme.surfaceContainerHighest,
+        surfaceContainerHighest = scheme.surfaceBright,
+    ) else scheme.copy(
+        background = scheme.surfaceContainerLow,
+        surface = scheme.surfaceContainerLowest,
+        surfaceContainer = scheme.surfaceContainerLowest,
+        surfaceContainerLow = scheme.surfaceContainerLowest,
+        surfaceContainerHigh = scheme.surfaceContainerLow,
+        surfaceContainerHighest = scheme.surfaceContainerHigh,
+    )
 
 // Generated from Google's Material Color Utilities (Apache-2.0), source commit
 // 13434b50dcb64a482cc91191f8cf6151d90f5465; contrastLevel 0.0.
