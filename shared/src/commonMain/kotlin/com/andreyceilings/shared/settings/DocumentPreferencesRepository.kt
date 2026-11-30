@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.toArgb
 import com.andreyceilings.shared.theme.PaletteEnvironment
 
 @Serializable
-internal enum class PdfLogoAlignment { LEFT, CENTER, RIGHT }
+internal enum class PdfLogoAlignment { LEFT, CENTER, RIGHT, BETWEEN }
 
 @Serializable
 internal enum class PdfLogoSize { SMALL, MEDIUM, LARGE }
@@ -30,7 +30,7 @@ internal data class PdfDefaults(
     val legal: Boolean = false,
     val bank: Boolean = false,
     val signature: Boolean = false,
-    val logoAlignment: PdfLogoAlignment = PdfLogoAlignment.LEFT,
+    val logoAlignment: PdfLogoAlignment = PdfLogoAlignment.BETWEEN,
     val logoSize: PdfLogoSize = PdfLogoSize.MEDIUM,
     val accentRgb: Int = 0x23577d,
     val monochrome: Boolean = false,

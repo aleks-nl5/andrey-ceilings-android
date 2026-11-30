@@ -6,6 +6,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import com.andreyceilings.shared.ui.ContextFeedbackIcon
+import com.andreyceilings.shared.ui.ContextFeedbackKind
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
@@ -61,11 +64,24 @@ private fun NumberingForm(store: DocumentSettingsStore, initial: NumberingEditor
     }
     val resolvedIndividual = options.individual.resolve(policy.individualPrefix, issuer)
     val resolvedConsolidated = options.consolidated.resolve(policy.consolidatedPrefix, issuer)
-    val prefixIssue = when {
-        resolvedIndividual == null || resolvedConsolidated == null -> Res.string.p8b_number_missing_initials
-        resolvedIndividual.equals(resolvedConsolidated, ignoreCase = true) -> Res.string.p8b_number_duplicate_prefix
+    fun prefixValid(value: String?) = value != null && EstimateNumbering.validatePublic(EstimateNumberPolicy(prefix = value)).isEmpty()
+    val duplicate = resolvedIndividual != null && resolvedIndividual.equals(resolvedConsolidated, ignoreCase = true)
+    fun prefixError(value: String?, source: PrefixSource): StringResource? = when {
+        value == null -> Res.string.p8b_number_missing_initials
+        !prefixValid(value) || source.useInitials && !source.extra.matches(Regex("[\\p{L}\\p{Nd}_-]{0,18}")) -> Res.string.p8b_number_prefix_invalid
+        duplicate -> Res.string.p8b_number_duplicate_prefix
         else -> null
     }
+    val individualError = prefixError(resolvedIndividual, options.individual)
+    val consolidatedError = prefixError(resolvedConsolidated, options.consolidated)
+    val prefixIssue = individualError ?: consolidatedError
+    fun templateValid(value: String, prefix: String?) = EstimateNumbering.validatePublic(
+        EstimateNumberPolicy(template = value, prefix = prefix?.takeIf(::prefixValid) ?: "A")
+    ).isEmpty()
+    val templateError = !templateValid(template.text, resolvedIndividual) ||
+        !separate && !templateValid(template.text, resolvedConsolidated)
+    val consolidatedTemplateError = separate && !templateValid(consolidatedTemplate.text, resolvedConsolidated)
+    val widthError = (width.toIntOrNull() ?: 0) !in 1..12
     val samePolicyAsSaved = candidate == saved
     val dirty = !samePolicyAsSaved || floors.isNotEmpty()
     SideEffect { onEdit(dirty, busy) }
@@ -76,7 +92,7 @@ private fun NumberingForm(store: DocumentSettingsStore, initial: NumberingEditor
         minimum = null
         validatedCandidate = null
         delay(150)
-        if (prefixIssue == null) {
+        if (prefixIssue == null && !templateError && !consolidatedTemplateError && !widthError) {
             runEditorAction({
                 val result = store.read {
                     val min = store.numbering.minimumNext(candidate, date)
@@ -93,21 +109,22 @@ private fun NumberingForm(store: DocumentSettingsStore, initial: NumberingEditor
     }
 
     SettingsCard(Res.string.p8b_number_counter_heading) {
-        Text(stringResource(Res.string.p8b_number_counter_help), style = MaterialTheme.typography.bodySmall)
-        EditorToggle(Res.string.p8b_common_counter, policy.mode == EstimateCounterMode.COMMON, !busy) {
-            policy = policy.copy(mode = if (it) EstimateCounterMode.COMMON else EstimateCounterMode.INDEPENDENT)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                EditorToggle(Res.string.p8b_common_counter, policy.mode == EstimateCounterMode.COMMON, !busy) {
+                    policy = policy.copy(mode = if (it) EstimateCounterMode.COMMON else EstimateCounterMode.INDEPENDENT)
+                }
+            }
+            NumberHelp(stringResource(Res.string.p8b_number_counter_help))
         }
     }
     SettingsCard(Res.string.p8b_number_prefix_heading) {
-        Text(stringResource(Res.string.p8b_number_prefix_help), style = MaterialTheme.typography.bodySmall)
-        PrefixEditor(Res.string.p8b_individual_prefix, policy.individualPrefix, options.individual, busy, resolvedIndividual,
+        PrefixEditor(Res.string.p8b_individual_prefix, policy.individualPrefix, options.individual, busy, resolvedIndividual, individualError,
             { policy = policy.copy(individualPrefix = it) }, { options = options.copy(individual = it) })
-        PrefixEditor(Res.string.p8b_consolidated_prefix, policy.consolidatedPrefix, options.consolidated, busy, resolvedConsolidated,
+        PrefixEditor(Res.string.p8b_consolidated_prefix, policy.consolidatedPrefix, options.consolidated, busy, resolvedConsolidated, consolidatedError,
             { policy = policy.copy(consolidatedPrefix = it) }, { options = options.copy(consolidated = it) })
-        prefixIssue?.let { SettingsStatus(stringResource(it)) }
     }
     SettingsCard(Res.string.p8b_number_template_heading) {
-        Text(stringResource(Res.string.p8b_number_template_help), style = MaterialTheme.typography.bodySmall)
         Box {
             OutlinedButton(onClick = { presetsOpen = true }, enabled = !busy) { Text(stringResource(Res.string.p8b_preset)) }
             DropdownMenu(presetsOpen, onDismissRequest = { presetsOpen = false }) {
@@ -120,18 +137,17 @@ private fun NumberingForm(store: DocumentSettingsStore, initial: NumberingEditor
                 }
             }
         }
-        TemplateEditor(Res.string.p8b_template, template, busy) { template = it }
+        TemplateEditor(Res.string.p8b_template, template, busy, templateError) { template = it }
         TextButton(enabled = !busy && template.text !in options.presets && options.presets.size < 12 &&
             EstimateNumbering.validatePublic(EstimateNumberPolicy(template = template.text)).isEmpty(),
             onClick = { options = options.copy(presets = options.presets + template.text) }) {
             Text(stringResource(Res.string.p8b_keep_preset))
         }
         EditorToggle(Res.string.p8b_separate_template, separate, !busy) { separate = it }
-        if (separate) TemplateEditor(Res.string.p8b_consolidated_template, consolidatedTemplate, busy) { consolidatedTemplate = it }
-        NumberingDigits(width, Res.string.p8b_min_width, !busy, 2) { width = it }
+        if (separate) TemplateEditor(Res.string.p8b_consolidated_template, consolidatedTemplate, busy, consolidatedTemplateError) { consolidatedTemplate = it }
+        NumberingDigits(width, Res.string.p8b_min_width, !busy, 2, widthField = true) { width = it }
     }
     SettingsCard(Res.string.p8b_floor) {
-        Text(stringResource(Res.string.p8b_number_floor_help), style = MaterialTheme.typography.bodySmall)
         val currentMinimum = minimum.takeIf { validatedCandidate == (candidate to floors) }
         NumberingDigits(individualFloor, if (policy.mode == EstimateCounterMode.COMMON) Res.string.p8b_common_counter else Res.string.p8b_individual,
             !busy, 19, currentMinimum?.get(EstimateType.INDIVIDUAL)) { individualFloor = it }
@@ -142,7 +158,8 @@ private fun NumberingForm(store: DocumentSettingsStore, initial: NumberingEditor
         SettingsCard(Res.string.p8b_number_examples) { NumberExamples(examples, 0) }
         SettingsCard(Res.string.p8b_next_year) { NumberExamples(examples, 1) }
     }
-    if (previewReady && preview == null && prefixIssue == null && minimum == null) SettingsStatus(stringResource(Res.string.p8b_number_error))
+    if (previewReady && preview == null && prefixIssue == null && !templateError && !consolidatedTemplateError && !widthError && minimum == null)
+        NumberHelp(stringResource(Res.string.p8b_number_error), true)
     if (failed) SettingsStatus(stringResource(Res.string.p8b_save_failed))
     Button(enabled = dirty && !busy && preview != null && validatedCandidate == (candidate to floors), onClick = {
         busy = true
@@ -171,33 +188,63 @@ private fun NumberExamples(examples: Map<EstimateType, List<List<String>>>, year
 }
 
 @Composable
-private fun PrefixEditor(label: StringResource, prefix: String, source: PrefixSource, busy: Boolean, resolved: String?,
-    changePrefix: (String) -> Unit, changeSource: (PrefixSource) -> Unit) {
-    Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
-    EditorToggle(Res.string.p8b_initials, source.useInitials, !busy) { changeSource(source.copy(useInitials = it)) }
-    OutlinedTextField(if (source.useInitials) source.extra else prefix, { value ->
-        if (source.useInitials && value.length <= 18) changeSource(source.copy(extra = value))
-        else if (!source.useInitials && value.length <= 20) changePrefix(value)
-    }, Modifier.fillMaxWidth().then(measurementFieldFocusModifier()), label = { Text(stringResource(if (source.useInitials) Res.string.p8b_prefix_extra else label)) },
-        enabled = !busy, singleLine = true)
-    if (source.useInitials && resolved != null) Text(stringResource(Res.string.p8b_number_resolved_prefix, resolved),
-        style = MaterialTheme.typography.bodySmall)
+private fun NumberHelp(message: String, error: Boolean = false) {
+    ContextFeedbackIcon(message, message, if (error) ContextFeedbackKind.ERROR else ContextFeedbackKind.HELP)
 }
 
 @Composable
-private fun NumberingDigits(value: String, label: StringResource, enabled: Boolean, limit: Int, minimum: Long? = null, onChange: (String) -> Unit) {
-    val invalid = minimum != null && value.isNotEmpty() && (value.toLongOrNull() ?: 0L) < minimum
-    OutlinedTextField(value, { if (it.length <= limit && it.all { char -> char in '0'..'9' }) onChange(it) },
-        Modifier.fillMaxWidth().then(measurementFieldFocusModifier()), enabled = enabled, singleLine = true, isError = invalid,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), label = { Text(stringResource(label)) },
-        supportingText = if (minimum != null) {{ Text(stringResource(if (invalid) Res.string.p8b_number_floor_invalid else Res.string.p8b_number_floor_minimum, minimum)) }} else null)
+private fun PrefixEditor(label: StringResource, prefix: String, source: PrefixSource, busy: Boolean, resolved: String?,
+    error: StringResource?, changePrefix: (String) -> Unit, changeSource: (PrefixSource) -> Unit) {
+    EditorToggle(Res.string.p8b_initials, source.useInitials, !busy) { changeSource(source.copy(useInitials = it)) }
+    val help = buildString {
+        append(stringResource(Res.string.p8b_number_prefix_help))
+        if (source.useInitials) {
+            appendLine()
+            append(stringResource(Res.string.p8b_prefix_extra))
+            if (resolved != null) {
+                appendLine()
+                append(stringResource(Res.string.p8b_number_resolved_prefix, resolved))
+            }
+        }
+        error?.let { appendLine(); append(stringResource(it)) }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(if (source.useInitials) source.extra else prefix, { value ->
+            if (source.useInitials && value.length <= 18) changeSource(source.copy(extra = value))
+            else if (!source.useInitials && value.length <= 20) changePrefix(value)
+        }, Modifier.weight(1f).then(measurementFieldFocusModifier()), label = { Text(stringResource(label)) },
+            enabled = !busy, singleLine = true, isError = error != null,
+            placeholder = if (source.useInitials) {{ Text(stringResource(Res.string.p8b_prefix_extra)) }} else null)
+        NumberHelp(help, error != null)
+    }
+}
+
+@Composable
+private fun NumberingDigits(value: String, label: StringResource, enabled: Boolean, limit: Int,
+    minimum: Long? = null, widthField: Boolean = false, onChange: (String) -> Unit) {
+    val parsed = value.toLongOrNull()
+    val invalid = if (widthField) parsed == null || parsed !in 1L..12L
+        else value.isNotEmpty() && (parsed == null || parsed <= 0L || minimum != null && parsed < minimum)
+    val help = if (widthField) stringResource(Res.string.p8b_number_width_help)
+        else listOfNotNull(stringResource(Res.string.p8b_number_floor_help), minimum?.let {
+            stringResource(if (invalid) Res.string.p8b_number_floor_invalid else Res.string.p8b_number_floor_minimum, it)
+        }).joinToString("\n")
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(value, { if (it.length <= limit && it.all { char -> char in '0'..'9' }) onChange(it) },
+            Modifier.weight(1f).then(measurementFieldFocusModifier()), enabled = enabled, singleLine = true, isError = invalid,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), label = { Text(stringResource(label)) })
+        NumberHelp(help, invalid)
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TemplateEditor(label: StringResource, value: TextFieldValue, busy: Boolean, update: (TextFieldValue) -> Unit) {
-    OutlinedTextField(value, { if (it.text.length <= 96) update(it) }, Modifier.fillMaxWidth().then(measurementFieldFocusModifier()),
-        enabled = !busy, singleLine = true, label = { Text(stringResource(label)) })
+private fun TemplateEditor(label: StringResource, value: TextFieldValue, busy: Boolean, invalid: Boolean, update: (TextFieldValue) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(value, { if (it.text.length <= 96) update(it) }, Modifier.weight(1f).then(measurementFieldFocusModifier()),
+            enabled = !busy, singleLine = true, isError = invalid, label = { Text(stringResource(label)) })
+        NumberHelp(stringResource(if (invalid) Res.string.p8b_number_template_invalid else Res.string.p8b_number_template_help), invalid)
+    }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         listOf("prefix" to Res.string.p8b_token_prefix, "year" to Res.string.p8b_token_year,
             "yearShort" to Res.string.p8b_token_short_year, "month" to Res.string.p8b_token_month,

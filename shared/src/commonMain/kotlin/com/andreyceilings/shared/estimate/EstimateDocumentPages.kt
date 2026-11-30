@@ -82,9 +82,15 @@ internal sealed interface DocumentMark {
         }
     }
 
-    data class Frame(val y: Float, val height: Float, val color: Color) : DocumentMark {
+    data class Frame(val x: Float, val y: Float, val width: Float, val height: Float, val color: Color) : DocumentMark {
         override fun draw(scope: DrawScope) = with(scope) {
-            drawRect(color, Offset(40f, y), Size(515f, height), style = Stroke(1f))
+            drawRect(color, Offset(x, y), Size(width, height), style = Stroke(1f))
+        }
+    }
+
+    data class SignatureLine(val y: Float) : DocumentMark {
+        override fun draw(scope: DrawScope) = with(scope) {
+            drawLine(Color(0xFF242424), Offset(40f, y), Offset(220f, y), strokeWidth = 0.8f)
         }
     }
 
@@ -164,7 +170,7 @@ internal fun layoutEstimateDocument(
     documentColumns(options, document.currency), options.pdf, requireNotNull(options.documentLabels), exportable = !options.previewOnly).apply {
     val labels = requireNotNull(options.documentLabels)
     issuerHeader(document.issuer, options.pdf, labels.heading, document.revisionHeading,
-        labels.date.replace("%1\$s", document.createdOn))
+        null)
     roomSection(document, options, photoProvider)
     issuerFooter(document.issuer, options.pdf)
 }.finish()
@@ -195,9 +201,8 @@ internal fun layoutConsolidatedEstimateDocument(
     issuerHeader(document.issuer, options.pdf, labels.heading,
         if (number != null && version != null) labels.revision.replace("%2\$d", version.toString()).replace("%1\$s", number) else null,
         document.createdOn?.let { roomLabels.date.replace("%1\$s", it) })
-    document.title?.let { paragraph(it, 20, bold = true) }
-    paragraph(labels.project.replace("%1\$s", document.currentProjectTitle))
-    document.currentAddress?.let { paragraph(labels.address.replace("%1\$s", it)) }
+    val title = document.title?.takeUnless { it.equals(labels.heading, ignoreCase = true) }
+    pairedText(title.orEmpty(), roomLabels.address.replace("%1\$s", document.currentAddress ?: document.currentProjectTitle), leftBold = true)
     fun money(cents: Long) = options.moneyFormat.format(cents, document.currency)
     summaryTable(document.sections.map { section ->
         val room = section.document
@@ -206,13 +211,13 @@ internal fun layoutConsolidatedEstimateDocument(
         roomLabels.summaryArea.ifBlank { roomLabels.area.substringBefore("%1\$s").trim(' ', '·', ':') },
         documentColumns(options, document.currency).total))
     val amounts = document.amounts
-    if (amounts != null) {
+    if (amounts != null && amounts.discountCents != 0L) {
         keep(100)
-        paragraph(labels.subtotal.replace("%1\$s", money(amounts.subtotalCents)))
+        rightParagraph(roomLabels.subtotal.replace("%1\$s", money(amounts.subtotalCents)))
         val percent = if (amounts.discountMode == com.andreyceilings.shared.livepricing.QuoteDiscountMode.PERCENT) {
             " · ${formatMeasurementMoneyNumber(amounts.discountBasisPoints.toLong())}%"
         } else ""
-        paragraph("${labels.discount} · −${money(amounts.discountCents)}$percent")
+        rightParagraph("${labels.discount} · −${money(amounts.discountCents)}$percent")
     }
     payable(labels.payable.replace("%1\$s", money(document.totalCents)))
     if (options.includeBreakdown) {
@@ -226,10 +231,9 @@ internal fun layoutConsolidatedEstimateDocument(
         document.sections.forEach { section ->
             val room = section.document
             keep(280)
-            heading("${room.room} · ${room.revisionHeading}")
-            heading(roomLabels.sections.getValue(EstimateDocumentSection.DRAWING))
+            heading(listOf(roomLabels.sections.getValue(EstimateDocumentSection.DRAWING), room.room, room.revisionHeading).joinToString(" · "))
             drawing(room.drawing)
-            paragraph(room.drawing.contour.namedSideLabels.joinToString("  ·  "), 10)
+            centeredParagraph(room.drawing.contour.namedSideLabels.joinToString("  ·  "), 10)
         }
     }
 }.finish()
@@ -244,35 +248,29 @@ private fun DocumentPagination.roomSection(
 ) {
     val labels = requireNotNull(options.documentLabels)
     fun money(cents: Long) = options.moneyFormat.format(cents, document.currency)
-    val metadata = buildList {
-        add(DocumentParagraph(document.title, 15, bold = true))
-        add(DocumentParagraph(labels.project.replace("%1\$s", document.project)))
-        document.currentAddress?.let { add(DocumentParagraph(labels.address.replace("%1\$s", it))) }
-        add(DocumentParagraph(labels.room.replace("%1\$s", document.room)))
-        val date = labels.date.replace("%1\$s", document.createdOn)
-        val completeness = if (document.omissions.isEmpty()) labels.complete
-        else labels.partial
-        if (compact) add(DocumentParagraph("$date  ·  $completeness"))
-        else add(DocumentParagraph(completeness, bold = true))
-    }
     val area = labels.area.replace("%1\$s", document.measuredArea)
     val perimeter = labels.perimeter.replace("%1\$s", document.perimeter)
+    val date = labels.date.replace("%1\$s", document.createdOn)
+    val geometry = listOf(area, perimeter).joinToString("  ·  ")
     if (!compact) {
-        metadata.forEach { paragraph(it.text, it.font, it.bold) }
+        val title = document.title.takeUnless { it.equals(document.room, ignoreCase = true) || it.equals(labels.heading, ignoreCase = true) }
+        title?.let { paragraph(it, 14, bold = true) }
+        pairedText(document.room, labels.address.replace("%1\$s", document.currentAddress ?: document.project), leftBold = true)
+        if (document.omissions.isNotEmpty()) paragraph(labels.partial, bold = true)
         if (EstimateDocumentSection.DRAWING in options.order && EstimateDocumentSection.DRAWING !in options.hidden) {
             keep(250)
             heading(labels.sections.getValue(EstimateDocumentSection.DRAWING))
             drawing(document.drawing)
-            paragraph(document.drawing.contour.namedSideLabels.joinToString("  ·  "), 10)
+            centeredParagraph(document.drawing.contour.namedSideLabels.joinToString("  ·  "), 10)
         }
-        paragraph("$area  ·  $perimeter")
-        gap(12)
-        table(document.rows, document.measuredArea, fixedFraction = options.moneyFormat.fixedFraction)
     } else {
-        val introduction = listOf(DocumentParagraph(document.revisionHeading, 18, bold = true)) + metadata +
-            DocumentParagraph("$area  ·  $perimeter")
-        table(document.rows, document.measuredArea, introduction, options.moneyFormat.fixedFraction)
+        heading(listOf(document.room, document.revisionHeading).joinToString(" · "))
+        if (document.omissions.isNotEmpty()) paragraph(labels.partial, bold = true)
     }
+    keep(80)
+    pairedText(date, geometry)
+    gap(8)
+    table(document.rows, document.measuredArea, fixedFraction = options.moneyFormat.fixedFraction)
 
     val amounts = document.amounts
     val discount = amounts.discountBasisPoints
@@ -284,11 +282,9 @@ private fun DocumentPagination.roomSection(
         val value = "−${money(amounts.discountCents)}"
         listOfNotNull(options.fixedDiscountLabel, value).joinToString(" · ")
     } else "${labels.discount} $discountText % · ${money(amounts.discountCents)}"
-    if (!compact) {
-        paragraph(subtotal)
-        paragraph(discountLine)
-    } else {
-        paragraph("$subtotal  ·  $discountLine")
+    if (amounts.discountCents != 0L) {
+        rightParagraph(subtotal)
+        rightParagraph(discountLine)
     }
     payable(labels.payable.replace("%1\$s", money(amounts.finalCents)))
 
@@ -365,7 +361,7 @@ private fun DocumentPagination.issuerHeader(issuer: DocumentIssuer?, defaults: P
         PdfLogoSize.MEDIUM -> 165 to 76
         PdfLogoSize.LARGE -> 235 to 110
     }
-    val heading = listOf(DocumentParagraph(title, 23, true)) +
+    val heading = listOf(DocumentParagraph(title, 14, true)) +
         listOfNotNull(reference, date).filter(String::isNotBlank).map { DocumentParagraph(it) }
     firstHeader(details, heading, issuer?.logo?.takeIf { defaults.logo }, logoSize, defaults.logoAlignment)
 }
@@ -377,16 +373,9 @@ private fun DocumentPagination.issuerFooter(issuer: DocumentIssuer?, defaults: P
         if (defaults.legal) addAll(listOf(fields.taxId, fields.legalAddress))
         if (defaults.bank) addAll(listOf(fields.iban, fields.bank))
     }.filter(String::isNotBlank)
-    if (footer.isNotEmpty()) flowGroup(footer.map { DocumentParagraph(it) })
-    if (defaults.signature) {
-        val name = issuerName(fields.givenName, fields.familyName)
-        if (issuer.signature != null || name.isNotBlank() || fields.signatureRole.isNotBlank()) {
-            keep(95)
-            issuer.signature?.let { image(it, 65, 200) }
-            if (name.isNotBlank()) paragraph(name)
-            if (fields.signatureRole.isNotBlank()) paragraph(fields.signatureRole)
-        }
-    }
+    val signatureDetails = if (defaults.signature) listOf(issuerName(fields.givenName, fields.familyName), fields.signatureRole)
+        .filter(String::isNotBlank) else emptyList()
+    signatureAndRequisites(defaults.signature, issuer.signature, signatureDetails, footer)
 }
 
 private fun issuerName(given: String, family: String) = listOf(given, family).filter(String::isNotBlank).joinToString(" ")
@@ -432,20 +421,28 @@ private class DocumentPagination(
 
     fun firstHeader(details: List<DocumentParagraph>, heading: List<DocumentParagraph>,
         logo: ImageBitmap?, logoSize: Pair<Int, Int>, alignment: PdfLogoAlignment) {
+        val inline = logo?.takeIf { alignment == PdfLogoAlignment.BETWEEN }
         val leftLogo = logo?.takeIf { alignment == PdfLogoAlignment.LEFT }
-        if (logo != null && leftLogo == null) image(logo, logoSize.second, logoSize.first, alignment)
+        if (logo != null && leftLogo == null && inline == null) image(logo, logoSize.second, logoSize.first, alignment)
         val hasLeft = details.isNotEmpty() || leftLogo != null
-        val left = details.flatMap { lines(it.text, 285, it.font, it.bold) }
-        val right = heading.flatMap { lines(it.text, if (hasLeft) 210 else 515, it.font, it.bold) }
+        val inlineWidth = if (inline == null) 0 else minOf(logoSize.first, 125)
+        val leftWidth = if (inline == null) 285 else 285 - inlineWidth - 12
+        val left = details.flatMap { lines(it.text, leftWidth, it.font, it.bold) }
+        val right = heading.flatMap { lines(it.text, if (hasLeft || inline != null) 210 else 515, it.font, it.bold) }
+        val inlineSize = inline?.let {
+            val ratio = minOf(inlineWidth.toFloat() / it.width, logoSize.second.toFloat() / it.height)
+            IntSize((it.width * ratio).roundToInt().coerceAtLeast(1), (it.height * ratio).roundToInt().coerceAtLeast(1))
+        }
         val logoHeight = leftLogo?.let {
             val scale = minOf(logoSize.first.toFloat() / it.width, logoSize.second.toFloat() / it.height)
             (it.height * scale).roundToInt().coerceAtLeast(1) + 8
         } ?: 0
-        val height = maxOf(logoHeight + left.sumOf { it.size.height + 3 }, right.sumOf { it.size.height + 3 })
+        val height = maxOf(logoHeight + left.sumOf { it.size.height + 3 }, right.sumOf { it.size.height + 3 }, inlineSize?.height ?: 0)
         if (y + height + 24 > bottom) {
             // Pathological long profile text must still remain readable, not clip.
             heading.forEach { paragraph(it.text, it.font, it.bold) }
             leftLogo?.let { image(it, logoSize.second, logoSize.first) }
+            inline?.let { image(it, logoSize.second, logoSize.first, PdfLogoAlignment.CENTER) }
             details.forEach { paragraph(it.text, it.font, it.bold) }
         } else {
             val top = y
@@ -454,7 +451,12 @@ private class DocumentPagination(
             val leftBottom = y
             y = top
             right.forEach { place(it, 555f - it.size.width); gap(it.size.height + 3) }
-            y = maxOf(y, leftBottom)
+            if (inline != null && inlineSize != null) {
+                val x = 40 + leftWidth + 6 + (inlineWidth - inlineSize.width) / 2
+                marks.add(DocumentMark.Image(inline, x, (top + (height - inlineSize.height) / 2f).roundToInt(),
+                    inlineSize.width, inlineSize.height, pdf.monochrome))
+            }
+            y = maxOf(y, leftBottom, top + height)
         }
         gap(6)
         rule()
@@ -506,12 +508,81 @@ private class DocumentPagination(
     fun paragraph(text: String, font: Int = 11, bold: Boolean = false) =
         renderParagraph(lines(text, 515, font, bold))
 
+    fun rightParagraph(text: String, font: Int = 11) = alignedParagraph(text, font, true)
+    fun centeredParagraph(text: String, font: Int = 11) = alignedParagraph(text, font, false)
+
+    private fun alignedParagraph(text: String, font: Int, right: Boolean) {
+        lines(text, 515, font).forEach {
+            keep(it.size.height + 3)
+            place(it, if (right) 555f - it.size.width else 40f + (515f - it.size.width) / 2f)
+            gap(it.size.height + 3)
+        }
+        gap(3)
+    }
+
+    fun pairedText(left: String, right: String, leftBold: Boolean = false) {
+        val leftLines = if (left.isBlank()) emptyList() else lines(left, 230, 11, leftBold)
+        val rightLines = if (right.isBlank()) emptyList() else lines(right, 273, 11)
+        pairedLines(leftLines, rightLines)
+    }
+
+    private fun pairedLines(left: List<TextLayoutResult>, right: List<TextLayoutResult>) {
+        val steps = (0 until maxOf(left.size, right.size)).map { i ->
+            maxOf(left.getOrNull(i)?.size?.height ?: 0, right.getOrNull(i)?.size?.height ?: 0) + 3
+        }
+        if (steps.sum() + 4 <= bottom - pageTop) keep(steps.sum() + 4)
+        steps.forEachIndexed { index, step ->
+            keep(step)
+            left.getOrNull(index)?.let { place(it, 40f) }
+            right.getOrNull(index)?.let { place(it, 555f - it.size.width) }
+            gap(step)
+        }
+        gap(4)
+    }
+
+    fun signatureAndRequisites(showSignature: Boolean, signature: ImageBitmap?,
+        signatureDetails: List<String>, requisites: List<String>) {
+        if (!showSignature && requisites.isEmpty()) return
+        val left = signatureDetails.flatMap { lines(it, 230, 11) }
+        val right = requisites.flatMap { lines(it, 273, 11) }
+        val pictureHeight = if (!showSignature) 0 else if (signature == null) 40 else {
+            val ratio = minOf(200f / signature.width, 65f / signature.height)
+            (signature.height * ratio).roundToInt().coerceAtLeast(1) + 8
+        }
+        val rightHeight = right.sumOf { it.size.height + 3 }
+        val leftHeight = left.sumOf { it.size.height + 3 } + pictureHeight
+        val blockHeight = maxOf(leftHeight, rightHeight) + 12
+        if (blockHeight > bottom - pageTop) {
+            // Pathological long text falls back to readable flow, not clipping.
+            if (showSignature) {
+                keep(pictureHeight + 12)
+                if (signature != null) image(signature, 65, 200) else { gap(32); marks.add(DocumentMark.SignatureLine(y)); gap(8) }
+                signatureDetails.forEach { paragraph(it) }
+            }
+            requisites.forEach { rightParagraph(it) }
+            return
+        }
+        keep(blockHeight)
+        gap(12)
+        val top = y
+        if (showSignature) {
+            if (signature != null) image(signature, 65, 200) else { gap(32); marks.add(DocumentMark.SignatureLine(y)); gap(8) }
+            left.forEach { place(it, 40f); gap(it.size.height + 3) }
+        }
+        val leftBottom = y
+        y = top
+        right.forEach { place(it, 555f - it.size.width); gap(it.size.height + 3) }
+        y = maxOf(y, leftBottom)
+        gap(8)
+    }
+
     /** Keep the total's outline and all wrapped lines on one page. */
     fun payable(text: String) {
         val layout = lines(text, 491, 19, bold = true)
         val height = layout.sumOf { it.size.height + 3 } + 20
         keep(height + 8)
-        marks.add(DocumentMark.Frame(y, height.toFloat(), accent))
+        val width = (layout.maxOf { it.size.width } + 24).toFloat().coerceAtMost(515f)
+        marks.add(DocumentMark.Frame(555f - width, y, width, height.toFloat(), accent))
         gap(10)
         layout.forEach { line ->
             place(line, 543f - line.size.width)
@@ -628,7 +699,7 @@ private class DocumentPagination(
         keep(height + 8)
         val x = when (alignment) {
             PdfLogoAlignment.LEFT -> 40
-            PdfLogoAlignment.CENTER -> 40 + (515 - width) / 2
+            PdfLogoAlignment.CENTER, PdfLogoAlignment.BETWEEN -> 40 + (515 - width) / 2
             PdfLogoAlignment.RIGHT -> 555 - width
         }
         marks.add(DocumentMark.Image(bitmap, x, y.roundToInt(), width, height, pdf.monochrome))
@@ -686,7 +757,7 @@ private class DocumentPagination(
             // Keep ordinary rows whole. Oversized titles continue under the repeated header.
             val height = steps.sum() + 7
             val newCategory = row.category != null && (index == 0 || groupedRows[index - 1].category != row.category)
-            val categoryTitle = if (newCategory) lines(checkNotNull(row.category).title, 515, 13, bold = true) else emptyList()
+            val categoryTitle = if (newCategory) lines(checkNotNull(row.category).title, 515, 10, bold = true) else emptyList()
             val categoryHeight = categoryTitle.sumOf { it.size.height + 3 } + if (newCategory) 7 else 0
             if (index == 0 && introduction.isNotEmpty()) {
                 val layouts = measureParagraphs(introduction)
@@ -729,14 +800,7 @@ private class DocumentPagination(
             gap(2)
             rule(Color(0xFFD1D5D8))
             gap(5)
-            if (row.category != null && (index == groupedRows.lastIndex || groupedRows[index + 1].category != row.category)) {
-                val subtotal = groupedRows.filter { it.category == row.category }.sumOf { it.totalCents }
-                val subtotalLine = listOf(labels.categorySubtotal, moneyNumber(subtotal, fixedFraction)).filter(String::isNotBlank).joinToString(" · ")
-                val layout = lines(subtotalLine, 515, 11, bold = true)
-                keep(layout.sumOf { it.size.height + 3 } + 7)
-                layout.forEach { place(it, 555f - it.size.width); gap(it.size.height + 3) }
-                gap(7)
-            }
+
         }
         gap(8)
     }
@@ -753,7 +817,7 @@ private class DocumentPagination(
                 PdfBrandingMode.FIRM -> {
                     page.add(checkNotNull(brand))
                     if (labels.brandSlogan.isNotBlank()) lines(labels.brandSlogan, 265, 9).firstOrNull()?.let {
-                        page.add(DocumentMark.Text(it, 133f, 813f))
+                        page.add(DocumentMark.Text(it, 133f, 818f))
                     }
                 }
             }

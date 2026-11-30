@@ -106,6 +106,7 @@ internal fun PdfAppearanceEditor(pdf: PdfDefaults, accent: String, enabled: Bool
                 PdfLogoAlignment.LEFT -> Res.string.p8b_left
                 PdfLogoAlignment.CENTER -> Res.string.p8b_center
                 PdfLogoAlignment.RIGHT -> Res.string.p8b_right
+                PdfLogoAlignment.BETWEEN -> Res.string.p8b_pdf_logo_between
             }) }, enabled = enabled) { onChange(pdf.copy(logoAlignment = it)) }
         SettingsChoiceField(pdf.logoSize, PdfLogoSize.entries, Res.string.p8b_pdf_logo_size,
             label = { stringResource(when (it) {
@@ -226,11 +227,12 @@ private fun PdfDemo(defaults: PdfDefaults, issuer: DocumentIssuer, consolidated:
         }
         rendered
     }
-    thumbnail?.let { rendered ->
-        Canvas(Modifier.widthIn(max = 210.dp).fillMaxWidth().aspectRatio(595f / 842f)
-            .clickable(onClick = open)) { rendered.drawPage(this, 0) }
-        TextButton(onClick = open) { Text(stringResource(Res.string.p8b_pdf_preview)) }
+    Box(Modifier.widthIn(max = 210.dp).fillMaxWidth().aspectRatio(595f / 842f), contentAlignment = Alignment.Center) {
+        val rendered = thumbnail
+        if (rendered != null) Canvas(Modifier.matchParentSize().clickable(onClick = open)) { rendered.drawPage(this, 0) }
+        else CircularProgressIndicator()
     }
+    TextButton(onClick = open, enabled = thumbnail != null) { Text(stringResource(Res.string.p8b_pdf_preview)) }
     if (fullscreen) EstimateDocumentPreviewDialog(load = { withContext(Dispatchers.Default) { pages() } }, layout = { it, _, _ -> it },
         onClose = close, allowPresentationEditing = false, presentationDefaults = defaults, demo = true)
 }

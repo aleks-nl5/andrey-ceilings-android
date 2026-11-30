@@ -24,7 +24,7 @@ import java.io.File
 
 /**
  * Android SQLDelight entry point. No Room compatibility database/driver facade.
- * This test-cycle schema uses a new filename; old disposable files are left untouched.
+ * The v27 filename transition runs once before publishing a production session.
  */
 internal class CeilingsDatabase private constructor(
     internal val driver: SqlDriver,
@@ -194,7 +194,8 @@ internal class CeilingsDatabase private constructor(
         queryText("PRAGMA integrity_check").equals("ok", ignoreCase = true)
 
     companion object {
-        const val DATABASE_NAME = "andrey_ceilings_sqldelight_v2.db"
+        const val DATABASE_NAME = "libellaro.db"
+        internal const val PREVIOUS_DATABASE_NAME = "andrey_ceilings_sqldelight_v2.db"
         const val LEGACY_DATABASE_NAME = "andrey_ceilings_secure.db"
 
         @Volatile private var INSTANCE: CeilingsDatabase? = null
@@ -245,10 +246,17 @@ internal class CeilingsDatabase private constructor(
                 try { com.andreyceilings.app.data.security.SqlCipherRestoreManager.recoverIfNeeded(context) }
                 catch (failure: Throwable) { throw DatabaseStartupFailure(DatabaseStartupFailure.Stage.RECOVERY,failure) }
             }
-            val live = context.getDatabasePath(DATABASE_NAME)
             val key = try { DatabaseKeyManager.getOrCreatePassphrase(context) }
                 catch (failure: Throwable) { throw DatabaseStartupFailure(DatabaseStartupFailure.Stage.KEY,failure) }
             try {
+                val name = try {
+                    if (com.andreyceilings.app.data.security.SqlCipherRestoreManager.installing)
+                        DatabaseFilenameTransition.activeName(context)
+                    else DatabaseFilenameTransition.prepare(context, key)
+                } catch (failure: Throwable) {
+                    throw DatabaseStartupFailure(DatabaseStartupFailure.Stage.RECOVERY, failure)
+                }
+                val live = context.getDatabasePath(name)
                 // PR #29: switch only the Android production SQLCipher
                 // opening boundary from DELETE to WAL; the helper configures
                 // WAL-aware connections and verifies journal_mode=wal before
@@ -258,7 +266,7 @@ internal class CeilingsDatabase private constructor(
                 // helper now powers WAL in this production entry point.
                 val driver = ProductionDatabaseGate.wrap(
                     createEncryptedPrototypeDriver(
-                        context, key, DATABASE_NAME, enableWalForTesting = true, initializePriceCatalog = true,
+                        context, key, name, enableWalForTesting = true, initializePriceCatalog = true,
                         requireExistingSchema = live.exists(),
                         minimumExistingVersion = com.andreyceilings.shared.db.PriceCatalogSchema.minimumInstalledVersion
                     )

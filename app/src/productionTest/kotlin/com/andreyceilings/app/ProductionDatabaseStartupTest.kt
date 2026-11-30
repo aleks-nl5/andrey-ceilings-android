@@ -22,6 +22,53 @@ import java.io.File
 /** Exact singleton/filename/Keystore/WAL path, shared by debug and signed release instrumentation. */
 @RunWith(AndroidJUnit4::class)
 class ProductionDatabaseStartupTest {
+    @Test fun v27FilenameTransitionKeepsCommittedWalAndExistingKey() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val writerName = "filename-transition-writer.db"
+        val oldName = "filename-transition-old.db"
+        val newName = "filename-transition-new.db"
+        val names = listOf(writerName, oldName, newName)
+        val key = ByteArray(32) { 37 }
+        names.forEach { context.deleteDatabase(it) }
+        try {
+            createEncryptedPrototypeDriver(context, key, writerName, enableWalForTesting = true, initializePriceCatalog = true).use { driver ->
+                driver.executeQuery(null, "PRAGMA wal_autocheckpoint=0", { c -> c.next(); QueryResult.Value(c.getLong(0)) }, 0).value
+                driver.executeQuery(null, "PRAGMA wal_checkpoint(TRUNCATE)", { c -> c.next(); QueryResult.Value(c.getLong(0)) }, 0).value
+                ProjectRepository(PrototypeDatabase(driver)).createReturningId(null, "v27 filename proof", createdAt = 900)
+                val source = context.getDatabasePath(writerName)
+                val old = context.getDatabasePath(oldName)
+                val wal = File(source.path + "-wal")
+                assertTrue(wal.length() > 32L)
+                source.copyTo(old)
+                wal.copyTo(File(old.path + "-wal"))
+            }
+            val old = context.getDatabasePath(oldName)
+            val target = context.getDatabasePath(newName)
+            val original = old.readBytes()
+            target.writeBytes(byteArrayOf(7))
+            assertFails { DatabaseFilenameTransition.renameVerified(context, oldName, newName, key) }
+            assertContentEquals(original, old.readBytes())
+            assertContentEquals(byteArrayOf(7), target.readBytes())
+            assertTrue(target.delete())
+            assertFails { DatabaseFilenameTransition.renameVerified(context, oldName, newName, ByteArray(32) { 38 }) }
+            assertTrue(old.isFile)
+            assertFalse(target.exists())
+            DatabaseFilenameTransition.renameVerified(context, oldName, newName, key)
+            assertFalse(old.exists())
+            assertFalse(File(old.path + "-wal").exists())
+            assertFalse(File(old.path + "-shm").exists())
+            createEncryptedPrototypeDriver(context, key, newName, enableWalForTesting = true, initializePriceCatalog = true,
+                requireExistingSchema = true, minimumExistingVersion = PriceCatalogSchema.version).use { driver ->
+                assertEquals(1L, driver.executeQuery(null, "SELECT count(*) FROM projects WHERE title='v27 filename proof'", { c ->
+                    c.next(); QueryResult.Value(c.getLong(0))
+                }, 0).value)
+            }
+        } finally {
+            names.forEach { context.deleteDatabase(it) }
+            key.fill(0)
+        }
+    }
+
     @Test fun freshProductionColdOpenCreatesListsExportsVerifiesAndRestores() = preserveProduction { context,key ->
         replaceClosedProduction(context,null)
         val db=CeilingsDatabase.get(context)

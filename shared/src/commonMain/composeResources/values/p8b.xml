@@ -95,7 +95,7 @@
     <string name="p8b_address">Адреса</string>
     <string name="p8b_pdf_work_heading">Кошторис робіт</string>
     <string name="p8b_pdf_room">Приміщення · %1$s</string>
-    <string name="p8b_pdf_date">Дата версії · %1$s</string>
+    <string name="p8b_pdf_date">%1$s</string>
     <string name="p8b_pdf_complete">Повний кошторис</string>
     <string name="p8b_pdf_partial">Частковий кошторис</string>
     <string name="p8b_pdf_omissions">Невраховані погоджені роботи</string>
@@ -117,15 +117,15 @@
     <string name="p8b_confirmed_amount">Погоджено · %1$s</string>
     <string name="p8b_potential_amount">Можливі роботи · %1$s (умовна сума)</string>
     <string name="p8b_square_meter">м²</string>
-    <string name="p8b_pdf_address">Актуальна адреса · %1$s</string>
+    <string name="p8b_pdf_address">Адреса · %1$s</string>
     <string name="p8b_pdf_subtotal">До знижки · %1$s</string>
-    <string name="p8b_pdf_payable">Разом до оплати · %1$s</string>
-    <string name="p8b_pdf_area">Площа заміру · %1$s м²</string>
+    <string name="p8b_pdf_payable">До сплати · %1$s</string>
+    <string name="p8b_pdf_area">Площа · %1$s м²</string>
     <string name="p8b_pdf_perimeter">Периметр · %1$s м</string>
     <string name="p8b_pdf_rounded_area">До 0,001 м² · %1$s м²</string>
     <string name="p8b_pdf_page">Сторінка %1$d / %2$d</string>
     <string name="p8b_pdf_section_room">Параметри приміщення</string>
-    <string name="p8b_pdf_section_drawing">Збережене креслення</string>
+    <string name="p8b_pdf_section_drawing">Креслення</string>
     <string name="p8b_pdf_section_notes">Примітки</string>
     <string name="p8b_pdf_section_payment">Умови оплати</string>
     <string name="p8b_pdf_section_deadlines">Строки</string>
@@ -176,4 +176,8 @@
     <string name="p8b_pdf_category_subtotal">Разом за категорією</string>
     <string name="p8b_pdf_summary_room">Приміщення</string>
     <string name="p8b_pdf_summary_area">Площа, м²</string>
+    <string name="p8b_pdf_logo_between">Між реквізитами та заголовком</string>
+    <string name="p8b_number_prefix_invalid">Префікс має містити 1–20 літер, цифр, дефісів або підкреслень.</string>
+    <string name="p8b_number_template_invalid">Шаблон має містити префікс, рік і номер без повторів чи невідомих токенів.</string>
+    <string name="p8b_number_width_help">Мінімальна кількість цифр — від 1 до 12.</string>
 </resources>

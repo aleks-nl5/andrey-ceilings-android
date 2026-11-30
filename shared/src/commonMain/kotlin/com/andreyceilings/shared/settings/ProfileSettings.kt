@@ -7,6 +7,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.VisualTransformation
@@ -130,7 +134,7 @@ private fun ProfileForm(store: DocumentSettingsStore, picker: IssuerImagePicker?
             { pick(IssuerImageKind.SIGNATURE) }, { draft = draft.copy(signature = null) })
         if (imageError) SettingsStatus(stringResource(Res.string.p8b_image_error))
         if (failed) SettingsStatus(stringResource(Res.string.p8b_save_failed))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
             TextButton(enabled = !busy && (saved.value != IssuerProfile() || dirty),
                 onClick = { clear = true },
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
@@ -207,7 +211,10 @@ private fun ProfileText(value: String, label: StringResource, enabled: Boolean, 
         Res.string.p8b_website -> KeyboardType.Uri
         else -> KeyboardType.Text
     }
-    val keys = KeyboardOptions(keyboardType = type,
+    val focus = LocalFocusManager.current
+    val last = label == Res.string.p8b_signature_role || label == Res.string.p8b_consolidated_prefix
+    val actions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Next) }, onDone = { focus.clearFocus() })
+    val keys = KeyboardOptions(keyboardType = type, imeAction = if (last) ImeAction.Done else ImeAction.Next,
         capitalization = if (label == Res.string.p8b_iban) KeyboardCapitalization.Characters
             else if (type == KeyboardType.Text) KeyboardCapitalization.Sentences else KeyboardCapitalization.None)
     if (label == Res.string.p8b_iban) {
@@ -215,9 +222,9 @@ private fun ProfileText(value: String, label: StringResource, enabled: Boolean, 
             val normalized = input.filterNot(Char::isWhitespace).uppercase()
             if (normalized.length <= 512) update(normalized)
         }, Modifier.fillMaxWidth().then(measurementFieldFocusModifier()), enabled = enabled, isError = invalid, singleLine = true,
-            keyboardOptions = keys, visualTransformation = IbanGrouping, label = { Text(stringResource(label)) })
+            keyboardOptions = keys, keyboardActions = actions, visualTransformation = IbanGrouping, label = { Text(stringResource(label)) })
     } else CompactOutlinedStringField(value, { if (it.length <= 512) update(it) },
-        stringResource(label), modifier = measurementFieldFocusModifier(), enabled = enabled, isError = invalid, keyboardOptions = keys)
+        stringResource(label), modifier = measurementFieldFocusModifier(), enabled = enabled, isError = invalid, keyboardOptions = keys, keyboardActions = actions)
     if (invalid) Text(stringResource(Res.string.p8b_field_format_warning),
         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
 }
@@ -242,11 +249,11 @@ private fun ProfileImage(image: IssuerImage?, label: StringResource, canPick: Bo
         if (image != null) runEditorAction({ value = withContext(Dispatchers.Default) { image.bitmap() } }) {}
     }
     bitmap?.let { Image(it, stringResource(label), Modifier.heightIn(max = 112.dp).fillMaxWidth()) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+        if (image != null) TextButton(onClick = remove, enabled = canRemove) { Text(stringResource(Res.string.oc_delete)) }
         if (canPick) TextButton(onClick = pick) {
             Text(stringResource(if (image == null) Res.string.p8b_pick_image else Res.string.p8b_replace_image))
         }
-        if (image != null) TextButton(onClick = remove, enabled = canRemove) { Text(stringResource(Res.string.oc_delete)) }
     }
 }
 
@@ -277,18 +284,18 @@ private fun CropProfileImage(input: IssuerImageInput, busy: Boolean, onCancel: (
                         }
                     }
                 }
-                Text(stringResource(Res.string.p8b_crop_zoom))
-                Slider(zoom, { zoom = it }, enabled = !busy, valueRange = 1f..4f)
                 Text(stringResource(Res.string.p8b_crop_result), style = MaterialTheme.typography.labelMedium)
                 CroppedImagePreview(input.preview, effectiveCrop)
                 CropBorder(Res.string.p8b_crop_left, crop.left, busy) { crop = crop.copy(left = it) }
                 CropBorder(Res.string.p8b_crop_top, crop.top, busy) { crop = crop.copy(top = it) }
                 CropBorder(Res.string.p8b_crop_right, crop.right, busy) { crop = crop.copy(right = it) }
                 CropBorder(Res.string.p8b_crop_bottom, crop.bottom, busy) { crop = crop.copy(bottom = it) }
+                Text(stringResource(Res.string.p8b_crop_zoom))
+                Slider(zoom, { zoom = it }, enabled = !busy, valueRange = 1f..4f)
             }
         },
         dismissButton = { TextButton(onClick = onCancel, enabled = !busy) { Text(stringResource(Res.string.p5d_cancel)) } },
-        confirmButton = { TextButton(onClick = { onCrop(effectiveCrop) }, enabled = !busy) { Text(stringResource(Res.string.p8b_crop)) } })
+        confirmButton = { TextButton(onClick = { onCrop(effectiveCrop) }, enabled = !busy) { Text(stringResource(Res.string.oc_save)) } })
 }
 
 @Composable
