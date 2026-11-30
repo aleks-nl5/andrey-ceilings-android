@@ -30,7 +30,16 @@ fun verifyCalendarStructure(driver: SqlDriver, version: Long) {
         return
     }
     check(definitions.size == if (version >= 26) 24 else 19)
-    val signature = SHA256().digest(definitions.joinToString("\n").encodeToByteArray()).toHexString()
+    // v28 changes exactly one CHECK in calendar_days. Normalize that known
+    // delta only, then use the exact audited v27 fingerprint for all other DDL.
+    if (version >= 28) check(definitions.count { it.startsWith("CREATE TABLE calendar_days ") } == 1)
+    val audited = if (version >= 28) definitions.map { definition ->
+        if (definition.startsWith("CREATE TABLE calendar_days ")) {
+            check("startSecond != endSecond" in definition) { "Missing overnight calendar constraint" }
+            definition.replace("startSecond != endSecond", "startSecond < endSecond")
+        } else definition
+    } else definitions
+    val signature = SHA256().digest(audited.joinToString("\n").encodeToByteArray()).toHexString()
     val expectedSignature = when {
         version >= 27 -> CALENDAR_V27_SIGNATURE
         version == 26L -> CALENDAR_V26_SIGNATURE

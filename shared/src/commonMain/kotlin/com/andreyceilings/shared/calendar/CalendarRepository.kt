@@ -853,7 +853,7 @@ private const val DAY_DURATION = 2L
 private fun scheduleDifference(base: WorkSchedule, changed: WorkSchedule, previous: WorkSchedule,
     oldFields: Long, oldDays: Map<Int, Long>): ScheduleOverrides {
     fun shape(s: WorkSchedule) = s.mode to s.days.map { it.offset }
-    fun duration(day: WorkDay?) = day?.start?.let { checkNotNull(day.end).toSecondOfDay() - it.toSecondOfDay() }
+    fun duration(day: WorkDay?) = day?.durationSeconds
     fun flag(bit: Long, baseValue: Any?, changedValue: Any?, previousValue: Any?, oldMask: Long): Long =
         if (baseValue != changedValue || (oldMask and bit != 0L && changedValue == previousValue)) bit else 0L
     val structure = flag(SCHEDULE, shape(base), shape(changed), shape(previous), oldFields)
@@ -889,10 +889,8 @@ private fun mergeSchedule(base: WorkSchedule, patch: WorkSchedule, fields: Long,
         val baseStart = checkNotNull(day.start).toSecondOfDay()
         val personalStart = checkNotNull(override.start).toSecondOfDay()
         val start = if (flags and DAY_START != 0L) personalStart else baseStart
-        val duration = if (flags and DAY_DURATION != 0L) checkNotNull(override.end).toSecondOfDay() - personalStart
-            else checkNotNull(day.end).toSecondOfDay() - baseStart
-        require(start + duration < 86400) { "Inherited schedule crosses midnight" }
-        WorkDay(day.offset, LocalTime.fromSecondOfDay(start), LocalTime.fromSecondOfDay(start + duration))
+        val duration = checkNotNull(if (flags and DAY_DURATION != 0L) override.durationSeconds else day.durationSeconds)
+        WorkDay(day.offset, LocalTime.fromSecondOfDay(start), LocalTime.fromSecondOfDay((start + duration) % 86400))
     }
     // A personally edited day is not silently discarded if the template removes it.
     val retained = patch.days.filter { it.offset in dayOverrides && base.days.none { day -> day.offset == it.offset } }

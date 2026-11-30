@@ -12,6 +12,41 @@ import java.nio.file.Files
 import kotlin.test.*
 
 class CalendarMigrationTest {
+    @Test fun v27To28KeepsExistingCalendarRowsAndEnablesOvernight() {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            driver.execute(null, "PRAGMA foreign_keys = ON", 0)
+            PriceCatalogSchema.create(driver)
+            // Construct the exact previously deployed calendar_days DDL,
+            // not a hybrid schema; all other current DDL is unchanged.
+            val sql = driver.executeQuery(null, "SELECT sql FROM sqlite_master WHERE name='calendar_days'", { cursor ->
+                check(cursor.next().value)
+                app.cash.sqldelight.db.QueryResult.Value(checkNotNull(cursor.getString(0)))
+            }, 0).value
+            driver.execute(null, "DROP TABLE calendar_days", 0)
+            driver.execute(null, sql.replace("startSecond != endSecond", "startSecond < endSecond"), 0)
+            driver.execute(null, "PRAGMA user_version=27", 0)
+            PriceCatalogSchema.verifyStructure(driver, 27)
+            val date = LocalDate(2026, 12, 1)
+            val repo = CalendarRepository(PrototypeDatabase(driver))
+            val old = CalendarWorkDraft(date, WorkSchedule(WorkTimeMode.TIMED, TimeZone.UTC,
+                listOf(WorkDay(0, kotlinx.datetime.LocalTime(9, 0), kotlinx.datetime.LocalTime(10, 0)))), "Existing", "MEASURE")
+            val key = assertIs<CalendarSaveResult.Saved>(repo.save(CalendarSave(old))).key
+            assertFailsWith<IllegalStateException> {
+                PriceCatalogSchema.migrate(driver, 27, 28, AfterVersion(27) { error("Injected failure") })
+            }
+            PriceCatalogSchema.verifyStructure(driver, 27)
+            assertEquals(old.schedule, repo.exact(key)?.draft?.schedule)
+            PriceCatalogSchema.migrate(driver, 27, 28)
+            PriceCatalogSchema.verifyStructure(driver, 28)
+            assertEquals(old.schedule, repo.exact(key)?.draft?.schedule)
+            val night = old.copy(schedule = old.schedule.copy(days = listOf(
+                WorkDay(0, kotlinx.datetime.LocalTime(23, 0), kotlinx.datetime.LocalTime(0, 0)))))
+            val nightKey = assertIs<CalendarSaveResult.Saved>(repo.save(CalendarSave(night))).key
+            assertEquals(night.schedule, repo.exact(nightKey)?.draft?.schedule)
+            verifyCalendarContents(driver)
+        }
+    }
+
     @Test fun currentCalendarIntegrationReopenAndCorruptionAudit() = reopen(false) {
         JdbcSqliteDriver("jdbc:sqlite:${it.absolutePath}")
     }

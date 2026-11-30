@@ -104,11 +104,10 @@ internal fun effectiveReminderRules(defaults: Set<ReminderRule>, override: Calen
 
 internal fun shiftedWorkEnd(oldStart: String, oldEnd: String, newStart: String, defaultDurationMinutes: Int): String {
     val duration = runCatching {
-        LocalTime.parse(oldEnd).toSecondOfDay() - LocalTime.parse(oldStart).toSecondOfDay()
+        wallDurationSeconds(LocalTime.parse(oldStart), LocalTime.parse(oldEnd))
     }.getOrNull()?.takeIf { it > 0 } ?: defaultDurationMinutes * 60
     return runCatching { LocalTime.parse(newStart).toSecondOfDay() + duration }
-        .getOrNull()?.takeIf { it in 0 until 86400 }
-        ?.let { LocalTime.fromSecondOfDay(it).toString().take(5) }.orEmpty()
+        .getOrNull()?.let { LocalTime.fromSecondOfDay(it % 86400).toString().take(5) }.orEmpty()
 }
 
 val standardReminderRules = setOf(

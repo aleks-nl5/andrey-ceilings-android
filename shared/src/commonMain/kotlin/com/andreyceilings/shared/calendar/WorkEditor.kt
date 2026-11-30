@@ -104,7 +104,7 @@ private data class WorkInput(
                 draft.notes, draft.projectUuid, draft.clientUuid, draft.contactOverrides, draft.ceilings, draft.explicitCeilings,
                 draft.schedule.mode, draft.schedule.days.map {
                     DayInput(it.offset.toString(), it.start?.shortTime() ?: "09:00",
-                        it.end?.shortTime() ?: LocalTime.fromSecondOfDay(9 * 3600 + minOf(defaultDuration, 899) * 60).shortTime())
+                        it.end?.shortTime() ?: LocalTime.fromSecondOfDay((9 * 3600 + defaultDuration * 60) % 86400).shortTime())
                 }, rule?.frequency, rule?.step?.toString() ?: "1", rule?.weekdays ?: setOf(draft.date.dayOfWeek),
                 if (rule?.until != null) 1 else if (rule?.count != null) 2 else 0,
                 rule?.until?.toString() ?: rule?.count?.toString() ?: "")
@@ -184,7 +184,7 @@ fun WorkEditor(
                     val deviceZone = TimeZone.currentSystemDefault()
                     val date = route.date ?: Clock.System.now().toLocalDateTime(deviceZone).date
                     val code = if (route.installation) "INSTALL" else "OTHER"
-                    val end = 9 * 3600 + minOf(options.types.firstOrNull { it.code == code }?.durationMinutes ?: 60, 899) * 60
+                    val end = (9 * 3600 + (options.types.firstOrNull { it.code == code }?.durationMinutes ?: 60) * 60) % 86400
                     CalendarWorkDraft(date, WorkSchedule(WorkTimeMode.TIMED, deviceZone,
                         listOf(WorkDay(0, LocalTime(9, 0), LocalTime.fromSecondOfDay(end)))),
                         "", code, projectUuid = route.projectUuid)
@@ -319,7 +319,7 @@ fun WorkEditor(
         data != initial && data.title.isBlank() -> Res.string.work_invalid_title
         data.type == "INSTALL" && data.project == null -> Res.string.work_invalid_project
         data.mode == WorkTimeMode.TIMED && data.days.any {
-            runCatching { LocalTime.parse(it.start) >= LocalTime.parse(it.end) }.getOrDefault(true)
+            runCatching { LocalTime.parse(it.start) == LocalTime.parse(it.end) }.getOrDefault(true)
         } -> Res.string.work_invalid_time
         invalidTime -> Res.string.work_invalid_time
         draft == null && data != initial -> Res.string.work_invalid
@@ -353,10 +353,10 @@ fun WorkEditor(
                         if (data.mode == WorkTimeMode.TIMED) {
                             val day = data.days.single()
                             val source = checkNotNull(original).draft.schedule.days.single()
-                            val duration = checkNotNull(source.end).toSecondOfDay() - checkNotNull(source.start).toSecondOfDay()
+                            val duration = checkNotNull(source.durationSeconds)
                             WorkTimeField(day.start, Res.string.work_start, prominent = true) { start ->
                                 val next = runCatching { LocalTime.parse(start).toSecondOfDay() + duration }.getOrNull()
-                                val end = next?.takeIf { it < 86400 }?.let { LocalTime.fromSecondOfDay(it).shortTime() }.orEmpty()
+                                val end = next?.let { LocalTime.fromSecondOfDay(it % 86400).shortTime() }.orEmpty()
                                 input = data.copy(days = listOf(day.copy(start = start, end = end)))
                             }
                         }
@@ -477,7 +477,7 @@ fun WorkEditor(
                                             onClick = {
                                                 val first = data.days.first()
                                                 val start = runCatching { LocalTime.parse(first.start).toSecondOfDay() }.getOrDefault(9 * 3600)
-                                                val end = LocalTime.fromSecondOfDay(minOf(86340, start + type.durationMinutes * 60)).shortTime()
+                                                val end = LocalTime.fromSecondOfDay((start + type.durationMinutes * 60) % 86400).shortTime()
                                                 input = data.copy(type = type.code,
                                                     days = if (original == null && data.days.size == 1) listOf(first.copy(end = end)) else data.days,
                                                     ceilings = if (type.code != "INSTALL") emptyList() else data.ceilings,
@@ -529,12 +529,14 @@ fun WorkEditor(
                                     }
                                 }
                                 if (data.mode == WorkTimeMode.TIMED) {
-                                    val badTime = runCatching { LocalTime.parse(day.start) >= LocalTime.parse(day.end) }.getOrDefault(true)
+                                    val badTime = runCatching { LocalTime.parse(day.start) == LocalTime.parse(day.end) }.getOrDefault(true)
                                     WorkTimeField(day.start, Res.string.work_start, Modifier.weight(1f), badTime) { start ->
                                         val duration = options.types.firstOrNull { it.code == data.type }?.durationMinutes ?: 60
                                         set(day.copy(start = start, end = shiftedWorkEnd(day.start, day.end, start, duration)))
                                     }
-                                    WorkTimeField(day.end, Res.string.work_end, Modifier.weight(1f), badTime) { set(day.copy(end = it)) }
+                                    val overnight = runCatching { LocalTime.parse(day.end) < LocalTime.parse(day.start) }.getOrDefault(false)
+                                    WorkTimeField(day.end, if (overnight) Res.string.work_end_next_day else Res.string.work_end,
+                                        Modifier.weight(1f), badTime) { set(day.copy(end = it)) }
                                 }
                                 if (index != 0) IconButton(onClick = {
                                     invalidDay = invalidDay?.let { bad -> when { bad == index -> null; bad > index -> bad - 1; else -> bad } }
@@ -1062,7 +1064,9 @@ private fun WorkReadOnly(work: CalendarWork, options: CalendarFormOptions, store
                 work.days.forEach { day ->
                     val time = if (data.schedule.mode == WorkTimeMode.TIMED) day.interval?.let { interval ->
                         interval.start.toLocalDateTime(data.schedule.zone).time.shortTime() + " – " +
-                            interval.endExclusive.toLocalDateTime(data.schedule.zone).time.shortTime()
+                            interval.endExclusive.toLocalDateTime(data.schedule.zone).let { end ->
+                                if (end.date != day.date) end.date.shortDate() + " · " + end.time.shortTime() else end.time.shortTime()
+                            }
                     } ?: stringResource(Res.string.work_invalid) else stringResource(data.schedule.mode.label())
                     SelectionContainer { Text(stringResource(day.date.dayOfWeek.label()) + ", " + day.date.shortDate() + " · " + time,
                         style = MaterialTheme.typography.bodyLarge) }

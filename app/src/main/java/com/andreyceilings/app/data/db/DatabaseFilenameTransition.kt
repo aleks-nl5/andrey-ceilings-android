@@ -10,7 +10,7 @@ import java.io.File
 import java.io.RandomAccessFile
 
 /**
- * v27 only. Called under the singleton monitor/production restore gate before
+ * Current supported schema only. Called under the singleton monitor/production restore gate before
  * exposing a driver, after resolving any pending restore using its original
  * basename. Never move a live DB or discard a nonempty WAL. Only the closed,
  * checkpointed encrypted main image is renamed atomically within one directory.
@@ -75,7 +75,7 @@ internal object DatabaseFilenameTransition {
         check(parent == target.parentFile)
         createEncryptedPrototypeDriver(context, key, oldName, enableWalForTesting = true,
             initializePriceCatalog = true, requireExistingSchema = true,
-            minimumExistingVersion = PriceCatalogSchema.version).use { driver ->
+            minimumExistingVersion = PriceCatalogSchema.minimumInstalledVersion).use { driver ->
             val integrity = driver.executeQuery(null, "PRAGMA integrity_check", { cursor ->
                 QueryResult.Value(if (cursor.next().value) cursor.getString(0) else null)
             }, 0).value

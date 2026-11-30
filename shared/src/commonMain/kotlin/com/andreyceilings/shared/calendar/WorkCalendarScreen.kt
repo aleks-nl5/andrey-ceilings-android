@@ -487,7 +487,10 @@ internal fun CalendarWorkRow(
                     ?: work.days.first()
                 val modeLabel = when (work.draft.schedule.mode) {
                     WorkTimeMode.TIMED -> relevant.interval?.let { interval ->
-                        "${interval.start.toLocalDateTime(localZone).time.shortTime()}–${interval.endExclusive.toLocalDateTime(localZone).time.shortTime()}"
+                        val start = interval.start.toLocalDateTime(localZone)
+                        val end = interval.endExclusive.toLocalDateTime(localZone)
+                        val next = if (end.date != start.date) " · ${end.date.shortDate()}" else ""
+                        "${start.time.shortTime()}–${end.time.shortTime()}$next"
                     }.orEmpty()
                     else -> stringResource(work.draft.schedule.mode.label())
                 }
