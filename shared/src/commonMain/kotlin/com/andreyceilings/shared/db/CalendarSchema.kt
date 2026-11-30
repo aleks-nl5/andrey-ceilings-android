@@ -23,6 +23,9 @@ internal fun calendarSchemaExists(driver: SqlDriver): Boolean = calendarDefiniti
 internal fun hasV27CalendarSchema(driver: SqlDriver): Boolean =
     calendarDefinitions(driver).any { it.startsWith("CREATE TABLE calendar_types ") && "'clipboard_check'" in it }
 
+internal fun hasV28CalendarSchema(driver: SqlDriver): Boolean =
+    calendarDefinitions(driver).any { it.startsWith("CREATE TABLE calendar_days ") && "startSecond != endSecond" in it }
+
 fun verifyCalendarStructure(driver: SqlDriver, version: Long) {
     val definitions = calendarDefinitions(driver)
     if (version < 25) {

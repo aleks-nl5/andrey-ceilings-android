@@ -37,6 +37,8 @@ class CalendarMigrationTest {
             PriceCatalogSchema.verifyStructure(driver, 27)
             assertEquals(old.schedule, repo.exact(key)?.draft?.schedule)
             PriceCatalogSchema.migrate(driver, 27, 28)
+            driver.execute(null, "PRAGMA user_version=28", 0)
+            openDesktopPriceCatalog(driver, true)
             PriceCatalogSchema.verifyStructure(driver, 28)
             assertEquals(old.schedule, repo.exact(key)?.draft?.schedule)
             val night = old.copy(schedule = old.schedule.copy(days = listOf(

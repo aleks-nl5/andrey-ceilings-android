@@ -549,7 +549,7 @@ private class DocumentPagination(
         }
         val rightHeight = right.sumOf { it.size.height + 3 }
         val leftHeight = left.sumOf { it.size.height + 3 } + pictureHeight
-        val blockHeight = maxOf(leftHeight, rightHeight) + 12
+        val blockHeight = maxOf(leftHeight, rightHeight) + 20
         if (blockHeight > bottom - pageTop) {
             // Pathological long text falls back to readable flow, not clipping.
             if (showSignature) {
