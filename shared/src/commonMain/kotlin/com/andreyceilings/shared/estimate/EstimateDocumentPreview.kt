@@ -38,6 +38,10 @@ import com.andreyceilings.shared.measurement.MeasurementElementsStore
 import com.andreyceilings.shared.resources.*
 import org.jetbrains.compose.resources.stringResource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 
 enum class EstimateDocumentAction(val label: String) {
@@ -102,7 +106,8 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
     shareDispatched: (((Boolean) -> Unit) -> Unit)? = null
 ) {
     val exporter = LocalEstimateDocumentExporter.current
-    val measurer = rememberTextMeasurer()
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val renderMutex = remember { Mutex() }
     val shareConflict = stringResource(Res.string.p5d_share_status_conflict)
     val readFailed = stringResource(Res.string.p8b_pdf_error_read)
     val exportFailed = stringResource(Res.string.p8b_pdf_error_export)
@@ -137,11 +142,28 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
             loading = false
         }
     }
-    // Resolve the page snapshot only while previewing. Keystrokes in the editor do not repaginate.
-    val pages = if (editor) null else remember(document, options, measurer, fixedDiscountLabel, moneyColumns, moneyFormat, labels) {
-        document?.let { layout(it, options.copy(fixedDiscountLabel = fixedDiscountLabel, moneyColumnLabels = moneyColumns,
-            moneyFormat = moneyFormat, documentLabels = labels), measurer) }
+    // Key the result to the exact presentation so a previous layout cannot be exported.
+    // Pagination and image/text preparation must not block the UI thread.
+    val rendered = if (editor) null else document?.let { current ->
+        key(current, options, measurer, fixedDiscountLabel, moneyColumns, moneyFormat, labels) {
+            val result by produceState<Result<EstimateDocumentPages>?>(null) {
+                try {
+                    val presentation = options.copy(fixedDiscountLabel = fixedDiscountLabel, moneyColumnLabels = moneyColumns,
+                        moneyFormat = moneyFormat, documentLabels = labels)
+                    value = Result.success(renderMutex.withLock {
+                        withContext(Dispatchers.Default) { layout(current, presentation, measurer) }
+                    })
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    value = Result.failure(failure)
+                }
+            }
+            result
+        }
     }
+    val pages = rendered?.getOrNull()
+    val rendering = document != null && !editor && rendered == null
     Dialog(
         onDismissRequest = { if (!exporting) { if (editor) editor = false else onClose() } },
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)
@@ -208,8 +230,10 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
                         }
                     }
                 }
-                if (loading || exporting) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-                message?.let { Text(it, Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.error) }
+                if (loading || exporting || rendering) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                (message ?: readFailed.takeIf { rendered?.isFailure == true })?.let {
+                    Text(it, Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.error)
+                }
                 if (editor) {
                     var accent by remember { mutableStateOf(options.pdf.accentHex()) }
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {

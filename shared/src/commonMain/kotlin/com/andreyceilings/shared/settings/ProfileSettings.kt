@@ -104,9 +104,9 @@ private fun ProfileForm(store: DocumentSettingsStore, picker: IssuerImagePicker?
         ProfileText(fields.signatureRole, Res.string.p8b_signature_role, !busy) { draft = draft.copy(fields = fields.copy(signatureRole = it)) }
     }
     SettingsCard {
-        ProfileImage(draft.logo, Res.string.p8b_logo, picker != null && !busy,
+        ProfileImage(draft.logo, Res.string.p8b_logo, picker != null && !busy, !busy,
             { pick(IssuerImageKind.LOGO) }, { draft = draft.copy(logo = null) })
-        ProfileImage(draft.signature, Res.string.p8b_signature, picker != null && !busy,
+        ProfileImage(draft.signature, Res.string.p8b_signature, picker != null && !busy, !busy,
             { pick(IssuerImageKind.SIGNATURE) }, { draft = draft.copy(signature = null) })
         if (imageError) SettingsStatus(stringResource(Res.string.p8b_image_error))
         if (failed) SettingsStatus(stringResource(Res.string.p8b_save_failed))
@@ -180,7 +180,7 @@ private fun ProfileText(value: String, label: StringResource, enabled: Boolean, 
 }
 
 @Composable
-private fun ProfileImage(image: IssuerImage?, label: StringResource, canPick: Boolean, pick: () -> Unit, remove: () -> Unit) {
+private fun ProfileImage(image: IssuerImage?, label: StringResource, canPick: Boolean, canRemove: Boolean, pick: () -> Unit, remove: () -> Unit) {
     Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
     val bitmap by produceState<ImageBitmap?>(null, image) {
         value = null
@@ -191,7 +191,7 @@ private fun ProfileImage(image: IssuerImage?, label: StringResource, canPick: Bo
         if (canPick) TextButton(onClick = pick) {
             Text(stringResource(if (image == null) Res.string.p8b_pick_image else Res.string.p8b_replace_image))
         }
-        if (image != null) TextButton(onClick = remove) { Text(stringResource(Res.string.oc_delete)) }
+        if (image != null) TextButton(onClick = remove, enabled = canRemove) { Text(stringResource(Res.string.oc_delete)) }
     }
 }
 

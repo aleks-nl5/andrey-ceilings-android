@@ -159,9 +159,12 @@ private fun PdfDemo(defaults: PdfDefaults, issuer: DocumentIssuer, consolidated:
         documentLabels = individualPdfLabels(), moneyFormat = LocalEstimateMoneyFormat.current)
     fun pages() = if (consolidated) layoutConsolidatedEstimateDocument(consolidatedDocument, options, measurer, labels)
         else layoutEstimateDocument(document, options, measurer)
-    val thumbnail by produceState<EstimateDocumentPages?>(null, options, document, consolidated) {
-        delay(200)
-        runEditorAction({ value = withContext(Dispatchers.Default) { pages() } }) { value = null }
+    val thumbnail = key(options, document, consolidated) {
+        val rendered by produceState<EstimateDocumentPages?>(null) {
+            delay(200)
+            runEditorAction({ value = withContext(Dispatchers.Default) { pages() } }) { value = null }
+        }
+        rendered
     }
     thumbnail?.let { rendered ->
         Canvas(Modifier.widthIn(max = 210.dp).fillMaxWidth().aspectRatio(595f / 842f)
