@@ -552,7 +552,8 @@ private class DocumentPagination(
             it.page == pages.size && it.after == y && it.left >= 250f
         }?.let { minOf(pictureHeight, (y - it.top).toInt().coerceAtLeast(0)) } ?: 0 else 0
         val blockHeight = maxOf(leftHeight - overlap, rightHeight) + 12
-        if (blockHeight > bottom - pageTop) {
+        val fullBlockHeight = maxOf(leftHeight, rightHeight) + 12
+        if (y + blockHeight > bottom && fullBlockHeight > bottom - pageTop) {
             // Pathological long text falls back to readable flow, not clipping.
             if (showSignature) {
                 keep(pictureHeight + 12)

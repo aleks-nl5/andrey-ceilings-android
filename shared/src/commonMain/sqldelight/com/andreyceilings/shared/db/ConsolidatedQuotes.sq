@@ -90,7 +90,7 @@ SELECT revisionUuid, command FROM consolidated_revisions WHERE operationUuid = ?
 identicalDraft:
 SELECT r.revisionUuid FROM consolidated_revisions r JOIN consolidated_workflow w USING(revisionUuid)
 WHERE r.seriesUuid = :seriesUuid AND w.deletedAt IS NULL
-AND (r.draftProof = :contentProof OR substr(r.draftProof, 1, 64) = :contentProof)
+AND (r.draftProof = :contentProof OR r.draftProof = (:contentProof || ':' || r.revisionUuid))
 LIMIT 1;
 
 insertRevision:
