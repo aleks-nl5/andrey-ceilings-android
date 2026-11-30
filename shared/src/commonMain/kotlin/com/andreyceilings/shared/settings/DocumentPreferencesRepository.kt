@@ -6,12 +6,16 @@ import com.andreyceilings.shared.money.EstimateCurrency
 import com.andreyceilings.shared.money.EstimateMoneyFormat
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
+import androidx.compose.ui.graphics.toArgb
+import com.andreyceilings.shared.theme.PaletteEnvironment
 
 @Serializable
 internal enum class PdfLogoAlignment { LEFT, CENTER, RIGHT }
 
 @Serializable
 internal enum class PdfLogoSize { SMALL, MEDIUM, LARGE }
+
+internal enum class PdfAccentMode { PALETTE, CUSTOM, MONOCHROME }
 
 @Serializable
 internal data class PdfDefaults(
@@ -27,7 +31,25 @@ internal data class PdfDefaults(
     val logoSize: PdfLogoSize = PdfLogoSize.MEDIUM,
     val accentRgb: Int = 0x23577d,
     val monochrome: Boolean = false,
+    val followPalette: Boolean = true,
 ) {
+    val accentMode: PdfAccentMode get() = when {
+        monochrome -> PdfAccentMode.MONOCHROME
+        followPalette -> PdfAccentMode.PALETTE
+        else -> PdfAccentMode.CUSTOM
+    }
+
+    fun withAccentMode(mode: PdfAccentMode) = when (mode) {
+        PdfAccentMode.PALETTE -> copy(followPalette = true, monochrome = false)
+        PdfAccentMode.CUSTOM -> copy(followPalette = false, monochrome = false)
+        PdfAccentMode.MONOCHROME -> copy(monochrome = true)
+    }
+
+    /** Use the palette's light accent even while the app uses dark mode. */
+    fun resolvedPalette(palette: PaletteEnvironment): PdfDefaults =
+        if (accentMode == PdfAccentMode.PALETTE) copy(accentRgb = palette.scheme(darkTheme = false).primary.toArgb() and 0xffffff)
+        else this
+
     fun validate() {
         require(language == "uk" && accentRgb in 0..0xffffff)
     }

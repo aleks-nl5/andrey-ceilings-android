@@ -101,14 +101,15 @@ class FrozenEstimateDocumentAndroidTest {
                     }
                     compose.waitUntil(10000) { compose.onAllNodesWithContentDescription("Перегляд PDF").fetchSemanticsNodes().isNotEmpty() }
                     compose.onNodeWithContentDescription("Перегляд PDF").performClick()
-                    compose.waitUntil(10000) { compose.onAllNodesWithText("Оформлення").fetchSemanticsNodes().isNotEmpty() }
-                    compose.onNodeWithText("Оформлення").performClick()
+                    compose.waitUntil(10000) { compose.onAllNodesWithText("Додаткові параметри").fetchSemanticsNodes().isNotEmpty() }
+                    compose.onNodeWithText("Додаткові параметри").performClick()
                     val note = hasText("Примітки") and hasSetTextAction()
                     compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).onLast()
                         .performScrollToNode(note)
                     val paragraphs = (1..100).joinToString("\n") { "Узгоджений текст, рядок $it" }
                     compose.onNode(note).performTextInput(paragraphs)
                     compose.onNodeWithContentDescription("До перегляду").performClick()
+                    compose.waitUntil(15000) { compose.onAllNodesWithContentDescription("Зберегти PDF").fetchSemanticsNodes().isNotEmpty() }
                     compose.onNodeWithContentDescription("Зберегти PDF").performClick()
                     val pages = compose.runOnIdle { assertNotNull(captured) }
                     assertTrue(pages.count > 1)

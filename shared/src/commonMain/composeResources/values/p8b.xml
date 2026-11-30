@@ -159,4 +159,12 @@
     <string name="p8b_pdf_color_choice">Колір #%1$s</string>
     <string name="p8b_pdf_use_theme_color">Використати колір теми</string>
     <string name="p8b_pdf_color_independent">Документ має білий фон і зберігає вибраний акцент незалежно від світлої або темної теми застосунку.</string>
+    <string name="p8b_pdf_color_mode">Колір документа</string>
+    <string name="p8b_pdf_palette_mode">Палітра застосунку</string>
+    <string name="p8b_pdf_custom_mode">Власний колір</string>
+    <string name="p8b_pdf_palette_help">Колір змінюється разом із палітрою застосунку, незалежно від світлого чи темного режиму.</string>
+    <string name="p8b_pdf_custom_help">Власний колір не залежить від палітри застосунку.</string>
+    <string name="p8b_pdf_include_drawing">Включити креслення</string>
+    <string name="p8b_pdf_include_breakdown">Деталізація стель</string>
+    <string name="p8b_pdf_more_options">Додаткові параметри</string>
 </resources>

@@ -6,6 +6,11 @@ import com.andreyceilings.shared.settings.PdfAppearanceEditor
 import com.andreyceilings.shared.settings.PdfDefaults
 import com.andreyceilings.shared.settings.accentHex
 import com.andreyceilings.shared.settings.individualPdfLabels
+import com.andreyceilings.shared.settings.EditorToggle
+import com.andreyceilings.shared.theme.LocalPaletteEnvironment
+import com.andreyceilings.shared.measurement.LocalMeasurementInputFocus
+import com.andreyceilings.shared.measurement.MeasurementInputFocus
+import com.andreyceilings.shared.measurement.measurementFieldFocusModifier
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.verticalScroll
@@ -144,11 +149,12 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
     }
     // Key the result to the exact presentation so a previous layout cannot be exported.
     // Pagination and image/text preparation must not block the UI thread.
+    val resolvedOptions = options.copy(pdf = options.pdf.resolvedPalette(LocalPaletteEnvironment.current))
     val rendered = if (editor) null else document?.let { current ->
-        key(current, options, measurer, fixedDiscountLabel, moneyColumns, moneyFormat, labels) {
+        key(current, resolvedOptions, measurer, fixedDiscountLabel, moneyColumns, moneyFormat, labels) {
             val result by produceState<Result<EstimateDocumentPages>?>(null) {
                 try {
-                    val presentation = options.copy(fixedDiscountLabel = fixedDiscountLabel, moneyColumnLabels = moneyColumns,
+                    val presentation = resolvedOptions.copy(fixedDiscountLabel = fixedDiscountLabel, moneyColumnLabels = moneyColumns,
                         moneyFormat = moneyFormat, documentLabels = labels)
                     value = Result.success(renderMutex.withLock {
                         withContext(Dispatchers.Default) { layout(current, presentation, measurer) }
@@ -169,12 +175,12 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)
     ) {
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(16.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(if (editor) Res.string.p8b_pdf else Res.string.p8b_pdf_preview),
                         modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                     if (document != null && !editor && allowPresentationEditing) {
-                        TextButton(enabled = !exporting, onClick = { editor = true }) { Text(stringResource(Res.string.p8b_pdf)) }
+                        TextButton(enabled = !exporting, onClick = { editor = true }) { Text(stringResource(Res.string.p8b_pdf_more_options)) }
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
@@ -230,12 +236,22 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
                         }
                     }
                 }
+                if (!editor && document != null && allowPresentationEditing) {
+                    EditorToggle(Res.string.p8b_pdf_include_drawing, EstimateDocumentSection.DRAWING !in options.hidden, !exporting) { enabled ->
+                        options = options.copy(hidden = if (enabled) options.hidden - EstimateDocumentSection.DRAWING
+                            else options.hidden + EstimateDocumentSection.DRAWING)
+                    }
+                    if (!editRoomSections) EditorToggle(Res.string.p8b_pdf_include_breakdown, options.includeBreakdown, !exporting) {
+                        options = options.copy(includeBreakdown = it)
+                    }
+                }
                 if (loading || exporting || rendering) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
                 (message ?: readFailed.takeIf { rendered?.isFailure == true })?.let {
                     Text(it, Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.error)
                 }
                 if (editor) {
                     var accent by remember { mutableStateOf(options.pdf.accentHex()) }
+                    CompositionLocalProvider(LocalMeasurementInputFocus provides MeasurementInputFocus(null)) {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         PdfAppearanceEditor(options.pdf, accent, true, onAccent = {
                             accent = it.uppercase()
@@ -244,6 +260,7 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
                             }
                         }, onChange = { options = options.copy(pdf = it) })
                         if (editRoomSections) EstimateDocumentEditor(options) { options = it }
+                    }
                     }
                 } else if (pages != null) {
                     if (!pages.exportable && !demo) {
@@ -299,12 +316,14 @@ private fun EstimateDocumentEditor(
     onChange: (DocumentPresentationOptions) -> Unit
 ) {
     Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        options.order.forEachIndexed { index, section ->
+        val editableOrder = options.order.filter { it.editable }
+        editableOrder.forEachIndexed { index, section ->
             key(section) {
                 fun move(offset: Int) {
-                    val order = options.order.toMutableList()
-                    order.removeAt(index)
-                    order.add(index + offset, section)
+                    val reordered = editableOrder.toMutableList()
+                    reordered.removeAt(index)
+                    reordered.add(index + offset, section)
+                    val order = options.order.filterNot { it.editable } + reordered
                     onChange(options.copy(order = order))
                 }
                 OutlinedCard(Modifier.fillMaxWidth()) {
@@ -312,7 +331,7 @@ private fun EstimateDocumentEditor(
                         Text(stringResource(section.label), style = MaterialTheme.typography.titleMedium)
                         Row {
                             TextButton(enabled = index > 0, onClick = { move(-1) }) { Text(stringResource(Res.string.p8b_move_up)) }
-                            TextButton(enabled = index < options.order.lastIndex, onClick = { move(1) }) { Text(stringResource(Res.string.p8b_move_down)) }
+                            TextButton(enabled = index < editableOrder.lastIndex, onClick = { move(1) }) { Text(stringResource(Res.string.p8b_move_down)) }
                             TextButton(onClick = {
                                 val hidden = if (section in options.hidden) options.hidden - section else options.hidden + section
                                 onChange(options.copy(hidden = hidden))
@@ -321,7 +340,7 @@ private fun EstimateDocumentEditor(
                         if (section.editable && section !in options.hidden) {
                             OutlinedTextField(options.text[section].orEmpty(),
                                 onValueChange = { onChange(options.copy(text = options.text + (section to it))) },
-                                modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(section.label)) }, minLines = 2,
+                                modifier = Modifier.fillMaxWidth().then(measurementFieldFocusModifier()), label = { Text(stringResource(section.label)) }, minLines = 2,
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
                         }
                     }

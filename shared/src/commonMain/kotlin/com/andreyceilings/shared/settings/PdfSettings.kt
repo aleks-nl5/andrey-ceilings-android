@@ -1,6 +1,7 @@
 package com.andreyceilings.shared.settings
 
 import com.andreyceilings.shared.measurement.measurementFieldFocusModifier
+import com.andreyceilings.shared.theme.LocalPaletteEnvironment
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -55,8 +56,9 @@ private fun PdfForm(store: DocumentSettingsStore, initial: PdfDefaults, issuer: 
     var failed by remember { mutableStateOf(false) }
     var consolidated by remember { mutableStateOf(false) }
     var fullPreview by remember { mutableStateOf(false) }
-    val dirty = saved != draft || accent != draft.accentHex()
-    val validAccent = accent.length == 6 && accent.toIntOrNull(16) == draft.accentRgb
+    val custom = draft.accentMode == PdfAccentMode.CUSTOM
+    val dirty = saved != draft || (custom && accent != draft.accentHex())
+    val validAccent = !custom || (accent.length == 6 && accent.toIntOrNull(16) == draft.accentRgb)
     SideEffect { onEdit(dirty, busy) }
     DisposableEffect(Unit) { onDispose { onEdit(false, false) } }
 
@@ -119,8 +121,16 @@ internal fun PdfAppearanceEditor(pdf: PdfDefaults, accent: String, enabled: Bool
     EditorToggle(Res.string.p8b_pdf_legal, pdf.legal, enabled) { onChange(pdf.copy(legal = it)) }
     EditorToggle(Res.string.p8b_pdf_bank, pdf.bank, enabled) { onChange(pdf.copy(bank = it)) }
     EditorToggle(Res.string.p8b_signature, pdf.signature, enabled) { onChange(pdf.copy(signature = it)) }
-    EditorToggle(Res.string.p8b_monochrome, pdf.monochrome, enabled) { onChange(pdf.copy(monochrome = it)) }
-    if (!pdf.monochrome) {
+    SettingsChoiceField(pdf.accentMode, PdfAccentMode.entries, Res.string.p8b_pdf_color_mode,
+        label = { stringResource(when (it) {
+            PdfAccentMode.PALETTE -> Res.string.p8b_pdf_palette_mode
+            PdfAccentMode.CUSTOM -> Res.string.p8b_pdf_custom_mode
+            PdfAccentMode.MONOCHROME -> Res.string.p8b_monochrome
+        }) }, enabled = enabled) { onChange(pdf.withAccentMode(it)) }
+    if (pdf.accentMode == PdfAccentMode.PALETTE) {
+        Text(stringResource(Res.string.p8b_pdf_palette_help), style = MaterialTheme.typography.bodySmall)
+    }
+    if (pdf.accentMode == PdfAccentMode.CUSTOM) {
         PdfAccentSwatches(pdf.accentRgb, enabled) { onAccent(it.toString(16).uppercase().padStart(6, '0')) }
         val invalid = accent.length != 6
         OutlinedTextField(accent, { input ->
@@ -134,7 +144,7 @@ internal fun PdfAppearanceEditor(pdf: PdfDefaults, accent: String, enabled: Bool
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PdfAccentSwatches(selected: Int, enabled: Boolean, onSelect: (Int) -> Unit) {
-    val themeAccent = MaterialTheme.colorScheme.primary.toArgb() and 0xffffff
+    val themeAccent = PdfDefaults().resolvedPalette(LocalPaletteEnvironment.current).accentRgb
     val choices = (listOf(0x23577d, 0x2d302e, 0xa77732, 0x24654e, 0x923b40, 0x535078, themeAccent)).distinct()
     Text(stringResource(Res.string.p8b_pdf_color_choices), style = MaterialTheme.typography.labelLarge)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -153,10 +163,7 @@ private fun PdfAccentSwatches(selected: Int, enabled: Boolean, onSelect: (Int) -
             }
         }
     }
-    TextButton(enabled = enabled, onClick = { onSelect(themeAccent) }) {
-        Text(stringResource(Res.string.p8b_pdf_use_theme_color))
-    }
-    Text(stringResource(Res.string.p8b_pdf_color_independent), style = MaterialTheme.typography.bodySmall)
+    Text(stringResource(Res.string.p8b_pdf_custom_help), style = MaterialTheme.typography.bodySmall)
 }
 
 internal fun PdfDefaults.accentHex() = accentRgb.toString(16).uppercase().padStart(6, '0')
@@ -198,7 +205,7 @@ private fun PdfDemo(defaults: PdfDefaults, issuer: DocumentIssuer, consolidated:
         stringResource(Res.string.p6b_project), stringResource(Res.string.p6b_address),
         stringResource(Res.string.p6b_subtotal), stringResource(Res.string.p6b_payable), stringResource(Res.string.p6b_discount))
     val options = DocumentPresentationOptions(listOf(EstimateDocumentSection.ROOM, EstimateDocumentSection.DRAWING),
-        moneyColumnLabels = documentMoneyColumnLabels(), pdf = defaults, previewOnly = true,
+        moneyColumnLabels = documentMoneyColumnLabels(), pdf = defaults.resolvedPalette(LocalPaletteEnvironment.current), previewOnly = true,
         documentLabels = individualPdfLabels(), moneyFormat = LocalEstimateMoneyFormat.current)
     fun pages() = if (consolidated) layoutConsolidatedEstimateDocument(consolidatedDocument, options, measurer, labels)
         else layoutEstimateDocument(document, options, measurer)

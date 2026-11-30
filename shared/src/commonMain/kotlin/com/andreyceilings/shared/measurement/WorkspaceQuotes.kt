@@ -3,6 +3,7 @@ package com.andreyceilings.shared.measurement
 import com.andreyceilings.shared.money.displayMoney
 import com.andreyceilings.shared.money.LocalEstimateMoneyFormat
 import com.andreyceilings.shared.settings.LocalPdfDefaults
+import com.andreyceilings.shared.theme.LocalPaletteEnvironment
 import com.andreyceilings.shared.settings.individualPdfLabels
 
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
@@ -509,7 +510,7 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
     val textMeasurer = rememberTextMeasurer()
     val fixedDiscountLabel = stringResource(Res.string.p5d_pdf_fixed_discount_label)
     val moneyColumns = documentMoneyColumnLabels()
-    val pdfDefaults = LocalPdfDefaults.current
+    val pdfDefaults = LocalPdfDefaults.current.resolvedPalette(LocalPaletteEnvironment.current)
     val pdfLabels = individualPdfLabels()
     val moneyFormat = LocalEstimateMoneyFormat.current
     val scope = rememberCoroutineScope()

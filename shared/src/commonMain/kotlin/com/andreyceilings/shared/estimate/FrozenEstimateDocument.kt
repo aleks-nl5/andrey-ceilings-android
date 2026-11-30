@@ -52,6 +52,7 @@ internal data class DocumentPresentationOptions(
     val moneyFormat: EstimateMoneyFormat = EstimateMoneyFormat(fixedFraction = true),
     val documentLabels: IndividualPdfLabels? = null,
     val previewOnly: Boolean = false,
+    val includeBreakdown: Boolean = true,
 )
 
 internal data class DocumentIssuer(val fields: IssuerFields, val logo: ImageBitmap?, val signature: ImageBitmap?)

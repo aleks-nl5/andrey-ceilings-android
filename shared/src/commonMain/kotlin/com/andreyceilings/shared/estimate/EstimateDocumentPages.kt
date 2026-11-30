@@ -55,6 +55,10 @@ class EstimateDocumentPages internal constructor(
         }
     }
 
+    internal fun drawingLocations(): List<Pair<Int, Float>> = pages.flatMapIndexed { index, marks ->
+        marks.filterIsInstance<DocumentMark.Drawing>().map { index to it.y }
+    }
+
     internal fun pageText(index: Int): String =
         pages[index].filterIsInstance<DocumentMark.Text>().joinToString("\n") { it.layout.layoutInput.text.text }
 
@@ -74,6 +78,12 @@ internal sealed interface DocumentMark {
     data class Rule(val y: Float, val color: Color) : DocumentMark {
         override fun draw(scope: DrawScope) = with(scope) {
             drawLine(color, Offset(40f, y), Offset(555f, y), strokeWidth = 0.65f)
+        }
+    }
+
+    data class Frame(val y: Float, val height: Float, val color: Color) : DocumentMark {
+        override fun draw(scope: DrawScope) = with(scope) {
+            drawRect(color, Offset(40f, y), Size(515f, height), style = Stroke(1f))
         }
     }
 
@@ -141,15 +151,15 @@ private const val DrawingHeight = 195f
 private val Ink = Color(0xFF172D36)
 internal data class DocumentDrawingPalette(val ink: Color, val guide: Color, val background: Color)
 
-private val colorDrawing = DocumentDrawingPalette(Ink, Color(0xFF8CA2A7), Color(0xFFF1F6F6))
-private val greyDrawing = DocumentDrawingPalette(Color(0xFF242424), Color(0xFF919191), Color(0xFFF5F5F5))
+private val colorDrawing = DocumentDrawingPalette(Ink, Color(0xFF8CA2A7), Color.White)
+private val greyDrawing = DocumentDrawingPalette(Color(0xFF242424), Color(0xFF919191), Color.White)
 
 internal fun layoutEstimateDocument(
     document: FrozenEstimateDocument,
     options: DocumentPresentationOptions,
     measurer: TextMeasurer,
     photoProvider: DocumentPhotoProvider? = null
-): EstimateDocumentPages = DocumentPagination(document.fileName, "${document.publicNumber} · v${document.version}", measurer,
+): EstimateDocumentPages = DocumentPagination(document.fileName, "${document.publicNumber} · v${document.version} · ${document.project}", measurer,
     documentColumns(options, document.currency), options.pdf, requireNotNull(options.documentLabels), exportable = !options.previewOnly).apply {
     issuerHeader(document.issuer, options.pdf)
     paragraph(requireNotNull(options.documentLabels).heading, 25, bold = true)
@@ -173,7 +183,8 @@ internal fun layoutConsolidatedEstimateDocument(
     measurer: TextMeasurer,
     labels: ConsolidatedPdfLabels
 ): EstimateDocumentPages = DocumentPagination(
-    document.fileName, labels.heading, measurer, documentColumns(options, document.currency), options.pdf, requireNotNull(options.documentLabels),
+    document.fileName, listOfNotNull(labels.heading, document.publicNumber?.let { "$it · v${document.version}" },
+        document.currentProjectTitle).joinToString(" · "), measurer, documentColumns(options, document.currency), options.pdf, requireNotNull(options.documentLabels),
     exportable = !options.previewOnly && document.publicNumber != null && document.version != null
 ).apply {
     issuerHeader(document.issuer, options.pdf)
@@ -183,26 +194,40 @@ internal fun layoutConsolidatedEstimateDocument(
     document.title?.let { paragraph(it, 20, bold = true) }
     paragraph(labels.project.replace("%1\$s", document.currentProjectTitle))
     document.currentAddress?.let { paragraph(labels.address.replace("%1\$s", it)) }
-    val roomOptions = options.copy(order = listOf(EstimateDocumentSection.ROOM, EstimateDocumentSection.DRAWING),
-        hidden = emptySet())
-    document.sections.forEach { section ->
-        roomSection(section.document, roomOptions, null, compact = true)
-    }
+    val roomLabels = requireNotNull(options.documentLabels)
     fun money(cents: Long) = options.moneyFormat.format(cents, document.currency)
+    summaryTable(document.sections.map { section ->
+        val room = section.document
+        listOf("${room.room} · ${room.revisionHeading}", room.measuredArea, money(room.amounts.finalCents))
+    }, listOf(roomLabels.room.substringBefore("%1\$s").trim(' ', '·', ':'), roomLabels.area.substringBefore("%1\$s").trim(' ', '·', ':'),
+        documentColumns(options, document.currency).total))
     val amounts = document.amounts
     if (amounts != null) {
+        keep(100)
         paragraph(labels.subtotal.replace("%1\$s", money(amounts.subtotalCents)))
         val percent = if (amounts.discountMode == com.andreyceilings.shared.livepricing.QuoteDiscountMode.PERCENT) {
             " · ${formatMeasurementMoneyNumber(amounts.discountBasisPoints.toLong())}%"
         } else ""
         paragraph("${labels.discount} · −${money(amounts.discountCents)}$percent")
     }
-    paragraph(labels.payable.replace("%1\$s", money(document.totalCents)), 16, bold = true)
-    document.sections.forEach {
-        val room = it.document
-        paragraph("${room.room} · ${room.revisionHeading} · ${money(room.amounts.finalCents)}")
+    payable(labels.payable.replace("%1\$s", money(document.totalCents)))
+    if (options.includeBreakdown) {
+        val roomOptions = options.copy(order = emptyList())
+        document.sections.forEach { section ->
+            roomSection(section.document, roomOptions, null, compact = true)
+        }
     }
     issuerFooter(document.issuer, options.pdf)
+    if (EstimateDocumentSection.DRAWING !in options.hidden) {
+        document.sections.forEach { section ->
+            val room = section.document
+            keep(280)
+            heading("${room.room} · ${room.revisionHeading}")
+            heading(roomLabels.sections.getValue(EstimateDocumentSection.DRAWING))
+            drawing(room.drawing)
+            paragraph(room.drawing.contour.namedSideLabels.joinToString("  ·  "), 10)
+        }
+    }
 }.finish()
 
 private val FrozenEstimateDocument.revisionHeading get() = "$publicNumber · v$version"
@@ -229,12 +254,22 @@ private fun DocumentPagination.roomSection(
             add(DocumentParagraph(completeness, bold = true))
         }
     }
+    val area = labels.area.replace("%1\$s", document.measuredArea)
+    val perimeter = labels.perimeter.replace("%1\$s", document.perimeter)
     if (!compact) {
         metadata.forEach { paragraph(it.text, it.font, it.bold) }
+        if (EstimateDocumentSection.DRAWING in options.order && EstimateDocumentSection.DRAWING !in options.hidden) {
+            keep(250)
+            heading(labels.sections.getValue(EstimateDocumentSection.DRAWING))
+            drawing(document.drawing)
+            paragraph(document.drawing.contour.namedSideLabels.joinToString("  ·  "), 10)
+        }
+        paragraph("$area  ·  $perimeter")
         gap(12)
         table(document.rows, document.measuredArea, fixedFraction = options.moneyFormat.fixedFraction)
     } else {
-        val introduction = listOf(DocumentParagraph(document.revisionHeading, 18, bold = true)) + metadata
+        val introduction = listOf(DocumentParagraph(document.revisionHeading, 18, bold = true)) + metadata +
+            DocumentParagraph("$area  ·  $perimeter")
         table(document.rows, document.measuredArea, introduction, options.moneyFormat.fixedFraction)
     }
 
@@ -254,7 +289,7 @@ private fun DocumentPagination.roomSection(
     } else {
         paragraph("$subtotal  ·  $discountLine")
     }
-    paragraph(labels.payable.replace("%1\$s", money(amounts.finalCents)), 16, bold = true)
+    payable(labels.payable.replace("%1\$s", money(amounts.finalCents)))
 
     if (document.omissions.isNotEmpty()) {
         heading(labels.omissions)
@@ -262,23 +297,7 @@ private fun DocumentPagination.roomSection(
     }
     options.order.filterNot { it in options.hidden }.forEach { section ->
         when (section) {
-            EstimateDocumentSection.ROOM -> {
-                val area = labels.area.replace("%1\$s", document.measuredArea)
-                val perimeter = labels.perimeter.replace("%1\$s", document.perimeter)
-                if (!compact) {
-                    heading(labels.sections.getValue(section))
-                    paragraph(area)
-                    paragraph(perimeter)
-                } else {
-                    paragraph("$area  ·  $perimeter")
-                }
-            }
-            EstimateDocumentSection.DRAWING -> {
-                keep(250)
-                heading(labels.sections.getValue(section))
-                drawing(document.drawing)
-                paragraph(document.drawing.contour.namedSideLabels.joinToString("  ·  "), 10)
-            }
+            EstimateDocumentSection.ROOM, EstimateDocumentSection.DRAWING -> Unit
             EstimateDocumentSection.ISSUER -> Unit
             EstimateDocumentSection.PHOTOS -> {
                 val photos = photoProvider?.currentPhotos().orEmpty()
@@ -404,7 +423,7 @@ private class DocumentPagination(
     }
 
     fun gap(points: Int) { y += points }
-    private fun rule() { marks.add(DocumentMark.Rule(y, accent)) }
+    private fun rule(color: Color = accent) { marks.add(DocumentMark.Rule(y, color)) }
     private fun place(text: TextLayoutResult, x: Float) { marks.add(DocumentMark.Text(text, x, y)) }
 
     private fun measure(text: String, font: Int, bold: Boolean, width: Int? = null): TextLayoutResult {
@@ -442,6 +461,74 @@ private class DocumentPagination(
 
     fun paragraph(text: String, font: Int = 11, bold: Boolean = false) =
         renderParagraph(lines(text, 515, font, bold))
+
+    /** Keep the total's outline and all wrapped lines on one page. */
+    fun payable(text: String) {
+        val layout = lines(text, 491, 19, bold = true)
+        val height = layout.sumOf { it.size.height + 3 } + 20
+        keep(height + 8)
+        marks.add(DocumentMark.Frame(y, height.toFloat(), accent))
+        gap(10)
+        layout.forEach { line ->
+            place(line, 543f - line.size.width)
+            gap(line.size.height + 3)
+        }
+        gap(18)
+    }
+
+    /** Compact financial summary remains present even when detailed rooms are hidden. */
+    fun summaryTable(rows: List<List<String>>, headers: List<String>) {
+        val widths = listOf(305, 85, 125)
+        val offsets = widths.runningFold(40, Int::plus)
+        fun cells(values: List<String>, bold: Boolean) = values.mapIndexed { index, value ->
+            lines(value, widths[index] - 8, 10, bold)
+        }
+        fun height(cells: List<List<TextLayoutResult>>) =
+            (0 until cells.maxOf { it.size }).sumOf { line -> cells.maxOf { it.getOrNull(line)?.size?.height ?: 0 } + 3 } + 7
+        fun render(cells: List<List<TextLayoutResult>>, header: Boolean) {
+            repeat(cells.maxOf { it.size }) { line ->
+                var h = 0
+                cells.forEachIndexed { index, cell -> cell.getOrNull(line)?.let {
+                    val x = if (index == 0) offsets[index] else offsets[index + 1] - it.size.width - 7
+                    place(it, x.toFloat())
+                    h = maxOf(h, it.size.height)
+                } }
+                gap(h + 3)
+            }
+            gap(2)
+            rule(if (header) accent else Color(0xFFD1D5D8))
+            gap(5)
+        }
+        val headerCells = cells(headers, true)
+        keep(height(headerCells) + 35)
+        render(headerCells, true)
+        rows.forEach { row ->
+            val rowCells = cells(row, false)
+            if (y + height(rowCells) > bottom) {
+                newPage()
+                render(headerCells, true)
+            }
+            // Exceptionally long room names can span pages rather than clipping.
+            val lineCount = rowCells.maxOf { it.size }
+            repeat(lineCount) { line ->
+                val single = rowCells.map { it.getOrNull(line)?.let(::listOf).orEmpty() }
+                if (y + height(single) > bottom) {
+                    newPage()
+                    render(headerCells, true)
+                }
+                var h = 0
+                single.forEachIndexed { index, cell -> cell.firstOrNull()?.let {
+                    place(it, (if (index == 0) offsets[index] else offsets[index + 1] - it.size.width - 7).toFloat())
+                    h = maxOf(h, it.size.height)
+                } }
+                gap(h + 3)
+            }
+            gap(2)
+            rule(Color(0xFFD1D5D8))
+            gap(5)
+        }
+        gap(8)
+    }
 
     private fun measureParagraphs(paragraphs: List<DocumentParagraph>) =
         paragraphs.map { lines(it.text, 515, it.font, it.bold) }
@@ -525,7 +612,7 @@ private class DocumentPagination(
             gap(height + 3)
         }
         fun tableHeader() {
-            band(headerCells, 0)
+            repeat(headerCells.maxOf { it.size }) { band(headerCells, it) }
             rule()
             gap(4)
         }
@@ -555,7 +642,9 @@ private class DocumentPagination(
             val height = steps.sum() + 7
             if (index == 0 && introduction.isNotEmpty()) {
                 val layouts = measureParagraphs(introduction)
-                val headerHeight = headerCells.maxOf { it.first().size.height } + 7
+                val headerHeight = (0 until headerCells.maxOf { it.size }).sumOf { line ->
+                    headerCells.maxOf { it.getOrNull(line)?.size?.height ?: 0 } + 3
+                } + 4
                 val tableStart = headerHeight + steps.first() + 7
                 val introHeight = layouts.sumOf(::paragraphHeight) + 12
                 val pageCapacity = (bottom - pageTop).toInt()
@@ -585,7 +674,7 @@ private class DocumentPagination(
                 band(cells, line)
             }
             gap(2)
-            rule()
+            rule(Color(0xFFD1D5D8))
             gap(5)
         }
         gap(8)
