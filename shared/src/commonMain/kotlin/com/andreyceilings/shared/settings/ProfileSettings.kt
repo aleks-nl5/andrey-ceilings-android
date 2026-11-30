@@ -23,6 +23,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import com.andreyceilings.shared.estimate.ProfileSaveResult
 import com.andreyceilings.shared.profile.*
 import com.andreyceilings.shared.resources.*
@@ -81,7 +84,12 @@ private fun ProfileForm(store: DocumentSettingsStore, picker: IssuerImagePicker?
                             showFieldWarnings = false
                         }
                         ProfileSaveResult.CHANGED -> failed = true
-                        ProfileSaveResult.PREFIX_CONFLICT -> conflict = value
+                        ProfileSaveResult.PREFIX_CONFLICT -> {
+                            val policy = store.read { store.numbering.load().policy }
+                            individual = policy.individualPrefix
+                            consolidated = policy.consolidatedPrefix
+                            conflict = value
+                        }
                     }
                 }) { failed = true }
             } finally { busy = false }
@@ -202,7 +210,7 @@ private fun ProfileText(value: String, label: StringResource, enabled: Boolean, 
         capitalization = if (label == Res.string.p8b_iban) KeyboardCapitalization.Characters
             else if (type == KeyboardType.Text) KeyboardCapitalization.Sentences else KeyboardCapitalization.None)
     if (label == Res.string.p8b_iban) {
-        OutlinedTextField(value, { input ->
+        OutlinedTextField(value.filterNot(Char::isWhitespace).uppercase(), { input ->
             val normalized = input.filterNot(Char::isWhitespace).uppercase()
             if (normalized.length <= 512) update(normalized)
         }, Modifier.fillMaxWidth(), enabled = enabled, isError = invalid, singleLine = true,
@@ -270,6 +278,8 @@ private fun CropProfileImage(input: IssuerImageInput, busy: Boolean, onCancel: (
                 }
                 Text(stringResource(Res.string.p8b_crop_zoom))
                 Slider(zoom, { zoom = it }, enabled = !busy, valueRange = 1f..4f)
+                Text(stringResource(Res.string.p8b_crop_result), style = MaterialTheme.typography.labelMedium)
+                CroppedImagePreview(input.preview, effectiveCrop)
                 CropBorder(Res.string.p8b_crop_left, crop.left, busy) { crop = crop.copy(left = it) }
                 CropBorder(Res.string.p8b_crop_top, crop.top, busy) { crop = crop.copy(top = it) }
                 CropBorder(Res.string.p8b_crop_right, crop.right, busy) { crop = crop.copy(right = it) }
@@ -278,6 +288,22 @@ private fun CropProfileImage(input: IssuerImageInput, busy: Boolean, onCancel: (
         },
         dismissButton = { TextButton(onClick = onCancel, enabled = !busy) { Text(stringResource(Res.string.p5d_cancel)) } },
         confirmButton = { TextButton(onClick = { onCrop(effectiveCrop) }, enabled = !busy) { Text(stringResource(Res.string.p8b_crop)) } })
+}
+
+@Composable
+private fun CroppedImagePreview(image: ImageBitmap, crop: IssuerCrop) {
+    val left = (image.width * crop.left).roundToInt().coerceIn(0, image.width - 1)
+    val top = (image.height * crop.top).roundToInt().coerceIn(0, image.height - 1)
+    val right = (image.width * (1f - crop.right)).roundToInt().coerceIn(left + 1, image.width)
+    val bottom = (image.height * (1f - crop.bottom)).roundToInt().coerceIn(top + 1, image.height)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
+        val ratio = (right - left).toFloat() / (bottom - top)
+        val width = minOf(maxWidth, maxHeight * ratio)
+        Canvas(Modifier.size(width, width / ratio)) {
+            drawImage(image, srcOffset = IntOffset(left, top), srcSize = IntSize(right - left, bottom - top),
+                dstSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1)))
+        }
+    }
 }
 
 @Composable

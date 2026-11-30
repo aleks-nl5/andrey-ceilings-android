@@ -1,6 +1,19 @@
 package com.andreyceilings.shared.settings
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -107,6 +120,7 @@ internal fun PdfAppearanceEditor(pdf: PdfDefaults, accent: String, enabled: Bool
     EditorToggle(Res.string.p8b_signature, pdf.signature, enabled) { onChange(pdf.copy(signature = it)) }
     EditorToggle(Res.string.p8b_monochrome, pdf.monochrome, enabled) { onChange(pdf.copy(monochrome = it)) }
     if (!pdf.monochrome) {
+        PdfAccentSwatches(pdf.accentRgb, enabled) { onAccent(it.toString(16).uppercase().padStart(6, '0')) }
         val invalid = accent.length != 6
         OutlinedTextField(accent, { input ->
             if (input.length <= 6 && input.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }) onAccent(input)
@@ -114,6 +128,34 @@ internal fun PdfAppearanceEditor(pdf: PdfDefaults, accent: String, enabled: Bool
             label = { Text(stringResource(Res.string.p8b_pdf_accent)) },
             supportingText = if (invalid) {{ Text(stringResource(Res.string.p8b_pdf_accent_invalid)) }} else null)
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PdfAccentSwatches(selected: Int, enabled: Boolean, onSelect: (Int) -> Unit) {
+    val themeAccent = MaterialTheme.colorScheme.primary.toArgb() and 0xffffff
+    val choices = (listOf(0x23577d, 0x2d302e, 0xa77732, 0x24654e, 0x923b40, 0x535078, themeAccent)).distinct()
+    Text(stringResource(Res.string.p8b_pdf_color_choices), style = MaterialTheme.typography.labelLarge)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        choices.forEach { rgb ->
+            val color = Color(0xff000000L or rgb.toLong())
+            val description = stringResource(Res.string.p8b_pdf_color_choice, rgb.toString(16).uppercase().padStart(6, '0'))
+            Box(Modifier.size(48.dp)
+                .selectable(selected = rgb == selected, enabled = enabled, role = Role.RadioButton, onClick = { onSelect(rgb) })
+                .semantics { contentDescription = description },
+                contentAlignment = Alignment.Center) {
+                Box(Modifier.size(34.dp).background(color, CircleShape)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape), contentAlignment = Alignment.Center) {
+                    if (rgb == selected) Icon(Icons.Default.Check, null,
+                        tint = if (color.luminance() > 0.4f) Color.Black else Color.White, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+    TextButton(enabled = enabled, onClick = { onSelect(themeAccent) }) {
+        Text(stringResource(Res.string.p8b_pdf_use_theme_color))
+    }
+    Text(stringResource(Res.string.p8b_pdf_color_independent), style = MaterialTheme.typography.bodySmall)
 }
 
 internal fun PdfDefaults.accentHex() = accentRgb.toString(16).uppercase().padStart(6, '0')

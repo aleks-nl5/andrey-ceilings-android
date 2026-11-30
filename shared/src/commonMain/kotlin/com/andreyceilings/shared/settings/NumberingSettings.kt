@@ -137,7 +137,7 @@ private fun NumberingForm(store: DocumentSettingsStore, initial: NumberingEditor
         if (policy.mode == EstimateCounterMode.INDEPENDENT)
             NumberingDigits(consolidatedFloor, Res.string.p8b_consolidated, !busy, 19, currentMinimum?.get(EstimateType.CONSOLIDATED)) { consolidatedFloor = it }
     }
-    preview?.let { examples ->
+    preview?.takeIf { validatedCandidate == (candidate to floors) }?.let { examples ->
         SettingsCard(Res.string.p8b_number_examples) { NumberExamples(examples, 0) }
         SettingsCard(Res.string.p8b_next_year) { NumberExamples(examples, 1) }
     }
@@ -189,7 +189,7 @@ private fun NumberingDigits(value: String, label: StringResource, enabled: Boole
     OutlinedTextField(value, { if (it.length <= limit && it.all { char -> char in '0'..'9' }) onChange(it) },
         Modifier.fillMaxWidth(), enabled = enabled, singleLine = true, isError = invalid,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), label = { Text(stringResource(label)) },
-        supportingText = minimum?.let { next -> { Text(stringResource(if (invalid) Res.string.p8b_number_floor_invalid else Res.string.p8b_number_floor_minimum, next)) } })
+        supportingText = if (minimum != null) {{ Text(stringResource(if (invalid) Res.string.p8b_number_floor_invalid else Res.string.p8b_number_floor_minimum, minimum)) }} else null)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

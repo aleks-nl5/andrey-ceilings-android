@@ -154,4 +154,9 @@
     <string name="p8b_number_floor_help">Залиште поле порожнім, щоб продовжити поточний лічильник. Зменшувати наступний номер не можна.</string>
     <string name="p8b_number_floor_invalid">Не можна зменшити номер. Мінімум: %1$d</string>
     <string name="p8b_number_floor_minimum">Наступний доступний номер: %1$d</string>
+    <string name="p8b_crop_result">Результат кадрування</string>
+    <string name="p8b_pdf_color_choices">Колір документа</string>
+    <string name="p8b_pdf_color_choice">Колір #%1$s</string>
+    <string name="p8b_pdf_use_theme_color">Використати колір теми</string>
+    <string name="p8b_pdf_color_independent">Документ має білий фон і зберігає вибраний акцент незалежно від світлої або темної теми застосунку.</string>
 </resources>
