@@ -118,7 +118,7 @@ class EstimateRevisionPortableRestoreTest {
         val password = "Test unsupported backup".toCharArray()
         try {
             System.loadLibrary("sqlcipher")
-            for (version in listOf(21L, 23L, 24L, 25L, PriceCatalogSchema.version + 1)) {
+            for (version in listOf(21L, 23L, 24L, 25L, 26L, PriceCatalogSchema.version + 1)) {
                 context.deleteDatabase(sourceName)
                 val schema = if (version == 21L) EstimateV22MigrationProof.v21Schema else PriceCatalogSchema
                 AndroidSqliteDriver(schema, context, sourceName,

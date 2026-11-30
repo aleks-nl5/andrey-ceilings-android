@@ -48,7 +48,7 @@ object EstimateNumbering {
     private val uuid = Regex("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}", RegexOption.IGNORE_CASE)
     private const val MAX_PUBLIC_LENGTH = 91
 
-    // Accept BMP letters and decimal digits and this explicitly permitted punctuation.
+    // Accept Unicode letters and decimal digits and this explicitly permitted punctuation.
     // Compare prefixes using Kotlin's locale-independent lowercase and exact code points.
     // Formatting preserves all accepted characters, including repeated separators.
     private fun safePrefixChar(char: Char) = char.isLetterOrDigit() || char in "-_"
@@ -66,8 +66,8 @@ object EstimateNumbering {
         if ("prefix" !in names || "sequence" !in names || names.count { it == "year" || it == "yearShort" } != 1) {
             add("Template requires prefix, one year and sequence")
         }
-        if (policy.prefix.length !in 1..20 || !policy.prefix.all(::safePrefixChar) ||
-            policy.prefix.none(Char::isLetterOrDigit)) {
+        if (policy.prefix.length !in 1..20 || !policy.prefix.matches(Regex("[\\p{L}\\p{Nd}_-]+")) ||
+            !Regex("[\\p{L}\\p{Nd}]").containsMatchIn(policy.prefix)) {
             add("Prefix must contain 1–20 letters, digits, hyphens or underscores")
         }
         if (policy.sequenceWidth !in 1..12) add("Sequence width must be between 1 and 12")

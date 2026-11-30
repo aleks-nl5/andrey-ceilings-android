@@ -1,6 +1,14 @@
 package com.andreyceilings.shared.estimate
 
+import com.andreyceilings.shared.money.LocalEstimateMoneyFormat
+import com.andreyceilings.shared.settings.LocalPdfDefaults
+import com.andreyceilings.shared.settings.PdfAppearanceEditor
+import com.andreyceilings.shared.settings.PdfDefaults
+import com.andreyceilings.shared.settings.accentHex
+import com.andreyceilings.shared.settings.individualPdfLabels
+
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -89,13 +97,19 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
     prepareExport: (suspend (EstimateDocumentAction) -> EstimateShareDispatch?)? = null,
     editRoomSections: Boolean = true,
     allowPresentationEditing: Boolean = true,
+    presentationDefaults: PdfDefaults = LocalPdfDefaults.current,
+    demo: Boolean = false,
     shareDispatched: (((Boolean) -> Unit) -> Unit)? = null
 ) {
     val exporter = LocalEstimateDocumentExporter.current
     val measurer = rememberTextMeasurer()
     val shareConflict = stringResource(Res.string.p5d_share_status_conflict)
+    val readFailed = stringResource(Res.string.p8b_pdf_error_read)
+    val exportFailed = stringResource(Res.string.p8b_pdf_error_export)
     val fixedDiscountLabel = stringResource(Res.string.p5d_pdf_fixed_discount_label)
     val moneyColumns = documentMoneyColumnLabels()
+    val moneyFormat = LocalEstimateMoneyFormat.current
+    val labels = individualPdfLabels()
     val scope = rememberCoroutineScope()
     var document by remember { mutableStateOf<T?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -107,8 +121,8 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
     var options by remember {
         mutableStateOf(DocumentPresentationOptions(EstimateDocumentSection.entries.filter {
             if (editRoomSections) it != EstimateDocumentSection.ISSUER && it != EstimateDocumentSection.PHOTOS
-            else it.editable
-        }))
+            else false
+        }, pdf = presentationDefaults))
     }
     LaunchedEffect(Unit) {
         try {
@@ -118,14 +132,15 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
         } catch (failure: EstimatePreviewLoadFailure) {
             message = failure.message
         } catch (_: Exception) {
-            message = "Не вдалося прочитати збережені дані. Перевірте доступ до кошторисів."
+            message = readFailed
         } finally {
             loading = false
         }
     }
     // Resolve the page snapshot only while previewing. Keystrokes in the editor do not repaginate.
-    val pages = if (editor) null else remember(document, options, measurer, fixedDiscountLabel, moneyColumns) {
-        document?.let { layout(it, options.copy(fixedDiscountLabel = fixedDiscountLabel, moneyColumnLabels = moneyColumns), measurer) }
+    val pages = if (editor) null else remember(document, options, measurer, fixedDiscountLabel, moneyColumns, moneyFormat, labels) {
+        document?.let { layout(it, options.copy(fixedDiscountLabel = fixedDiscountLabel, moneyColumnLabels = moneyColumns,
+            moneyFormat = moneyFormat, documentLabels = labels), measurer) }
     }
     Dialog(
         onDismissRequest = { if (!exporting) { if (editor) editor = false else onClose() } },
@@ -134,10 +149,10 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (editor) "Оформлення PDF" else "Попередній перегляд PDF",
+                    Text(stringResource(if (editor) Res.string.p8b_pdf else Res.string.p8b_pdf_preview),
                         modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                     if (document != null && !editor && allowPresentationEditing) {
-                        TextButton(enabled = !exporting, onClick = { editor = true }) { Text("Оформлення") }
+                        TextButton(enabled = !exporting, onClick = { editor = true }) { Text(stringResource(Res.string.p8b_pdf)) }
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
@@ -185,7 +200,7 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
                                         message = failure.message
                                         exporting = false
                                     } catch (_: Exception) {
-                                        message = "Не вдалося підготувати PDF до експорту."
+                                        message = exportFailed
                                         exporting = false
                                     }
                                 }
@@ -196,12 +211,21 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
                 if (loading || exporting) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
                 message?.let { Text(it, Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.error) }
                 if (editor) {
-                    EstimateDocumentEditor(options) { options = it }
+                    var accent by remember { mutableStateOf(options.pdf.accentHex()) }
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PdfAppearanceEditor(options.pdf, accent, true, onAccent = {
+                            accent = it.uppercase()
+                            if (it.length == 6) it.toIntOrNull(16)?.let { rgb ->
+                                options = options.copy(pdf = options.pdf.copy(accentRgb = rgb))
+                            }
+                        }, onChange = { options = options.copy(pdf = it) })
+                        if (editRoomSections) EstimateDocumentEditor(options) { options = it }
+                    }
                 } else if (pages != null) {
-                    if (!pages.exportable) {
+                    if (!pages.exportable && !demo) {
                         WorkspacePdfSaveHelp()
-                    } else if (exporter == null) {
-                        Text("Збереження, надсилання й друк PDF доступні на Android.",
+                    } else if (pages.exportable && exporter == null) {
+                        Text(stringResource(Res.string.p8b_pdf_android_export),
                             Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
                     }
                     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -250,31 +274,32 @@ private fun EstimateDocumentEditor(
     options: DocumentPresentationOptions,
     onChange: (DocumentPresentationOptions) -> Unit
 ) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
-        items(options.order.size, key = { options.order[it].name }) { index ->
-            val section = options.order[index]
-            fun move(offset: Int) {
-                val order = options.order.toMutableList()
-                order.removeAt(index)
-                order.add(index + offset, section)
-                onChange(options.copy(order = order))
-            }
-            OutlinedCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(section.label, style = MaterialTheme.typography.titleMedium)
-                    Row {
-                        TextButton(enabled = index > 0, onClick = { move(-1) }) { Text("Вище") }
-                        TextButton(enabled = index < options.order.lastIndex, onClick = { move(1) }) { Text("Нижче") }
-                        TextButton(onClick = {
-                            val hidden = if (section in options.hidden) options.hidden - section else options.hidden + section
-                            onChange(options.copy(hidden = hidden))
-                        }) { Text(if (section in options.hidden) "Показати" else "Приховати") }
-                    }
-                    if (section.editable && section !in options.hidden) {
-                        OutlinedTextField(options.text[section].orEmpty(),
-                            onValueChange = { onChange(options.copy(text = options.text + (section to it))) },
-                            modifier = Modifier.fillMaxWidth(), label = { Text(section.label) }, minLines = 2,
-                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+    Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        options.order.forEachIndexed { index, section ->
+            key(section) {
+                fun move(offset: Int) {
+                    val order = options.order.toMutableList()
+                    order.removeAt(index)
+                    order.add(index + offset, section)
+                    onChange(options.copy(order = order))
+                }
+                OutlinedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(stringResource(section.label), style = MaterialTheme.typography.titleMedium)
+                        Row {
+                            TextButton(enabled = index > 0, onClick = { move(-1) }) { Text(stringResource(Res.string.p8b_move_up)) }
+                            TextButton(enabled = index < options.order.lastIndex, onClick = { move(1) }) { Text(stringResource(Res.string.p8b_move_down)) }
+                            TextButton(onClick = {
+                                val hidden = if (section in options.hidden) options.hidden - section else options.hidden + section
+                                onChange(options.copy(hidden = hidden))
+                            }) { Text(stringResource(if (section in options.hidden) Res.string.p8b_show else Res.string.p8b_hide)) }
+                        }
+                        if (section.editable && section !in options.hidden) {
+                            OutlinedTextField(options.text[section].orEmpty(),
+                                onValueChange = { onChange(options.copy(text = options.text + (section to it))) },
+                                modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(section.label)) }, minLines = 2,
+                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+                        }
                     }
                 }
             }

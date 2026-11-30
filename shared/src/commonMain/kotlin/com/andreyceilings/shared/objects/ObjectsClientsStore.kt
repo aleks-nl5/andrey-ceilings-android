@@ -139,7 +139,7 @@ class ObjectsClientsStore(
     private val quoteCache = SessionReadCache<List<RegistrySeries>>()
     private val dashboardCache = SessionReadCache<DashboardSummary>()
     private val quoteCountCache = SessionReadCache<Long>()
-    private val dashboardFinanceCache = SessionReadCache<Long>()
+    private val dashboardFinanceCache = SessionReadCache<Map<String, Long>>()
     internal val filteredCeilingCache = SessionReadCache<Pair<RegistryFilter, List<ActiveCeilings>>>()
     internal val filteredQuoteCache = SessionReadCache<Pair<RegistryFilter, List<RegistrySeries>>>()
 
@@ -295,7 +295,7 @@ class ObjectsClientsStore(
         val discount = QuoteDiscountMode.entries.firstOrNull { it.name == first.discountMode }
             ?.let { ConsolidatedDiscount(it, first.discountValue) }
         return ApprovedConsolidatedFinance(first.finalCents, members, discount,
-            first.finalCents >= 0 && members.size == manifest.size)
+            first.finalCents >= 0 && members.size == manifest.size, first.currency)
     }
 
     internal fun observeRegistryCeilings() =
@@ -349,25 +349,26 @@ class ObjectsClientsStore(
             executeAsOne().let { it.individualCount + it.consolidatedCount }
         }
 
-    internal fun observeDashboardFinance(): Flow<Long?> = observeRegistryQueries(
+    internal fun observeDashboardFinance(): Flow<Map<String, Long>?> = observeRegistryQueries(
         estimates.projectQuoteMetadata(null), database.consolidatedQuotesQueries.approvedFinance(null)
     ) { individuals, consolidated ->
         val byProject = individuals.executeAsList().groupBy({ it.ownerId }) {
             ProjectQuoteCandidate(it.ceilingId, it.workflowStatus, it.currency, it.finalCents, it.ceilingUuid, it.revisionUuid)
         }
         val approvals = consolidated.executeAsList().groupBy { it.ownerId }
-        var total = 0L
+        val totals = mutableMapOf<String, Long>()
         for (projectId in byProject.keys + approvals.keys) {
             val summary = projectQuoteSummary(byProject[projectId].orEmpty(), approvedManifest(approvals[projectId].orEmpty()))
             if (summary.approvedUnavailable) return@observeRegistryQueries null
-            val amount = summary.approvedCents ?: continue
             try {
-                total = PricingMath.add(total, amount)
+                summary.approvedByCurrency.forEach { (currency, amount) ->
+                    totals[currency] = PricingMath.add(totals[currency] ?: 0L, amount)
+                }
             } catch (_: PricingOverflow) {
                 return@observeRegistryQueries null
             }
         }
-        total
+        totals.entries.sortedBy { it.key }.associate { it.toPair() }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

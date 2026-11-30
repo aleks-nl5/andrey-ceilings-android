@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
@@ -149,7 +151,8 @@ private fun CalendarTypeEditor(type: CalendarWorkType, store: CalendarStore, onC
     AlertDialog(onDismissRequest = { if (!busy) onClose() },
         title = { Text(if (type.label == "") stringResource(Res.string.work_add_type) else calendarTypeLabel(type)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (label != null) {
                     WorkField(label.orEmpty(), Res.string.work_type_label) { label = it }
                     OutlinedButton(onClick = { pickingColor = true }) {
@@ -158,16 +161,11 @@ private fun CalendarTypeEditor(type: CalendarWorkType, store: CalendarStore, onC
                         Text("#" + color.uppercase())
                     }
                     Text(stringResource(Res.string.work_type_icon), style = MaterialTheme.typography.labelMedium)
-                    Row {
-                        listOf("measure", "install", "deliver", "other").forEach { option ->
-                            FilledTonalIconToggleButton(icon == option, { if (it) icon = option }) {
-                                val semantic = when (option) {
-                                    "measure" -> Res.string.work_measure
-                                    "install" -> Res.string.work_install
-                                    "deliver" -> Res.string.work_delivery
-                                    else -> Res.string.work_other
-                                }
-                                Icon(typeIcon(type.copy(icon = option)), stringResource(semantic))
+                    FlowRow {
+                        CalendarWorkIcon.entries.forEach { option ->
+                            FilledTonalIconToggleButton(icon == option.code, { if (it) icon = option.code },
+                                enabled = !busy) {
+                                Icon(option.vector(), stringResource(option.label))
                             }
                         }
                     }

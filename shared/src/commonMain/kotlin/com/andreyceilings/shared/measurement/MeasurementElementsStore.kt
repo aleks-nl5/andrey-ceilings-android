@@ -118,6 +118,8 @@ class MeasurementElementsStore(private val database: PrototypeDatabase, private 
         }
     }
 
+    private val issuerProfiles = com.andreyceilings.shared.profile.IssuerProfileRepository(database)
+
     internal suspend fun estimateDocument(
         seriesUuid: String,
         revisionUuid: String,
@@ -125,7 +127,7 @@ class MeasurementElementsStore(private val database: PrototypeDatabase, private 
     ): FrozenEstimateDocument? = estimateAccess {
         val saved = estimates.exactIndividual(seriesUuid, revisionUuid) ?: return@estimateAccess null
         val address = projects.find(saved.projectId)?.takeIf { it.uuid == saved.frozen.source.projectUuid }?.address
-        FrozenEstimateDocument.from(saved, address, zone)
+        FrozenEstimateDocument.from(saved, address, zone, saved.frozen.issuerDigest?.let { issuerProfiles.snapshot(it).documentIssuer() })
     }
 
     private val consolidatedComposer = MutableStateFlow<ConsolidatedComposerSession?>(null)
@@ -158,12 +160,12 @@ class MeasurementElementsStore(private val database: PrototypeDatabase, private 
                     }
                     ConsolidatedRevisionOption(
                         ConsolidatedDocumentRef(room.uuid, saved.seriesUuid, saved.revisionUuid, frozen.consolidatedSourceProof()),
-                        frozen.publicNumber, saved.versionNumber, frozen.title, saved.status, frozen.amounts.finalCents
+                        frozen.publicNumber, saved.versionNumber, frozen.title, saved.status, frozen.amounts.finalCents, frozen.currency
                     )
                 }
                 ConsolidatedRoomOption(room.uuid, room.name, options, candidates.size != options.size)
             }
-            ConsolidatedRoomCatalog(projectUuid, rooms)
+            ConsolidatedRoomCatalog(projectUuid, rooms, issuerProfiles.currentDigest())
         }
 
     /** The active rooms, exact revisions and their receipts are read under one session and transaction. */
@@ -193,6 +195,7 @@ class MeasurementElementsStore(private val database: PrototypeDatabase, private 
         }
 
         var total = 0L
+        var currency: String? = null
         val orderedRooms = if (preserveSelectionOrder) {
             val byUuid = rooms.associateBy { it.uuid }
             selection.map { byUuid.getValue(it.measurementUuid) }
@@ -215,6 +218,9 @@ class MeasurementElementsStore(private val database: PrototypeDatabase, private 
             } catch (_: IllegalStateException) {
                 return@consolidatedRead reject(ConsolidatedDocumentProblem.INVALID_DRAWING)
             }
+            if (currency != null && currency != document.currency)
+                return@consolidatedRead reject(ConsolidatedDocumentProblem.CURRENCY)
+            currency = document.currency
             total = try {
                 PricingMath.add(total, document.amounts.finalCents)
             } catch (_: ArithmeticException) {
@@ -224,7 +230,7 @@ class MeasurementElementsStore(private val database: PrototypeDatabase, private 
         }
         ConsolidatedDocumentResult.Ready(
             ConsolidatedEstimateDocument(project.title, project.address.takeIf { it.isNotBlank() },
-                sections, total)
+                sections, total, currency = checkNotNull(currency))
         )
     }
 
@@ -270,6 +276,11 @@ class MeasurementElementsStore(private val database: PrototypeDatabase, private 
     internal suspend fun deleteConsolidated(projectId: Long, expected: Map<String, Long>, entireSeries: Boolean) =
         estimateAccess { consolidated.delete(projectId, expected, entireSeries, nowMillis()) }
             .also { if (it) consolidatedChanges.update { it + 1 } }
+
+    internal suspend fun consolidatedSavedDocument(revisionUuid: String) = estimateAccess {
+        val saved = checkNotNull(consolidated.read(revisionUuid))
+        saved.document(saved.frozen.issuerDigest?.let { issuerProfiles.snapshot(it).documentIssuer() })
+    }
 
     internal suspend fun verifyConsolidatedExport(revisionUuid: String) = estimateAccess {
         val saved = checkNotNull(consolidated.read(revisionUuid))

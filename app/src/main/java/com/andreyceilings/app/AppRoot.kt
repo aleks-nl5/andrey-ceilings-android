@@ -85,6 +85,10 @@ import com.andreyceilings.shared.navigation.AppNavigationState
 import com.andreyceilings.shared.settings.SettingsScreen
 import com.andreyceilings.shared.settings.settingsPageTitle
 import com.andreyceilings.app.ui.settings.androidSettingsPlatform
+import com.andreyceilings.app.ui.settings.rememberIssuerImagePicker
+import com.andreyceilings.shared.settings.DocumentSettingsStore
+import com.andreyceilings.shared.settings.ProvideDocumentMoneySettings
+import com.andreyceilings.shared.settings.DiscardDocumentSettingsDialog
 import com.andreyceilings.shared.navigation.AppPredictiveBackSurface
 import com.andreyceilings.shared.navigation.AppQuickCreate
 import com.andreyceilings.shared.navigation.AppRoute
@@ -143,13 +147,16 @@ internal fun CeilingsApp(
 ) {
     val context = LocalContext.current.applicationContext
     val appLanguage = remember(context) { AppLanguageState(AndroidAppLanguageStorage(context)) }
+    val documentSettings = remember(database) { database?.database?.let(::DocumentSettingsStore) }
     AndroidAppLanguageResources(appLanguage) {
+        ProvideDocumentMoneySettings(documentSettings) {
         com.andreyceilings.app.calendar.AndroidCalendarIntegrationHost(database?.objectsClientsStore?.calendar) {
             CeilingsAppContent(
                 databaseStatus, database, onDatabaseReplaced, themeMode, onThemeModeChange,
                 initialNavigation, appLanguage, notificationWork, onNotificationOpened,
-                notificationCalendar, onNotificationCalendarOpened,
+                notificationCalendar, onNotificationCalendarOpened, documentSettings,
             )
+        }
         }
     }
 }
@@ -168,6 +175,7 @@ private fun CeilingsAppContent(
     onNotificationOpened: () -> Unit,
     notificationCalendar: Boolean,
     onNotificationCalendarOpened: () -> Unit,
+    documentSettings: DocumentSettingsStore?,
 ) {
     var navigation by rememberSaveable(stateSaver = navigationStateSaver) {
         mutableStateOf(initialNavigation.restoreCeilingWorkspace())
@@ -335,8 +343,17 @@ private fun CeilingsAppContent(
         }
         navigation = next
     }
+    var documentEditsDirty by remember(database) { mutableStateOf(false) }
+    var documentEditsBusy by remember(database) { mutableStateOf(false) }
+    var pendingSettingsNavigation by remember(database) { mutableStateOf<AppNavigationState?>(null) }
+    val imagePicker = rememberIssuerImagePicker()
     fun updateNavigation(proposed: AppNavigationState) {
-        if (settingsPlatform.restore.blocksNavigation) return
+        if (settingsPlatform.restore.blocksNavigation || documentEditsBusy) return
+        if (settingsVisible && documentEditsDirty &&
+            (proposed.current != navigation.current || proposed.settingsPage != navigation.settingsPage || proposed.quickMeasurement)) {
+            pendingSettingsNavigation = proposed
+            return
+        }
         applyNavigation(measurementCreateNavigationGuard.transition(navigation, proposed, ::applyNavigation))
     }
 
@@ -524,7 +541,7 @@ private fun CeilingsAppContent(
     // Android only provides gesture progress. KMP owns the destination and CMP the preview.
     // Keep the callback composed unconditionally; dialogs may take Back precedence.
     PredictiveBackHandler(enabled = tab != AppTab.DASHBOARD || navigation.quickMeasurement) { events ->
-        if (settingsPlatform.restore.blocksNavigation || measurementCreateNavigationGuard.blocksExit(navigation)) {
+        if (settingsPlatform.restore.blocksNavigation || documentEditsBusy || measurementCreateNavigationGuard.blocksExit(navigation)) {
             // Consume the gesture without preview or navigation while Save owns the screen.
             events.collect { }
             return@PredictiveBackHandler
@@ -802,6 +819,12 @@ private fun CeilingsAppContent(
                     dashboardSaving = dashboardSettings.saving,
                     dashboardSaveFailed = dashboardSettings.saveFailed,
                     platform = settingsPlatform,
+                    documentSettings = documentSettings,
+                    issuerImagePicker = imagePicker,
+                    onDocumentEdit = { dirty, busy ->
+                        documentEditsDirty = dirty
+                        documentEditsBusy = busy
+                    },
                     bottomBarPadding = PaddingValues(bottom = if (WindowInsets.isImeVisible) 0.dp else 72.dp),
                     modifier = Modifier.nestedScroll(screenScrollConnection),
                 )

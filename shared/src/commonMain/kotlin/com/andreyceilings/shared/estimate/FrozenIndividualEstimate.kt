@@ -2,11 +2,16 @@ package com.andreyceilings.shared.estimate
 
 import com.andreyceilings.shared.livepricing.*
 import com.andreyceilings.shared.measurement.*
+import com.andreyceilings.shared.money.EstimateCurrency
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 @Serializable
 enum class EstimateWorkflowStatus(val label: String) {
@@ -65,29 +70,28 @@ internal class InvalidFrozenEstimateDrawing(cause: IllegalArgumentException) : I
 /** Exact authoritative financial record; REAL columns in legacy history are compatibility projections. */
 @Serializable
 data class FrozenIndividualEstimate(
-    @kotlinx.serialization.Required val formatVersion: Int = 1, val title: String, val source: FrozenIndividualSource,
+    @kotlinx.serialization.Required val formatVersion: Int = 5, val title: String, val source: FrozenIndividualSource,
     val sourceSignature: String, val catalogSignature: String, val scopeSignature: String,
     val compositionUuid: String, val sessionId: String, val discountText: String,
     val previewSignature: String, val fingerprint: String, val acknowledgedFingerprint: String?,
     val partial: Boolean, val omissions: List<ExcludedIndividualWork>,
     val rows: List<FrozenIndividualLine>, val amounts: QuoteAmounts,
     val numberPolicy: EstimateNumberPolicy, val publicNumber: String,
-    val currency: String = "UAH", val rounding: String = "HALF_UP_PER_ROW_THEN_DISCOUNT",
+    @kotlinx.serialization.Required val currency: String = EstimateCurrency.DEFAULT,
+    val rounding: String = "HALF_UP_PER_ROW_THEN_DISCOUNT",
+    @kotlinx.serialization.Required val issuerDigest: String? = null,
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     val revisionIdentity: FrozenRevisionIdentity? = null
 ) {
     fun validate() {
-        if (formatVersion !in 1..4) throw UnsupportedFrozenEstimateFormat()
+        if (formatVersion != 5) throw UnsupportedFrozenEstimateFormat()
         require(validEstimateTitle(title) == title)
-        if (formatVersion == 1 || formatVersion >= 3 && revisionIdentity == null) require(revisionIdentity == null)
-        else {
-            val identity = checkNotNull(revisionIdentity)
+        revisionIdentity?.let { identity ->
             require(isEstimateUuid(identity.seriesUuid) && isEstimateUuid(identity.revisionUuid) && isEstimateUuid(identity.parentRevisionUuid))
             require(identity.versionNumber > 1 && identity.revisionUuid != identity.parentRevisionUuid)
         }
-        require((formatVersion == 4) == (amounts.discountMode == QuoteDiscountMode.FIXED))
-        if (formatVersion < 4) require((formatVersion == 3) == rows.any { it.line.quantityRoundingPolicy != null })
-        if (currency != "UAH") throw UnsupportedFrozenEstimateCurrency()
+        if (!EstimateCurrency.supports(currency)) throw UnsupportedFrozenEstimateCurrency()
+        require(issuerDigest == null || issuerDigest.matches(Regex("[0-9a-f]{64}")))
         require(rounding == "HALF_UP_PER_ROW_THEN_DISCOUNT")
         require(source.projectUuid.isNotBlank() && source.measurementUuid.isNotBlank())
         val geometry = try {
@@ -117,7 +121,7 @@ data class FrozenIndividualEstimate(
                 if (exactMilli != null) {
                     require(line.sourceQuantityMilli == exactMilli && line.quantityRoundingPolicy == null)
                 } else {
-                    require(formatVersion >= 3 && line.unit == "м²")
+                    require(line.unit == "м²")
                     require(line.quantityRoundingPolicy == QuantityRoundingPolicy.CAPTURED_AREA_TO_MILLI_HALF_UP_V1)
                     require(line.sourceQuantityMilli == PricingMath.capturedAreaMilli(geometry.areaSquareMeters))
                     require(line.quantityOrigin in listOf(QuantityOrigin.CAPTURED_AREA, QuantityOrigin.EXPLICIT_BILLABLE_OVERRIDE))
@@ -137,7 +141,7 @@ data class FrozenIndividualEstimate(
         require(omissions.none { omitted -> rows.any { it.line.sourceKey == omitted.sourceKey } })
         require(partial == omissions.isNotEmpty())
         require(!partial || acknowledgedFingerprint == fingerprint)
-        require(fingerprint == quoteSaveFingerprint(sessionId, previewSignature, discountText, amounts))
+        require(fingerprint == quoteSaveFingerprint(sessionId, previewSignature, discountText, amounts, currency, issuerDigest))
         require(EstimateNumbering.validatePublic(numberPolicy).isEmpty() && publicNumber.isNotBlank())
         require(!Regex("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}", RegexOption.IGNORE_CASE).containsMatchIn(publicNumber))
     }
@@ -145,7 +149,7 @@ data class FrozenIndividualEstimate(
 
 internal val frozenEstimateJson = Json { encodeDefaults = true }
 @Serializable
-private data class FrozenEstimateEnvelope(@kotlinx.serialization.Required val version: Int = 1, val document: FrozenIndividualEstimate, val contentProof: String)
+private data class FrozenEstimateEnvelope(@kotlinx.serialization.Required val version: Int = 2, val document: FrozenIndividualEstimate, val contentProof: String)
 
 /** Exact content binding, deliberately not a cryptographic authentication claim. SQLCipher protects the DB.
  * Length-prefixed canonical content avoids accepting valid-looking field corruption or parser fallback. */
@@ -155,8 +159,9 @@ internal fun FrozenIndividualEstimate.encode(): String {
     return frozenEstimateJson.encodeToString(FrozenEstimateEnvelope(document = this, contentProof = contentToken(listOf(canonical))))
 }
 fun decodeFrozenIndividualEstimate(payload: String): FrozenIndividualEstimate {
-    val envelope = frozenEstimateJson.decodeFromString<FrozenEstimateEnvelope>(payload)
-    if (envelope.version != 1) throw UnsupportedFrozenEstimateFormat()
+    val encoded = frozenEstimateJson.parseToJsonElement(payload).jsonObject
+    if (encoded["version"]?.jsonPrimitive?.intOrNull != 2) throw UnsupportedFrozenEstimateFormat()
+    val envelope = frozenEstimateJson.decodeFromJsonElement<FrozenEstimateEnvelope>(encoded)
     require(envelope.contentProof == contentToken(listOf(frozenEstimateJson.encodeToString(envelope.document))))
     return envelope.document.also { it.validate() }
 }
@@ -165,8 +170,9 @@ fun validEstimateTitle(value: String): String? = value.trim().takeIf {
     it.isNotEmpty() && it.length <= 160 && it.none { c -> c.isISOControl() }
 }
 internal fun isEstimateUuid(value: String): Boolean = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$").matches(value)
-internal fun quoteSaveFingerprint(session: String, preview: String, discount: String, amounts: QuoteAmounts) =
-    contentToken(listOf(session, preview, discount, when (amounts.discountMode) {
+internal fun quoteSaveFingerprint(session: String, preview: String, discount: String, amounts: QuoteAmounts,
+    currency: String = EstimateCurrency.DEFAULT, issuerDigest: String? = null) =
+    contentToken(listOf(session, preview, discount, currency, issuerDigest.orEmpty(), when (amounts.discountMode) {
         QuoteDiscountMode.PERCENT -> amounts.discountBasisPoints.toString()
         QuoteDiscountMode.FIXED -> "fixed-cents:${amounts.discountCents}"
     }, amounts.subtotalCents.toString(), amounts.discountCents.toString(), amounts.finalCents.toString()))
@@ -181,7 +187,7 @@ data class SavedIndividualQuote(val seriesUuid: String, val createdAt: Long, val
 /** Compare drawing and pricing inputs for the workspace warning, independently of provenance. */
 internal fun FrozenIndividualEstimate.hasPricingDrift(current: PricingReadResult.Loaded): Boolean {
     val live = current.source
-    if (hasMeasurementDrift(live)) return true
+    if (currency != current.catalog.currency || hasMeasurementDrift(live)) return true
     val elements = source.elements.associateBy { it.uuid }
     val items = current.catalog.items.associateBy { it.uuid }
     val includedChanged = rows.any { (_, line) ->
@@ -281,8 +287,8 @@ fun verifyFrozenSaveReceipt(operationUuid: String, command: String, frozen: Froz
 /** Bind an exact payload to the row and its parent, independent from live source/catalog. */
 fun verifyFrozenRevisionIdentity(frozen: FrozenIndividualEstimate, seriesUuid: String, revisionUuid: String,
     versionNumber: Long, parentRevisionUuid: String?) {
-    if (versionNumber == 1L) require(frozen.formatVersion in listOf(1, 3, 4) && frozen.revisionIdentity == null && parentRevisionUuid == null)
-    else require(frozen.formatVersion in 2..4 && frozen.revisionIdentity ==
+    if (versionNumber == 1L) require(frozen.revisionIdentity == null && parentRevisionUuid == null)
+    else require(frozen.revisionIdentity ==
         FrozenRevisionIdentity(seriesUuid, revisionUuid, versionNumber, checkNotNull(parentRevisionUuid)))
 }
 

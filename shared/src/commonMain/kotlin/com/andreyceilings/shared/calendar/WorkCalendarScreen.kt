@@ -739,11 +739,7 @@ internal fun calendarTypeLabel(type: CalendarWorkType?) = type?.label ?: stringR
     else -> Res.string.work_other
 })
 internal fun typeColor(type: CalendarWorkType?) = Color(0xff000000 or (type?.color ?: 9408475).toLong())
-internal fun typeIcon(type: CalendarWorkType?) = when (type?.icon) {
-    "measure" -> Icons.Default.SquareFoot
-    "install" -> Icons.Default.Handyman
-    "deliver" -> Icons.Default.LocalShipping
-    else -> Icons.Default.Event
-}
+internal fun typeIcon(type: CalendarWorkType?) =
+    (CalendarWorkIcon.find(type?.icon) ?: CalendarWorkIcon.OTHER).vector()
 internal fun LocalDate.shortDate() = "${day.toString().padStart(2, '0')}.${monthNumber.toString().padStart(2, '0')}.${year.toString().padStart(4, '0')}"
 internal fun kotlinx.datetime.LocalTime?.shortTime() = this?.toString()?.take(5).orEmpty()

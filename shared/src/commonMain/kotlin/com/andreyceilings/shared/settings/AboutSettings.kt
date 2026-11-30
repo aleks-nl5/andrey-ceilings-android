@@ -37,6 +37,7 @@ private val licenses = listOf(
     LibraryLicense(Res.string.p8a_license_apache_libraries, "Apache License 2.0", "apache-2.0.txt"),
     LibraryLicense(Res.string.p8a_license_cipher, "BSD 3-Clause", "sqlcipher.txt"),
     LibraryLicense(Res.string.p8a_license_libtomcrypt, "Public domain / WTFPL v2", "libtomcrypt.txt"),
+    LibraryLicense(Res.string.p8b_license_cldr, "Unicode License v3", "unicode-cldr.txt"),
     LibraryLicense(Res.string.p8a_license_inter, "SIL Open Font License 1.1", "inter-ofl.txt"),
 )
 

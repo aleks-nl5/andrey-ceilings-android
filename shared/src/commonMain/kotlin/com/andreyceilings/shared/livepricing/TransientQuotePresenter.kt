@@ -21,7 +21,8 @@ data class TransientQuoteState(
     val edits: Map<String, QuoteQuantityEdit> = emptyMap(), val discountText: String = "0",
     val discountMode: QuoteDiscountMode = QuoteDiscountMode.PERCENT, val discountConfirmed: Boolean = true, val preview: IndividualEstimatePreview? = null,
     val amounts: QuoteAmounts? = null, val fingerprint: String? = null,
-    val acknowledgedFingerprint: String? = null
+    val acknowledgedFingerprint: String? = null,
+    val currency: String = com.andreyceilings.shared.money.EstimateCurrency.DEFAULT
 ) {
     // A blank editor is a presentation-only zero. Keep persisted text and fingerprints canonical.
     internal val effectiveDiscountText get() = discountText.ifBlank { "0" }
@@ -325,8 +326,8 @@ class TransientQuotePresenter(val measurementUuid: String, val sessionId: String
         val discount = QuoteDiscount.parse(s.effectiveDiscountText, s.discountMode)
         val amounts = if (inputValid && discount != null && (preview.canFinalizeFull || preview.canRequestPartialAcknowledgement))
             QuoteDiscount.calculate(preview.selectedIncludedTotalCents, discount) else null
-        val fingerprint = amounts?.let { quoteSaveFingerprint(sessionId, preview.signature, s.effectiveDiscountText, it) }
-        mutable.update { if (closed) it else s.copy(source = source, lines = live.priceableLines, unresolved = live.unresolvedItems, selected = keys,
+        val fingerprint = amounts?.let { quoteSaveFingerprint(sessionId, preview.signature, s.effectiveDiscountText, it, data.catalog.currency, data.issuerDigest) }
+        mutable.update { if (closed) it else s.copy(source = source, currency = data.catalog.currency, lines = live.priceableLines, unresolved = live.unresolvedItems, selected = keys,
             unavailableSelectedDiscussing = unavailableSelected, preview = preview, amounts = amounts, fingerprint = fingerprint) }
     }
     companion object {

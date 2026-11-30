@@ -3,6 +3,14 @@ package com.andreyceilings.shared.estimate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.luminance
+import com.andreyceilings.shared.money.EstimateCurrency
+import com.andreyceilings.shared.money.moneyNumber
+import com.andreyceilings.shared.settings.PdfDefaults
+import com.andreyceilings.shared.settings.PdfLogoAlignment
+import com.andreyceilings.shared.settings.PdfLogoSize
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -29,7 +37,6 @@ import com.andreyceilings.shared.measurement.PointPositionMm
 import com.andreyceilings.shared.measurement.formatElementMilli
 import com.andreyceilings.shared.measurement.layoutMeasurementDrawingForProjectedPoints
 import com.andreyceilings.shared.measurement.optimalMeasurementDrawingProjection
-import com.andreyceilings.shared.measurement.measurementMoney
 import com.andreyceilings.shared.measurement.formatMeasurementMoneyNumber
 import kotlin.math.roundToInt
 
@@ -64,15 +71,16 @@ internal sealed interface DocumentMark {
         override fun draw(scope: DrawScope) = with(scope) { drawText(layout, topLeft = Offset(x, y)) }
     }
 
-    data class Rule(val y: Float) : DocumentMark {
+    data class Rule(val y: Float, val color: Color) : DocumentMark {
         override fun draw(scope: DrawScope) = with(scope) {
-            drawLine(RuleInk, Offset(40f, y), Offset(555f, y), strokeWidth = 0.65f)
+            drawLine(color, Offset(40f, y), Offset(555f, y), strokeWidth = 0.65f)
         }
     }
 
-    data class Image(val bitmap: ImageBitmap, val x: Int, val y: Int, val width: Int, val height: Int) : DocumentMark {
+    data class Image(val bitmap: ImageBitmap, val x: Int, val y: Int, val width: Int, val height: Int, val monochrome: Boolean) : DocumentMark {
         override fun draw(scope: DrawScope) = with(scope) {
-            drawImage(bitmap, dstOffset = IntOffset(x, y), dstSize = IntSize(width, height))
+            drawImage(bitmap, dstOffset = IntOffset(x, y), dstSize = IntSize(width, height),
+                colorFilter = if (monochrome) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) else null)
         }
     }
 
@@ -80,7 +88,9 @@ internal sealed interface DocumentMark {
         val drawing: FrozenEstimateDocument.Drawing,
         val projection: MeasurementDrawingProjection,
         val labels: List<VertexLabel>,
-        val y: Float
+        val y: Float,
+        val accent: Color,
+        val palette: DocumentDrawingPalette
     ) : DocumentMark {
         override fun draw(scope: DrawScope) = with(scope) {
             fun screen(p: DrawingPoint): Offset = projection.project(p).let { Offset(40f + it.x.toFloat(), y + it.y.toFloat()) }
@@ -93,29 +103,29 @@ internal sealed interface DocumentMark {
             clipRect(40f, y, 40f + DrawingWidth, y + DrawingHeight) {
                 val vertices = drawing.contour.points.map { screen(it) }
                 val contour = path(vertices)
-                drawRect(PaperTint, Offset(40f, y), Size(DrawingWidth, DrawingHeight))
-                drawPath(contour, Ink, style = Stroke(1.8f))
+                drawRect(palette.background, Offset(40f, y), Size(DrawingWidth, DrawingHeight))
+                drawPath(contour, palette.ink, style = Stroke(1.8f))
                 drawing.areas.forEach { area ->
                     when (area) {
-                        is AreaShape.Polygon -> drawPath(path(area.vertices.map { screen(it) }), Accent, style = Stroke(1.3f))
-                        is AreaShape.Circle -> drawCircle(Accent, (area.radiusMm * projection.scale).toFloat(),
+                        is AreaShape.Polygon -> drawPath(path(area.vertices.map { screen(it) }), accent, style = Stroke(1.3f))
+                        is AreaShape.Circle -> drawCircle(accent, (area.radiusMm * projection.scale).toFloat(),
                             screen(area.center), style = Stroke(1.3f))
                     }
                 }
-                drawing.lines.forEach { (start, end) -> drawLine(Accent, screen(start), screen(end), strokeWidth = 1.5f) }
-                drawing.points.forEach { drawCircle(Accent, 2.8f, screen(it)) }
+                drawing.lines.forEach { (start, end) -> drawLine(accent, screen(start), screen(end), strokeWidth = 1.5f) }
+                drawing.points.forEach { drawCircle(accent, 2.8f, screen(it)) }
                 labels.forEach { label ->
                     val bounds = label.bounds
                     if (bounds.needsLeader) {
                         val center = Offset(40f + bounds.left + bounds.width / 2, y + bounds.top + bounds.height / 2)
-                        drawLine(RuleInk, vertices[bounds.sideIndex], center, strokeWidth = 0.6f)
+                        drawLine(palette.guide, vertices[bounds.sideIndex], center, strokeWidth = 0.6f)
                     }
                 }
-                vertices.forEach { drawCircle(Ink, 1.6f, it) }
+                vertices.forEach { drawCircle(palette.ink, 1.6f, it) }
                 labels.forEach { label ->
                     val bounds = label.bounds
                     val topLeft = Offset(40f + bounds.left, y + bounds.top)
-                    drawRect(PaperTint, topLeft - Offset(1f, 1f), Size(bounds.width + 2f, bounds.height + 2f))
+                    drawRect(palette.background, topLeft - Offset(1f, 1f), Size(bounds.width + 2f, bounds.height + 2f))
                     drawText(label.text, topLeft = topLeft)
                 }
             }
@@ -129,20 +139,22 @@ private const val DrawingWidth = 515f
 private const val DrawingHeight = 195f
 
 private val Ink = Color(0xFF172D36)
-private val Accent = Color(0xFF1A5964)
-private val RuleInk = Color(0xFF8CA2A7)
-private val PaperTint = Color(0xFFF1F6F6)
+internal data class DocumentDrawingPalette(val ink: Color, val guide: Color, val background: Color)
+
+private val colorDrawing = DocumentDrawingPalette(Ink, Color(0xFF8CA2A7), Color(0xFFF1F6F6))
+private val greyDrawing = DocumentDrawingPalette(Color(0xFF242424), Color(0xFF919191), Color(0xFFF5F5F5))
 
 internal fun layoutEstimateDocument(
     document: FrozenEstimateDocument,
     options: DocumentPresentationOptions,
     measurer: TextMeasurer,
-    issuerProvider: DocumentIssuerProvider? = null,
     photoProvider: DocumentPhotoProvider? = null
 ): EstimateDocumentPages = DocumentPagination(document.fileName, "${document.publicNumber} · v${document.version}", measurer,
-    requireNotNull(options.moneyColumnLabels)).apply {
-    paragraph("Кошторис робіт", 25, bold = true)
-    roomSection(document, options, issuerProvider, photoProvider)
+    documentColumns(options, document.currency), options.pdf, requireNotNull(options.documentLabels), exportable = !options.previewOnly).apply {
+    issuerHeader(document.issuer, options.pdf)
+    paragraph(requireNotNull(options.documentLabels).heading, 25, bold = true)
+    roomSection(document, options, photoProvider)
+    issuerFooter(document.issuer, options.pdf)
 }.finish()
 
 internal data class ConsolidatedPdfLabels(
@@ -161,9 +173,10 @@ internal fun layoutConsolidatedEstimateDocument(
     measurer: TextMeasurer,
     labels: ConsolidatedPdfLabels
 ): EstimateDocumentPages = DocumentPagination(
-    document.fileName, labels.heading, measurer, requireNotNull(options.moneyColumnLabels),
-    exportable = document.publicNumber != null && document.version != null
+    document.fileName, labels.heading, measurer, documentColumns(options, document.currency), options.pdf, requireNotNull(options.documentLabels),
+    exportable = !options.previewOnly && document.publicNumber != null && document.version != null
 ).apply {
+    issuerHeader(document.issuer, options.pdf)
     val number = document.publicNumber
     val version = document.version
     if (number != null && version != null) heading(labels.revision.replace("%2\$d", version.toString()).replace("%1\$s", number))
@@ -173,21 +186,23 @@ internal fun layoutConsolidatedEstimateDocument(
     val roomOptions = options.copy(order = listOf(EstimateDocumentSection.ROOM, EstimateDocumentSection.DRAWING),
         hidden = emptySet())
     document.sections.forEach { section ->
-        roomSection(section.document, roomOptions, null, null, compact = true)
+        roomSection(section.document, roomOptions, null, compact = true)
     }
+    fun money(cents: Long) = options.moneyFormat.format(cents, document.currency)
     val amounts = document.amounts
     if (amounts != null) {
-        paragraph(labels.subtotal.replace("%1\$s", measurementMoney(amounts.subtotalCents)))
+        paragraph(labels.subtotal.replace("%1\$s", money(amounts.subtotalCents)))
         val percent = if (amounts.discountMode == com.andreyceilings.shared.livepricing.QuoteDiscountMode.PERCENT) {
             " · ${formatMeasurementMoneyNumber(amounts.discountBasisPoints.toLong())}%"
         } else ""
-        paragraph("${labels.discount} · −${measurementMoney(amounts.discountCents)}$percent")
+        paragraph("${labels.discount} · −${money(amounts.discountCents)}$percent")
     }
-    paragraph(labels.payable.replace("%1\$s", measurementMoney(document.totalCents)), 16, bold = true)
+    paragraph(labels.payable.replace("%1\$s", money(document.totalCents)), 16, bold = true)
     document.sections.forEach {
         val room = it.document
-        paragraph("${room.room} · ${room.revisionHeading} · ${measurementMoney(room.amounts.finalCents)}")
+        paragraph("${room.room} · ${room.revisionHeading} · ${money(room.amounts.finalCents)}")
     }
+    issuerFooter(document.issuer, options.pdf)
 }.finish()
 
 private val FrozenEstimateDocument.revisionHeading get() = "$publicNumber · v$version"
@@ -195,17 +210,19 @@ private val FrozenEstimateDocument.revisionHeading get() = "$publicNumber · v$v
 private fun DocumentPagination.roomSection(
     document: FrozenEstimateDocument,
     options: DocumentPresentationOptions,
-    issuerProvider: DocumentIssuerProvider?,
     photoProvider: DocumentPhotoProvider?,
     compact: Boolean = false
 ) {
+    val labels = requireNotNull(options.documentLabels)
+    fun money(cents: Long) = options.moneyFormat.format(cents, document.currency)
     val metadata = buildList {
         add(DocumentParagraph(document.title, 15, bold = true))
-        add(DocumentParagraph("Об’єкт · ${document.project}"))
-        document.currentAddress?.let { add(DocumentParagraph("Актуальна адреса · $it")) }
-        add(DocumentParagraph("Приміщення · ${document.room}"))
-        val date = "Дата версії · ${document.createdOn}"
-        val completeness = if (document.omissions.isEmpty()) "Повний кошторис" else "Частковий кошторис"
+        add(DocumentParagraph(labels.project.replace("%1\$s", document.project)))
+        document.currentAddress?.let { add(DocumentParagraph(labels.address.replace("%1\$s", it))) }
+        add(DocumentParagraph(labels.room.replace("%1\$s", document.room)))
+        val date = labels.date.replace("%1\$s", document.createdOn)
+        val completeness = if (document.omissions.isEmpty()) labels.complete
+        else labels.partial
         if (compact) add(DocumentParagraph("$date  ·  $completeness"))
         else {
             add(DocumentParagraph(date))
@@ -215,10 +232,10 @@ private fun DocumentPagination.roomSection(
     if (!compact) {
         metadata.forEach { paragraph(it.text, it.font, it.bold) }
         gap(12)
-        table(document.rows, document.measuredArea)
+        table(document.rows, document.measuredArea, fixedFraction = options.moneyFormat.fixedFraction)
     } else {
         val introduction = listOf(DocumentParagraph(document.revisionHeading, 18, bold = true)) + metadata
-        table(document.rows, document.measuredArea, introduction)
+        table(document.rows, document.measuredArea, introduction, options.moneyFormat.fixedFraction)
     }
 
     val amounts = document.amounts
@@ -226,30 +243,30 @@ private fun DocumentPagination.roomSection(
     val discountText = (discount / 100).toString() +
         (discount % 100).takeIf { it != 0 }?.let { "," + it.toString().padStart(2, '0').trimEnd('0') }.orEmpty()
     keep(75)
-    val subtotal = "До знижки · ${measurementMoney(amounts.subtotalCents)}"
+    val subtotal = labels.subtotal.replace("%1\$s", money(amounts.subtotalCents))
     val discountLine = if (amounts.discountMode == com.andreyceilings.shared.livepricing.QuoteDiscountMode.FIXED) {
-        val value = "−${measurementMoney(amounts.discountCents)}"
+        val value = "−${money(amounts.discountCents)}"
         listOfNotNull(options.fixedDiscountLabel, value).joinToString(" · ")
-    } else "Знижка $discountText % · ${measurementMoney(amounts.discountCents)}"
+    } else "${labels.discount} $discountText % · ${money(amounts.discountCents)}"
     if (!compact) {
         paragraph(subtotal)
         paragraph(discountLine)
     } else {
         paragraph("$subtotal  ·  $discountLine")
     }
-    paragraph("Разом до оплати · ${measurementMoney(amounts.finalCents)}", 16, bold = true)
+    paragraph(labels.payable.replace("%1\$s", money(amounts.finalCents)), 16, bold = true)
 
     if (document.omissions.isNotEmpty()) {
-        heading("Невраховані погоджені роботи")
+        heading(labels.omissions)
         document.omissions.forEach { paragraph(it) }
     }
     options.order.filterNot { it in options.hidden }.forEach { section ->
         when (section) {
             EstimateDocumentSection.ROOM -> {
-                val area = "Площа заміру · ${document.measuredArea} м²"
-                val perimeter = "Периметр · ${document.perimeter} м"
+                val area = labels.area.replace("%1\$s", document.measuredArea)
+                val perimeter = labels.perimeter.replace("%1\$s", document.perimeter)
                 if (!compact) {
-                    heading(section.label)
+                    heading(labels.sections.getValue(section))
                     paragraph(area)
                     paragraph(perimeter)
                 } else {
@@ -258,20 +275,15 @@ private fun DocumentPagination.roomSection(
             }
             EstimateDocumentSection.DRAWING -> {
                 keep(250)
-                heading(section.label)
+                heading(labels.sections.getValue(section))
                 drawing(document.drawing)
                 paragraph(document.drawing.contour.namedSideLabels.joinToString("  ·  "), 10)
             }
-            EstimateDocumentSection.ISSUER -> issuerProvider?.currentIssuer()?.let {
-                heading(section.label)
-                paragraph(it.name)
-                it.contacts.filter(String::isNotBlank).forEach { contact -> paragraph(contact) }
-                it.logo?.let { logo -> image(logo, 110) }
-            }
+            EstimateDocumentSection.ISSUER -> Unit
             EstimateDocumentSection.PHOTOS -> {
                 val photos = photoProvider?.currentPhotos().orEmpty()
                 if (photos.isNotEmpty()) {
-                    heading(section.label)
+                    heading(labels.sections.getValue(section))
                     photos.forEach {
                         image(it.image, 190)
                         if (it.caption.isNotBlank()) paragraph(it.caption)
@@ -279,12 +291,76 @@ private fun DocumentPagination.roomSection(
                 }
             }
             else -> options.text[section]?.trim()?.takeIf(String::isNotEmpty)?.let {
-                heading(section.label)
+                heading(labels.sections.getValue(section))
                 paragraph(it)
             }
         }
     }
 }
+
+internal data class IndividualPdfLabels(
+    val heading: String,
+    val project: String,
+    val address: String,
+    val room: String,
+    val date: String,
+    val complete: String,
+    val partial: String,
+    val subtotal: String,
+    val discount: String,
+    val payable: String,
+    val omissions: String,
+    val table: List<String>,
+    val area: String,
+    val perimeter: String,
+    val roundedArea: String,
+    val page: String,
+    val sections: Map<EstimateDocumentSection, String>,
+)
+
+private fun documentColumns(options: DocumentPresentationOptions, currency: String): DocumentMoneyColumnLabels {
+    val columns = requireNotNull(options.moneyColumnLabels)
+    val unit = if (options.moneyFormat.useCode) currency else EstimateCurrency.symbol(currency)
+    return DocumentMoneyColumnLabels(columns.unitPrice.replace("₴", unit), columns.total.replace("₴", unit))
+}
+
+private fun DocumentPagination.issuerHeader(issuer: DocumentIssuer?, defaults: PdfDefaults) {
+    if (issuer == null) return
+    if (defaults.logo) issuer.logo?.let {
+        val (width, height) = when (defaults.logoSize) {
+            PdfLogoSize.SMALL -> 100 to 48
+            PdfLogoSize.MEDIUM -> 165 to 76
+            PdfLogoSize.LARGE -> 235 to 110
+        }
+        image(it, height, width, defaults.logoAlignment)
+    }
+    val fields = issuer.fields
+    if (defaults.person) issuerName(fields.givenName, fields.familyName).takeIf { it.isNotEmpty() }?.let { paragraph(it, 14, true) }
+    if (defaults.company && fields.company.isNotEmpty()) paragraph(fields.company, 13, true)
+    if (defaults.contacts) listOf(fields.phone, fields.extraPhone, fields.email, fields.website, fields.address)
+        .filter(String::isNotBlank).forEach { paragraph(it) }
+}
+
+private fun DocumentPagination.issuerFooter(issuer: DocumentIssuer?, defaults: PdfDefaults) {
+    if (issuer == null) return
+    val fields = issuer.fields
+    val footer = buildList {
+        if (defaults.legal) addAll(listOf(fields.taxId, fields.legalAddress))
+        if (defaults.bank) addAll(listOf(fields.iban, fields.bank))
+    }.filter(String::isNotBlank)
+    if (footer.isNotEmpty()) flowGroup(footer.map { DocumentParagraph(it) })
+    if (defaults.signature) {
+        val name = issuerName(fields.givenName, fields.familyName)
+        if (issuer.signature != null || name.isNotBlank() || fields.signatureRole.isNotBlank()) {
+            keep(95)
+            issuer.signature?.let { image(it, 65, 200) }
+            if (name.isNotBlank()) paragraph(name)
+            if (fields.signatureRole.isNotBlank()) paragraph(fields.signatureRole)
+        }
+    }
+}
+
+private fun issuerName(given: String, family: String) = listOf(given, family).filter(String::isNotBlank).joinToString(" ")
 
 private data class DocumentParagraph(val text: String, val font: Int = 11, val bold: Boolean = false)
 
@@ -294,6 +370,8 @@ private class DocumentPagination(
     private val pageHeading: String,
     private val measurer: TextMeasurer,
     private val moneyColumns: DocumentMoneyColumnLabels,
+    private val pdf: PdfDefaults,
+    private val labels: IndividualPdfLabels,
     private val exportable: Boolean = true
 ) {
     private val pages = mutableListOf<MutableList<DocumentMark>>()
@@ -301,6 +379,12 @@ private class DocumentPagination(
     private var y = 0f
     private var pageTop = 0f
     private val bottom = 795f
+    private val drawingPalette = if (pdf.monochrome) greyDrawing else colorDrawing
+    private val accent = if (pdf.monochrome) drawingPalette.ink else {
+        val selected = Color(0xff000000L or pdf.accentRgb.toLong())
+        if (selected.luminance() <= 0.26f) selected
+        else Color(selected.red * 0.55f, selected.green * 0.55f, selected.blue * 0.55f)
+    }
 
     init { newPage() }
 
@@ -320,11 +404,11 @@ private class DocumentPagination(
     }
 
     fun gap(points: Int) { y += points }
-    private fun rule() { marks.add(DocumentMark.Rule(y)) }
+    private fun rule() { marks.add(DocumentMark.Rule(y, accent)) }
     private fun place(text: TextLayoutResult, x: Float) { marks.add(DocumentMark.Text(text, x, y)) }
 
     private fun measure(text: String, font: Int, bold: Boolean, width: Int? = null): TextLayoutResult {
-        val style = TextStyle(color = Ink, fontSize = font.sp,
+        val style = TextStyle(color = if (bold && font >= 14) accent else drawingPalette.ink, fontSize = font.sp,
             fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal)
         return measurer.measure(text, style = style, softWrap = width != null,
             constraints = if (width == null) Constraints() else Constraints(maxWidth = width),
@@ -401,27 +485,35 @@ private class DocumentPagination(
             placeCrowdedVertices = true
         )
         val labels = layout.vertexLabels.map { DocumentMark.VertexLabel(it, textLayouts[it.sideIndex]) }
-        marks.add(DocumentMark.Drawing(drawing, projection, labels, y))
+        marks.add(DocumentMark.Drawing(drawing, projection, labels, y, accent, drawingPalette))
         gap(205)
     }
 
-    fun image(bitmap: ImageBitmap, maxHeight: Int) {
-        val ratio = minOf(515f / bitmap.width, maxHeight.toFloat() / bitmap.height)
+    fun image(bitmap: ImageBitmap, maxHeight: Int, maxWidth: Int = 515,
+        alignment: PdfLogoAlignment = PdfLogoAlignment.LEFT) {
+        val ratio = minOf(maxWidth.toFloat() / bitmap.width, maxHeight.toFloat() / bitmap.height)
         val width = (bitmap.width * ratio).roundToInt().coerceAtLeast(1)
         val height = (bitmap.height * ratio).roundToInt().coerceAtLeast(1)
         keep(height + 8)
-        marks.add(DocumentMark.Image(bitmap, 40, y.roundToInt(), width, height))
+        val x = when (alignment) {
+            PdfLogoAlignment.LEFT -> 40
+            PdfLogoAlignment.CENTER -> 40 + (515 - width) / 2
+            PdfLogoAlignment.RIGHT -> 555 - width
+        }
+        marks.add(DocumentMark.Image(bitmap, x, y.roundToInt(), width, height, pdf.monochrome))
         gap(height + 8)
     }
 
     fun table(
         rows: List<FrozenEstimateDocument.Row>,
         measuredArea: String,
-        introduction: List<DocumentParagraph> = emptyList()
+        introduction: List<DocumentParagraph> = emptyList(),
+        fixedFraction: Boolean,
     ) {
         val widths = listOf(172, 63, 73, 103, 104)
         val offsets = widths.runningFold(40, Int::plus)
-        val header = listOf("Позиція", "Од.", "Кількість", moneyColumns.unitPrice, moneyColumns.total)
+        val header = labels.table +
+            listOf(moneyColumns.unitPrice, moneyColumns.total)
         val headerCells = header.mapIndexed { index, text -> lines(text, widths[index] - 8, 10, bold = true) }
         fun band(cells: List<List<TextLayoutResult>>, line: Int) {
             var height = 0
@@ -445,13 +537,14 @@ private class DocumentPagination(
             val name = buildString {
                 append(row.title)
                 row.roundedAreaMilli?.let {
-                    append("\nПлоща заміру · $measuredArea м²")
-                    append("\nДо 0,001 м² · ${formatElementMilli(it)} м²")
+                    appendLine()
+                    appendLine(labels.area.replace("%1\$s", measuredArea))
+                    append(labels.roundedArea.replace("%1\$s", formatElementMilli(it)))
                 }
             }
             val values = listOf(name, row.unit, formatElementMilli(row.quantityMilli),
-                formatMeasurementMoneyNumber(row.unitPriceCents),
-                formatMeasurementMoneyNumber(row.totalCents))
+                moneyNumber(row.unitPriceCents, fixedFraction),
+                moneyNumber(row.totalCents, fixedFraction))
             val cells = values.mapIndexed { index, text ->
                 val width = widths[index] - 8
                 if (index < 2) lines(text, width, 10) else number(text, width)
@@ -500,8 +593,8 @@ private class DocumentPagination(
 
     fun finish(): EstimateDocumentPages {
         pages.forEachIndexed { index, page ->
-            page.add(DocumentMark.Rule(804f))
-            val footer = lines("Сторінка ${index + 1} / ${pages.size}", 130, 10).single()
+            page.add(DocumentMark.Rule(804f, accent))
+            val footer = lines(labels.page.replace("%1\$d", (index + 1).toString()).replace("%2\$d", pages.size.toString()), 130, 10).single()
             page.add(DocumentMark.Text(footer, 555f - footer.size.width, 809f))
         }
         return EstimateDocumentPages(fileName, pages, exportable)

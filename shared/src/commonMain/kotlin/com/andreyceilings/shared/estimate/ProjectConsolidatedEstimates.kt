@@ -12,7 +12,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.andreyceilings.shared.measurement.MeasurementElementsStore
 import com.andreyceilings.shared.measurement.WorkspaceTrash
-import com.andreyceilings.shared.measurement.measurementMoney
+import com.andreyceilings.shared.money.displayMoney
 import com.andreyceilings.shared.measurement.workspaceStatusAppearance
 import com.andreyceilings.shared.measurement.workspaceStatusLabel
 import com.andreyceilings.shared.objects.ObjectsClientsStore
@@ -67,7 +67,7 @@ internal fun ProjectConsolidatedEstimates(store: ObjectsClientsStore, elements: 
                         Text(stringResource(Res.string.p5d_version, row.versionNumber), style = MaterialTheme.typography.labelLarge)
                         Text(row.title, Modifier.weight(1f).padding(horizontal = 8.dp),
                             maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                        Text(measurementMoney(row.finalCents), style = MaterialTheme.typography.labelLarge)
+                        Text(displayMoney(row.finalCents, row.currency), style = MaterialTheme.typography.labelLarge)
                         val status = EstimateWorkflowStatus.valueOf(row.status)
                         val (icon, tint) = workspaceStatusAppearance(status)
                         Icon(icon, workspaceStatusLabel(status), Modifier.padding(start = 8.dp).size(18.dp), tint = tint)

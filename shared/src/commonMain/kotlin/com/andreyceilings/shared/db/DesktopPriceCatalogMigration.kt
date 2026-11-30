@@ -36,7 +36,11 @@ fun openDesktopPriceCatalog(driver: SqlDriver, previouslyExisting: Boolean) {
             }, 0).value
         val structuralVersion = when {
             calendarSchemaExists(driver) -> {
-                val calendarVersion = if (columns("calendar_integration_settings").isEmpty()) 25L else 26L
+                val calendarVersion = when {
+                    persistedVersion >= 27L || hasV27CalendarSchema(driver) -> 27L
+                    columns("calendar_integration_settings").isNotEmpty() -> 26L
+                    else -> 25L
+                }
                 verifyCalendarStructure(driver, calendarVersion)
                 verifyFrozenEstimateStructure(driver, calendarVersion)
                 calendarVersion

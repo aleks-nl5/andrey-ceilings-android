@@ -5,6 +5,7 @@ import android.graphics.pdf.PdfRenderer
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.print.PageRange
+import com.andreyceilings.shared.settings.individualPdfLabels
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
@@ -259,7 +260,8 @@ class FrozenEstimateDocumentAndroidTest {
                             "Об’єкт · %1\$s", "Адреса · %1\$s", "Сума кошторисів · %1\$s",
                             "До оплати · %1\$s", "Додаткова знижка")
                         val options = DocumentPresentationOptions(EstimateDocumentSection.entries.filter { it.editable })
-                            .copy(moneyColumnLabels = columns, fixedDiscountLabel = "Фіксована знижка")
+                            .copy(moneyColumnLabels = columns, fixedDiscountLabel = "Фіксована знижка",
+                                documentLabels = individualPdfLabels())
                         val pages = androidx.compose.runtime.remember(measurer, columns) {
                             documents.map { layoutConsolidatedEstimateDocument(it, options, measurer, labels) }
                         }

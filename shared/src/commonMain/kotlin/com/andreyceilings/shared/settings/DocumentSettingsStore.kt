@@ -1,0 +1,42 @@
+package com.andreyceilings.shared.settings
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import app.cash.sqldelight.coroutines.asFlow
+import com.andreyceilings.shared.db.PrototypeDatabase
+import com.andreyceilings.shared.estimate.NumberingEditorRepository
+import com.andreyceilings.shared.money.LocalBaseEstimateCurrency
+import com.andreyceilings.shared.money.LocalEstimateMoneyFormat
+import com.andreyceilings.shared.profile.IssuerProfileRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+
+/** Bound to one unlocked SQLDelight session and the host's guarded physical driver. */
+class DocumentSettingsStore(private val database: PrototypeDatabase) {
+    internal val preferences = DocumentPreferencesRepository(database)
+    internal val profiles = IssuerProfileRepository(database)
+    internal val numbering = NumberingEditorRepository(database)
+
+    internal suspend fun <T> read(operation: () -> T): T =
+        withContext(Dispatchers.Default) { database.transactionWithResult { operation() } }
+
+    internal suspend fun <T> write(operation: () -> T): T =
+        withContext(Dispatchers.Default) { operation() }
+
+    internal fun preferenceChanges() = database.documentSettingsQueries.selectDocumentPreferences().asFlow()
+        .map { read(preferences::load) }.catch { emit(DocumentPreferences()) }
+}
+
+@Composable
+fun ProvideDocumentMoneySettings(store: DocumentSettingsStore?, content: @Composable () -> Unit) {
+    val flow = remember(store) { store?.preferenceChanges() ?: flowOf(DocumentPreferences()) }
+    val settings by flow.collectAsState(DocumentPreferences())
+    CompositionLocalProvider(LocalBaseEstimateCurrency provides settings.currency,
+        LocalEstimateMoneyFormat provides settings.moneyFormat, LocalPdfDefaults provides settings.pdf, content = content)
+}

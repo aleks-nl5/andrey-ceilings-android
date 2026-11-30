@@ -20,6 +20,9 @@ private fun calendarDefinitions(driver: SqlDriver): List<String> = driver.execut
 
 internal fun calendarSchemaExists(driver: SqlDriver): Boolean = calendarDefinitions(driver).isNotEmpty()
 
+internal fun hasV27CalendarSchema(driver: SqlDriver): Boolean =
+    calendarDefinitions(driver).any { it.startsWith("CREATE TABLE calendar_types ") && "'clipboard_check'" in it }
+
 fun verifyCalendarStructure(driver: SqlDriver, version: Long) {
     val definitions = calendarDefinitions(driver)
     if (version < 25) {
@@ -28,7 +31,12 @@ fun verifyCalendarStructure(driver: SqlDriver, version: Long) {
     }
     check(definitions.size == if (version >= 26) 24 else 19)
     val signature = SHA256().digest(definitions.joinToString("\n").encodeToByteArray()).toHexString()
-    check(signature == (if (version >= 26) CALENDAR_V26_SIGNATURE else CALENDAR_V25_SIGNATURE)) { "Invalid calendar schema" }
+    val expectedSignature = when {
+        version >= 27 -> CALENDAR_V27_SIGNATURE
+        version == 26L -> CALENDAR_V26_SIGNATURE
+        else -> CALENDAR_V25_SIGNATURE
+    }
+    check(signature == expectedSignature) { "Invalid calendar schema" }
 }
 
 fun verifyCalendarContents(driver: SqlDriver, version: Long = PriceCatalogSchema.version) {
@@ -48,6 +56,12 @@ fun verifyCalendarContents(driver: SqlDriver, version: Long = PriceCatalogSchema
                 USING(rootUuid, originalDay, following)
             WHERE w.reminderMode IS NULL OR w.reminderMode NOT IN ('ADD', 'REPLACE')
         """.trimIndent()) == 0L)
+    }
+    if (version >= 27) {
+        val icons = com.andreyceilings.shared.calendar.CalendarWorkIcon.entries.joinToString(",") { "'${it.code}'" }
+        check(count("SELECT count(*) FROM calendar_types WHERE icon NOT IN ($icons)") == 0L) {
+            "Invalid calendar icon"
+        }
     }
     check(count("SELECT count(*) FROM calendar_settings") == 1L)
     check(count("SELECT count(*) FROM calendar_types WHERE code IN ('MEASURE','INSTALL','DELIVER','OTHER')") == 4L)
@@ -80,3 +94,5 @@ fun verifyCalendarContents(driver: SqlDriver, version: Long = PriceCatalogSchema
 private const val CALENDAR_V25_SIGNATURE = "cae9557977546a56ad7f53399ac68c0e8296b7d6244eeb1bb619d1cc91d667fa"
 
 private const val CALENDAR_V26_SIGNATURE = "5c4c0e288607af703de07c931ae843ac6e6e6c57012a2f4c3b1177c1ecf9a171"
+
+private const val CALENDAR_V27_SIGNATURE = "bc9dff8d791c10ddd9e748eba289c524a1844cac56bf758bc7edf2ee9f68447d"

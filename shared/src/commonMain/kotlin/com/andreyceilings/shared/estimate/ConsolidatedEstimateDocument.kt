@@ -36,10 +36,15 @@ internal data class ConsolidatedRevisionOption(
     val version: Long,
     val title: String,
     val status: EstimateWorkflowStatus?,
-    val finalCents: Long
+    val finalCents: Long,
+    val currency: String = com.andreyceilings.shared.money.EstimateCurrency.DEFAULT
 )
 
-internal data class ConsolidatedRoomCatalog(val projectUuid: String, val rooms: List<ConsolidatedRoomOption>)
+internal data class ConsolidatedRoomCatalog(
+    val projectUuid: String,
+    val rooms: List<ConsolidatedRoomOption>,
+    val issuerDigest: String?,
+)
 
 internal data class ConsolidatedRoomOption(
     val uuid: String,
@@ -56,7 +61,9 @@ internal data class ConsolidatedEstimateDocument(
     val title: String? = null,
     val publicNumber: String? = null,
     val version: Long? = null,
-    val amounts: QuoteAmounts? = null
+    val amounts: QuoteAmounts? = null,
+    val currency: String = sections.firstOrNull()?.document?.currency ?: com.andreyceilings.shared.money.EstimateCurrency.DEFAULT,
+    val issuer: DocumentIssuer? = null,
 ) {
     data class Section(val document: FrozenEstimateDocument, val status: EstimateWorkflowStatus?)
 

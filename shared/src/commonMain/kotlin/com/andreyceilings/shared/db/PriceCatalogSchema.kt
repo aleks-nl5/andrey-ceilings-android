@@ -19,11 +19,13 @@ object PriceCatalogSchema : SqlSchema<QueryResult.Value<Unit>> {
         verifyPointPlacementStructure(driver, version)
         if (version >= 16) verifyFrozenEstimateStructure(driver, version)
         verifyCalendarStructure(driver, version)
+        if (version >= 27) verifyDocumentSettingsStructure(driver)
     }
 
     // The production support floor is explicit, not automatically the latest version.
     // Historical generated migrations remain available to isolated test fixtures.
-    const val minimumSupportedVersion: Long = 26L
+    const val minimumInstalledVersion: Long = 27L
+    const val minimumPortableRestoreVersion: Long = 27L
     override val version: Long get() = PrototypeDatabase.Schema.version
 
     override fun create(driver: SqlDriver): QueryResult.Value<Unit> {

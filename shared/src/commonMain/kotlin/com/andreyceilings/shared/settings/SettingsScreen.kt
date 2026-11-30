@@ -22,7 +22,6 @@ import com.andreyceilings.shared.calendar.CalendarStore
 import com.andreyceilings.shared.calendar.WeekNumbersSetting
 import com.andreyceilings.shared.dashboard.DashboardAppearanceSettings
 import com.andreyceilings.shared.dashboard.DashboardPreferences
-import com.andreyceilings.shared.estimate.EstimateNumberSettingsSection
 import com.andreyceilings.shared.localization.AppLanguageSettings
 import com.andreyceilings.shared.localization.AppLanguageState
 import com.andreyceilings.shared.navigation.SettingsPage
@@ -59,6 +58,10 @@ fun SettingsScreen(
     platform: SettingsPlatform,
     bottomBarPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    documentSettings: DocumentSettingsStore? = null,
+    issuerImagePicker: com.andreyceilings.shared.profile.IssuerImagePicker? = null,
+    onDocumentEdit: (dirty: Boolean, busy: Boolean) -> Unit = { _, _ -> },
+
 ) {
     val pages = rememberSaveableStateHolder()
     // Share a single page-owned scroll state between the content and the actual
@@ -120,6 +123,7 @@ fun SettingsScreen(
                 when (page) {
                     SettingsPage.ROOT -> {
                         SettingsLink(Res.string.p8a_prices, Res.string.p8a_prices_description, Icons.Default.PriceChange, onPriceList)
+                        SettingsLink(SettingsPage.PROFILE, Res.string.p8b_profile_description, Icons.Default.Person, onOpen)
                         SettingsLink(SettingsPage.CALENDAR, Res.string.p8a_calendar_description, Icons.Default.CalendarMonth, onOpen)
                         SettingsLink(SettingsPage.CALCULATIONS, Res.string.p8a_calculations_description, Icons.Default.Calculate, onOpen)
                         SettingsLink(SettingsPage.APPEARANCE, Res.string.p8a_appearance_description, Icons.Default.Palette, onOpen)
@@ -149,9 +153,16 @@ fun SettingsScreen(
                         } else CalendarAndNotificationSettings(calendarStore, reminders = true)
                     }
                     SettingsPage.CALCULATIONS -> {
-                        SettingsCard { PrecisionSetting(precision, onPrecisionChange) }
-                        SettingsCard(Res.string.p8a_estimates) { EstimateNumberSettingsSection() }
+                        SettingsLink(SettingsPage.PRECISION, Res.string.p8a_precision_help, Icons.Default.Calculate, onOpen)
+                        SettingsLink(SettingsPage.CURRENCY, Res.string.p8b_currency_description, Icons.Default.CurrencyExchange, onOpen)
+                        SettingsLink(SettingsPage.NUMBERING, Res.string.p8b_numbering_description, Icons.Default.Tag, onOpen)
+                        SettingsLink(SettingsPage.PDF, Res.string.p8b_pdf_description, Icons.Default.PictureAsPdf, onOpen)
                     }
+                    SettingsPage.PRECISION -> SettingsCard { PrecisionSetting(precision, onPrecisionChange) }
+                    SettingsPage.PROFILE -> ProfileSettings(documentSettings, issuerImagePicker, onDocumentEdit)
+                    SettingsPage.CURRENCY -> CurrencySettings(documentSettings, onDocumentEdit)
+                    SettingsPage.NUMBERING -> NumberingSettings(documentSettings, onDocumentEdit)
+                    SettingsPage.PDF -> PdfSettings(documentSettings, onDocumentEdit)
                     SettingsPage.APPEARANCE -> {
                         SettingsLink(SettingsPage.PALETTE, Res.string.p8a_palette_description, Icons.Default.Palette, onOpen)
                         SettingsLink(SettingsPage.DASHBOARD, Res.string.p8a_appearance_description, Icons.Default.Dashboard, onOpen)
@@ -208,6 +219,11 @@ private val SettingsPage.title: StringResource get() = when (this) {
     SettingsPage.CALENDAR_REMINDERS -> Res.string.p7b_reminders
     SettingsPage.CALENDAR_SYSTEM -> Res.string.p7b_system
     SettingsPage.CALCULATIONS -> Res.string.p8a_calculations
+    SettingsPage.PROFILE -> Res.string.p8b_profile
+    SettingsPage.PRECISION -> Res.string.p8b_precision
+    SettingsPage.CURRENCY -> Res.string.p8b_currency
+    SettingsPage.NUMBERING -> Res.string.p8b_numbering
+    SettingsPage.PDF -> Res.string.p8b_pdf
     SettingsPage.APPEARANCE -> Res.string.p6c_appearance
     SettingsPage.DASHBOARD -> Res.string.p6c_dashboard
     SettingsPage.PALETTE -> Res.string.p8a_palette

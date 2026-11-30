@@ -71,6 +71,14 @@ class CalendarMigrationTest {
                 val db = PrototypeDatabase(driver)
                 val calendar = CalendarRepository(db)
                 assertEquals(4, calendar.types().size)
+                if (!historical) {
+                    CalendarWorkIcon.entries.forEach { icon ->
+                        calendar.saveType(CalendarWorkType("custom-${icon.code}", icon.code, 0x23ff44, icon.code, 45, false))
+                    }
+                    assertFailsWith<IllegalArgumentException> {
+                        calendar.saveType(CalendarWorkType("bad", "Unsupported", 0, "invalid", 45, false))
+                    }
+                }
                 assertTrue(calendar.period(WorkDateRange(date, date), TimeZone.UTC).isEmpty())
                 assertEquals(bytes, assertNotNull(ImmutableEstimateRepository(db).revision(revision)).detailsJson)
                 val uuid = assertNotNull(ProjectRepository(db).find(project)).uuid
@@ -109,7 +117,13 @@ class CalendarMigrationTest {
                 val db = PrototypeDatabase(driver)
                 val rules = CalendarWorkIntegration(ReminderMode.OFF, syncMode = CalendarSyncMode.ON)
                 assertEquals(rules, CalendarIntegrationRepository(db).snapshot().overrides(workKey))
-                assertEquals("Calendar-only content", CalendarRepository(db).exact(workKey)?.draft?.title)
+                val calendar = CalendarRepository(db)
+                assertEquals("Calendar-only content", calendar.exact(workKey)?.draft?.title)
+                if (!historical) {
+                    assertEquals(CalendarWorkIcon.entries.map { it.code }.toSet(),
+                        calendar.types().filter { it.label != null }.map { it.icon }.toSet())
+                    assertEquals(4, calendar.types().count { it.label == null })
+                }
                 driver.execute(null, "DROP INDEX calendar_single_range", 0)
                 assertFails { verifyCalendarStructure(driver, PriceCatalogSchema.version) }
             }

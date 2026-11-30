@@ -2,6 +2,8 @@ package com.andreyceilings.shared.estimate
 
 import com.andreyceilings.shared.db.PrototypeDatabase
 import com.andreyceilings.shared.db.newRecordUuid
+import com.andreyceilings.shared.money.EstimateCurrency
+import com.andreyceilings.shared.profile.IssuerProfileRepository
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.encodeToString
@@ -11,6 +13,7 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
     private val individual = ImmutableEstimateRepository(database)
     private val business = database.businessSchemaQueries
     private val issuance = database.estimateIssuanceQueries
+    private val issuer = IssuerProfileRepository(database)
 
     fun head(projectId: Long) = quotes.seriesForProject(projectId).executeAsOneOrNull()?.let {
         quotes.head(it).executeAsOne().revisionUuid
@@ -41,11 +44,14 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
             val base = read(command.basedOn) ?: throw ConsolidatedConflict()
             require(base.frozen.seriesUuid == series)
         }
-        val draftProof = consolidatedProof(frozenEstimateJson.encodeToString(command.draft))
+        val issuerDigest = issuer.currentDigest()
+        if (issuerDigest != command.expectedIssuerDigest) throw ConsolidatedConflict()
+        val draftProof = draftProof(command.draft, issuerDigest)
         if (series != null && quotes.identicalDraft(series, draftProof).executeAsOneOrNull() != null) {
             throw DuplicateConsolidatedContent()
         }
         val sources = sources(project.id, project.uuid, command.draft.selection, historical = false)
+        val currency = sources.map { it.frozen.currency }.distinct().singleOrNull() ?: throw ConsolidatedConflict()
         val members = sources.zip(command.draft.selection) { saved, ref -> saved.member(ref) }
         val amounts = consolidatedAmounts(members.map { it.finalCents }, command.draft.discount)
             ?: throw ConsolidatedConflict()
@@ -62,12 +68,13 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
                 projectAddress = project.address.takeIf(String::isNotBlank), issueDate = number.issueDate,
                 publicNumber = number.publicNumber, createdAt = now, operationUuid = command.operationUuid,
                 commandProof = consolidatedProof(encodedCommand), draft = command.draft, members = members,
-                currency = "UAH", amounts = amounts
+                currency = currency, issuerDigest = issuerDigest, amounts = amounts
             )
             val payload = frozenEstimateJson.encodeToString(frozen)
             quotes.insertRevision(revisionUuid, seriesUuid, project.id, frozen.version, frozen.parentRevisionUuid,
                 now, command.draft.title, amounts.finalCents, command.draft.discount.mode.name, command.draft.discount.value,
-                payload, consolidatedProof(payload), draftProof, command.operationUuid, encodedCommand)
+                payload, consolidatedProof(payload), draftProof, command.operationUuid, encodedCommand, currency)
+            issuer.bindRevision(revisionUuid, issuerDigest, consolidated = true)
             members.forEachIndexed { position, member ->
                 quotes.insertMember(revisionUuid, position.toLong(), member.ref.measurementUuid, member.ref.revisionUuid)
             }
@@ -94,25 +101,29 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
             isEstimateUuid(frozen.projectUuid) && frozen.version == row.versionNumber &&
             frozen.parentRevisionUuid == row.parentRevisionUuid && frozen.createdAt == row.createdAt &&
             frozen.draft.title == row.title && validEstimateTitle(row.title) == row.title &&
-            frozen.amounts.finalCents == row.finalCents && frozen.currency == "UAH" &&
+            frozen.amounts.finalCents == row.finalCents && frozen.currency == row.currency &&
             frozen.draft.discount.mode.name == row.discountMode && frozen.draft.discount.value == row.discountValue &&
             frozen.operationUuid == row.operationUuid && command.operationUuid == row.operationUuid &&
             frozen.commandProof == consolidatedProof(row.command) &&
-            row.draftProof == consolidatedProof(frozenEstimateJson.encodeToString(frozen.draft)) &&
+            row.draftProof == draftProof(frozen.draft, frozen.issuerDigest) &&
             command.projectId == row.projectId &&
             command.projectUuid == frozen.projectUuid && command.draft == frozen.draft &&
+            command.expectedIssuerDigest == frozen.issuerDigest &&
             command.expectedHead == row.parentRevisionUuid &&
             reservation.estimateType == EstimateType.CONSOLIDATED.name && reservation.operationUuid == null &&
             reservation.publicNumber == frozen.publicNumber && reservation.issueDate == frozen.issueDate &&
             project.uuid == frozen.projectUuid)
+        issuer.verifyRevision(revisionUuid, frozen.issuerDigest, consolidated = true)
         row.parentRevisionUuid?.let {
             val parent = quotes.revision(it).executeAsOne()
             check(parent.seriesUuid == row.seriesUuid && parent.versionNumber == row.versionNumber - 1)
         }
         command.basedOn?.let {
             val base = quotes.revision(it).executeAsOne()
+            val baseDocument = decode(base.payload, base.proof)
             check(base.seriesUuid == row.seriesUuid && base.versionNumber < row.versionNumber &&
-                decode(base.payload, base.proof).draft != frozen.draft)
+                base.draftProof == draftProof(baseDocument.draft, baseDocument.issuerDigest) &&
+                base.draftProof != row.draftProof)
         }
         val members = quotes.members(revisionUuid).executeAsList()
         check(members.size == frozen.members.size && members.withIndex().all { (index, member) ->
@@ -121,7 +132,8 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
                 member.individualRevisionUuid == ref.revisionUuid
         })
         val sources = sources(row.projectId, frozen.projectUuid, frozen.draft.selection, historical = true)
-        check(sources.zip(frozen.draft.selection) { saved, ref -> saved.member(ref) } == frozen.members &&
+        check(sources.all { it.frozen.currency == frozen.currency } &&
+            sources.zip(frozen.draft.selection) { saved, ref -> saved.member(ref) } == frozen.members &&
             consolidatedAmounts(frozen.members.map { it.finalCents }, frozen.draft.discount) == frozen.amounts)
         val status = EstimateWorkflowStatus.valueOf(workflow.status)
         if (status == EstimateWorkflowStatus.APPROVED) {
@@ -279,8 +291,7 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
             val frozen = saved.frozen
             require((historical || saved.status != null) &&
                 saved.projectId == projectId && frozen.source.projectUuid == projectUuid &&
-                frozen.source.measurementUuid == ref.measurementUuid && frozen.consolidatedSourceProof() == ref.fingerprint &&
-                frozen.currency == "UAH")
+                frozen.source.measurementUuid == ref.measurementUuid && frozen.consolidatedSourceProof() == ref.fingerprint)
             saved
         }
     }
@@ -292,9 +303,14 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
 
     private fun decode(payload: String, proof: String): FrozenConsolidatedEstimate {
         val frozen = frozenEstimateJson.decodeFromString<FrozenConsolidatedEstimate>(payload)
-        check(frozen.formatVersion == 1 && consolidatedProof(frozenEstimateJson.encodeToString(frozen)) == proof)
+        check(frozen.formatVersion == 2 && EstimateCurrency.supports(frozen.currency) &&
+            (frozen.issuerDigest == null || frozen.issuerDigest.matches(Regex("[0-9a-f]{64}"))) &&
+            consolidatedProof(frozenEstimateJson.encodeToString(frozen)) == proof)
         return frozen
     }
+
+    private fun draftProof(draft: ConsolidatedDraft, issuerDigest: String?) =
+        consolidatedProof("${issuerDigest.orEmpty()}:${frozenEstimateJson.encodeToString(draft)}")
 
     internal fun <T> write(operation: () -> T): T = database.transactionWithResult {
         database.priceGroupsQueries.claimCatalogWrite()

@@ -1,5 +1,7 @@
 package com.andreyceilings.shared.estimate
 
+import com.andreyceilings.shared.money.displayMoney
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -124,8 +126,10 @@ internal fun ConsolidatedEstimateScreen(
         val ordered = carried + catalog?.rooms.orEmpty().map { it.uuid }
         ordered.mapNotNull { selected[it] }
     }
-    val cents = refs.mapNotNull { options[it]?.finalCents }
-    val amounts = if (discount != null && cents.size == selected.size) {
+    val selectedOptions = refs.mapNotNull(options::get)
+    val currencies = selectedOptions.map { it.currency }.distinct()
+    val cents = selectedOptions.map { it.finalCents }
+    val amounts = if (discount != null && cents.size == selected.size && currencies.size == 1) {
         try { consolidatedAmounts(cents, discount) } catch (_: PricingOverflow) { null }
     } else null
     val normalizedTitle = validEstimateTitle(title.orEmpty().ifBlank { defaultTitle })
@@ -161,7 +165,7 @@ internal fun ConsolidatedEstimateScreen(
         val draft = ConsolidatedDraft(checkNotNull(normalizedTitle), checkNotNull(discount), refs)
         val operation = session.operation.value?.takeIf { it.draft == draft }
             ?: ConsolidatedSave(newRecordUuid(), projectId, currentCatalog.projectUuid,
-                checkNotNull(basis).expectedHead, session.basedOn, draft)
+                checkNotNull(basis).expectedHead, session.basedOn, draft, currentCatalog.issuerDigest)
         session.operation.value = operation
         session.saving.value = true
         error = null
@@ -190,7 +194,7 @@ internal fun ConsolidatedEstimateScreen(
             stringResource(Res.string.p6b_payable), stringResource(Res.string.p6b_discount))
         EstimateDocumentPreviewDialog(
             load = {
-                if (target != null) checkNotNull(store.savedConsolidated(target)).document()
+                if (target != null) store.consolidatedSavedDocument(target)
                 else {
                     val result = store.consolidatedDocument(projectId, checkNotNull(catalog).projectUuid, refs, preserveSelectionOrder = true)
                     val doc = (result as? ConsolidatedDocumentResult.Ready)?.document ?: throw EstimatePreviewLoadFailure(failed)
@@ -202,7 +206,7 @@ internal fun ConsolidatedEstimateScreen(
             },
             onClose = { session.previewing.value = false },
             editRoomSections = false,
-            allowPresentationEditing = false,
+            allowPresentationEditing = true,
             prepareExport = { action ->
                 val confirmation = store.verifyConsolidatedExport(checkNotNull(target))
                 if (action == EstimateDocumentAction.SHARE && confirmation != null) {
@@ -298,12 +302,12 @@ internal fun ConsolidatedEstimateScreen(
                                         if (member.ref.measurementUuid in drift && drift[member.ref.measurementUuid] != false) {
                                             DriftInfo(drift[member.ref.measurementUuid] == null)
                                         }
-                                        Text(measurementMoney(member.finalCents), style = MaterialTheme.typography.labelLarge)
+                                        Text(displayMoney(member.finalCents, opened.frozen.currency), style = MaterialTheme.typography.labelLarge)
                                     }
                                     HorizontalDivider()
                                 }
                             }
-                            ConsolidatedFooter(opened.frozen.amounts, discountRow = {
+                            ConsolidatedFooter(opened.frozen.amounts, opened.frozen.currency, discountRow = {
                                 val frozenDiscount = opened.frozen.draft.discount
                                 Text(stringResource(Res.string.p5d_discount), style = MaterialTheme.typography.labelMedium)
                                 Text(decimalDiscountText(frozenDiscount.value), style = MaterialTheme.typography.labelLarge)
@@ -311,7 +315,7 @@ internal fun ConsolidatedEstimateScreen(
                                     Res.string.p5d_discount_percent else Res.string.p5d_discount_money),
                                     style = MaterialTheme.typography.labelLarge)
                                 Spacer(Modifier.weight(1f))
-                                Text(measurementMoney(opened.frozen.amounts.discountCents), style = MaterialTheme.typography.labelLarge)
+                                Text(displayMoney(opened.frozen.amounts.discountCents, opened.frozen.currency), style = MaterialTheme.typography.labelLarge)
                                 val help = stringResource(Res.string.p6b_discount_help)
                                 ContextFeedbackIcon(help, stringResource(Res.string.p6b_discount), ContextFeedbackKind.HELP)
                             }, leading = {
@@ -353,7 +357,9 @@ internal fun ConsolidatedEstimateScreen(
                                         selected[id], !saving, onSelect = {}, onRemove = { session.selection.update { it - id } })
                                 }
                             }
-                            ConsolidatedFooter(amounts, discountRow = {
+                            if (currencies.size > 1) Text(stringResource(Res.string.p8b_mixed_currency),
+                                color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
+                            ConsolidatedFooter(amounts, currencies.singleOrNull(), discountRow = {
                                 DecimalInputField(discountText, { session.discount.value = it },
                                     stringResource(Res.string.p5d_discount), Modifier.width(92.dp),
                                     enabled = !saving, isError = discount == null || (cents.isNotEmpty() &&
@@ -361,7 +367,7 @@ internal fun ConsolidatedEstimateScreen(
                                     selectAllOnFocus = true, zeroWhenBlankOnBlur = true)
                                 QuoteDiscountModeButton(discountMode, !saving) { session.discountMode.value = it }
                                 Spacer(Modifier.weight(1f))
-                                amounts?.let { Text(measurementMoney(it.discountCents), style = MaterialTheme.typography.labelLarge) }
+                                amounts?.let { Text(displayMoney(it.discountCents, checkNotNull(currencies.singleOrNull())), style = MaterialTheme.typography.labelLarge) }
                                 val help = stringResource(Res.string.p6b_discount_help)
                                 ContextFeedbackIcon(help, stringResource(Res.string.p6b_discount), ContextFeedbackKind.HELP)
                             }, leading = {
@@ -421,6 +427,7 @@ private fun decimalDiscountText(value: Long): String =
 @Composable
 private fun ConsolidatedFooter(
     amounts: QuoteAmounts?,
+    currency: String?,
     discountRow: @Composable RowScope.() -> Unit = {},
     leading: @Composable RowScope.() -> Unit = {},
     actions: @Composable RowScope.() -> Unit
@@ -432,7 +439,7 @@ private fun ConsolidatedFooter(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.width(92.dp), verticalAlignment = Alignment.CenterVertically, content = leading)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    if (amounts != null) Text(measurementMoney(amounts.finalCents),
+                    if (amounts != null) Text(displayMoney(amounts.finalCents, checkNotNull(currency)),
                         style = MaterialTheme.typography.titleLarge,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
@@ -472,7 +479,7 @@ private fun ConsolidatedRoomRow(
                     }, leadingIcon = {
                         val (icon, tint) = workspaceStatusAppearance(choice.status)
                         Icon(icon, workspaceStatusLabel(choice.status), tint = tint)
-                    }, trailingIcon = { Text(measurementMoney(choice.finalCents)) }, onClick = {
+                    }, trailingIcon = { Text(displayMoney(choice.finalCents, choice.currency)) }, onClick = {
                         open = false
                         onSelect(choice.ref)
                     })
@@ -483,7 +490,7 @@ private fun ConsolidatedRoomRow(
             val reason = stringResource(Res.string.p6b_source_missing)
             ContextFeedbackIcon(reason, reason, ContextFeedbackKind.WARNING)
         }
-        if (option != null) Text(measurementMoney(option.finalCents), style = MaterialTheme.typography.labelLarge)
+        if (option != null) Text(displayMoney(option.finalCents, option.currency), style = MaterialTheme.typography.labelLarge)
         if (selected) IconButton(onClick = onRemove, enabled = enabled) {
             Icon(Icons.Default.Delete, stringResource(Res.string.p6b_remove_room))
         } else if (choices.isNotEmpty()) IconButton(onClick = { open = true }, enabled = enabled) {
@@ -527,10 +534,10 @@ private fun ConsolidatedIndividualDetails(document: FrozenEstimateDocument, sour
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {
                             Text(row.title, style = MaterialTheme.typography.bodyMedium)
-                            Text("${formatElementMilli(row.quantityMilli)} ${row.unit} · ${measurementMoney(row.unitPriceCents)}",
+                            Text("${formatElementMilli(row.quantityMilli)} ${row.unit} · ${displayMoney(row.unitPriceCents, document.currency)}",
                                 style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                         }
-                        Text(measurementMoney(row.totalCents), style = MaterialTheme.typography.titleSmall)
+                        Text(displayMoney(row.totalCents, document.currency), style = MaterialTheme.typography.titleSmall)
                     }
                 }
             }
@@ -542,7 +549,7 @@ private fun ConsolidatedIndividualDetails(document: FrozenEstimateDocument, sour
         Surface(color = colors.surfaceContainer, tonalElevation = 3.dp) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                Text(measurementMoney(document.amounts.finalCents), style = MaterialTheme.typography.titleLarge)
+                Text(displayMoney(document.amounts.finalCents, document.currency), style = MaterialTheme.typography.titleLarge)
             }
         }
     }

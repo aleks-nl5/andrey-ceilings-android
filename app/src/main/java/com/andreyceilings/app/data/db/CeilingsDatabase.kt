@@ -260,7 +260,7 @@ internal class CeilingsDatabase private constructor(
                     createEncryptedPrototypeDriver(
                         context, key, DATABASE_NAME, enableWalForTesting = true, initializePriceCatalog = true,
                         requireExistingSchema = live.exists(),
-                        minimumExistingVersion = com.andreyceilings.shared.db.PriceCatalogSchema.minimumSupportedVersion
+                        minimumExistingVersion = com.andreyceilings.shared.db.PriceCatalogSchema.minimumInstalledVersion
                     )
                 )
                 return try {

@@ -1,5 +1,7 @@
 package com.andreyceilings.shared.prices
 
+import com.andreyceilings.shared.resources.p8b_sale_price
+
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
 import com.andreyceilings.shared.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -122,7 +124,8 @@ internal fun PriceEditorDialog(
                         price = edited
                         if (changed) change(draft.copy(salePriceText = edited.text))
                     },
-                    label = { Text("Ціна продажу, ₴ *") }, singleLine = true, enabled = enabled,
+                    label = { Text(org.jetbrains.compose.resources.stringResource(com.andreyceilings.shared.resources.Res.string.p8b_sale_price,
+                        com.andreyceilings.shared.money.displayCurrencyUnit())) }, singleLine = true, enabled = enabled,
                     isError = PriceCatalogRules.parseSalePrice(draft.salePriceText) == null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth().then(fieldFocus("price")))

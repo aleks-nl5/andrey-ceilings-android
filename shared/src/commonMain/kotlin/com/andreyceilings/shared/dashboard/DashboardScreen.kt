@@ -112,7 +112,7 @@ fun DashboardScreen(
                 else -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     blocks.forEach { block ->
                         val value = when (block) {
-                            DashboardBlock.FINANCE -> (finance as? RegistryRead.Ready)?.data?.let { compactQuoteAmount(it) }
+                            DashboardBlock.FINANCE -> (finance as? RegistryRead.Ready)?.data?.let { com.andreyceilings.shared.money.approvedMoney(it) }
                                 ?: if (store == null || finance is RegistryRead.Loading) "" else stringResource(Res.string.p6a_finance_unavailable)
                             DashboardBlock.AREA -> area
                             DashboardBlock.CEILINGS -> stats?.ceilingCount?.toString()

@@ -1,0 +1,173 @@
+package com.andreyceilings.shared.settings
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
+import com.andreyceilings.shared.estimate.*
+import com.andreyceilings.shared.measurement.DrawingPoint
+import com.andreyceilings.shared.measurement.MeasurementDrawingContour
+import com.andreyceilings.shared.money.LocalBaseEstimateCurrency
+import com.andreyceilings.shared.money.LocalEstimateMoneyFormat
+import com.andreyceilings.shared.resources.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
+
+internal val LocalPdfDefaults = staticCompositionLocalOf { PdfDefaults() }
+
+@Composable
+internal fun PdfSettings(store: DocumentSettingsStore?, onEdit: (Boolean, Boolean) -> Unit) {
+    LoadDocumentEditor(store, {
+        val session = checkNotNull(store)
+        session.preferences.load().pdf to session.profiles.current().documentIssuer()
+    }) { (defaults, issuer) -> PdfForm(checkNotNull(store), defaults, issuer, onEdit) }
+}
+
+@Composable
+private fun PdfForm(store: DocumentSettingsStore, initial: PdfDefaults, issuer: DocumentIssuer,
+    onEdit: (Boolean, Boolean) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var saved by remember { mutableStateOf(initial) }
+    var draft by remember { mutableStateOf(initial) }
+    var accent by remember { mutableStateOf(initial.accentHex()) }
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    var consolidated by remember { mutableStateOf(false) }
+    var fullPreview by remember { mutableStateOf(false) }
+    val dirty = saved != draft || accent != draft.accentHex()
+    val validAccent = accent.length == 6 && accent.toIntOrNull(16) == draft.accentRgb
+    SideEffect { onEdit(dirty, busy) }
+    DisposableEffect(Unit) { onDispose { onEdit(false, false) } }
+
+    SettingsCard {
+        PdfAppearanceEditor(draft, accent, !busy, onAccent = {
+            accent = it.uppercase()
+            if (it.length == 6) it.toIntOrNull(16)?.let { color -> draft = draft.copy(accentRgb = color) }
+        }, onChange = { draft = it })
+    }
+    SettingsCard(Res.string.p8b_pdf_settings_preview) {
+        EditorToggle(Res.string.p8b_consolidated, consolidated, !busy) { consolidated = it }
+        PdfDemo(draft, issuer, consolidated, fullPreview, { fullPreview = false }) { fullPreview = true }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = {
+            draft = PdfDefaults()
+            accent = draft.accentHex()
+        }, enabled = !busy && (draft != PdfDefaults() || !validAccent)) {
+            Text(stringResource(Res.string.p8b_pdf_reset))
+        }
+        Button(onClick = {
+            busy = true
+            failed = false
+            scope.launch {
+                try {
+                    runEditorAction({
+                        check(store.write { store.preferences.savePdf(saved, draft) })
+                        saved = draft
+                    }) { failed = true }
+                } finally { busy = false }
+            }
+        }, enabled = !busy && dirty && validAccent) { Text(stringResource(Res.string.oc_save)) }
+    }
+    if (failed) SettingsStatus(stringResource(Res.string.p8b_save_failed))
+}
+
+@Composable
+internal fun PdfAppearanceEditor(pdf: PdfDefaults, accent: String, enabled: Boolean,
+    onAccent: (String) -> Unit, onChange: (PdfDefaults) -> Unit) {
+    SettingsChoiceField(pdf.language, listOf("uk"), Res.string.p8b_pdf_language,
+        label = { stringResource(Res.string.language_ukrainian) }, enabled = enabled) { onChange(pdf.copy(language = it)) }
+    EditorToggle(Res.string.p8b_logo, pdf.logo, enabled) { onChange(pdf.copy(logo = it)) }
+    if (pdf.logo) {
+        SettingsChoiceField(pdf.logoAlignment, PdfLogoAlignment.entries, Res.string.p8b_pdf_alignment,
+            label = { stringResource(when (it) {
+                PdfLogoAlignment.LEFT -> Res.string.p8b_left
+                PdfLogoAlignment.CENTER -> Res.string.p8b_center
+                PdfLogoAlignment.RIGHT -> Res.string.p8b_right
+            }) }, enabled = enabled) { onChange(pdf.copy(logoAlignment = it)) }
+        SettingsChoiceField(pdf.logoSize, PdfLogoSize.entries, Res.string.p8b_pdf_logo_size,
+            label = { stringResource(when (it) {
+                PdfLogoSize.SMALL -> Res.string.p8b_small
+                PdfLogoSize.MEDIUM -> Res.string.p8b_medium
+                PdfLogoSize.LARGE -> Res.string.p8b_large
+            }) }, enabled = enabled) { onChange(pdf.copy(logoSize = it)) }
+    }
+    EditorToggle(Res.string.p8b_pdf_person, pdf.person, enabled) { onChange(pdf.copy(person = it)) }
+    EditorToggle(Res.string.p8b_company, pdf.company, enabled) { onChange(pdf.copy(company = it)) }
+    EditorToggle(Res.string.p8b_pdf_contacts, pdf.contacts, enabled) { onChange(pdf.copy(contacts = it)) }
+    EditorToggle(Res.string.p8b_pdf_legal, pdf.legal, enabled) { onChange(pdf.copy(legal = it)) }
+    EditorToggle(Res.string.p8b_pdf_bank, pdf.bank, enabled) { onChange(pdf.copy(bank = it)) }
+    EditorToggle(Res.string.p8b_signature, pdf.signature, enabled) { onChange(pdf.copy(signature = it)) }
+    EditorToggle(Res.string.p8b_monochrome, pdf.monochrome, enabled) { onChange(pdf.copy(monochrome = it)) }
+    if (!pdf.monochrome) {
+        val invalid = accent.length != 6
+        OutlinedTextField(accent, { input ->
+            if (input.length <= 6 && input.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }) onAccent(input)
+        }, Modifier.fillMaxWidth(), enabled = enabled, singleLine = true, isError = invalid,
+            label = { Text(stringResource(Res.string.p8b_pdf_accent)) },
+            supportingText = if (invalid) {{ Text(stringResource(Res.string.p8b_pdf_accent_invalid)) }} else null)
+    }
+}
+
+internal fun PdfDefaults.accentHex() = accentRgb.toString(16).uppercase().padStart(6, '0')
+
+@Composable
+internal fun individualPdfLabels() = IndividualPdfLabels(
+    stringResource(Res.string.p8b_pdf_work_heading), stringResource(Res.string.p6b_project),
+    stringResource(Res.string.p8b_pdf_address), stringResource(Res.string.p8b_pdf_room),
+    stringResource(Res.string.p8b_pdf_date), stringResource(Res.string.p8b_pdf_complete),
+    stringResource(Res.string.p8b_pdf_partial), stringResource(Res.string.p8b_pdf_subtotal),
+    stringResource(Res.string.p6b_discount), stringResource(Res.string.p8b_pdf_payable),
+    stringResource(Res.string.p8b_pdf_omissions), listOf(stringResource(Res.string.p8b_pdf_position),
+        stringResource(Res.string.p8b_pdf_unit), stringResource(Res.string.p8b_pdf_quantity)),
+    stringResource(Res.string.p8b_pdf_area), stringResource(Res.string.p8b_pdf_perimeter),
+    stringResource(Res.string.p8b_pdf_rounded_area), stringResource(Res.string.p8b_pdf_page),
+    EstimateDocumentSection.entries.associateWith { stringResource(it.label) },
+)
+
+@Composable
+private fun PdfDemo(defaults: PdfDefaults, issuer: DocumentIssuer, consolidated: Boolean,
+    fullscreen: Boolean, close: () -> Unit, open: () -> Unit) {
+    val title = stringResource(Res.string.p8b_demo)
+    val room = stringResource(Res.string.p8b_demo_room)
+    val material = stringResource(Res.string.p8b_demo_material)
+    val unit = stringResource(Res.string.p8b_square_meter)
+    val currency = LocalBaseEstimateCurrency.current
+    val document = remember(title, room, material, unit, currency, issuer) {
+        val contour = MeasurementDrawingContour(listOf(DrawingPoint(0.0, 0.0), DrawingPoint(4000.0, 0.0),
+            DrawingPoint(4000.0, 3550.0), DrawingPoint(0.0, 3550.0)), listOf("4,00", "3,55", "4,00", "3,55"), historical = false, measuredSides = true)
+        val drawing = FrozenEstimateDocument.Drawing(contour, emptyList(), emptyList(), emptyList())
+        FrozenEstimateDocument.demo(title, room, material, unit, currency, issuer, drawing)
+    }
+    val consolidatedDocument = remember(document) {
+        ConsolidatedEstimateDocument(title, null, List(4) { ConsolidatedEstimateDocument.Section(document, null) },
+            document.amounts.finalCents * 4, title = title, currency = currency, issuer = issuer)
+    }
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val labels = ConsolidatedPdfLabels(title, stringResource(Res.string.p5d_revision_heading),
+        stringResource(Res.string.p6b_project), stringResource(Res.string.p6b_address),
+        stringResource(Res.string.p6b_subtotal), stringResource(Res.string.p6b_payable), stringResource(Res.string.p6b_discount))
+    val options = DocumentPresentationOptions(listOf(EstimateDocumentSection.ROOM, EstimateDocumentSection.DRAWING),
+        moneyColumnLabels = documentMoneyColumnLabels(), pdf = defaults, previewOnly = true,
+        documentLabels = individualPdfLabels(), moneyFormat = LocalEstimateMoneyFormat.current)
+    fun pages() = if (consolidated) layoutConsolidatedEstimateDocument(consolidatedDocument, options, measurer, labels)
+        else layoutEstimateDocument(document, options, measurer)
+    val thumbnail by produceState<EstimateDocumentPages?>(null, options, document, consolidated) {
+        delay(200)
+        runEditorAction({ value = withContext(Dispatchers.Default) { pages() } }) { value = null }
+    }
+    thumbnail?.let { rendered ->
+        Canvas(Modifier.widthIn(max = 210.dp).fillMaxWidth().aspectRatio(595f / 842f)
+            .clickable(onClick = open)) { rendered.drawPage(this, 0) }
+        TextButton(onClick = open) { Text(stringResource(Res.string.p8b_pdf_preview)) }
+    }
+    if (fullscreen) EstimateDocumentPreviewDialog(load = { withContext(Dispatchers.Default) { pages() } }, layout = { it, _, _ -> it },
+        onClose = close, allowPresentationEditing = false, presentationDefaults = defaults, demo = true)
+}

@@ -1,5 +1,10 @@
 package com.andreyceilings.shared.measurement
 
+import com.andreyceilings.shared.money.displayMoney
+import com.andreyceilings.shared.money.LocalEstimateMoneyFormat
+import com.andreyceilings.shared.settings.LocalPdfDefaults
+import com.andreyceilings.shared.settings.individualPdfLabels
+
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -187,7 +192,7 @@ internal fun WorkspaceQuotes(
                                     if (quote.frozen.title != versions.first().frozen.title)
                                         Text(quote.frozen.title, style = MaterialTheme.typography.labelSmall)
                                 }
-                                Text(measurementMoney(quote.frozen.amounts.finalCents), style = MaterialTheme.typography.bodyMedium)
+                                Text(displayMoney(quote.frozen.amounts.finalCents, quote.frozen.currency), style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                         }
@@ -303,7 +308,7 @@ internal fun ColumnScope.WorkspaceQuoteComposer(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(Res.string.p5d_to_pay), style = MaterialTheme.typography.labelSmall)
-                        Text(state.amounts?.let { measurementMoney(it.finalCents) } ?: stringResource(Res.string.p5d_unknown),
+                        Text(state.amounts?.let { displayMoney(it.finalCents, state.currency) } ?: stringResource(Res.string.p5d_unknown),
                             style = MaterialTheme.typography.titleLarge)
                     }
                     WorkspaceExpand(session)
@@ -322,8 +327,8 @@ internal fun ColumnScope.WorkspaceQuoteComposer(
                     }
                 }
                 state.amounts?.takeIf { it.discountCents > 0 }?.let {
-                    Text(stringResource(Res.string.p5d_subtotal, measurementMoney(it.subtotalCents)) + "  " +
-                        stringResource(Res.string.p5d_discount_value, measurementMoney(it.discountCents)),
+                    Text(stringResource(Res.string.p5d_subtotal, displayMoney(it.subtotalCents, state.currency)) + "  " +
+                        stringResource(Res.string.p5d_discount_value, displayMoney(it.discountCents, state.currency)),
                         style = MaterialTheme.typography.labelSmall)
                 }
             }
@@ -339,6 +344,14 @@ internal fun ColumnScope.WorkspaceQuoteComposer(
                 else -> stringResource(Res.string.p5d_amount_unavailable)
             }
             WorkspaceCostHelp(help, kind = ContextFeedbackKind.WARNING)
+        }
+        val priorRevision = presenter.revisionCarrySource
+        if (priorRevision != null && state.source != null && priorRevision.frozen.currency != state.currency) {
+            val prior = priorRevision.frozen
+            Text(stringResource(Res.string.p8b_compare_currency), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val format = LocalEstimateMoneyFormat.current
+            Text(stringResource(Res.string.p8b_prior_amount, priorRevision.versionNumber,
+                format.format(prior.amounts.finalCents, prior.currency, disambiguate = true)))
         }
         if (presenter.revisionCarrySource != null) Box {
             IconButton(enabled = enabled && state.source != null, onClick = { showCarry = true }) {
@@ -388,7 +401,7 @@ internal fun ColumnScope.WorkspaceQuoteComposer(
                     Checkbox(selected, onCheckedChange = { presenter.select(line.sourceKey, it) },
                         enabled = enabled && line.businessRole == BusinessRole.ADDITIONAL_WORK,
                         modifier = Modifier.semantics { contentDescription = inclusionLabel })
-                    Column(Modifier.weight(1f)) { WorkspaceFinancialRow(line) }
+                    Column(Modifier.weight(1f)) { WorkspaceFinancialRow(line, currency = state.currency) }
                     if (selected && eligible && id != null) IconButton(enabled = enabled, onClick = {
                         quantityEditor = id
                         if (state.edits[id] == null) presenter.editQuantity(id, formatElementMilli(line.effectiveBillableQuantityMilli))
@@ -496,6 +509,9 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
     val textMeasurer = rememberTextMeasurer()
     val fixedDiscountLabel = stringResource(Res.string.p5d_pdf_fixed_discount_label)
     val moneyColumns = documentMoneyColumnLabels()
+    val pdfDefaults = LocalPdfDefaults.current
+    val pdfLabels = individualPdfLabels()
+    val moneyFormat = LocalEstimateMoneyFormat.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(store, quote.revisionUuid, quote.status) {
         if (quote.status != EstimateWorkflowStatus.APPROVED) return@LaunchedEffect
@@ -516,7 +532,8 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
                 val document = checkNotNull(store.estimateDocument(quote.seriesUuid, quote.revisionUuid))
                 val pages = layoutEstimateDocument(document, DocumentPresentationOptions(EstimateDocumentSection.entries.filter {
                     it != EstimateDocumentSection.ISSUER && it != EstimateDocumentSection.PHOTOS
-                }, fixedDiscountLabel = fixedDiscountLabel, moneyColumnLabels = moneyColumns), textMeasurer)
+                }, fixedDiscountLabel = fixedDiscountLabel, moneyColumnLabels = moneyColumns, pdf = pdfDefaults,
+                    moneyFormat = moneyFormat, documentLabels = pdfLabels), textMeasurer)
                 exporter.exportWithShareConfirmation(pages, action, onComplete = {
                     failed = it != null
                     exporting = false
@@ -551,12 +568,12 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(Res.string.p5d_to_pay), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
             if (frozen.amounts.discountCents > 0) {
-                val discount = measurementMoney(frozen.amounts.discountCents)
+                val discount = displayMoney(frozen.amounts.discountCents, frozen.currency)
                 Text(if (frozen.amounts.discountMode == QuoteDiscountMode.PERCENT)
                     stringResource(Res.string.p5d_discount_percent_value, discount, frozen.discountText)
                 else stringResource(Res.string.p5d_discount_value, discount), Modifier.padding(end = 8.dp))
             }
-            Text(measurementMoney(frozen.amounts.finalCents), style = MaterialTheme.typography.titleLarge)
+            Text(displayMoney(frozen.amounts.finalCents, frozen.currency), style = MaterialTheme.typography.titleLarge)
         }
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -565,7 +582,7 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
     LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
         itemsIndexed(frozen.rows, key = { _, it -> it.uuid }) { index, row ->
             WorkspaceListRow(index) {
-                WorkspaceFinancialRow(row.line)
+                WorkspaceFinancialRow(row.line, currency = frozen.currency)
                 if (row.line.quantityOrigin == QuantityOrigin.EXPLICIT_BILLABLE_OVERRIDE)
                     Text(formatElementMilli(row.line.sourceQuantityMilli), Modifier.padding(start = 8.dp),
                         textDecoration = TextDecoration.LineThrough, style = MaterialTheme.typography.labelSmall)
@@ -661,7 +678,7 @@ private fun WorkspaceQuoteIdentity(quote: SavedIndividualQuote) {
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Text(quote.frozen.title, style = MaterialTheme.typography.titleSmall)
         Text(stringResource(Res.string.p5d_revision_heading, quote.frozen.publicNumber, quote.versionNumber))
-        Text(measurementMoney(quote.frozen.amounts.finalCents))
+        Text(displayMoney(quote.frozen.amounts.finalCents, quote.frozen.currency))
     }
 }
 

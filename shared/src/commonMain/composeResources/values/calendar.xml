@@ -126,4 +126,15 @@
     <string name="work_search_clients">Пошук клієнтів</string>
     <string name="work_search_zones">Пошук часового поясу</string>
     <string name="work_copy_info">Копіювати інформацію</string>
+    <string name="work_icon_wrench">Сервіс</string>
+    <string name="work_icon_settings">Налаштування</string>
+    <string name="work_icon_zap">Електрика</string>
+    <string name="work_icon_lightbulb">Освітлення</string>
+    <string name="work_icon_paint_roller">Оздоблення</string>
+    <string name="work_icon_package">Матеріали</string>
+    <string name="work_icon_shopping_cart">Закупівля</string>
+    <string name="work_icon_users">Зустріч</string>
+    <string name="work_icon_clipboard_check">Приймання</string>
+    <string name="work_icon_file_text">Документи</string>
+    <string name="work_icon_wallet">Оплата</string>
 </resources>

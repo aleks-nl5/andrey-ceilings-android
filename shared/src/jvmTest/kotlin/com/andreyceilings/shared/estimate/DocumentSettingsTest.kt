@@ -1,0 +1,120 @@
+package com.andreyceilings.shared.estimate
+
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.andreyceilings.shared.db.*
+import com.andreyceilings.shared.livepricing.QuoteDiscountMode
+import com.andreyceilings.shared.money.*
+import com.andreyceilings.shared.profile.*
+import com.andreyceilings.shared.settings.DocumentPreferencesRepository
+import com.andreyceilings.shared.settings.PdfDefaults
+import kotlinx.datetime.LocalDate
+import java.util.Base64
+import kotlin.test.*
+
+class DocumentSettingsTest {
+    @Test fun profileAndCurrencyAreCapturedAndHistoryAndRetryStayExact() = database { driver, db ->
+        val settings = DocumentPreferencesRepository(db)
+        val numbering = NumberingEditorRepository(db)
+        val profiles = IssuerProfileRepository(db)
+        val repo = ImmutableEstimateRepository(db)
+        val fixture = MeasurementPricingFixture.seed(db)
+        val png = Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII=")
+        val logo = IssuerImage.checked(IssuerImage.PNG, 1, 1, png)
+        val original = IssuerProfile(IssuerFields(givenName = "Іван", familyName = "Кравець"), logo, logo)
+        assertEquals(ProfileSaveResult.SAVED, numbering.replaceProfile(original, null, null))
+        val digest = assertNotNull(profiles.currentDigest())
+        assertEquals(listOf(logo.digest), db.documentSettingsQueries.allAssetDigests().executeAsList())
+        val request = FrozenIndividualEstimateProof.command(db, fixture)
+        val first = repo.saveIndividual(request, 2026, 300)
+
+        val pending = FrozenRevisionProof.request(db, fixture, first.seriesUuid)
+        val price = assertNotNull(PriceRepository(db).find(fixture.priceId)).price
+        val before = settings.load()
+        assertTrue(settings.saveCurrency(before, "EUR", EstimateMoneyFormat(useCode = true)))
+        assertFalse(settings.saveCurrency(before, "USD", EstimateMoneyFormat()))
+        assertEquals(price, PriceRepository(db).find(fixture.priceId)?.price)
+        assertEquals(IndividualEstimateSaveFailure.Reason.STALE_CATALOG,
+            assertFailsWith<IndividualEstimateSaveFailure> { repo.appendIndividual(pending, 301) }.reason)
+        assertEquals(first, repo.saveIndividual(request, 2027, 302))
+        assertTrue(settings.savePdf(PdfDefaults(), PdfDefaults(signature = true)))
+        assertEquals(ProfileSaveResult.SAVED, numbering.replaceProfile(IssuerProfile(), digest, null))
+
+        val second = repo.appendIndividual(FrozenRevisionProof.request(db, fixture, first.seriesUuid), 303)
+        val prior = assertNotNull(repo.exactIndividual(first.seriesUuid, first.initialRevisionUuid))
+        val current = assertNotNull(repo.exactIndividual(second.seriesUuid, second.initialRevisionUuid))
+        assertEquals("UAH", prior.frozen.currency)
+        assertEquals("EUR", current.frozen.currency)
+        assertEquals(prior.frozen.publicNumber, current.frozen.publicNumber)
+        assertNull(current.frozen.issuerDigest)
+        assertEquals(digest, prior.frozen.issuerDigest)
+        assertContentEquals(png, profiles.snapshot(digest).logo?.bytes())
+        assertTrue(settings.load().pdf.signature)
+        assertEquals(listOf(digest), db.documentSettingsQueries.allSnapshotDigests().executeAsList())
+
+        fun ref(quote: SavedIndividualQuote) = ConsolidatedDocumentRef(quote.frozen.source.measurementUuid,
+            quote.seriesUuid, quote.revisionUuid, quote.frozen.consolidatedSourceProof())
+        val otherRoom = MeasurementPricingFixture.seed(db, fixture.projectId)
+        val other = repo.saveIndividual(FrozenIndividualEstimateProof.command(db, otherRoom, discount = "0"), 2026, 305)
+        val otherQuote = assertNotNull(repo.exactIndividual(other.seriesUuid, other.initialRevisionUuid))
+        val consolidated = ConsolidatedEstimateRepository(db)
+        val command = ConsolidatedSave(newRecordUuid(), fixture.projectId, current.frozen.source.projectUuid, null, null,
+            ConsolidatedDraft("Consolidated", ConsolidatedDiscount(QuoteDiscountMode.PERCENT, 0), listOf(ref(prior), ref(otherQuote))))
+        assertFailsWith<ConsolidatedConflict> { consolidated.save(command, LocalDate(2026, 11, 30), 306) }
+        val saved = consolidated.save(command.copy(draft = command.draft.copy(selection = listOf(ref(current), ref(otherQuote)))),
+            LocalDate(2026, 11, 30), 307)
+        assertEquals("EUR", consolidated.read(saved.revisionUuid)?.frozen?.currency)
+        verifyFrozenEstimateContents(driver)
+        driver.execute(null, "DELETE FROM issuer_individual_revisions", 0)
+        assertFailsWith<IllegalStateException> { verifyFrozenEstimateContents(driver) }
+    }
+
+    @Test fun numberingPreviewsDoNotReserveAndProfileConflictIsAtomic() = database { driver, db ->
+        val numbering = NumberingEditorRepository(db)
+        val profiles = IssuerProfileRepository(db)
+        val profile = IssuerProfile(IssuerFields(givenName = "Іван", familyName = "Кравець"))
+        assertEquals(ProfileSaveResult.SAVED, numbering.replaceProfile(profile, null, null))
+        val digest = profiles.currentDigest()
+        val initial = numbering.load()
+        val draft = initial.copy(options = initial.options.copy(individual = PrefixSource(useInitials = true)))
+        val date = LocalDate(2026, 11, 30)
+        val proposed = mapOf(EstimateType.INDIVIDUAL to 50L)
+        val examples = assertNotNull(numbering.preview(draft, date, proposed))
+        assertEquals(listOf("ІК-2026-0050", "ІК-2026-0051", "ІК-2026-0052"), examples.getValue(EstimateType.INDIVIDUAL)[0])
+        assertEquals("ІК-2027-0001", examples.getValue(EstimateType.INDIVIDUAL)[1].first())
+        assertTrue(db.estimateIssuanceQueries.selectAllReservations().executeAsList().isEmpty())
+        assertNull(db.documentSettingsQueries.selectSequenceFloor(2026, EstimateType.INDIVIDUAL.name).executeAsOneOrNull())
+        assertTrue(numbering.save(draft, initial, date, proposed))
+        val persisted = numbering.load()
+        assertFalse(numbering.save(persisted, persisted, date, mapOf(EstimateType.INDIVIDUAL to 49L)))
+        assertEquals(ProfileSaveResult.PREFIX_CONFLICT, numbering.replaceProfile(IssuerProfile(), digest, null))
+        assertEquals(digest, profiles.currentDigest())
+        assertEquals(persisted, numbering.load())
+        assertEquals(ProfileSaveResult.SAVED, numbering.replaceProfile(IssuerProfile(), digest, "М" to "З"))
+        val fixture = MeasurementPricingFixture.seed(db)
+        val first = ImmutableEstimateRepository(db).saveIndividual(FrozenIndividualEstimateProof.command(db, fixture), date, 580)
+        assertEquals(50L, first.localSequence)
+        assertEquals("М-2026-0050", EstimateNumbering.printable(first.documentNumber))
+        assertTrue(db.documentSettingsQueries.allSnapshotDigests().executeAsList().isEmpty())
+        verifyFrozenEstimateContents(driver)
+    }
+
+    @Test fun moneyFormatKeepsExactMinorUnitsAndDisambiguatesMixedTotals() {
+        assertEquals(132, EstimateCurrency.supported.size)
+        assertEquals(listOf("UAH", "EUR", "USD", "PLN", "SEK", "GBP"), EstimateCurrency.supported.take(6))
+        assertTrue(listOf("JPY", "KWD", "CLF", "XAU", "XTS").none(EstimateCurrency::supports))
+        assertEquals("12 €", EstimateMoneyFormat().format(1200, "EUR"))
+        assertEquals("EUR 12,00", EstimateMoneyFormat(placement = CurrencyPlacement.BEFORE, fixedFraction = true)
+            .format(1200, "EUR", disambiguate = true))
+        assertEquals("-92233720368547758,08 USD", EstimateMoneyFormat(useCode = true).format(Long.MIN_VALUE, "USD"))
+    }
+
+    private fun database(test: (JdbcSqliteDriver, PrototypeDatabase) -> Unit) {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            driver.execute(null, "PRAGMA foreign_keys = ON", 0)
+            PriceCatalogSchema.create(driver)
+            assertEquals(27L, PriceCatalogSchema.version)
+            test(driver, PrototypeDatabase(driver))
+        }
+    }
+}

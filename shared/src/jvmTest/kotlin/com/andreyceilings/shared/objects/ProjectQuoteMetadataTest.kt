@@ -153,7 +153,7 @@ class ProjectQuoteMetadataTest {
         for (candidates in listOf(
             listOf(approved(1, 100), approved(1, 100)),
             listOf(approved(1, Long.MAX_VALUE), approved(2, 1)),
-            listOf(approved(1, 100), approved(2, 99, "EUR")),
+            listOf(approved(1, 100), approved(2, 99, "JPY")),
             listOf(approved(1, -1)),
             listOf(ProjectQuoteCandidate(1, "", "UAH", -1))
         )) {
@@ -161,6 +161,11 @@ class ProjectQuoteMetadataTest {
             assertTrue(summary.approvedUnavailable)
             assertNull(summary.approvedCents)
         }
+
+        val mixed = projectQuoteSummary(listOf(approved(1, 100), approved(2, 99, "EUR")))
+        assertFalse(mixed.approvedUnavailable)
+        assertEquals(mapOf("UAH" to 100L, "EUR" to 99L), mixed.approvedByCurrency)
+        assertNull(mixed.approvedCents)
 
         assertNull(projectQuoteSummary(emptyList()).approvedCents)
         assertFalse(projectQuoteSummary(emptyList()).hasApprovedQuote)

@@ -176,6 +176,14 @@ BEGIN SELECT RAISE(ABORT, 'consolidated_approval_requires_active_ceiling'); END;
             { cursor -> cursor.next(); QueryResult.Value(cursor.getLong(0) != 0L) }, 0).value
         check(!exists) { "Consolidated estimate schema requires version 24" }
     }
+    if (version >= 27) {
+        expected["consolidated_revisions"] = expected.getValue("consolidated_revisions").replace(
+            "command TEXT NOT NULL,", "command TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'UAH' CHECK (length(currency) = 3 AND currency NOT GLOB '*[^A-Z]*'),")
+        expected["consolidated_member_currency_guard"] = """CREATE TRIGGER consolidated_member_currency_guard BEFORE INSERT ON consolidated_members
+WHEN (SELECT currency FROM consolidated_revisions WHERE revisionUuid = new.consolidatedRevisionUuid)
+    IS NOT (SELECT currency FROM estimate_revisions WHERE revisionUuid = new.individualRevisionUuid)
+BEGIN SELECT RAISE(ABORT, 'consolidated_currency_mismatch'); END;"""
+    }
     expected.forEach { (name, definition) ->
         val actual = driver.executeQuery(null, "SELECT sql FROM sqlite_master WHERE name = ?", { cursor ->
             QueryResult.Value(if (cursor.next().value) cursor.getString(0) else null)

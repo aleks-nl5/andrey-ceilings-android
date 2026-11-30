@@ -8,6 +8,7 @@ import android.graphics.pdf.PdfRenderer
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.annotation.RequiresApi
+import com.andreyceilings.shared.estimate.IndividualPdfLabels
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Density
@@ -97,7 +98,14 @@ class FrozenEstimatePdfShapeTest {
                                     order = EstimateDocumentSection.entries.filter {
                                         it != EstimateDocumentSection.ISSUER && it != EstimateDocumentSection.PHOTOS
                                     },
-                                    moneyColumnLabels = DocumentMoneyColumnLabels("Ціна, грн", "Сума, грн")
+                                    moneyColumnLabels = DocumentMoneyColumnLabels("Ціна, грн", "Сума, грн"),
+                                    documentLabels = IndividualPdfLabels(
+                                        "Estimate", "Project %1\$s", "Address %1\$s", "Room %1\$s",
+                                        "Date %1\$s", "Complete", "Partial", "Subtotal %1\$s",
+                                        "Discount", "Payable %1\$s", "Omitted", listOf("Item", "Unit", "Qty"),
+                                        "Area %1\$s", "Perimeter %1\$s", "Rounded area %1\$s", "Page %1\$d / %2\$d",
+                                        EstimateDocumentSection.entries.associateWith { it.name }
+                                    )
                                 )
                                 layoutEstimateDocument(document, options, measurer)
                             }

@@ -1,0 +1,86 @@
+package com.andreyceilings.shared.settings
+
+import com.andreyceilings.shared.db.PrototypeDatabase
+import com.andreyceilings.shared.estimate.frozenEstimateJson
+import com.andreyceilings.shared.money.EstimateCurrency
+import com.andreyceilings.shared.money.EstimateMoneyFormat
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+
+@Serializable
+internal enum class PdfLogoAlignment { LEFT, CENTER, RIGHT }
+
+@Serializable
+internal enum class PdfLogoSize { SMALL, MEDIUM, LARGE }
+
+@Serializable
+internal data class PdfDefaults(
+    val language: String = "uk",
+    val logo: Boolean = true,
+    val person: Boolean = true,
+    val company: Boolean = true,
+    val contacts: Boolean = true,
+    val legal: Boolean = false,
+    val bank: Boolean = false,
+    val signature: Boolean = false,
+    val logoAlignment: PdfLogoAlignment = PdfLogoAlignment.LEFT,
+    val logoSize: PdfLogoSize = PdfLogoSize.MEDIUM,
+    val accentRgb: Int = 0x23577d,
+    val monochrome: Boolean = false,
+) {
+    fun validate() {
+        require(language == "uk" && accentRgb in 0..0xffffff)
+    }
+}
+
+internal data class DocumentPreferences(
+    val currency: String = EstimateCurrency.DEFAULT,
+    val currencyVersion: Long = 0,
+    val moneyFormat: EstimateMoneyFormat = EstimateMoneyFormat(),
+    val pdf: PdfDefaults = PdfDefaults(),
+) {
+    fun validate() {
+        require(EstimateCurrency.supports(currency) && currencyVersion >= 0)
+        pdf.validate()
+    }
+}
+
+internal class DocumentPreferencesRepository(private val database: PrototypeDatabase) {
+    private val queries = database.documentSettingsQueries
+
+    fun load(): DocumentPreferences = queries.selectDocumentPreferences().executeAsOneOrNull()?.let {
+        DocumentPreferences(it.currency, it.currencyVersion, frozenEstimateJson.decodeFromString(it.moneyFormat),
+            frozenEstimateJson.decodeFromString(it.pdfDefaults)).also(DocumentPreferences::validate)
+    } ?: DocumentPreferences()
+
+    fun currencyBasis(): Pair<String, Long> = queries.selectCurrencyBasis().executeAsOneOrNull()
+        ?.let { it.currency to it.currencyVersion } ?: (EstimateCurrency.DEFAULT to 0L)
+
+    fun saveCurrency(expected: DocumentPreferences, currency: String, format: EstimateMoneyFormat): Boolean =
+        database.transactionWithResult {
+            database.priceGroupsQueries.claimCatalogWrite()
+            val current = load()
+            if (current.currencyVersion != expected.currencyVersion || current.currency != expected.currency ||
+                current.moneyFormat != expected.moneyFormat) return@transactionWithResult false
+            val version = if (current.currency == currency) current.currencyVersion else {
+                check(current.currencyVersion < Long.MAX_VALUE)
+                current.currencyVersion + 1
+            }
+            persist(current.copy(currency = currency, currencyVersion = version, moneyFormat = format))
+            true
+        }
+
+    fun savePdf(expected: PdfDefaults, pdf: PdfDefaults): Boolean = database.transactionWithResult {
+        database.priceGroupsQueries.claimCatalogWrite()
+        val current = load()
+        if (current.pdf != expected) return@transactionWithResult false
+        persist(current.copy(pdf = pdf))
+        true
+    }
+
+    private fun persist(settings: DocumentPreferences) {
+        settings.validate()
+        queries.setDocumentPreferences(settings.currency, settings.currencyVersion,
+            frozenEstimateJson.encodeToString(settings.moneyFormat), frozenEstimateJson.encodeToString(settings.pdf))
+    }
+}

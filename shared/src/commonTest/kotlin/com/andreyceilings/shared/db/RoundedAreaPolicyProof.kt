@@ -34,7 +34,7 @@ object RoundedAreaPolicyProof {
         val request = FrozenRevisionProof.request(db, f, first.seriesUuid)
         val next = repo.appendIndividual(request, 605)
         val second = repo.exactIndividual(first.seriesUuid, next.initialRevisionUuid)!!
-        assertEquals(3, second.frozen.formatVersion)
+        assertEquals(5, second.frozen.formatVersion)
         assertFailsWith<IllegalArgumentException> { second.frozen.copy(formatVersion = 2).validate() }
         val row = second.frozen.rows.single { it.line.elementUuid == f.elementUuid }
         for (tampered in listOf(row.line.copy(quantityRoundingPolicy = null),
@@ -56,7 +56,7 @@ object RoundedAreaPolicyProof {
             repo.saveIndividual(FrozenRevisionProof.presenter(db, f).saveRequest(f.projectId, "Rounded area")!!, 2026, 607)
         }
         val saved = repo.exactIndividual(standalone.seriesUuid, standalone.initialRevisionUuid)!!
-        assertEquals(3, saved.frozen.formatVersion)
+        assertEquals(5, saved.frozen.formatVersion)
         assertNull(saved.frozen.revisionIdentity)
         verifyFrozenEstimateContents(driver)
     }
@@ -84,7 +84,7 @@ object RoundedAreaPolicyProof {
             verifyFrozenEstimateContents(d)
             val repo = ImmutableEstimateRepository(PrototypeDatabase(d))
             assertNull(repo.series(historical.series))
-            assertTrue(repo.frozenIndividuals().any { decodeFrozenIndividualEstimate(it.payload).formatVersion == 3 })
+            assertTrue(repo.frozenIndividuals().any { decodeFrozenIndividualEstimate(it.payload).rows.any { row -> row.line.quantityRoundingPolicy != null } })
             repo.frozenIndividuals().forEach { repo.exactIndividual(it.seriesUuid, it.revisionUuid) }
         }
     }

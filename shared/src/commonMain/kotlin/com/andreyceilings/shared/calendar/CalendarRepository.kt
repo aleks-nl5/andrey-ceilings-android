@@ -59,6 +59,7 @@ class CalendarRepository(
         queries.claimCalendarWrite()
         val current = types().firstOrNull { it.code == type.code }
         require(type.label == null || type.label.isNotBlank())
+        require(CalendarWorkIcon.find(type.icon) != null)
         require(current?.label == null || type.label != null)
         queries.saveCalendarType(type.code, type.label?.trim(), type.color.toLong(), type.icon,
             type.durationMinutes.toLong(), type.archived.sql())

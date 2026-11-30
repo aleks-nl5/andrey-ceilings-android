@@ -45,7 +45,7 @@ WHERE s.deletedAt IS NULL
 
 consolidatedVersions:
 SELECT s.projectId, s.seriesUuid, n.publicNumber, initial_revision.createdAt AS seriesCreatedAt,
-    r.revisionUuid, r.versionNumber, r.createdAt, w.status, r.title, r.finalCents,
+    r.revisionUuid, r.versionNumber, r.createdAt, w.status, r.title, r.finalCents, r.currency,
     p.title AS projectTitle, p.address, c.name AS clientName, c.phone,
     (SELECT count(*) FROM consolidated_members m WHERE m.consolidatedRevisionUuid = r.revisionUuid) AS ceilingCount
 FROM consolidated_series s
@@ -89,7 +89,7 @@ SELECT
 ceilingQuotePresence:
 SELECT m.id AS ceilingId, s.publicNumber,
     max(CASE WHEN w.status = 'REJECTED' AND s.publicNumber IS NOT NULL
-        AND r.currency = 'UAH' AND typeof(w.version) = 'integer' AND w.version > 0
+        AND length(r.currency) = 3 AND r.currency NOT GLOB '*[^A-Z]*' AND typeof(w.version) = 'integer' AND w.version > 0
         AND ((r.versionNumber = 1 AND f.revisionUuid IS NOT NULL AND n.revisionUuid IS NULL)
           OR (r.versionNumber > 1 AND n.revisionUuid IS NOT NULL AND f.revisionUuid IS NULL))
         THEN 0 ELSE 1 END) AS hasOther
