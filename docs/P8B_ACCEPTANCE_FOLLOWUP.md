@@ -1,0 +1,32 @@
+# P8B — owner acceptance follow-up (30.11.2026)
+
+PR #195, issue #177. Owner approved one accumulated follow-up package, version 0.6.4, schema v27, existing Draft PR. APK #416 / 7be746b0: 58/65 passed, 7 failed, 0 skipped. The earlier acceptance fixes e58fb469 passed QUICK #367, but are not physically accepted yet.
+
+## Functional requirements
+
+- Default dashboard shows all eight cards; keep explicit saved visibility preferences. Two-column adjacent cards match height when multi-currency totals grow; align contents. Preserve other screen scroll behavior.
+- All settings, including backup/restore, profile, numbering, PDF and calendar: reuse existing BringIntoView field focus mechanism; keyboard insets alone are insufficient. Preserve settings page scroll reset and other screens' scroll policies.
+- Diagnostics reports actual PRAGMA user_version and actual DB/WAL/SHM filenames. P8A renamed external portable backups only (Libellaro_*.lbrb); #171 explicitly kept internal DB paths. The current internal basename is andrey_ceilings_sqldelight_v2.db. Do not mask names in diagnostics or change a filename constant in isolation. If internal renaming is implemented, first establish a crash-safe, non-destructive v27 transition covering open, recovery, restore, WAL, SHM, keys, automatic backup and tests; no implicit wipe, no fake success.
+- Profile: phone/email IME, capitalized text, grouped IBAN display without changing stored canonical value, field-level format warnings, crop zoom, dirty-exit discard/continue dialog.
+- Numbering: clear layout, explain missing initials and conflicts, optional suffix, show minimum allowed annual counter and explain rejected decreases; reuse allocator and reservation ledger. Verify no reservation from examples.
+- Quick creation from bottom plus/project selection starts a new measurement, never reopens an existing one.
+- Retest all seven failed cases and additional owner feedback on exact signed APK; do not infer acceptance from CI.
+
+## Approved PDF design — G (hybrid commercial/technical)
+
+One shared presentation engine and consistent preview/export/print. White A4, readable print, adaptive asymmetric header (issuer logo/requisites left as applicable, document title/number/date right; retain approved logo placement choices and omit missing blocks). Use exact immutable revision issuer, currency, quantities, calculations and geometry; no repricing or live profile substitution. Language, region, currency and appearance independent; shared localization and no hardcoded new UI strings.
+
+1. Individual: header, client/object details, drawing (if enabled), area and perimeter only, grouped cost table, financial total, optional bank details/signature. Area/perimeter remain if drawing disabled.
+2. Consolidated: first financial summary by ceiling, then optional individual breakdown for each ceiling, then bank/signature before technical appendix, then optional drawings. Keep consolidated discounts and currency arithmetic exact, no mixed-currency totals. Summary remains when breakdown disabled.
+3. One table grouped by price-list categories, with category subtotals. Modern horizontal separators, no vertical grid; accent headings, right-aligned numeric columns. Use frozen category metadata when available; do not re-read mutable catalog to relabel history.
+4. Prominent payable amount in thin accent frame, no solid fill; subtotal and discount visible. No invented amounts or status. Bank details/signature only when enabled and present; graphical signature, no KEP.
+5. First page full header; subsequent pages compact document number and object, repeated column headings, keep rows and financial totals together where they fit; robust wrapping for long labels; page X/Y. Keep page/line bounds and no clipped text.
+6. Drawing white background, high-contrast dark outlines and dimensions, color object marks, distinguishable shapes/line types in monochrome; fit available area preserving proportions and legibility. Consolidated appendix grouped by ceiling.
+7. App branding independent of issuer logo: off, minimal text, or approved actual Libellaro horizontal mark with localized slogan (firm default). Footer on each page; page numbering remains even when branding off. Use existing brand assets, not an improvised logo.
+8. Accent source modes: selected application palette (default; stable across light/dark mode), custom RGB, monochrome. Resolve palette's light/print-appropriate accent from active palette, including dynamic palette fallback; no persistent RGB copy masquerading as automatic mode. PDF always white. Existing v27 settings remain decodable; avoid schema change for appearance defaults.
+9. Export screen: visible independent drawing and consolidated-only breakdown switches, both ON at each fresh export; change updates exact preview, only applies to current export. Additional options collapsed by default (language, color, issuer logo, bank, signature, branding, etc.), initialized from saved defaults; temporary changes do not write settings. No stale preview export. All direct save/share/print paths use shared resolved defaults; no second renderer.
+10. Demo preview uses synthetic data, both document types, no DB writes. Reuse shared rendering engine and existing approved UI components. Preserve bounded off-main preparation and cancellation.
+
+## Delivery gates
+
+Functional corrections, PDF redesign and verification in same PR #195. No main modifications, autonomous version bump, Ready, merge, issue closure or manual FULL. Add focused common/JVM tests for pagination, exact totals/currency, visibility switches, branding, accent-mode resolution, preferences decode and relevant failure cases. Keep UI tests minimal, preserve SQLCipher/security, backup/restore and immutable history. Independent review, exact-head QUICK, signed APK, owner acceptance, then owner-authorized FULL. Update PR evidence/roadmap before merge. Physical keyboard behavior, complete PDF redesign and internal DB renaming are not claimed delivered by this document.

@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.settings
 
+import com.andreyceilings.shared.measurement.measurementFieldFocusModifier
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -124,7 +125,7 @@ internal fun PdfAppearanceEditor(pdf: PdfDefaults, accent: String, enabled: Bool
         val invalid = accent.length != 6
         OutlinedTextField(accent, { input ->
             if (input.length <= 6 && input.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }) onAccent(input)
-        }, Modifier.fillMaxWidth(), enabled = enabled, singleLine = true, isError = invalid,
+        }, Modifier.fillMaxWidth().then(measurementFieldFocusModifier()), enabled = enabled, singleLine = true, isError = invalid,
             label = { Text(stringResource(Res.string.p8b_pdf_accent)) },
             supportingText = if (invalid) {{ Text(stringResource(Res.string.p8b_pdf_accent_invalid)) }} else null)
     }

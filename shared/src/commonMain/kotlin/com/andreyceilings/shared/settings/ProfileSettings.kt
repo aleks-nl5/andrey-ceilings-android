@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.settings
 
+import com.andreyceilings.shared.measurement.measurementFieldFocusModifier
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
@@ -213,10 +214,10 @@ private fun ProfileText(value: String, label: StringResource, enabled: Boolean, 
         OutlinedTextField(value.filterNot(Char::isWhitespace).uppercase(), { input ->
             val normalized = input.filterNot(Char::isWhitespace).uppercase()
             if (normalized.length <= 512) update(normalized)
-        }, Modifier.fillMaxWidth(), enabled = enabled, isError = invalid, singleLine = true,
+        }, Modifier.fillMaxWidth().then(measurementFieldFocusModifier()), enabled = enabled, isError = invalid, singleLine = true,
             keyboardOptions = keys, visualTransformation = IbanGrouping, label = { Text(stringResource(label)) })
     } else CompactOutlinedStringField(value, { if (it.length <= 512) update(it) },
-        stringResource(label), enabled = enabled, isError = invalid, keyboardOptions = keys)
+        stringResource(label), modifier = measurementFieldFocusModifier(), enabled = enabled, isError = invalid, keyboardOptions = keys)
     if (invalid) Text(stringResource(Res.string.p8b_field_format_warning),
         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
 }

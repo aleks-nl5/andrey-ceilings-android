@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.settings
 
+import com.andreyceilings.shared.measurement.measurementFieldFocusModifier
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -177,7 +178,7 @@ private fun PrefixEditor(label: StringResource, prefix: String, source: PrefixSo
     OutlinedTextField(if (source.useInitials) source.extra else prefix, { value ->
         if (source.useInitials && value.length <= 18) changeSource(source.copy(extra = value))
         else if (!source.useInitials && value.length <= 20) changePrefix(value)
-    }, Modifier.fillMaxWidth(), label = { Text(stringResource(if (source.useInitials) Res.string.p8b_prefix_extra else label)) },
+    }, Modifier.fillMaxWidth().then(measurementFieldFocusModifier()), label = { Text(stringResource(if (source.useInitials) Res.string.p8b_prefix_extra else label)) },
         enabled = !busy, singleLine = true)
     if (source.useInitials && resolved != null) Text(stringResource(Res.string.p8b_number_resolved_prefix, resolved),
         style = MaterialTheme.typography.bodySmall)
@@ -187,7 +188,7 @@ private fun PrefixEditor(label: StringResource, prefix: String, source: PrefixSo
 private fun NumberingDigits(value: String, label: StringResource, enabled: Boolean, limit: Int, minimum: Long? = null, onChange: (String) -> Unit) {
     val invalid = minimum != null && value.isNotEmpty() && (value.toLongOrNull() ?: 0L) < minimum
     OutlinedTextField(value, { if (it.length <= limit && it.all { char -> char in '0'..'9' }) onChange(it) },
-        Modifier.fillMaxWidth(), enabled = enabled, singleLine = true, isError = invalid,
+        Modifier.fillMaxWidth().then(measurementFieldFocusModifier()), enabled = enabled, singleLine = true, isError = invalid,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), label = { Text(stringResource(label)) },
         supportingText = if (minimum != null) {{ Text(stringResource(if (invalid) Res.string.p8b_number_floor_invalid else Res.string.p8b_number_floor_minimum, minimum)) }} else null)
 }
@@ -195,7 +196,7 @@ private fun NumberingDigits(value: String, label: StringResource, enabled: Boole
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TemplateEditor(label: StringResource, value: TextFieldValue, busy: Boolean, update: (TextFieldValue) -> Unit) {
-    OutlinedTextField(value, { if (it.text.length <= 96) update(it) }, Modifier.fillMaxWidth(),
+    OutlinedTextField(value, { if (it.text.length <= 96) update(it) }, Modifier.fillMaxWidth().then(measurementFieldFocusModifier()),
         enabled = !busy, singleLine = true, label = { Text(stringResource(label)) })
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         listOf("prefix" to Res.string.p8b_token_prefix, "year" to Res.string.p8b_token_year,

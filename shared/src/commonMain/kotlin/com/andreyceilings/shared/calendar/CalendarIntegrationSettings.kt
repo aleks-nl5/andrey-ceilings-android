@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.calendar
 
+import com.andreyceilings.shared.measurement.measurementFieldFocusModifier
 import androidx.compose.foundation.layout.*
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -527,13 +528,13 @@ private fun ReminderRuleFields(rules: Set<ReminderRule>, days: List<Int>, dayTim
         })
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedTextField(lead, { lead = it.filter(Char::isDigit).take(3) }, Modifier.weight(1f),
+        OutlinedTextField(lead, { lead = it.filter(Char::isDigit).take(3) }, Modifier.weight(1f).then(measurementFieldFocusModifier()),
             label = { Text(stringResource(Res.string.p7b_days_before)) }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
         if (localTime(kind)) {
             WorkTimeField(timeOfDay, Res.string.p7b_reminder_time, Modifier.weight(1f)) { timeOfDay = it }
         } else {
-            OutlinedTextField(minute, { minute = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f),
+            OutlinedTextField(minute, { minute = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f).then(measurementFieldFocusModifier()),
                 label = { Text(stringResource(Res.string.p7b_minutes_before)) },
                 singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
         }
