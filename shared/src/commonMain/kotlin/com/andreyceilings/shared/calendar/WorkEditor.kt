@@ -125,41 +125,41 @@ fun WorkEditor(
     incomingWork: WorkOccurrenceKey? = null,
     onIncomingWorkHandled: (Boolean) -> Unit = {},
 ) = key(store, route) {
-    var reload by remember { mutableIntStateOf(0) }
-    var optionsRetry by remember { mutableIntStateOf(0) }
-    var loadedRevision by remember { mutableIntStateOf(-1) }
-    var confirmReload by remember { mutableStateOf(false) }
+    var reload by store.editorDrafts.state("reload") { 0 }
+    var optionsRetry by store.editorDrafts.state("optionsRetry") { 0 }
+    var loadedRevision by store.editorDrafts.state("loadedRevision") { -1 }
+    var confirmReload by store.editorDrafts.state("confirmReload") { false }
     val optionsRead = key(optionsRetry) { calendarOptionsState(store) }
     val options = optionsRead.data()
     val lifecycleScope = rememberCoroutineScope()
-    var editing by remember { mutableStateOf(route is CalendarEditorRoute.Create || (route as? CalendarEditorRoute.Open)?.edit == true || (route as? CalendarEditorRoute.Open)?.move == true) }
-    var invalidDay by remember { mutableStateOf<Int?>(null) }
-    var showDetails by remember { mutableStateOf(false) }
-    var createLink by remember { mutableStateOf<String?>(null) }
-    var clientCardId by remember { mutableStateOf<Long?>(null) }
+    var editing by store.editorDrafts.state("editing") { route is CalendarEditorRoute.Create || (route as? CalendarEditorRoute.Open)?.edit == true || (route as? CalendarEditorRoute.Open)?.move == true }
+    var invalidDay by store.editorDrafts.state<Int?>("invalidDay") { null }
+    var showDetails by store.editorDrafts.state("showDetails") { false }
+    var createLink by store.editorDrafts.state<String?>("createLink") { null }
+    var clientCardId by store.editorDrafts.state<Long?>("clientCardId") { null }
     val uriHandler = LocalUriHandler.current
     val openUri: (String) -> Unit = openExternalUri ?: { uriHandler.openUri(it) }
     var linkBusy by remember { mutableStateOf(false) }
-    var linkError by remember { mutableStateOf(false) }
-    var createdProject by remember { mutableStateOf<CalendarOption?>(null) }
-    var createdClient by remember { mutableStateOf<CalendarOption?>(null) }
+    var linkError by store.editorDrafts.state("linkError") { false }
+    var createdProject by store.editorDrafts.state<CalendarOption?>("createdProject") { null }
+    var createdClient by store.editorDrafts.state<CalendarOption?>("createdClient") { null }
     val registryRows = registry?.let { it.rows.collectAsState(initial = it.cachedRows).value }
-    var original by remember { mutableStateOf<CalendarWork?>(null) }
-    var initial by remember { mutableStateOf<WorkInput?>(null) }
-    var input by remember { mutableStateOf<WorkInput?>(null) }
-    var loadFailed by remember { mutableStateOf(false) }
+    var original by store.editorDrafts.state<CalendarWork?>("original") { null }
+    var initial by store.editorDrafts.state<WorkInput?>("initial") { null }
+    var input by store.editorDrafts.state<WorkInput?>("input") { null }
+    var loadFailed by store.editorDrafts.state("loadFailed") { false }
     var busy by remember { mutableStateOf(false) }
-    var discarding by remember { mutableStateOf(false) }
-    var switchingWork by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf(false) }
-    var stale by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf(false) }
-    var scope by remember { mutableStateOf(CalendarEditScope.OCCURRENCE) }
-    var editScopeChosen by remember { mutableStateOf(false) }
+    var discarding by store.editorDrafts.state("discarding") { false }
+    var switchingWork by store.editorDrafts.state("switchingWork") { false }
+    var deleting by store.editorDrafts.state("deleting") { false }
+    var stale by store.editorDrafts.state("stale") { false }
+    var error by store.editorDrafts.state("error") { false }
+    var scope by store.editorDrafts.state("scope") { CalendarEditScope.OCCURRENCE }
+    var editScopeChosen by store.editorDrafts.state("editScopeChosen") { false }
     val integrationPlatform = LocalCalendarIntegrationPlatform.current
     val integrationSnapshot = if (integrationPlatform != null) integrationSnapshotState(store) else null
-    var integrationEdit by remember { mutableStateOf(CalendarWorkIntegration()) }
-    var integrationValid by remember { mutableStateOf(true) }
+    var integrationEdit by store.editorDrafts.state("integrationEdit") { CalendarWorkIntegration() }
+    var integrationValid by store.editorDrafts.state("integrationValid") { true }
     var externalConflict by remember { mutableStateOf<Pair<CalendarSave, CalendarAvailability>?>(null) }
     var confirmedExternal by remember { mutableStateOf<Pair<CalendarSave, CalendarAvailability>?>(null) }
     var conflict by remember { mutableStateOf<CalendarSaveResult.Conflicts?>(null) }
@@ -535,14 +535,14 @@ fun WorkEditor(
                                         set(day.copy(start = start, end = shiftedWorkEnd(day.start, day.end, start, duration)))
                                     }
                                     val overnight = runCatching { LocalTime.parse(day.end) < LocalTime.parse(day.start) }.getOrDefault(false)
-                                    WorkTimeField(day.end, if (overnight) Res.string.work_end_next_day else Res.string.work_end,
-                                        Modifier.weight(1f), badTime) { set(day.copy(end = it)) }
+                                    WorkTimeField(day.end, Res.string.work_end,
+                                        Modifier.weight(1f), badTime, nextDay = overnight) { set(day.copy(end = it)) }
                                 }
                                 if (index != 0) IconButton(onClick = {
                                     invalidDay = invalidDay?.let { bad -> when { bad == index -> null; bad > index -> bad - 1; else -> bad } }
                                     input = data.copy(days = data.days.filterIndexed { i, _ -> i != index })
                                 }, modifier = Modifier.size(44.dp)) { Icon(Icons.Default.RemoveCircleOutline, stringResource(Res.string.work_day_remove)) }
-                                else Spacer(Modifier.width(44.dp))
+                                else Spacer(Modifier.width(8.dp))
                             }
                         }
                         item("work-more-days") {
@@ -968,12 +968,13 @@ internal fun WorkField(value: String, label: StringResource, error: Boolean = fa
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun WorkTimeField(value: String, label: StringResource, modifier: Modifier = Modifier, error: Boolean = false, prominent: Boolean = false, onChange: (String) -> Unit) {
+internal fun WorkTimeField(value: String, label: StringResource, modifier: Modifier = Modifier, error: Boolean = false, prominent: Boolean = false, nextDay: Boolean = false, onChange: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     TextButton(onClick = { open = true }, modifier = modifier, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            if (!prominent) Text(stringResource(label), style = MaterialTheme.typography.labelSmall)
-            Text(value, style = if (prominent) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+            if (!prominent) Text(stringResource(label), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            Text(if (nextDay) stringResource(Res.string.work_time_next_day, value) else value,
+                maxLines = 1, style = if (prominent) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                 color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
         }
     }

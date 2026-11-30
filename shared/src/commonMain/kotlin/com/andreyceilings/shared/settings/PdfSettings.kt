@@ -189,7 +189,7 @@ internal fun individualPdfLabels() = IndividualPdfLabels(
     stringResource(Res.string.p8b_pdf_address), stringResource(Res.string.p8b_pdf_room),
     stringResource(Res.string.p8b_pdf_date), stringResource(Res.string.p8b_pdf_complete),
     stringResource(Res.string.p8b_pdf_partial), stringResource(Res.string.p8b_pdf_subtotal),
-    stringResource(Res.string.p6b_discount), stringResource(Res.string.p8b_pdf_payable),
+    stringResource(Res.string.p5d_discount), stringResource(Res.string.p8b_pdf_payable),
     stringResource(Res.string.p8b_pdf_omissions), listOf(stringResource(Res.string.p8b_pdf_position),
         stringResource(Res.string.p8b_pdf_unit), stringResource(Res.string.p8b_pdf_quantity)),
     stringResource(Res.string.p8b_pdf_area), stringResource(Res.string.p8b_pdf_perimeter),

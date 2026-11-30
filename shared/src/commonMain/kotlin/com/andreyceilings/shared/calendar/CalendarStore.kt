@@ -44,6 +44,18 @@ class CalendarStore(
     private val clock: Clock = Clock.System,
     private val physicalLease: ((() -> Unit) -> Unit)? = null,
 ) {
+    internal val editorDrafts = com.andreyceilings.shared.settings.SettingsDraftMemory()
+    private val editorRouteBacking = androidx.compose.runtime.mutableStateOf<CalendarEditorRoute?>(null)
+    val editorRouteState: androidx.compose.runtime.MutableState<CalendarEditorRoute?> =
+        object : androidx.compose.runtime.MutableState<CalendarEditorRoute?> by editorRouteBacking {
+            override var value: CalendarEditorRoute?
+                get() = editorRouteBacking.value
+                set(value) {
+                    if (editorRouteBacking.value != value) editorDrafts.clear()
+                    editorRouteBacking.value = value
+                }
+        }
+    val projectCalendarRoute = androidx.compose.runtime.mutableStateOf<String?>(null)
     internal val settingsDrafts = com.andreyceilings.shared.settings.SettingsDraftMemory()
     fun discardSettingsDrafts() = settingsDrafts.clear()
     private val repository = CalendarRepository(database, clock)

@@ -239,7 +239,8 @@ private fun CeilingsAppContent(
     }
     val firstWeekday = kotlinx.datetime.DayOfWeek.entries[(java.util.Calendar.getInstance().firstDayOfWeek + 5) % 7]
     LaunchedEffect(calendarStore, calendarMode, firstWeekday) { calendarStore?.warmCurrentPeriod(calendarMode, firstWeekday) }
-    var calendarEditor by remember(database) { mutableStateOf<CalendarEditorRoute?>(null) }
+    val fallbackCalendarEditor = remember { mutableStateOf<CalendarEditorRoute?>(null) }
+    var calendarEditor by (calendarStore?.editorRouteState ?: fallbackCalendarEditor)
     LaunchedEffect(notificationWork, calendarStore, calendarEditor == null, settingsPlatform.restore.blocksNavigation) {
         if (!settingsPlatform.restore.blocksNavigation && notificationWork != null && calendarStore != null) {
             if (calendarEditor == null) {
@@ -248,7 +249,8 @@ private fun CeilingsAppContent(
             }
         }
     }
-    var projectCalendar by remember(database) { mutableStateOf<String?>(null) }
+    val fallbackProjectCalendar = remember { mutableStateOf<String?>(null) }
+    var projectCalendar by (calendarStore?.projectCalendarRoute ?: fallbackProjectCalendar)
     val projectCalendarStates = key(database) { rememberSaveableStateHolder() }
     var calendarReturnOverlay by remember(database) { mutableStateOf<Triple<List<String>, CalendarEditorRoute, String?>?>(null) }
     var completionProject by remember(database) { mutableStateOf<Pair<String, WorkOccurrenceKey>?>(null) }

@@ -88,7 +88,10 @@ receipt:
 SELECT revisionUuid, command FROM consolidated_revisions WHERE operationUuid = ?;
 
 identicalDraft:
-SELECT revisionUuid FROM consolidated_revisions WHERE seriesUuid = ? AND draftProof = ?;
+SELECT r.revisionUuid FROM consolidated_revisions r JOIN consolidated_workflow w USING(revisionUuid)
+WHERE r.seriesUuid = :seriesUuid AND w.deletedAt IS NULL
+AND (r.draftProof = :contentProof OR substr(r.draftProof, 1, 64) = :contentProof)
+LIMIT 1;
 
 insertRevision:
 INSERT INTO consolidated_revisions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);

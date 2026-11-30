@@ -73,7 +73,7 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
             val payload = frozenEstimateJson.encodeToString(frozen)
             quotes.insertRevision(revisionUuid, seriesUuid, project.id, frozen.version, frozen.parentRevisionUuid,
                 now, command.draft.title, amounts.finalCents, command.draft.discount.mode.name, command.draft.discount.value,
-                payload, consolidatedProof(payload), draftProof, command.operationUuid, encodedCommand, currency)
+                payload, consolidatedProof(payload), revisionDraftProof(draftProof, revisionUuid), command.operationUuid, encodedCommand, currency)
             issuer.bindRevision(revisionUuid, issuerDigest, consolidated = true)
             members.forEachIndexed { position, member ->
                 quotes.insertMember(revisionUuid, position.toLong(), member.ref.measurementUuid, member.ref.revisionUuid)
@@ -105,7 +105,7 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
             frozen.draft.discount.mode.name == row.discountMode && frozen.draft.discount.value == row.discountValue &&
             frozen.operationUuid == row.operationUuid && command.operationUuid == row.operationUuid &&
             frozen.commandProof == consolidatedProof(row.command) &&
-            row.draftProof == draftProof(frozen.draft, frozen.issuerDigest) &&
+            validRevisionDraftProof(row.draftProof, frozen) &&
             command.projectId == row.projectId &&
             command.projectUuid == frozen.projectUuid && command.draft == frozen.draft &&
             command.expectedIssuerDigest == frozen.issuerDigest &&
@@ -122,8 +122,8 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
             val base = quotes.revision(it).executeAsOne()
             val baseDocument = decode(base.payload, base.proof)
             check(base.seriesUuid == row.seriesUuid && base.versionNumber < row.versionNumber &&
-                base.draftProof == draftProof(baseDocument.draft, baseDocument.issuerDigest) &&
-                base.draftProof != row.draftProof)
+                validRevisionDraftProof(base.draftProof, baseDocument) &&
+                draftProof(baseDocument.draft, baseDocument.issuerDigest) != draftProof(frozen.draft, frozen.issuerDigest))
         }
         val members = quotes.members(revisionUuid).executeAsList()
         check(members.size == frozen.members.size && members.withIndex().all { (index, member) ->
@@ -311,6 +311,15 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
 
     private fun draftProof(draft: ConsolidatedDraft, issuerDigest: String?) =
         consolidatedProof("${issuerDigest.orEmpty()}:${frozenEstimateJson.encodeToString(draft)}")
+
+    // Keep the content digest independently checkable, while the immutable row
+    // key is unique per revision. Legacy unsuffixed proofs remain exact.
+    private fun revisionDraftProof(content: String, revisionUuid: String) = "$content:$revisionUuid"
+
+    private fun validRevisionDraftProof(stored: String, frozen: FrozenConsolidatedEstimate): Boolean {
+        val content = draftProof(frozen.draft, frozen.issuerDigest)
+        return stored == content || stored == revisionDraftProof(content, frozen.revisionUuid)
+    }
 
     internal fun <T> write(operation: () -> T): T = database.transactionWithResult {
         database.priceGroupsQueries.claimCatalogWrite()

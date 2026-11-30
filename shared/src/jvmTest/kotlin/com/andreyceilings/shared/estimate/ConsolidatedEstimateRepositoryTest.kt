@@ -67,14 +67,19 @@ class ConsolidatedEstimateRepositoryTest {
         assertFailsWith<ConsolidatedConflict> {
             fixture.consolidated.save(fixture.command(listOf(second), "Deleted source", v3.revisionUuid), date, 762)
         }
+        val recreated = fixture.consolidated.save(alternative.copy(operationUuid = newRecordUuid(), expectedHead = v3.revisionUuid,
+            basedOn = null), date, 762)
+        assertEquals(4L, recreated.version)
+        assertEquals(stored.seriesUuid, recreated.seriesUuid)
+        assertNotNull(fixture.consolidated.read(recreated.revisionUuid))
         assertFailsWith<DuplicateConsolidatedContent> {
-            fixture.consolidated.save(alternative.copy(operationUuid = newRecordUuid(), expectedHead = v3.revisionUuid,
+            fixture.consolidated.save(alternative.copy(operationUuid = newRecordUuid(), expectedHead = recreated.revisionUuid,
                 basedOn = null), date, 762)
         }
-        val continued = fixture.consolidated.save(fixture.command(listOf(first), "After deletion", v3.revisionUuid),
+        val continued = fixture.consolidated.save(fixture.command(listOf(first), "After deletion", recreated.revisionUuid),
             LocalDate(2027, 1, 1), 763)
         assertEquals(stored.seriesUuid, continued.seriesUuid)
-        assertEquals(4L, continued.version)
+        assertEquals(5L, continued.version)
         assertEquals(saved.publicNumber, fixture.consolidated.read(continued.revisionUuid)?.frozen?.publicNumber)
         assertEquals(3, db.estimateIssuanceQueries.selectAllReservations().executeAsList().size)
         verifyFrozenEstimateContents(driver)

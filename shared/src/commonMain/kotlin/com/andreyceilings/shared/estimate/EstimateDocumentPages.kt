@@ -212,15 +212,14 @@ internal fun layoutConsolidatedEstimateDocument(
         roomLabels.summaryArea.ifBlank { roomLabels.area.substringBefore("%1\$s").trim(' ', '·', ':') },
         documentColumns(options, document.currency).total))
     val amounts = document.amounts
-    if (amounts != null && amounts.discountCents != 0L) {
-        keep(100)
-        rightParagraph(roomLabels.subtotal.replace("%1\$s", money(amounts.subtotalCents)))
+    val deductions = if (amounts != null && amounts.discountCents != 0L) {
         val percent = if (amounts.discountMode == com.andreyceilings.shared.livepricing.QuoteDiscountMode.PERCENT) {
             " · ${formatMeasurementMoneyNumber(amounts.discountBasisPoints.toLong())}%"
         } else ""
-        rightParagraph("${roomLabels.discount} · −${money(amounts.discountCents)}$percent")
-    }
-    payable(roomLabels.payable.replace("%1\$s", money(document.totalCents)))
+        listOf(roomLabels.subtotal.replace("%1\$s", money(amounts.subtotalCents)),
+            "${roomLabels.discount} · −${money(amounts.discountCents)}$percent")
+    } else emptyList()
+    financialTotal(deductions, roomLabels.payable.replace("%1\$s", money(document.totalCents)))
     if (options.includeBreakdown) {
         val roomOptions = options.copy(order = emptyList())
         document.sections.forEach { section ->
@@ -271,17 +270,13 @@ private fun DocumentPagination.roomSection(
     val discount = amounts.discountBasisPoints
     val discountText = (discount / 100).toString() +
         (discount % 100).takeIf { it != 0 }?.let { "," + it.toString().padStart(2, '0').trimEnd('0') }.orEmpty()
-    keep(75)
     val subtotal = labels.subtotal.replace("%1\$s", money(amounts.subtotalCents))
     val discountLine = if (amounts.discountMode == com.andreyceilings.shared.livepricing.QuoteDiscountMode.FIXED) {
         val value = "−${money(amounts.discountCents)}"
         listOfNotNull(options.fixedDiscountLabel, value).joinToString(" · ")
     } else "${labels.discount} $discountText % · ${money(amounts.discountCents)}"
-    if (amounts.discountCents != 0L) {
-        rightParagraph(subtotal)
-        rightParagraph(discountLine)
-    }
-    payable(labels.payable.replace("%1\$s", money(amounts.finalCents)))
+    financialTotal(if (amounts.discountCents != 0L) listOf(subtotal, discountLine) else emptyList(),
+        labels.payable.replace("%1\$s", money(amounts.finalCents)))
 
     if (document.omissions.isNotEmpty()) {
         heading(labels.omissions)
@@ -369,7 +364,7 @@ private fun DocumentPagination.issuerFooter(issuer: DocumentIssuer?, defaults: P
     val fields = issuer.fields
     val footer = buildList {
         if (defaults.legal) addAll(listOf(fields.taxId, fields.legalAddress))
-        if (defaults.bank) addAll(listOf(fields.iban, fields.bank))
+        if (defaults.bank) addAll(listOf(fields.iban.filterNot(Char::isWhitespace).chunked(4).joinToString(" "), fields.bank))
     }.filter(String::isNotBlank)
     val signatureDetails = if (defaults.signature) listOf(issuerName(fields.givenName, fields.familyName), fields.signatureRole)
         .filter(String::isNotBlank) else emptyList()
@@ -394,6 +389,8 @@ private class DocumentPagination(
     private var marks = mutableListOf<DocumentMark>()
     private var y = 0f
     private var pageTop = 0f
+    private data class TotalBand(val page: Int, val top: Float, val left: Float, val after: Float)
+    private var lastTotal: TotalBand? = null
     private val bottom = 795f
     private val drawingPalette = if (pdf.monochrome) greyDrawing else colorDrawing
     private val accent = if (pdf.monochrome) drawingPalette.ink else {
@@ -451,7 +448,7 @@ private class DocumentPagination(
             right.forEach { place(it, 555f - it.size.width); gap(it.size.height + 3) }
             if (inline != null && inlineSize != null) {
                 val x = 40 + leftWidth + 6 + (inlineWidth - inlineSize.width) / 2
-                marks.add(DocumentMark.Image(inline, x, (top + (height - inlineSize.height) / 2f).roundToInt(),
+                marks.add(DocumentMark.Image(inline, x, top.roundToInt(),
                     inlineSize.width, inlineSize.height, pdf.monochrome))
             }
             y = maxOf(y, leftBottom, top + height)
@@ -549,7 +546,12 @@ private class DocumentPagination(
         }
         val rightHeight = right.sumOf { it.size.height + 3 }
         val leftHeight = left.sumOf { it.size.height + 3 } + pictureHeight
-        val blockHeight = maxOf(leftHeight, rightHeight) + 20
+        // Only use the empty left lane of the immediately preceding total.
+        // Never overlap financial text/frames or a previous table row.
+        val overlap = if (showSignature && signature != null) lastTotal?.takeIf {
+            it.page == pages.size && it.after == y && it.left >= 250f
+        }?.let { minOf(pictureHeight, (y - it.top).toInt().coerceAtLeast(0)) } ?: 0 else 0
+        val blockHeight = maxOf(leftHeight - overlap, rightHeight) + 12
         if (blockHeight > bottom - pageTop) {
             // Pathological long text falls back to readable flow, not clipping.
             if (showSignature) {
@@ -560,26 +562,39 @@ private class DocumentPagination(
             requisites.forEach { rightParagraph(it) }
             return
         }
+        val before = pages.size
         keep(blockHeight)
-        gap(12)
+        val actualOverlap = if (pages.size == before) overlap else 0
+        gap(4)
         val top = y
+        val baseline = top + maxOf(leftHeight - actualOverlap, rightHeight)
         if (showSignature) {
-            gap(maxOf(leftHeight, rightHeight) - leftHeight)
+            y = baseline - leftHeight
             if (signature != null) image(signature, 65, 200) else { gap(32); marks.add(DocumentMark.SignatureLine(y)); gap(8) }
             left.forEach { place(it, 40f); gap(it.size.height + 3) }
         }
         val leftBottom = y
-        y = top + maxOf(leftHeight, rightHeight) - rightHeight
+        y = baseline - rightHeight
         right.forEach { place(it, 555f - it.size.width); gap(it.size.height + 3) }
         y = maxOf(y, leftBottom)
         gap(8)
     }
 
+    /** Measure actual discount and total block, never reserve an arbitrary 75/100pt. */
+    fun financialTotal(deductions: List<String>, text: String) {
+        val layout = lines(text, 499, 14, bold = true)
+        val needed = deductions.sumOf { paragraphHeight(lines(it, 515, 11)) } + layout.sumOf { it.size.height + 2 } + 12
+        keep(needed)
+        deductions.forEach { rightParagraph(it) }
+        payable(text)
+    }
+
     /** Keep the total's outline and all wrapped lines on one page. */
-    fun payable(text: String) {
+    private fun payable(text: String) {
         val layout = lines(text, 499, 14, bold = true)
         val height = layout.sumOf { it.size.height + 2 } + 12
-        keep(height + 8)
+        keep(height)
+        val top = y
         val width = (layout.maxOf { it.size.width } + 16).toFloat().coerceAtMost(515f)
         marks.add(DocumentMark.Frame(555f - width, y, width, height.toFloat(), accent))
         gap(6)
@@ -588,6 +603,7 @@ private class DocumentPagination(
             gap(line.size.height + 2)
         }
         gap(14)
+        lastTotal = TotalBand(pages.size, top, 555f - width, y)
     }
 
     /** Compact financial summary remains present even when detailed rooms are hidden. */
