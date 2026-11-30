@@ -104,6 +104,8 @@ fun verifyFrozenEstimateContents(driver: SqlDriver, version: Long = PriceCatalog
         AND NOT EXISTS (SELECT 1 FROM (SELECT revisionUuid FROM estimate_v1_frozen UNION ALL SELECT revisionUuid FROM estimate_revision_frozen) f
         WHERE f.revisionUuid = r.revisionUuid)""")
     rejectRows("""SELECT count(*) FROM estimate_save_receipts o JOIN estimate_revision_receipts n USING(operationUuid)""")
+    val issuerColumn = if (version >= 27) ", i.snapshotDigest" else ""
+    val issuerJoin = if (version >= 27) "LEFT JOIN issuer_individual_revisions i USING(revisionUuid)" else ""
     for ((table, receipts, followUp) in listOf(Triple("estimate_v1_frozen", "estimate_save_receipts", false),
         Triple("estimate_revision_frozen", "estimate_revision_receipts", true))) {
         rejectRows("""SELECT count(*) FROM $table WHERE typeof(subtotalCents) != 'integer' OR subtotalCents < 0
@@ -114,14 +116,14 @@ fun verifyFrozenEstimateContents(driver: SqlDriver, version: Long = PriceCatalog
             WHERE r.revisionUuid IS NULL OR o.seriesUuid != r.seriesUuid""")
         driver.executeQuery(null, """SELECT f.payload, f.subtotalCents, f.discountBasisPoints, f.discountCents, f.totalCents,
             s.publicNumber, s.projectId, s.measurementUuid, r.seriesUuid, r.revisionUuid, r.versionNumber, r.parentRevisionUuid,
-            r.detailsJson, r.sourceMeasurementJson, o.operationUuid, o.command, r.currency
+            r.detailsJson, r.sourceMeasurementJson, o.operationUuid, o.command, r.currency$issuerColumn
             FROM $table f JOIN estimate_revisions r USING(revisionUuid) JOIN estimate_series s USING(seriesUuid)
-            JOIN $receipts o USING(revisionUuid)""", { c ->
+            JOIN $receipts o USING(revisionUuid) $issuerJoin""", { c ->
             while (c.next().value) {
                 val payload = checkNotNull(c.getString(0))
                 val frozen = decodeFrozenIndividualEstimate(payload)
                 check(c.getString(16) == frozen.currency)
-                if (version >= 27) issuer.verifyRevision(checkNotNull(c.getString(9)), frozen.issuerDigest, consolidated = false)
+                if (version >= 27) check(c.getString(17) == frozen.issuerDigest) { "Invalid individual issuer reference" }
                 verifyFrozenStoredIdentity(frozen, checkNotNull(c.getLong(6)), c.getString(7), c.getString(5),
                     checkNotNull(c.getLong(1)), checkNotNull(c.getLong(2)), checkNotNull(c.getLong(3)), checkNotNull(c.getLong(4)))
                 verifyFrozenRevisionIdentity(frozen, checkNotNull(c.getString(8)), checkNotNull(c.getString(9)), checkNotNull(c.getLong(10)), c.getString(11))

@@ -1,17 +1,8 @@
 package com.andreyceilings.app.ui.screens
 
-import com.andreyceilings.shared.money.displayCalculatorAmount
-import com.andreyceilings.shared.money.displayCurrencyUnit
-import com.andreyceilings.shared.resources.Res
-import com.andreyceilings.shared.resources.p8b_calculator_canvas_total
-import com.andreyceilings.shared.resources.p8b_calculator_profile_total
-import com.andreyceilings.shared.resources.p8b_calculator_complexity_total
-import com.andreyceilings.shared.resources.p8b_calculator_options_total
-import com.andreyceilings.shared.resources.p8b_calculator_total
-import com.andreyceilings.shared.resources.p8b_calculator_canvas
-import com.andreyceilings.shared.resources.p8b_calculator_profile
-import org.jetbrains.compose.resources.stringResource
-
+import com.andreyceilings.shared.calculation.calculatorCanvasPriceLabel
+import com.andreyceilings.shared.calculation.calculatorCostSummary
+import com.andreyceilings.shared.calculation.calculatorProfilePriceLabel
 import com.andreyceilings.shared.input.DecimalInputField
 
 import com.andreyceilings.app.ui.theme.AppAlertDialog
@@ -187,8 +178,8 @@ internal fun CalculatorScreen(
     }
     Text("Округлення розмірів до вибраного кроку; грошові суми округлюються окремо.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    DecimalInputField(price, onPrice, stringResource(Res.string.p8b_calculator_canvas, displayCurrencyUnit()), modifier = Modifier.fillMaxWidth())
-    DecimalInputField(profilePrice, onProfilePrice, stringResource(Res.string.p8b_calculator_profile, displayCurrencyUnit()), modifier = Modifier.fillMaxWidth())
+    DecimalInputField(price, onPrice, calculatorCanvasPriceLabel(), modifier = Modifier.fillMaxWidth())
+    DecimalInputField(profilePrice, onProfilePrice, calculatorProfilePriceLabel(), modifier = Modifier.fillMaxWidth())
     var materialExpanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded = materialExpanded, onExpandedChange = { materialExpanded = it }) {
         OutlinedTextField(
@@ -257,11 +248,10 @@ internal fun CalculatorScreen(
                 Text("Площа: ${formatMeasuredArea(estimate.area, measurementPrecision)} м²")
                 Text("Периметр: ${formatMeasuredLength(estimate.perimeter, measurementPrecision)} м")
                 HorizontalDivider()
-                Text(stringResource(Res.string.p8b_calculator_canvas_total, displayCalculatorAmount(estimate.canvasCost)))
-                Text(stringResource(Res.string.p8b_calculator_profile_total, displayCalculatorAmount(estimate.profileCost)))
-                Text(stringResource(Res.string.p8b_calculator_complexity_total, displayCalculatorAmount(estimate.complexityCost)))
-                Text(stringResource(Res.string.p8b_calculator_options_total, displayCalculatorAmount(estimate.optionsCost)))
-                Text(stringResource(Res.string.p8b_calculator_total, displayCalculatorAmount(estimate.total)), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                val amounts = calculatorCostSummary(estimate.canvasCost, estimate.profileCost,
+                    estimate.complexityCost, estimate.optionsCost, estimate.total)
+                amounts.dropLast(1).forEach { Text(it) }
+                Text(amounts.last(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             }
         }
     } else {
