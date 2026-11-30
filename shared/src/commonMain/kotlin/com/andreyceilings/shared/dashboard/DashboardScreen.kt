@@ -109,7 +109,7 @@ fun DashboardScreen(
                     CurrencyRatesCard(state = currencyRates, onRefresh = onCurrencyRefresh,
                         onMonobank = onMonobank, onMessageTimeout = onCurrencyMessageDismiss, formatDate = formatCurrencyDate)
                 }
-                else -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                else -> Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     blocks.forEach { block ->
                         val value = when (block) {
                             DashboardBlock.FINANCE -> (finance as? RegistryRead.Ready)?.data?.let { com.andreyceilings.shared.money.approvedMoney(it) }
@@ -131,7 +131,7 @@ fun DashboardScreen(
                             DashboardBlock.CLIENTS -> onClients
                             else -> null
                         }
-                        DashboardTile(block, value, Modifier.weight(1f), action)
+                        DashboardTile(block, value, Modifier.weight(1f).fillMaxHeight(), action)
                     }
                 }
             }
@@ -146,7 +146,7 @@ private fun DashboardTile(block: DashboardBlock, value: String, modifier: Modifi
     val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     val content: @Composable ColumnScope.() -> Unit = {
         Column(
-            Modifier.fillMaxWidth().heightIn(min = if (isRegistry) 100.dp else 78.dp).padding(8.dp),
+            Modifier.fillMaxSize().heightIn(min = if (isRegistry) 100.dp else 78.dp).padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
         ) {
@@ -155,7 +155,7 @@ private fun DashboardTile(block: DashboardBlock, value: String, modifier: Modifi
             Text(stringResource(block.label()), style = if (isRegistry) MaterialTheme.typography.titleMedium
                 else MaterialTheme.typography.titleSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             Text(value, minLines = 1, style = if (isRegistry) MaterialTheme.typography.bodySmall else MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
     if (action == null) Card(modifier, shape = shape, colors = colors, content = content)

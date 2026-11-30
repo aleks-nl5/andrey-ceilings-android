@@ -5,6 +5,14 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.AnnotatedString
+import com.andreyceilings.shared.input.CompactOutlinedStringField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -49,6 +57,7 @@ private fun ProfileForm(store: DocumentSettingsStore, picker: IssuerImagePicker?
     var failed by remember { mutableStateOf(false) }
     var clear by remember { mutableStateOf(false) }
     var warning by remember { mutableStateOf(false) }
+    var showFieldWarnings by remember { mutableStateOf(false) }
     var imageError by remember { mutableStateOf(false) }
     var pendingImage by remember { mutableStateOf<Pair<IssuerImageKind, IssuerImageInput>?>(null) }
     var conflict by remember { mutableStateOf<IssuerProfile?>(null) }
@@ -69,6 +78,7 @@ private fun ProfileForm(store: DocumentSettingsStore, picker: IssuerImagePicker?
                             saved = store.read { ProfileState(store.profiles.currentDigest(), store.profiles.current()) }
                             draft = saved.value
                             conflict = null
+                            showFieldWarnings = false
                         }
                         ProfileSaveResult.CHANGED -> failed = true
                         ProfileSaveResult.PREFIX_CONFLICT -> conflict = value
@@ -89,17 +99,18 @@ private fun ProfileForm(store: DocumentSettingsStore, picker: IssuerImagePicker?
 
     SettingsCard {
         val fields = draft.fields
+        val warnings = if (showFieldWarnings) fields.formatWarnings() else emptySet()
         ProfileText(fields.givenName, Res.string.p8b_given_name, !busy) { draft = draft.copy(fields = fields.copy(givenName = it)) }
         ProfileText(fields.familyName, Res.string.p8b_family_name, !busy) { draft = draft.copy(fields = fields.copy(familyName = it)) }
-        ProfileText(fields.phone, Res.string.oc_phone, !busy) { draft = draft.copy(fields = fields.copy(phone = it)) }
-        ProfileText(fields.extraPhone, Res.string.p8b_extra_phone, !busy) { draft = draft.copy(fields = fields.copy(extraPhone = it)) }
-        ProfileText(fields.email, Res.string.oc_email, !busy) { draft = draft.copy(fields = fields.copy(email = it)) }
-        ProfileText(fields.website, Res.string.p8b_website, !busy) { draft = draft.copy(fields = fields.copy(website = it)) }
+        ProfileText(fields.phone, Res.string.oc_phone, !busy, Res.string.oc_phone in warnings) { draft = draft.copy(fields = fields.copy(phone = it)) }
+        ProfileText(fields.extraPhone, Res.string.p8b_extra_phone, !busy, Res.string.p8b_extra_phone in warnings) { draft = draft.copy(fields = fields.copy(extraPhone = it)) }
+        ProfileText(fields.email, Res.string.oc_email, !busy, Res.string.oc_email in warnings) { draft = draft.copy(fields = fields.copy(email = it)) }
+        ProfileText(fields.website, Res.string.p8b_website, !busy, Res.string.p8b_website in warnings) { draft = draft.copy(fields = fields.copy(website = it)) }
         ProfileText(fields.address, Res.string.p8b_address, !busy) { draft = draft.copy(fields = fields.copy(address = it)) }
         ProfileText(fields.company, Res.string.p8b_company, !busy) { draft = draft.copy(fields = fields.copy(company = it)) }
-        ProfileText(fields.taxId, Res.string.p8b_tax_id, !busy) { draft = draft.copy(fields = fields.copy(taxId = it)) }
+        ProfileText(fields.taxId, Res.string.p8b_tax_id, !busy, Res.string.p8b_tax_id in warnings) { draft = draft.copy(fields = fields.copy(taxId = it)) }
         ProfileText(fields.legalAddress, Res.string.p8b_legal_address, !busy) { draft = draft.copy(fields = fields.copy(legalAddress = it)) }
-        ProfileText(fields.iban, Res.string.p8b_iban, !busy) { draft = draft.copy(fields = fields.copy(iban = it)) }
+        ProfileText(fields.iban, Res.string.p8b_iban, !busy, Res.string.p8b_iban in warnings) { draft = draft.copy(fields = fields.copy(iban = it)) }
         ProfileText(fields.bank, Res.string.p8b_bank, !busy) { draft = draft.copy(fields = fields.copy(bank = it)) }
         ProfileText(fields.signatureRole, Res.string.p8b_signature_role, !busy) { draft = draft.copy(fields = fields.copy(signatureRole = it)) }
     }
@@ -118,7 +129,10 @@ private fun ProfileForm(store: DocumentSettingsStore, picker: IssuerImagePicker?
             }
             Button(enabled = dirty && !busy, onClick = {
                 val value = draft.trimmed()
-                if (value.fields.hasFormatWarnings()) warning = true else save(value)
+                if (value.fields.formatWarnings().isNotEmpty()) {
+                    showFieldWarnings = true
+                    warning = true
+                } else save(value)
             }) { Text(stringResource(Res.string.oc_save)) }
         }
     }
@@ -126,6 +140,9 @@ private fun ProfileForm(store: DocumentSettingsStore, picker: IssuerImagePicker?
         { clear = false; save(IssuerProfile()) }, { clear = false })
     if (warning) AlertDialog(onDismissRequest = { warning = false },
         title = { Text(stringResource(Res.string.p8b_contact_warning)) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            draft.trimmed().fields.formatWarnings().forEach { label -> Text(stringResource(label), color = MaterialTheme.colorScheme.error) }
+        } },
         dismissButton = { TextButton(onClick = { warning = false }) { Text(stringResource(Res.string.p5d_cancel)) } },
         confirmButton = {
             TextButton(onClick = { warning = false; save(draft.trimmed()) }) { Text(stringResource(Res.string.p8b_save_anyway)) }
@@ -174,9 +191,38 @@ private fun ProfileForm(store: DocumentSettingsStore, picker: IssuerImagePicker?
 }
 
 @Composable
-private fun ProfileText(value: String, label: StringResource, enabled: Boolean, update: (String) -> Unit) {
-    OutlinedTextField(value, { if (it.length <= 512) update(it) }, Modifier.fillMaxWidth(),
-        enabled = enabled, label = { Text(stringResource(label)) })
+private fun ProfileText(value: String, label: StringResource, enabled: Boolean, invalid: Boolean = false, update: (String) -> Unit) {
+    val type = when (label) {
+        Res.string.oc_phone, Res.string.p8b_extra_phone -> KeyboardType.Phone
+        Res.string.oc_email -> KeyboardType.Email
+        Res.string.p8b_website -> KeyboardType.Uri
+        else -> KeyboardType.Text
+    }
+    val keys = KeyboardOptions(keyboardType = type,
+        capitalization = if (label == Res.string.p8b_iban) KeyboardCapitalization.Characters
+            else if (type == KeyboardType.Text) KeyboardCapitalization.Sentences else KeyboardCapitalization.None)
+    if (label == Res.string.p8b_iban) {
+        OutlinedTextField(value, { input ->
+            val normalized = input.filterNot(Char::isWhitespace).uppercase()
+            if (normalized.length <= 512) update(normalized)
+        }, Modifier.fillMaxWidth(), enabled = enabled, isError = invalid, singleLine = true,
+            keyboardOptions = keys, visualTransformation = IbanGrouping, label = { Text(stringResource(label)) })
+    } else CompactOutlinedStringField(value, { if (it.length <= 512) update(it) },
+        stringResource(label), enabled = enabled, isError = invalid, keyboardOptions = keys)
+    if (invalid) Text(stringResource(Res.string.p8b_field_format_warning),
+        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+}
+
+private object IbanGrouping : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val formatted = text.text.chunked(4).joinToString(" ")
+        return TransformedText(AnnotatedString(formatted), object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int =
+                (offset + (offset - 1).coerceAtLeast(0) / 4).coerceIn(0, formatted.length)
+            override fun transformedToOriginal(offset: Int): Int =
+                (offset - offset / 5).coerceIn(0, text.length)
+        })
+    }
 }
 
 @Composable
@@ -201,6 +247,10 @@ internal fun IssuerImage.bitmap() = bytes().decodeToImageBitmap()
 @Composable
 private fun CropProfileImage(input: IssuerImageInput, busy: Boolean, onCancel: () -> Unit, onCrop: (IssuerCrop) -> Unit) {
     var crop by remember(input) { mutableStateOf(IssuerCrop()) }
+    var zoom by remember(input) { mutableFloatStateOf(1f) }
+    val horizontal = (1f - crop.left - crop.right) * (1f - 1f / zoom) / 2f
+    val vertical = (1f - crop.top - crop.bottom) * (1f - 1f / zoom) / 2f
+    val effectiveCrop = IssuerCrop(crop.left + horizontal, crop.top + vertical, crop.right + horizontal, crop.bottom + vertical)
     AlertDialog(onDismissRequest = onCancel, title = { Text(stringResource(Res.string.p8b_crop)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -211,13 +261,15 @@ private fun CropProfileImage(input: IssuerImageInput, busy: Boolean, onCancel: (
                     Box(Modifier.size(width, height)) {
                         Image(input.preview, null, Modifier.matchParentSize())
                         Canvas(Modifier.matchParentSize()) {
-                            val offset = Offset(size.width * crop.left, size.height * crop.top)
-                            val area = Size(size.width * (1 - crop.left - crop.right), size.height * (1 - crop.top - crop.bottom))
+                            val offset = Offset(size.width * effectiveCrop.left, size.height * effectiveCrop.top)
+                            val area = Size(size.width * (1 - effectiveCrop.left - effectiveCrop.right), size.height * (1 - effectiveCrop.top - effectiveCrop.bottom))
                             drawRect(Color.White, offset, area, style = Stroke(3.dp.toPx()))
                             drawRect(Color.Black, offset, area, style = Stroke(1.dp.toPx()))
                         }
                     }
                 }
+                Text(stringResource(Res.string.p8b_crop_zoom))
+                Slider(zoom, { zoom = it }, enabled = !busy, valueRange = 1f..4f)
                 CropBorder(Res.string.p8b_crop_left, crop.left, busy) { crop = crop.copy(left = it) }
                 CropBorder(Res.string.p8b_crop_top, crop.top, busy) { crop = crop.copy(top = it) }
                 CropBorder(Res.string.p8b_crop_right, crop.right, busy) { crop = crop.copy(right = it) }
@@ -225,7 +277,7 @@ private fun CropProfileImage(input: IssuerImageInput, busy: Boolean, onCancel: (
             }
         },
         dismissButton = { TextButton(onClick = onCancel, enabled = !busy) { Text(stringResource(Res.string.p5d_cancel)) } },
-        confirmButton = { TextButton(onClick = { onCrop(crop) }, enabled = !busy) { Text(stringResource(Res.string.p8b_crop)) } })
+        confirmButton = { TextButton(onClick = { onCrop(effectiveCrop) }, enabled = !busy) { Text(stringResource(Res.string.p8b_crop)) } })
 }
 
 @Composable
@@ -234,12 +286,14 @@ private fun CropBorder(label: StringResource, value: Float, busy: Boolean, onCha
     Slider(value, onChange, enabled = !busy, valueRange = 0f..0.45f)
 }
 
-private fun IssuerFields.hasFormatWarnings(): Boolean =
-    listOf(phone, extraPhone).any { it.isNotEmpty() && it.count(Char::isDigit) < 4 } ||
-        email.isNotEmpty() && !email.matches(Regex("[^ @]+@[^ @]+[.][^ @]+")) ||
-        website.isNotEmpty() && !website.contains('.') ||
-        taxId.isNotEmpty() && taxId.none(Char::isLetterOrDigit) ||
-        iban.isNotEmpty() && !iban.filterNot(Char::isWhitespace).uppercase().matches(Regex("[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}"))
+private fun IssuerFields.formatWarnings(): Set<StringResource> = buildSet {
+    if (phone.isNotBlank() && phone.count(Char::isDigit) < 4) add(Res.string.oc_phone)
+    if (extraPhone.isNotBlank() && extraPhone.count(Char::isDigit) < 4) add(Res.string.p8b_extra_phone)
+    if (email.isNotBlank() && !email.trim().matches(Regex("[^ @]+@[^ @]+[.][^ @]+"))) add(Res.string.oc_email)
+    if (website.isNotBlank() && !website.contains('.')) add(Res.string.p8b_website)
+    if (taxId.isNotBlank() && taxId.none(Char::isLetterOrDigit)) add(Res.string.p8b_tax_id)
+    if (iban.isNotBlank() && !iban.filterNot(Char::isWhitespace).uppercase().matches(Regex("[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}"))) add(Res.string.p8b_iban)
+}
 
 private fun IssuerProfile.trimmed() = copy(fields = IssuerFields(
     fields.givenName.trim(),
@@ -252,7 +306,7 @@ private fun IssuerProfile.trimmed() = copy(fields = IssuerFields(
     fields.company.trim(),
     fields.taxId.trim(),
     fields.legalAddress.trim(),
-    fields.iban.trim(),
+    fields.iban.filterNot(Char::isWhitespace).uppercase(),
     fields.bank.trim(),
     fields.signatureRole.trim()
 ))

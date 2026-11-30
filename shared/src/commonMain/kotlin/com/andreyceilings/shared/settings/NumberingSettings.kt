@@ -10,6 +10,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.andreyceilings.shared.estimate.*
+import com.andreyceilings.shared.profile.IssuerFields
 import com.andreyceilings.shared.resources.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -20,14 +21,17 @@ import kotlin.time.Clock
 
 @Composable
 internal fun NumberingSettings(store: DocumentSettingsStore?, onEdit: (Boolean, Boolean) -> Unit) {
-    LoadDocumentEditor(store, { checkNotNull(store).numbering.load() }) { initial ->
-        NumberingForm(checkNotNull(store), initial, onEdit)
+    LoadDocumentEditor(store, {
+        val session = checkNotNull(store)
+        session.numbering.load() to session.profiles.currentFields()
+    }) { (initial, issuer) ->
+        NumberingForm(checkNotNull(store), initial, issuer, onEdit)
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NumberingForm(store: DocumentSettingsStore, initial: NumberingEditorState, onEdit: (Boolean, Boolean) -> Unit) {
+private fun NumberingForm(store: DocumentSettingsStore, initial: NumberingEditorState, issuer: IssuerFields, onEdit: (Boolean, Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     val date = remember { EstimateNumbering.issueDate(Clock.System.now().toEpochMilliseconds(), TimeZone.currentSystemDefault()) }
     var saved by remember { mutableStateOf(initial) }
@@ -43,6 +47,8 @@ private fun NumberingForm(store: DocumentSettingsStore, initial: NumberingEditor
     var failed by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<Map<EstimateType, List<List<String>>>?>(null) }
     var previewReady by remember { mutableStateOf(false) }
+    var minimum by remember { mutableStateOf<Map<EstimateType, Long>?>(null) }
+    var validatedCandidate by remember { mutableStateOf<Pair<NumberingEditorState, Map<EstimateType, Long>>?>(null) }
     var presetsOpen by remember { mutableStateOf(false) }
 
     val candidate = NumberingEditorState(policy.copy(template = template.text,
@@ -52,6 +58,13 @@ private fun NumberingForm(store: DocumentSettingsStore, initial: NumberingEditor
         if (policy.mode == EstimateCounterMode.INDEPENDENT && consolidatedFloor.isNotEmpty())
             put(EstimateType.CONSOLIDATED, consolidatedFloor.toLongOrNull() ?: 0)
     }
+    val resolvedIndividual = options.individual.resolve(policy.individualPrefix, issuer)
+    val resolvedConsolidated = options.consolidated.resolve(policy.consolidatedPrefix, issuer)
+    val prefixIssue = when {
+        resolvedIndividual == null || resolvedConsolidated == null -> Res.string.p8b_number_missing_initials
+        resolvedIndividual.equals(resolvedConsolidated, ignoreCase = true) -> Res.string.p8b_number_duplicate_prefix
+        else -> null
+    }
     val samePolicyAsSaved = candidate == saved
     val dirty = !samePolicyAsSaved || floors.isNotEmpty()
     SideEffect { onEdit(dirty, busy) }
@@ -59,23 +72,41 @@ private fun NumberingForm(store: DocumentSettingsStore, initial: NumberingEditor
     LaunchedEffect(candidate, floors) {
         previewReady = false
         preview = null
+        minimum = null
+        validatedCandidate = null
         delay(150)
-        if (floors.values.all { it > 0 }) {
-            runEditorAction({ preview = store.read { store.numbering.preview(candidate, date, floors) } }) {}
+        if (prefixIssue == null) {
+            runEditorAction({
+                val result = store.read {
+                    val min = store.numbering.minimumNext(candidate, date)
+                    val examples = if (min != null && floors.all { (type, value) -> value >= min.getValue(type) })
+                        store.numbering.preview(candidate, date, floors) else null
+                    min to examples
+                }
+                minimum = result.first
+                preview = result.second
+                validatedCandidate = candidate to floors
+            }) {}
         }
         previewReady = true
     }
 
-    SettingsCard {
+    SettingsCard(Res.string.p8b_number_counter_heading) {
+        Text(stringResource(Res.string.p8b_number_counter_help), style = MaterialTheme.typography.bodySmall)
         EditorToggle(Res.string.p8b_common_counter, policy.mode == EstimateCounterMode.COMMON, !busy) {
             policy = policy.copy(mode = if (it) EstimateCounterMode.COMMON else EstimateCounterMode.INDEPENDENT)
         }
-        PrefixEditor(Res.string.p8b_individual_prefix, policy.individualPrefix, options.individual, busy,
-            { policy = policy.copy(individualPrefix = it) }, { options = options.copy(individual = it) })
-        PrefixEditor(Res.string.p8b_consolidated_prefix, policy.consolidatedPrefix, options.consolidated, busy,
-            { policy = policy.copy(consolidatedPrefix = it) }, { options = options.copy(consolidated = it) })
     }
-    SettingsCard {
+    SettingsCard(Res.string.p8b_number_prefix_heading) {
+        Text(stringResource(Res.string.p8b_number_prefix_help), style = MaterialTheme.typography.bodySmall)
+        PrefixEditor(Res.string.p8b_individual_prefix, policy.individualPrefix, options.individual, busy, resolvedIndividual,
+            { policy = policy.copy(individualPrefix = it) }, { options = options.copy(individual = it) })
+        PrefixEditor(Res.string.p8b_consolidated_prefix, policy.consolidatedPrefix, options.consolidated, busy, resolvedConsolidated,
+            { policy = policy.copy(consolidatedPrefix = it) }, { options = options.copy(consolidated = it) })
+        prefixIssue?.let { SettingsStatus(stringResource(it)) }
+    }
+    SettingsCard(Res.string.p8b_number_template_heading) {
+        Text(stringResource(Res.string.p8b_number_template_help), style = MaterialTheme.typography.bodySmall)
         Box {
             OutlinedButton(onClick = { presetsOpen = true }, enabled = !busy) { Text(stringResource(Res.string.p8b_preset)) }
             DropdownMenu(presetsOpen, onDismissRequest = { presetsOpen = false }) {
@@ -99,18 +130,20 @@ private fun NumberingForm(store: DocumentSettingsStore, initial: NumberingEditor
         NumberingDigits(width, Res.string.p8b_min_width, !busy, 2) { width = it }
     }
     SettingsCard(Res.string.p8b_floor) {
+        Text(stringResource(Res.string.p8b_number_floor_help), style = MaterialTheme.typography.bodySmall)
+        val currentMinimum = minimum.takeIf { validatedCandidate == (candidate to floors) }
         NumberingDigits(individualFloor, if (policy.mode == EstimateCounterMode.COMMON) Res.string.p8b_common_counter else Res.string.p8b_individual,
-            !busy, 19) { individualFloor = it }
+            !busy, 19, currentMinimum?.get(EstimateType.INDIVIDUAL)) { individualFloor = it }
         if (policy.mode == EstimateCounterMode.INDEPENDENT)
-            NumberingDigits(consolidatedFloor, Res.string.p8b_consolidated, !busy, 19) { consolidatedFloor = it }
+            NumberingDigits(consolidatedFloor, Res.string.p8b_consolidated, !busy, 19, currentMinimum?.get(EstimateType.CONSOLIDATED)) { consolidatedFloor = it }
     }
     preview?.let { examples ->
         SettingsCard(Res.string.p8b_number_examples) { NumberExamples(examples, 0) }
         SettingsCard(Res.string.p8b_next_year) { NumberExamples(examples, 1) }
     }
-    if (previewReady && preview == null) SettingsStatus(stringResource(Res.string.p8b_number_error))
+    if (previewReady && preview == null && prefixIssue == null && minimum == null) SettingsStatus(stringResource(Res.string.p8b_number_error))
     if (failed) SettingsStatus(stringResource(Res.string.p8b_save_failed))
-    Button(enabled = dirty && !busy && preview != null, onClick = {
+    Button(enabled = dirty && !busy && preview != null && validatedCandidate == (candidate to floors), onClick = {
         busy = true
         failed = false
         scope.launch {
@@ -137,7 +170,7 @@ private fun NumberExamples(examples: Map<EstimateType, List<List<String>>>, year
 }
 
 @Composable
-private fun PrefixEditor(label: StringResource, prefix: String, source: PrefixSource, busy: Boolean,
+private fun PrefixEditor(label: StringResource, prefix: String, source: PrefixSource, busy: Boolean, resolved: String?,
     changePrefix: (String) -> Unit, changeSource: (PrefixSource) -> Unit) {
     Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
     EditorToggle(Res.string.p8b_initials, source.useInitials, !busy) { changeSource(source.copy(useInitials = it)) }
@@ -146,13 +179,17 @@ private fun PrefixEditor(label: StringResource, prefix: String, source: PrefixSo
         else if (!source.useInitials && value.length <= 20) changePrefix(value)
     }, Modifier.fillMaxWidth(), label = { Text(stringResource(if (source.useInitials) Res.string.p8b_prefix_extra else label)) },
         enabled = !busy, singleLine = true)
+    if (source.useInitials && resolved != null) Text(stringResource(Res.string.p8b_number_resolved_prefix, resolved),
+        style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
-private fun NumberingDigits(value: String, label: StringResource, enabled: Boolean, limit: Int, onChange: (String) -> Unit) {
+private fun NumberingDigits(value: String, label: StringResource, enabled: Boolean, limit: Int, minimum: Long? = null, onChange: (String) -> Unit) {
+    val invalid = minimum != null && value.isNotEmpty() && (value.toLongOrNull() ?: 0L) < minimum
     OutlinedTextField(value, { if (it.length <= limit && it.all { char -> char in '0'..'9' }) onChange(it) },
-        Modifier.fillMaxWidth(), enabled = enabled, singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), label = { Text(stringResource(label)) })
+        Modifier.fillMaxWidth(), enabled = enabled, singleLine = true, isError = invalid,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), label = { Text(stringResource(label)) },
+        supportingText = minimum?.let { next -> { Text(stringResource(if (invalid) Res.string.p8b_number_floor_invalid else Res.string.p8b_number_floor_minimum, next)) } })
 }
 
 @OptIn(ExperimentalLayoutApi::class)

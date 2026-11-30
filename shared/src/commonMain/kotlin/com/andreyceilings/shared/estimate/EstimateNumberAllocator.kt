@@ -81,6 +81,9 @@ internal class EstimateNumberAllocator(private val database: PrototypeDatabase) 
         }
     }
 
+    fun minimumNext(date: LocalDate, policy: EstimateIssuancePolicy): Map<EstimateType, Long> =
+        EstimateType.entries.associateWith { next(it, date, policy).sequence }
+
     private fun floorsAreIncreasing(date: LocalDate, policy: EstimateIssuancePolicy, floors: Map<EstimateType, Long>) =
         floors.all { (type, value) -> value >= next(type, date, policy).sequence }
 

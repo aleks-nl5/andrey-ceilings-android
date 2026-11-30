@@ -32,6 +32,7 @@ import com.andreyceilings.shared.ui.CeilingsPinnedContent
 import com.andreyceilings.shared.ui.CeilingsScreenScaffold
 import com.andreyceilings.shared.ui.CeilingsHeaderBackAction
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalLayoutDirection
 import com.andreyceilings.shared.ui.ContextFeedbackIcon
 import com.andreyceilings.shared.ui.ContextFeedbackKind
 import org.jetbrains.compose.resources.StringResource
@@ -69,6 +70,8 @@ fun SettingsScreen(
     val rootScroll = rememberScrollState()
     val detailScroll = remember(page) { ScrollState(0) }
     val scroll = if (page == SettingsPage.ROOT) rootScroll else detailScroll
+    val keyboardVisible = WindowInsets.ime.asPaddingValues().calculateBottomPadding() > 0.dp
+    val direction = LocalLayoutDirection.current
     CeilingsScreenScaffold(
         modifier = modifier,
         contentPadding = bottomBarPadding,
@@ -114,9 +117,13 @@ fun SettingsScreen(
         },
     ) { padding ->
         pages.SaveableStateProvider(page.name) {
+            val bottomInset = if (keyboardVisible) padding.calculateBottomPadding() else 0.dp
+            val itemPadding = PaddingValues(start = padding.calculateStartPadding(direction),
+                top = padding.calculateTopPadding(), end = padding.calculateEndPadding(direction),
+                bottom = padding.calculateBottomPadding() - bottomInset)
             Column(
-                Modifier.fillMaxSize().testTag("settings-scroll").verticalScroll(scroll)
-                    .padding(padding).padding(horizontal = 16.dp, vertical = 12.dp)
+                Modifier.fillMaxSize().padding(bottom = bottomInset).testTag("settings-scroll").verticalScroll(scroll)
+                    .padding(itemPadding).padding(horizontal = 16.dp, vertical = 12.dp)
                     .padding(bottom = if (page == SettingsPage.ROOT && platform.version != null) 24.dp else 0.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {

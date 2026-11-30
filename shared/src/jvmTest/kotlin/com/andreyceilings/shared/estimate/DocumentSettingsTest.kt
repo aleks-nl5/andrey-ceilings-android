@@ -86,6 +86,7 @@ class DocumentSettingsTest {
         assertNull(db.documentSettingsQueries.selectSequenceFloor(2026, EstimateType.INDIVIDUAL.name).executeAsOneOrNull())
         assertTrue(numbering.save(draft, initial, date, proposed))
         val persisted = numbering.load()
+        assertEquals(50L, numbering.minimumNext(persisted, date)?.get(EstimateType.INDIVIDUAL))
         assertFalse(numbering.save(persisted, persisted, date, mapOf(EstimateType.INDIVIDUAL to 49L)))
         assertEquals(ProfileSaveResult.PREFIX_CONFLICT, numbering.replaceProfile(IssuerProfile(), digest, null))
         assertEquals(digest, profiles.currentDigest())

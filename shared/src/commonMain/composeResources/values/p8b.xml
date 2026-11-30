@@ -50,7 +50,7 @@
     <string name="p8b_individual_prefix">Префікс індивідуального кошторису</string>
     <string name="p8b_consolidated_prefix">Префікс зведеного кошторису</string>
     <string name="p8b_initials">Використовувати ініціали</string>
-    <string name="p8b_prefix_extra">Текст після ініціалів</string>
+    <string name="p8b_prefix_extra">Текст після ініціалів (необов’язково)</string>
     <string name="p8b_common_counter">Спільний лічильник</string>
     <string name="p8b_separate_template">Окремий шаблон для зведених</string>
     <string name="p8b_template">Шаблон номера</string>
@@ -140,4 +140,18 @@
     <string name="p8b_show">Показати</string>
     <string name="p8b_hide">Приховати</string>
     <string name="p8b_license_cldr">Дані валют Unicode CLDR</string>
+    <string name="p8b_field_format_warning">Перевірте формат цього поля</string>
+    <string name="p8b_crop_zoom">Масштаб виділеної області</string>
+    <string name="p8b_number_counter_heading">Лічильники</string>
+    <string name="p8b_number_counter_help">Окремі лічильники ведуть власну послідовність для кожного типу. Спільний використовує одну послідовність.</string>
+    <string name="p8b_number_prefix_heading">Префікси документів</string>
+    <string name="p8b_number_prefix_help">Префікси мають відрізнятися. Для ініціалів додатковий текст необов’язковий, якщо префікси вже різні.</string>
+    <string name="p8b_number_missing_initials">Для автоматичних ініціалів заповніть ім’я та прізвище у профілі майстра або виберіть ручний префікс.</string>
+    <string name="p8b_number_duplicate_prefix">Префікси збігаються. Додайте різний текст до ініціалів одного типу або задайте ручний префікс.</string>
+    <string name="p8b_number_resolved_prefix">Поточний префікс: %1$s</string>
+    <string name="p8b_number_template_heading">Шаблон номера</string>
+    <string name="p8b_number_template_help">Шаблон визначає порядок префікса, року та порядкового номера. Натисніть токен, щоб вставити його у поле.</string>
+    <string name="p8b_number_floor_help">Залиште поле порожнім, щоб продовжити поточний лічильник. Зменшувати наступний номер не можна.</string>
+    <string name="p8b_number_floor_invalid">Не можна зменшити номер. Мінімум: %1$d</string>
+    <string name="p8b_number_floor_minimum">Наступний доступний номер: %1$d</string>
 </resources>

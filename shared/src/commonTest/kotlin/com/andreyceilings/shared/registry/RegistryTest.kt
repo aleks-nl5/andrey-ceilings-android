@@ -110,6 +110,7 @@ class RegistryTest {
         assertFalse(prefs.isVisible(DashboardBlock.CLIENTS))
         assertEquals(DashboardBlock.entries.size, prefs.order.toSet().size)
         assertEquals(prefs, DashboardPreferences.decode(prefs.encode()))
+        assertTrue(DashboardBlock.entries.all(DashboardPreferences.default::isVisible))
         val shuffled = DashboardPreferences.default.move(DashboardBlock.WORK, 2).toggle(DashboardBlock.AREA)
         assertEquals(listOf(DashboardBlock.FINANCE), shuffled.rows().first())
         assertEquals(listOf(DashboardBlock.WORK), shuffled.rows()[1])

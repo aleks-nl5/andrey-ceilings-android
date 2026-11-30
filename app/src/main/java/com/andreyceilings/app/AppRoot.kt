@@ -327,6 +327,7 @@ private fun CeilingsAppContent(
     }
 
     fun applyNavigation(next: AppNavigationState) {
+        if (next.quickMeasurement && !navigation.quickMeasurement) registryState.removeState("quick-measurement")
         measurementCreateNavigationGuard.quoteSession.navigate(next)
         if (next.current != navigation.current) tabChangedAt = SystemClock.elapsedRealtime()
         val pending = calendarReturnOverlay
@@ -753,6 +754,13 @@ private fun CeilingsAppContent(
 
     // Overlay the app bars on a full-screen content layer. The screen can scroll
     // underneath the transparent bars, while its initial content respects their insets.
+    pendingSettingsNavigation?.let { destination ->
+        DiscardDocumentSettingsDialog(onDiscard = {
+            pendingSettingsNavigation = null
+            documentEditsDirty = false
+            updateNavigation(destination)
+        }, onContinue = { pendingSettingsNavigation = null })
+    }
     val backDestination = navigation.back()
     AppPredictiveBackSurface(
         progress = predictiveBackProgress.asState(),
