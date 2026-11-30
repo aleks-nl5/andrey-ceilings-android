@@ -19,6 +19,8 @@ import kotlinx.coroutines.withContext
 
 /** Bound to one unlocked SQLDelight session and the host's guarded physical driver. */
 class DocumentSettingsStore(private val database: PrototypeDatabase) {
+    internal val drafts = SettingsDraftMemory()
+    fun discardDrafts() = drafts.clear()
     internal val preferences = DocumentPreferencesRepository(database)
     internal val profiles = IssuerProfileRepository(database)
     internal val numbering = NumberingEditorRepository(database)

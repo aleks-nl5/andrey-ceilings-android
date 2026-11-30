@@ -39,7 +39,7 @@ internal class LibellaroPdfBrand : DocumentMark {
 
     override fun draw(scope: DrawScope) = with(scope) {
         val ink = Color(0xFF202020)
-        translate(40f, 805f) {
+        translate(252f, 800f) {
             scale(0.115f, 0.115f, pivot = Offset.Zero) {
                 translate(13f, 12f) {
                     scale(2f, 2f, pivot = Offset.Zero) {

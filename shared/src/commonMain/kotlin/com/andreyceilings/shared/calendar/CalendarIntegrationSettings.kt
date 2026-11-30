@@ -51,8 +51,8 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
     var busy by remember { mutableStateOf(false) }
     var disable by remember { mutableStateOf(false) }
     var moveTo by remember { mutableStateOf<String?>(null) }
-    var expandedType by remember { mutableStateOf<String?>(null) }
-    val ruleDrafts = remember { mutableStateMapOf<String, Set<ReminderRule>>() }
+    var expandedType by store.settingsDrafts.state<String?>("reminders.expanded") { null }
+    val ruleDrafts by store.settingsDrafts.state("reminders.rules") { mutableStateMapOf<String, Set<ReminderRule>>() }
     val choices by produceState(emptyList<CalendarDestinationChoice>(), platform?.revision, reminders) {
         if (platform != null && !reminders) {
             try { value = platform.choices() }

@@ -107,7 +107,8 @@ internal sealed interface DocumentMark {
         val labels: List<VertexLabel>,
         val y: Float,
         val accent: Color,
-        val palette: DocumentDrawingPalette
+        val palette: DocumentDrawingPalette,
+        val panelHeight: Float = DrawingHeight
     ) : DocumentMark {
         override fun draw(scope: DrawScope) = with(scope) {
             fun screen(p: DrawingPoint): Offset = projection.project(p).let { Offset(40f + it.x.toFloat(), y + it.y.toFloat()) }
@@ -117,10 +118,10 @@ internal sealed interface DocumentMark {
                 points.drop(1).forEach { lineTo(it.x, it.y) }
                 close()
             }
-            clipRect(40f, y, 40f + DrawingWidth, y + DrawingHeight) {
+            clipRect(40f, y, 40f + DrawingWidth, y + panelHeight) {
                 val vertices = drawing.contour.points.map { screen(it) }
                 val contour = path(vertices)
-                drawRect(palette.background, Offset(40f, y), Size(DrawingWidth, DrawingHeight))
+                drawRect(palette.background, Offset(40f, y), Size(DrawingWidth, panelHeight))
                 drawPath(contour, palette.ink, style = Stroke(1.8f))
                 drawing.areas.forEach { area ->
                     when (area) {
@@ -217,7 +218,7 @@ internal fun layoutConsolidatedEstimateDocument(
         val percent = if (amounts.discountMode == com.andreyceilings.shared.livepricing.QuoteDiscountMode.PERCENT) {
             " · ${formatMeasurementMoneyNumber(amounts.discountBasisPoints.toLong())}%"
         } else ""
-        rightParagraph("${labels.discount} · −${money(amounts.discountCents)}$percent")
+        rightParagraph("${roomLabels.discount} · −${money(amounts.discountCents)}$percent")
     }
     payable(roomLabels.payable.replace("%1\$s", money(document.totalCents)))
     if (options.includeBreakdown) {
@@ -230,10 +231,7 @@ internal fun layoutConsolidatedEstimateDocument(
     if (EstimateDocumentSection.DRAWING !in options.hidden) {
         document.sections.forEach { section ->
             val room = section.document
-            keep(280)
-            heading(listOf(roomLabels.sections.getValue(EstimateDocumentSection.DRAWING), room.room, room.revisionHeading).joinToString(" · "))
-            drawing(room.drawing)
-            centeredParagraph(room.drawing.contour.namedSideLabels.joinToString("  ·  "), 10)
+            drawingSection(listOf(roomLabels.sections.getValue(EstimateDocumentSection.DRAWING), room.room, room.revisionHeading).joinToString(" · "), room.drawing)
         }
     }
 }.finish()
@@ -258,10 +256,7 @@ private fun DocumentPagination.roomSection(
         pairedText(document.room, labels.address.replace("%1\$s", document.currentAddress ?: document.project), leftBold = true)
         if (document.omissions.isNotEmpty()) paragraph(labels.partial, bold = true)
         if (EstimateDocumentSection.DRAWING in options.order && EstimateDocumentSection.DRAWING !in options.hidden) {
-            keep(250)
-            heading(labels.sections.getValue(EstimateDocumentSection.DRAWING))
-            drawing(document.drawing)
-            centeredParagraph(document.drawing.contour.namedSideLabels.joinToString("  ·  "), 10)
+            drawingSection(labels.sections.getValue(EstimateDocumentSection.DRAWING), document.drawing)
         }
     } else {
         heading(listOf(document.room, document.revisionHeading).joinToString(" · "))
@@ -569,11 +564,12 @@ private class DocumentPagination(
         gap(12)
         val top = y
         if (showSignature) {
+            gap(maxOf(leftHeight, rightHeight) - leftHeight)
             if (signature != null) image(signature, 65, 200) else { gap(32); marks.add(DocumentMark.SignatureLine(y)); gap(8) }
             left.forEach { place(it, 40f); gap(it.size.height + 3) }
         }
         val leftBottom = y
-        y = top
+        y = top + maxOf(leftHeight, rightHeight) - rightHeight
         right.forEach { place(it, 555f - it.size.width); gap(it.size.height + 3) }
         y = maxOf(y, leftBottom)
         gap(8)
@@ -581,17 +577,17 @@ private class DocumentPagination(
 
     /** Keep the total's outline and all wrapped lines on one page. */
     fun payable(text: String) {
-        val layout = lines(text, 491, 19, bold = true)
-        val height = layout.sumOf { it.size.height + 3 } + 20
+        val layout = lines(text, 499, 14, bold = true)
+        val height = layout.sumOf { it.size.height + 2 } + 12
         keep(height + 8)
-        val width = (layout.maxOf { it.size.width } + 24).toFloat().coerceAtMost(515f)
+        val width = (layout.maxOf { it.size.width } + 16).toFloat().coerceAtMost(515f)
         marks.add(DocumentMark.Frame(555f - width, y, width, height.toFloat(), accent))
-        gap(10)
+        gap(6)
         layout.forEach { line ->
-            place(line, 543f - line.size.width)
-            gap(line.size.height + 3)
+            place(line, 547f - line.size.width)
+            gap(line.size.height + 2)
         }
-        gap(18)
+        gap(14)
     }
 
     /** Compact financial summary remains present even when detailed rooms are hidden. */
@@ -602,7 +598,7 @@ private class DocumentPagination(
             lines(value, widths[index] - 8, 10, bold)
         }
         fun height(cells: List<List<TextLayoutResult>>) =
-            (0 until cells.maxOf { it.size }).sumOf { line -> cells.maxOf { it.getOrNull(line)?.size?.height ?: 0 } + 3 } + 7
+            (0 until cells.maxOf { it.size }).sumOf { line -> cells.maxOf { it.getOrNull(line)?.size?.height ?: 0 } + 2 } + 4
         fun render(cells: List<List<TextLayoutResult>>, header: Boolean) {
             repeat(cells.maxOf { it.size }) { line ->
                 var h = 0
@@ -611,11 +607,11 @@ private class DocumentPagination(
                     place(it, x.toFloat())
                     h = maxOf(h, it.size.height)
                 } }
-                gap(h + 3)
+                gap(h + 2)
             }
             gap(2)
             rule(if (header) accent else Color(0xFFD1D5D8))
-            gap(5)
+            gap(2)
         }
         val headerCells = cells(headers, true)
         keep(height(headerCells) + 35)
@@ -639,11 +635,11 @@ private class DocumentPagination(
                     place(it, (if (index == 0) offsets[index] else offsets[index + 1] - it.size.width - 7).toFloat())
                     h = maxOf(h, it.size.height)
                 } }
-                gap(h + 3)
+                gap(h + 2)
             }
             gap(2)
             rule(Color(0xFFD1D5D8))
-            gap(5)
+            gap(2)
         }
         gap(8)
     }
@@ -675,23 +671,35 @@ private class DocumentPagination(
         paragraph(text, 14, bold = true)
     }
 
-    fun drawing(drawing: FrozenEstimateDocument.Drawing) {
-        keep(205)
+    fun drawingSection(title: String, drawing: FrozenEstimateDocument.Drawing) {
+        val legend = drawing.contour.namedSideLabels.joinToString("  ·  ")
+        val overhead = paragraphHeight(lines(title, 515, 14, true)) + 12 + paragraphHeight(lines(legend, 515, 10)) + 10
+        val minHeight = (DrawingHeight * 0.75f).roundToInt()
+        keep(overhead + minHeight)
+        heading(title)
+        val available = (bottom - y - paragraphHeight(lines(legend, 515, 10)) - 10).toInt()
+        val height = available.coerceIn(minHeight, DrawingHeight.toInt()).toFloat()
+        drawing(drawing, height)
+        centeredParagraph(legend, 10)
+    }
+
+    fun drawing(drawing: FrozenEstimateDocument.Drawing, panelHeight: Float = DrawingHeight) {
+        keep(panelHeight.toInt() + 10)
         val contour = drawing.contour
         val textLayouts = contour.vertexNames.map { measure(it, 10, bold = true) }
         val sizes = textLayouts.map { DrawingLabelSize(it.size.width.toFloat(), it.size.height.toFloat()) }
         val projection = checkNotNull(optimalMeasurementDrawingProjection(
-            contour, DrawingWidth, DrawingHeight,
+            contour, DrawingWidth, panelHeight,
             DrawingLabelSize(sizes.maxOf { it.width }, sizes.maxOf { it.height })
         ))
         val layout = layoutMeasurementDrawingForProjectedPoints(
-            contour.points.map(projection::project), DrawingWidth, DrawingHeight, sizes = emptyList(),
+            contour.points.map(projection::project), DrawingWidth, panelHeight, sizes = emptyList(),
             vertexSizes = sizes,
             placeCrowdedVertices = true
         )
         val labels = layout.vertexLabels.map { DocumentMark.VertexLabel(it, textLayouts[it.sideIndex]) }
-        marks.add(DocumentMark.Drawing(drawing, projection, labels, y, accent, drawingPalette))
-        gap(205)
+        marks.add(DocumentMark.Drawing(drawing, projection, labels, y, accent, drawingPalette, panelHeight))
+        gap(panelHeight.toInt() + 10)
     }
 
     fun image(bitmap: ImageBitmap, maxHeight: Int, maxWidth: Int = 515,
@@ -727,12 +735,12 @@ private class DocumentPagination(
                 place(it, x.toFloat())
                 height = maxOf(height, it.size.height)
             } }
-            gap(height + 3)
+            gap(height + 2)
         }
         fun tableHeader() {
             repeat(headerCells.maxOf { it.size }) { band(headerCells, it) }
             rule()
-            gap(4)
+            gap(2)
         }
         if (introduction.isEmpty()) {
             keep(46)
@@ -756,17 +764,17 @@ private class DocumentPagination(
                 if (index < 2) lines(text, width, 10) else number(text, width)
             }
             val lineCount = cells.maxOf { it.size }
-            val steps = (0 until lineCount).map { line -> cells.maxOf { it.getOrNull(line)?.size?.height ?: 0 } + 3 }
+            val steps = (0 until lineCount).map { line -> cells.maxOf { it.getOrNull(line)?.size?.height ?: 0 } + 2 }
             // Keep ordinary rows whole. Oversized titles continue under the repeated header.
-            val height = steps.sum() + 7
+            val height = steps.sum() + 4
             val newCategory = row.category != null && (index == 0 || groupedRows[index - 1].category != row.category)
             val categoryTitle = if (newCategory) lines(checkNotNull(row.category).title, 515, 10, bold = true) else emptyList()
-            val categoryHeight = categoryTitle.sumOf { it.size.height + 3 } + if (newCategory) 7 else 0
+            val categoryHeight = categoryTitle.sumOf { it.size.height + 2 } + if (newCategory) 5 else 0
             if (index == 0 && introduction.isNotEmpty()) {
                 val layouts = measureParagraphs(introduction)
                 val headerHeight = (0 until headerCells.maxOf { it.size }).sumOf { line ->
                     headerCells.maxOf { it.getOrNull(line)?.size?.height ?: 0 } + 3
-                } + 4
+                } + 2
                 val tableStart = headerHeight + categoryHeight + minOf(height, 100)
                 val introHeight = layouts.sumOf(::paragraphHeight) + 12
                 val pageCapacity = (bottom - pageTop).toInt()
@@ -790,11 +798,11 @@ private class DocumentPagination(
             }
             if (newCategory) {
                 keep(categoryHeight + minOf(height, 60))
-                gap(4)
+                gap(2)
                 renderParagraph(categoryTitle)
             }
             steps.forEachIndexed { line, step ->
-                if (y + step + 7 > bottom) {
+                if (y + step + 4 > bottom) {
                     newPage()
                     tableHeader()
                 }
@@ -802,7 +810,7 @@ private class DocumentPagination(
             }
             gap(2)
             rule(Color(0xFFD1D5D8))
-            gap(5)
+            gap(2)
 
         }
         gap(8)
@@ -819,8 +827,8 @@ private class DocumentPagination(
                 }
                 PdfBrandingMode.FIRM -> {
                     page.add(checkNotNull(brand))
-                    if (labels.brandSlogan.isNotBlank()) lines(labels.brandSlogan, 265, 9).firstOrNull()?.let {
-                        page.add(DocumentMark.Text(it, 133f, 818f))
+                    if (labels.brandSlogan.isNotBlank()) lines(labels.brandSlogan, 200, 9).firstOrNull()?.let {
+                        page.add(DocumentMark.Text(it, 40f, 809f))
                     }
                 }
             }

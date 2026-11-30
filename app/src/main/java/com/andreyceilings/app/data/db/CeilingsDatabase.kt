@@ -31,6 +31,7 @@ internal class CeilingsDatabase private constructor(
     internal val path: String,
 ) : Closeable {
     internal val database = PrototypeDatabase(driver)
+    internal val documentSettings = com.andreyceilings.shared.settings.DocumentSettingsStore(database)
     // Unlocked-session lifetime: retain in-flight shared edits across Activity recreation.
     internal val objectsClientsStore = com.andreyceilings.shared.objects.ObjectsClientsStore(database, System::currentTimeMillis, ProductionDatabaseGate::read)
     private val clientDao = ClientDao(ClientRepository(database))

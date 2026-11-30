@@ -119,7 +119,7 @@
     <string name="p8b_square_meter">м²</string>
     <string name="p8b_pdf_address">Адреса · %1$s</string>
     <string name="p8b_pdf_subtotal">До знижки · %1$s</string>
-    <string name="p8b_pdf_payable">До сплати · %1$s</string>
+    <string name="p8b_pdf_payable">Всього · %1$s</string>
     <string name="p8b_pdf_area">Площа · %1$s м²</string>
     <string name="p8b_pdf_perimeter">Периметр · %1$s м</string>
     <string name="p8b_pdf_rounded_area">До 0,001 м² · %1$s м²</string>
@@ -172,7 +172,7 @@
     <string name="p8b_pdf_brand_minimal">Мінімалістичний</string>
     <string name="p8b_pdf_brand_firm">Фірмовий</string>
     <string name="p8b_pdf_brand_text">Сформовано у Libellaro</string>
-    <string name="p8b_pdf_brand_slogan">Від заміру до шедевру.</string>
+    <string name="p8b_pdf_brand_slogan">Від заміру до шедевру</string>
     <string name="p8b_pdf_category_subtotal">Разом за категорією</string>
     <string name="p8b_pdf_summary_room">Приміщення</string>
     <string name="p8b_pdf_summary_area">Площа, м²</string>

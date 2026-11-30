@@ -147,7 +147,7 @@ internal fun CeilingsApp(
 ) {
     val context = LocalContext.current.applicationContext
     val appLanguage = remember(context) { AppLanguageState(AndroidAppLanguageStorage(context)) }
-    val documentSettings = remember(database) { database?.database?.let(::DocumentSettingsStore) }
+    val documentSettings = database?.documentSettings
     AndroidAppLanguageResources(appLanguage) {
         ProvideDocumentMoneySettings(documentSettings) {
         com.andreyceilings.app.calendar.AndroidCalendarIntegrationHost(database?.objectsClientsStore?.calendar) {
@@ -327,6 +327,10 @@ private fun CeilingsAppContent(
     }
 
     fun applyNavigation(next: AppNavigationState) {
+        if (next.current != navigation.current || next.settingsPage != navigation.settingsPage || next.quickMeasurement != navigation.quickMeasurement) {
+            documentSettings?.discardDrafts()
+            database?.objectsClientsStore?.calendar?.discardSettingsDrafts()
+        }
         if (next.quickMeasurement && !navigation.quickMeasurement) registryState.removeState("quick-measurement")
         measurementCreateNavigationGuard.quoteSession.navigate(next)
         if (next.current != navigation.current) tabChangedAt = SystemClock.elapsedRealtime()

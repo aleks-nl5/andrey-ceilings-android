@@ -44,6 +44,8 @@ class CalendarStore(
     private val clock: Clock = Clock.System,
     private val physicalLease: ((() -> Unit) -> Unit)? = null,
 ) {
+    internal val settingsDrafts = com.andreyceilings.shared.settings.SettingsDraftMemory()
+    fun discardSettingsDrafts() = settingsDrafts.clear()
     private val repository = CalendarRepository(database, clock)
     private val integrations = CalendarIntegrationRepository(database)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

@@ -61,18 +61,18 @@ internal fun ProfileSettings(store: DocumentSettingsStore?, picker: IssuerImageP
 private fun ProfileForm(store: DocumentSettingsStore, picker: IssuerImagePicker?, initial: ProfileState,
     onEdit: (Boolean, Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
-    var saved by remember { mutableStateOf(initial) }
-    var draft by remember { mutableStateOf(initial.value) }
+    var saved by store.drafts.state("profile.saved") { initial }
+    var draft by store.drafts.state("profile.draft") { initial.value }
     var busy by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
-    var clear by remember { mutableStateOf(false) }
-    var warning by remember { mutableStateOf(false) }
-    var showFieldWarnings by remember { mutableStateOf(false) }
-    var imageError by remember { mutableStateOf(false) }
-    var pendingImage by remember { mutableStateOf<Pair<IssuerImageKind, IssuerImageInput>?>(null) }
-    var conflict by remember { mutableStateOf<IssuerProfile?>(null) }
-    var individual by remember { mutableStateOf("") }
-    var consolidated by remember { mutableStateOf("") }
+    var failed by store.drafts.state("profile.failed") { false }
+    var clear by store.drafts.state("profile.clear") { false }
+    var warning by store.drafts.state("profile.warning") { false }
+    var showFieldWarnings by store.drafts.state("profile.showFieldWarnings") { false }
+    var imageError by store.drafts.state("profile.imageError") { false }
+    var pendingImage by store.drafts.state<Pair<IssuerImageKind, IssuerImageInput>?>("profile.pendingImage") { null }
+    var conflict by store.drafts.state<IssuerProfile?>("profile.conflict") { null }
+    var individual by store.drafts.state("profile.individual") { "" }
+    var consolidated by store.drafts.state("profile.consolidated") { "" }
     val dirty = saved.value != draft
     SideEffect { onEdit(dirty, busy) }
     DisposableEffect(Unit) { onDispose { onEdit(false, false) } }

@@ -38,17 +38,17 @@ internal fun NumberingSettings(store: DocumentSettingsStore?, onEdit: (Boolean, 
 private fun NumberingForm(store: DocumentSettingsStore, initial: NumberingEditorState, issuer: IssuerFields, onEdit: (Boolean, Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     val date = remember { EstimateNumbering.issueDate(Clock.System.now().toEpochMilliseconds(), TimeZone.currentSystemDefault()) }
-    var saved by remember { mutableStateOf(initial) }
-    var policy by remember { mutableStateOf(initial.policy) }
-    var options by remember { mutableStateOf(initial.options) }
-    var template by remember { mutableStateOf(TextFieldValue(initial.policy.template)) }
-    var separate by remember { mutableStateOf(initial.policy.consolidatedTemplate != null) }
-    var consolidatedTemplate by remember { mutableStateOf(TextFieldValue(initial.policy.consolidatedTemplate ?: initial.policy.template)) }
-    var width by remember { mutableStateOf(initial.policy.sequenceWidth.toString()) }
-    var individualFloor by remember { mutableStateOf("") }
-    var consolidatedFloor by remember { mutableStateOf("") }
+    var saved by store.drafts.state("numbering.saved") { initial }
+    var policy by store.drafts.state("numbering.policy") { initial.policy }
+    var options by store.drafts.state("numbering.options") { initial.options }
+    var template by store.drafts.state("numbering.template") { TextFieldValue(initial.policy.template) }
+    var separate by store.drafts.state("numbering.separate") { initial.policy.consolidatedTemplate != null }
+    var consolidatedTemplate by store.drafts.state("numbering.consolidatedTemplate") { TextFieldValue(initial.policy.consolidatedTemplate ?: initial.policy.template) }
+    var width by store.drafts.state("numbering.width") { initial.policy.sequenceWidth.toString() }
+    var individualFloor by store.drafts.state("numbering.individualFloor") { "" }
+    var consolidatedFloor by store.drafts.state("numbering.consolidatedFloor") { "" }
     var busy by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
+    var failed by store.drafts.state("numbering.failed") { false }
     var preview by remember { mutableStateOf<Map<EstimateType, List<List<String>>>?>(null) }
     var previewReady by remember { mutableStateOf(false) }
     var minimum by remember { mutableStateOf<Map<EstimateType, Long>?>(null) }
