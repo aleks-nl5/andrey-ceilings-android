@@ -64,6 +64,7 @@ internal data class ConsolidatedEstimateDocument(
     val amounts: QuoteAmounts? = null,
     val currency: String = sections.firstOrNull()?.document?.currency ?: com.andreyceilings.shared.money.EstimateCurrency.DEFAULT,
     val issuer: DocumentIssuer? = null,
+    val createdOn: String? = null,
 ) {
     data class Section(val document: FrozenEstimateDocument, val status: EstimateWorkflowStatus?)
 

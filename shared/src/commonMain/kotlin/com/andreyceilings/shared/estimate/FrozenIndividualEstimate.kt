@@ -61,7 +61,12 @@ data class FrozenIndividualSource(
 )
 
 @Serializable
-data class FrozenIndividualLine(val uuid: String, val line: LiveEstimateLine)
+data class FrozenPriceCategory(val uuid: String, val title: String)
+
+@Serializable
+data class FrozenIndividualLine(val uuid: String, val line: LiveEstimateLine,
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val category: FrozenPriceCategory? = null)
 
 internal class UnsupportedFrozenEstimateFormat : IllegalArgumentException()
 internal class UnsupportedFrozenEstimateCurrency : IllegalArgumentException()
@@ -110,6 +115,8 @@ data class FrozenIndividualEstimate(
         require(rows.all { isEstimateUuid(it.uuid) })
         require(rows.map { it.line.sourceKey }.toSet().size == rows.size)
         require(rows.map { it.line.elementUuid }.toSet().size == rows.size)
+        require(rows.mapNotNull { it.category }.all { it.uuid.isNotBlank() && it.title.isNotBlank() })
+        require(rows.mapNotNull { it.category }.groupBy { it.uuid }.values.all { group -> group.map { it.title }.distinct().size == 1 })
         rows.forEach { (_, line) ->
             require(line.measurementUuid == source.measurementUuid && line.elementUuid != null)
             require(line.sourceQuantityMilli > 0 && line.businessRole != null)

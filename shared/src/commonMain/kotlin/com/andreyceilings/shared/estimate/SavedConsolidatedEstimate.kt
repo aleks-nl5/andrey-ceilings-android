@@ -6,6 +6,9 @@ import com.andreyceilings.shared.livepricing.QuoteDiscount
 import com.andreyceilings.shared.livepricing.QuoteDiscountMode
 import com.andreyceilings.shared.livepricing.QuoteDiscountValue
 import kotlinx.serialization.Serializable
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 import kotlinx.serialization.encodeToString
 import org.kotlincrypto.hash.sha2.SHA256
 
@@ -91,7 +94,8 @@ internal data class SavedConsolidatedEstimate(
                 FrozenEstimateDocument.from(it, currentAddress = null, zone = kotlinx.datetime.TimeZone.UTC), null
             )
         },
-        frozen.amounts.finalCents, frozen.draft.title, frozen.publicNumber, frozen.version, frozen.amounts, frozen.currency, issuer
+        frozen.amounts.finalCents, frozen.draft.title, frozen.publicNumber, frozen.version, frozen.amounts, frozen.currency, issuer,
+        Instant.fromEpochMilliseconds(frozen.createdAt).toLocalDateTime(TimeZone.currentSystemDefault()).date.toString()
     )
 }
 

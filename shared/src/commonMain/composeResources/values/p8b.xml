@@ -167,4 +167,13 @@
     <string name="p8b_pdf_include_drawing">Включити креслення</string>
     <string name="p8b_pdf_include_breakdown">Деталізація стель</string>
     <string name="p8b_pdf_more_options">Додаткові параметри</string>
+    <string name="p8b_pdf_branding">Брендинг Libellaro</string>
+    <string name="p8b_pdf_brand_off">Без брендингу</string>
+    <string name="p8b_pdf_brand_minimal">Мінімалістичний</string>
+    <string name="p8b_pdf_brand_firm">Фірмовий</string>
+    <string name="p8b_pdf_brand_text">Сформовано у Libellaro</string>
+    <string name="p8b_pdf_brand_slogan">Від заміру до шедевру.</string>
+    <string name="p8b_pdf_category_subtotal">Разом за категорією</string>
+    <string name="p8b_pdf_summary_room">Приміщення</string>
+    <string name="p8b_pdf_summary_area">Площа, м²</string>
 </resources>

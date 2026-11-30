@@ -11,6 +11,7 @@ import com.andreyceilings.shared.money.moneyNumber
 import com.andreyceilings.shared.settings.PdfDefaults
 import com.andreyceilings.shared.settings.PdfLogoAlignment
 import com.andreyceilings.shared.settings.PdfLogoSize
+import com.andreyceilings.shared.settings.PdfBrandingMode
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -159,10 +160,11 @@ internal fun layoutEstimateDocument(
     options: DocumentPresentationOptions,
     measurer: TextMeasurer,
     photoProvider: DocumentPhotoProvider? = null
-): EstimateDocumentPages = DocumentPagination(document.fileName, "${document.publicNumber} · v${document.version} · ${document.project}", measurer,
+): EstimateDocumentPages = DocumentPagination(document.fileName, listOf(document.revisionHeading, document.project).joinToString(" · "), measurer,
     documentColumns(options, document.currency), options.pdf, requireNotNull(options.documentLabels), exportable = !options.previewOnly).apply {
-    issuerHeader(document.issuer, options.pdf)
-    paragraph(requireNotNull(options.documentLabels).heading, 25, bold = true)
+    val labels = requireNotNull(options.documentLabels)
+    issuerHeader(document.issuer, options.pdf, labels.heading, document.revisionHeading,
+        labels.date.replace("%1\$s", document.createdOn))
     roomSection(document, options, photoProvider)
     issuerFooter(document.issuer, options.pdf)
 }.finish()
@@ -183,23 +185,25 @@ internal fun layoutConsolidatedEstimateDocument(
     measurer: TextMeasurer,
     labels: ConsolidatedPdfLabels
 ): EstimateDocumentPages = DocumentPagination(
-    document.fileName, listOfNotNull(labels.heading, document.publicNumber?.let { "$it · v${document.version}" },
+    document.fileName, listOfNotNull(labels.heading, document.publicNumber?.let { labels.revision.replace("%2\$d", document.version.toString()).replace("%1\$s", it) },
         document.currentProjectTitle).joinToString(" · "), measurer, documentColumns(options, document.currency), options.pdf, requireNotNull(options.documentLabels),
     exportable = !options.previewOnly && document.publicNumber != null && document.version != null
 ).apply {
-    issuerHeader(document.issuer, options.pdf)
     val number = document.publicNumber
     val version = document.version
-    if (number != null && version != null) heading(labels.revision.replace("%2\$d", version.toString()).replace("%1\$s", number))
+    val roomLabels = requireNotNull(options.documentLabels)
+    issuerHeader(document.issuer, options.pdf, labels.heading,
+        if (number != null && version != null) labels.revision.replace("%2\$d", version.toString()).replace("%1\$s", number) else null,
+        document.createdOn?.let { roomLabels.date.replace("%1\$s", it) })
     document.title?.let { paragraph(it, 20, bold = true) }
     paragraph(labels.project.replace("%1\$s", document.currentProjectTitle))
     document.currentAddress?.let { paragraph(labels.address.replace("%1\$s", it)) }
-    val roomLabels = requireNotNull(options.documentLabels)
     fun money(cents: Long) = options.moneyFormat.format(cents, document.currency)
     summaryTable(document.sections.map { section ->
         val room = section.document
         listOf("${room.room} · ${room.revisionHeading}", room.measuredArea, money(room.amounts.finalCents))
-    }, listOf(roomLabels.room.substringBefore("%1\$s").trim(' ', '·', ':'), roomLabels.area.substringBefore("%1\$s").trim(' ', '·', ':'),
+    }, listOf(roomLabels.summaryRoom.ifBlank { roomLabels.room.substringBefore("%1\$s").trim(' ', '·', ':') },
+        roomLabels.summaryArea.ifBlank { roomLabels.area.substringBefore("%1\$s").trim(' ', '·', ':') },
         documentColumns(options, document.currency).total))
     val amounts = document.amounts
     if (amounts != null) {
@@ -249,10 +253,7 @@ private fun DocumentPagination.roomSection(
         val completeness = if (document.omissions.isEmpty()) labels.complete
         else labels.partial
         if (compact) add(DocumentParagraph("$date  ·  $completeness"))
-        else {
-            add(DocumentParagraph(date))
-            add(DocumentParagraph(completeness, bold = true))
-        }
+        else add(DocumentParagraph(completeness, bold = true))
     }
     val area = labels.area.replace("%1\$s", document.measuredArea)
     val perimeter = labels.perimeter.replace("%1\$s", document.perimeter)
@@ -335,6 +336,11 @@ internal data class IndividualPdfLabels(
     val roundedArea: String,
     val page: String,
     val sections: Map<EstimateDocumentSection, String>,
+    val brandText: String = "",
+    val brandSlogan: String = "",
+    val categorySubtotal: String = "",
+    val summaryRoom: String = "",
+    val summaryArea: String = "",
 )
 
 private fun documentColumns(options: DocumentPresentationOptions, currency: String): DocumentMoneyColumnLabels {
@@ -343,21 +349,25 @@ private fun documentColumns(options: DocumentPresentationOptions, currency: Stri
     return DocumentMoneyColumnLabels(columns.unitPrice.replace("₴", unit), columns.total.replace("₴", unit))
 }
 
-private fun DocumentPagination.issuerHeader(issuer: DocumentIssuer?, defaults: PdfDefaults) {
-    if (issuer == null) return
-    if (defaults.logo) issuer.logo?.let {
-        val (width, height) = when (defaults.logoSize) {
-            PdfLogoSize.SMALL -> 100 to 48
-            PdfLogoSize.MEDIUM -> 165 to 76
-            PdfLogoSize.LARGE -> 235 to 110
+private fun DocumentPagination.issuerHeader(issuer: DocumentIssuer?, defaults: PdfDefaults,
+    title: String, reference: String?, date: String?) {
+    val fields = issuer?.fields
+    val details = buildList {
+        if (fields != null) {
+            if (defaults.person) issuerName(fields.givenName, fields.familyName).takeIf(String::isNotBlank)?.let { add(DocumentParagraph(it, 14, true)) }
+            if (defaults.company && fields.company.isNotBlank()) add(DocumentParagraph(fields.company, 13, true))
+            if (defaults.contacts) listOf(fields.phone, fields.extraPhone, fields.email, fields.website, fields.address)
+                .filter(String::isNotBlank).forEach { add(DocumentParagraph(it)) }
         }
-        image(it, height, width, defaults.logoAlignment)
     }
-    val fields = issuer.fields
-    if (defaults.person) issuerName(fields.givenName, fields.familyName).takeIf { it.isNotEmpty() }?.let { paragraph(it, 14, true) }
-    if (defaults.company && fields.company.isNotEmpty()) paragraph(fields.company, 13, true)
-    if (defaults.contacts) listOf(fields.phone, fields.extraPhone, fields.email, fields.website, fields.address)
-        .filter(String::isNotBlank).forEach { paragraph(it) }
+    val logoSize = when (defaults.logoSize) {
+        PdfLogoSize.SMALL -> 100 to 48
+        PdfLogoSize.MEDIUM -> 165 to 76
+        PdfLogoSize.LARGE -> 235 to 110
+    }
+    val heading = listOf(DocumentParagraph(title, 23, true)) +
+        listOfNotNull(reference, date).filter(String::isNotBlank).map { DocumentParagraph(it) }
+    firstHeader(details, heading, issuer?.logo?.takeIf { defaults.logo }, logoSize, defaults.logoAlignment)
 }
 
 private fun DocumentPagination.issuerFooter(issuer: DocumentIssuer?, defaults: PdfDefaults) {
@@ -411,8 +421,42 @@ private class DocumentPagination(
         marks = mutableListOf()
         pages.add(marks)
         y = 35f
-        val header = lines(pageHeading, 515, 12, bold = true)
-        header.forEach { place(it, 40f); y += it.size.height + 2 }
+        if (pages.size > 1) {
+            val header = lines(pageHeading, 515, 12, bold = true)
+            header.forEach { place(it, 40f); y += it.size.height + 2 }
+            rule()
+            gap(12)
+        }
+        pageTop = y
+    }
+
+    fun firstHeader(details: List<DocumentParagraph>, heading: List<DocumentParagraph>,
+        logo: ImageBitmap?, logoSize: Pair<Int, Int>, alignment: PdfLogoAlignment) {
+        val leftLogo = logo?.takeIf { alignment == PdfLogoAlignment.LEFT }
+        if (logo != null && leftLogo == null) image(logo, logoSize.second, logoSize.first, alignment)
+        val hasLeft = details.isNotEmpty() || leftLogo != null
+        val left = details.flatMap { lines(it.text, 285, it.font, it.bold) }
+        val right = heading.flatMap { lines(it.text, if (hasLeft) 210 else 515, it.font, it.bold) }
+        val logoHeight = leftLogo?.let {
+            val scale = minOf(logoSize.first.toFloat() / it.width, logoSize.second.toFloat() / it.height)
+            (it.height * scale).roundToInt().coerceAtLeast(1) + 8
+        } ?: 0
+        val height = maxOf(logoHeight + left.sumOf { it.size.height + 3 }, right.sumOf { it.size.height + 3 })
+        if (y + height + 24 > bottom) {
+            // Pathological long profile text must still remain readable, not clip.
+            heading.forEach { paragraph(it.text, it.font, it.bold) }
+            leftLogo?.let { image(it, logoSize.second, logoSize.first) }
+            details.forEach { paragraph(it.text, it.font, it.bold) }
+        } else {
+            val top = y
+            leftLogo?.let { image(it, logoSize.second, logoSize.first) }
+            left.forEach { place(it, 40f); gap(it.size.height + 3) }
+            val leftBottom = y
+            y = top
+            right.forEach { place(it, 555f - it.size.width); gap(it.size.height + 3) }
+            y = maxOf(y, leftBottom)
+        }
+        gap(6)
         rule()
         gap(12)
         pageTop = y
@@ -620,7 +664,8 @@ private class DocumentPagination(
             keep(46)
             tableHeader()
         }
-        rows.forEachIndexed { index, row ->
+        val groupedRows = rows.groupBy { it.category }.values.flatten()
+        groupedRows.forEachIndexed { index, row ->
             val name = buildString {
                 append(row.title)
                 row.roundedAreaMilli?.let {
@@ -640,12 +685,15 @@ private class DocumentPagination(
             val steps = (0 until lineCount).map { line -> cells.maxOf { it.getOrNull(line)?.size?.height ?: 0 } + 3 }
             // Keep ordinary rows whole. Oversized titles continue under the repeated header.
             val height = steps.sum() + 7
+            val newCategory = row.category != null && (index == 0 || groupedRows[index - 1].category != row.category)
+            val categoryTitle = if (newCategory) lines(checkNotNull(row.category).title, 515, 13, bold = true) else emptyList()
+            val categoryHeight = categoryTitle.sumOf { it.size.height + 3 } + if (newCategory) 7 else 0
             if (index == 0 && introduction.isNotEmpty()) {
                 val layouts = measureParagraphs(introduction)
                 val headerHeight = (0 until headerCells.maxOf { it.size }).sumOf { line ->
                     headerCells.maxOf { it.getOrNull(line)?.size?.height ?: 0 } + 3
                 } + 4
-                val tableStart = headerHeight + steps.first() + 7
+                val tableStart = headerHeight + categoryHeight + minOf(height, 100)
                 val introHeight = layouts.sumOf(::paragraphHeight) + 12
                 val pageCapacity = (bottom - pageTop).toInt()
                 if (introHeight + tableStart <= pageCapacity) {
@@ -662,9 +710,14 @@ private class DocumentPagination(
                 }
                 gap(12)
                 tableHeader()
-            } else if (y + minOf(height, 60) > bottom || height < 650 && y + height > bottom) {
+            } else if (y + minOf(height, 60) + categoryHeight > bottom || height + categoryHeight < 650 && y + height + categoryHeight > bottom) {
                 newPage()
                 tableHeader()
+            }
+            if (newCategory) {
+                keep(categoryHeight + minOf(height, 60))
+                gap(4)
+                renderParagraph(categoryTitle)
             }
             steps.forEachIndexed { line, step ->
                 if (y + step + 7 > bottom) {
@@ -676,13 +729,34 @@ private class DocumentPagination(
             gap(2)
             rule(Color(0xFFD1D5D8))
             gap(5)
+            if (row.category != null && (index == groupedRows.lastIndex || groupedRows[index + 1].category != row.category)) {
+                val subtotal = groupedRows.filter { it.category == row.category }.sumOf { it.totalCents }
+                val subtotalLine = listOf(labels.categorySubtotal, moneyNumber(subtotal, fixedFraction)).filter(String::isNotBlank).joinToString(" · ")
+                val layout = lines(subtotalLine, 515, 11, bold = true)
+                keep(layout.sumOf { it.size.height + 3 } + 7)
+                layout.forEach { place(it, 555f - it.size.width); gap(it.size.height + 3) }
+                gap(7)
+            }
         }
         gap(8)
     }
 
     fun finish(): EstimateDocumentPages {
+        val brand = if (pdf.branding == PdfBrandingMode.FIRM) LibellaroPdfBrand() else null
         pages.forEachIndexed { index, page ->
             page.add(DocumentMark.Rule(804f, accent))
+            when (pdf.branding) {
+                PdfBrandingMode.OFF -> Unit
+                PdfBrandingMode.MINIMAL -> if (labels.brandText.isNotBlank()) {
+                    lines(labels.brandText, 360, 10).firstOrNull()?.let { page.add(DocumentMark.Text(it, 40f, 809f)) }
+                }
+                PdfBrandingMode.FIRM -> {
+                    page.add(checkNotNull(brand))
+                    if (labels.brandSlogan.isNotBlank()) lines(labels.brandSlogan, 265, 9).firstOrNull()?.let {
+                        page.add(DocumentMark.Text(it, 133f, 813f))
+                    }
+                }
+            }
             val footer = lines(labels.page.replace("%1\$d", (index + 1).toString()).replace("%2\$d", pages.size.toString()), 130, 10).single()
             page.add(DocumentMark.Text(footer, 555f - footer.size.width, 809f))
         }

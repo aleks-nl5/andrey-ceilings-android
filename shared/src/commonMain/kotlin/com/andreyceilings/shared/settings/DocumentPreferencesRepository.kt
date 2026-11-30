@@ -18,6 +18,9 @@ internal enum class PdfLogoSize { SMALL, MEDIUM, LARGE }
 internal enum class PdfAccentMode { PALETTE, CUSTOM, MONOCHROME }
 
 @Serializable
+internal enum class PdfBrandingMode { OFF, MINIMAL, FIRM }
+
+@Serializable
 internal data class PdfDefaults(
     val language: String = "uk",
     val logo: Boolean = true,
@@ -32,6 +35,7 @@ internal data class PdfDefaults(
     val accentRgb: Int = 0x23577d,
     val monochrome: Boolean = false,
     val followPalette: Boolean = true,
+    val branding: PdfBrandingMode = PdfBrandingMode.FIRM,
 ) {
     val accentMode: PdfAccentMode get() = when {
         monochrome -> PdfAccentMode.MONOCHROME

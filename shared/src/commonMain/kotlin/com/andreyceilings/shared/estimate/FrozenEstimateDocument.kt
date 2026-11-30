@@ -83,7 +83,8 @@ internal class FrozenEstimateDocument private constructor(
         val quantityMilli: Long,
         val unitPriceCents: Long,
         val totalCents: Long,
-        val roundedAreaMilli: Long?
+        val roundedAreaMilli: Long?,
+        val category: FrozenPriceCategory? = null,
     )
 
     data class Drawing(
@@ -98,7 +99,7 @@ internal class FrozenEstimateDocument private constructor(
     companion object {
         fun demo(title: String, room: String, material: String, unit: String, currency: String,
             issuer: DocumentIssuer?, drawing: Drawing): FrozenEstimateDocument {
-            val item = Row(material, unit, 14200L, 12500L, 177500L, null)
+            val item = Row(material, unit, 14200L, 12500L, 177500L, null, FrozenPriceCategory("demo", material))
             return FrozenEstimateDocument("", 1, "2026-12-01", title, title, null, room, "14,2", "15,2",
                 listOf(item), requireNotNull(com.andreyceilings.shared.livepricing.QuoteDiscount.calculate(item.totalCents, 0)),
                 emptyList(), drawing, currency, issuer)
@@ -122,9 +123,9 @@ internal class FrozenEstimateDocument private constructor(
                 room = source.measurementName,
                 measuredArea = geometry.areaSquareMeters.toString().replace('.', ','),
                 perimeter = geometry.perimeterMeters.toString().replace('.', ','),
-                rows = frozen.rows.map { (_, row) ->
+                rows = frozen.rows.map { (_, row, category) ->
                     Row(row.title, row.unit, row.effectiveBillableQuantityMilli, row.unitPriceCents, row.totalCents,
-                        row.sourceQuantityMilli.takeIf { row.quantityRoundingPolicy != null })
+                        row.sourceQuantityMilli.takeIf { row.quantityRoundingPolicy != null }, category)
                 },
                 amounts = frozen.amounts,
                 currency = frozen.currency,

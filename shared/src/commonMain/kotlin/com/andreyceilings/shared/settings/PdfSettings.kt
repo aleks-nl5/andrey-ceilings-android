@@ -11,7 +11,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -121,6 +120,12 @@ internal fun PdfAppearanceEditor(pdf: PdfDefaults, accent: String, enabled: Bool
     EditorToggle(Res.string.p8b_pdf_legal, pdf.legal, enabled) { onChange(pdf.copy(legal = it)) }
     EditorToggle(Res.string.p8b_pdf_bank, pdf.bank, enabled) { onChange(pdf.copy(bank = it)) }
     EditorToggle(Res.string.p8b_signature, pdf.signature, enabled) { onChange(pdf.copy(signature = it)) }
+    SettingsChoiceField(pdf.branding, PdfBrandingMode.entries, Res.string.p8b_pdf_branding,
+        label = { stringResource(when (it) {
+            PdfBrandingMode.OFF -> Res.string.p8b_pdf_brand_off
+            PdfBrandingMode.MINIMAL -> Res.string.p8b_pdf_brand_minimal
+            PdfBrandingMode.FIRM -> Res.string.p8b_pdf_brand_firm
+        }) }, enabled = enabled) { onChange(pdf.copy(branding = it)) }
     SettingsChoiceField(pdf.accentMode, PdfAccentMode.entries, Res.string.p8b_pdf_color_mode,
         label = { stringResource(when (it) {
             PdfAccentMode.PALETTE -> Res.string.p8b_pdf_palette_mode
@@ -180,6 +185,11 @@ internal fun individualPdfLabels() = IndividualPdfLabels(
     stringResource(Res.string.p8b_pdf_area), stringResource(Res.string.p8b_pdf_perimeter),
     stringResource(Res.string.p8b_pdf_rounded_area), stringResource(Res.string.p8b_pdf_page),
     EstimateDocumentSection.entries.associateWith { stringResource(it.label) },
+    brandText = stringResource(Res.string.p8b_pdf_brand_text),
+    brandSlogan = stringResource(Res.string.p8b_pdf_brand_slogan),
+    categorySubtotal = stringResource(Res.string.p8b_pdf_category_subtotal),
+    summaryRoom = stringResource(Res.string.p8b_pdf_summary_room),
+    summaryArea = stringResource(Res.string.p8b_pdf_summary_area),
 )
 
 @Composable

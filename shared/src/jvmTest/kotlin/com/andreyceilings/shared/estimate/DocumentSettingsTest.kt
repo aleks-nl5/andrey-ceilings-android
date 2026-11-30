@@ -106,6 +106,21 @@ class DocumentSettingsTest {
         verifyFrozenEstimateContents(driver)
     }
 
+    @Test fun pdfPaletteModeIsIndependentOfDarkModeAndPriorDefaultsDecode() {
+        val defaults = PdfDefaults()
+        val ocean = com.andreyceilings.shared.theme.PaletteEnvironment(selected = com.andreyceilings.shared.theme.ThemePalette.OCEAN)
+        val forest = ocean.copy(selected = com.andreyceilings.shared.theme.ThemePalette.FOREST)
+        assertEquals(defaults.resolvedPalette(ocean), defaults.resolvedPalette(ocean.copy(dark = true)))
+        assertNotEquals(defaults.resolvedPalette(ocean).accentRgb, defaults.resolvedPalette(forest).accentRgb)
+        val custom = defaults.copy(accentRgb = 0x123456, followPalette = false)
+        assertEquals(custom, custom.resolvedPalette(forest))
+        val mono = defaults.copy(monochrome = true)
+        assertEquals(mono, mono.resolvedPalette(forest))
+        assertEquals(com.andreyceilings.shared.settings.PdfBrandingMode.FIRM,
+            frozenEstimateJson.decodeFromString<PdfDefaults>("{}").branding)
+        assertTrue(frozenEstimateJson.decodeFromString<PdfDefaults>("{\"monochrome\":true}").monochrome)
+    }
+
     @Test fun moneyFormatKeepsExactMinorUnitsAndDisambiguatesMixedTotals() {
         assertEquals(132, EstimateCurrency.supported.size)
         assertEquals(listOf("UAH", "EUR", "USD", "PLN", "SEK", "GBP"), EstimateCurrency.supported.take(6))

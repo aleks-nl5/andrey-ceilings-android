@@ -112,6 +112,15 @@ internal fun ImmutableEstimateRepository.saveIndividual(
         fail(IndividualEstimateSaveFailure.Reason.INVALID_COMMAND)
     val m = checkNotNull(MeasurementRepository(database).findByUuid(selection.measurementUuid))
     val project = checkNotNull(ProjectRepository(database).find(request.projectId))
+    // Freeze category identity and title under the same writer lock as prices and rows.
+    val groups = PriceGroupRepository(database)
+    val catalogItems = read.catalog.items.associateBy { it.uuid }
+    val categories = included.associate { line ->
+        val item = checkNotNull(catalogItems[line.catalogItemUuid])
+        val group = checkNotNull(groups.find(item.groupUuid))
+        check(group.updatedAt == item.groupUpdatedAt)
+        line.catalogItemUuid to FrozenPriceCategory(item.groupUuid, group.name)
+    }
     val original = previous?.frozen?.takeIf { resuming == null }
     if (original != null && original.title == request.title && original.amounts == amounts &&
         original.currency == currency && original.issuerDigest == issuerDigest &&
@@ -120,6 +129,7 @@ internal fun ImmutableEstimateRepository.saveIndividual(
         original.source.metadata["notes"].orEmpty() == m.notes &&
         original.omissions.toSet() == omissions.toSet() &&
         original.rows.map { it.line }.toSet() == included.toSet() &&
+        original.rows.all { it.category == null || it.category == categories[it.line.catalogItemUuid] } &&
         !original.hasMeasurementDrift(read.source)
     ) fail(IndividualEstimateSaveFailure.Reason.DUPLICATE_CONTENT)
     val source = FrozenIndividualSource(project.uuid, project.title, m.uuid, m.name, m.drawingJson,
@@ -148,7 +158,7 @@ internal fun ImmutableEstimateRepository.saveIndividual(
             catalogSignature = read.catalog.signature, scopeSignature = selection.scopeSignature, compositionUuid = selection.compositionUuid,
             sessionId = request.sessionId, discountText = request.discountText, previewSignature = preview.signature,
             fingerprint = fingerprint, acknowledgedFingerprint = request.acknowledgedFingerprint, partial = preview.isPartial,
-            omissions = omissions, rows = included.map { FrozenIndividualLine(newRecordUuid(), it) }, amounts = amounts,
+            omissions = omissions, rows = included.map { FrozenIndividualLine(newRecordUuid(), it, categories.getValue(it.catalogItemUuid)) }, amounts = amounts,
             numberPolicy = policy, publicNumber = publicNumber)
         val payload = frozen.encode()
         // These REAL values support legacy history tools only. All P4C1 reads use the exact frozen table.
