@@ -141,6 +141,7 @@ internal object SqlCipherRestoreManager {
         // Explicit unavailable recovery can target the old basename until the next successful cold open.
         val live = if (rawRecovery) context.getDatabasePath(DatabaseFilenameTransition.activeName(context))
             else File(CeilingsDatabase.get(context).path)
+        DatabaseFilenameTransition.pinRestoreTarget(context, live.name)
         val parent = checkNotNull(live.parentFile)
         check(parent.isDirectory || parent.mkdirs()) { "Каталог бази даних недоступний." }
         // Do not create an incoming stage or a durable restore marker unless

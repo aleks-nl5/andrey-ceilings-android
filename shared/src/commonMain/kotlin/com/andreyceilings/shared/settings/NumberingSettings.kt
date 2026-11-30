@@ -52,6 +52,7 @@ private fun NumberingForm(store: DocumentSettingsStore, initial: NumberingEditor
     var preview by remember { mutableStateOf<Map<EstimateType, List<List<String>>>?>(null) }
     var previewReady by remember { mutableStateOf(false) }
     var minimum by remember { mutableStateOf<Map<EstimateType, Long>?>(null) }
+    var minimumFor by remember { mutableStateOf<NumberingEditorState?>(null) }
     var validatedCandidate by remember { mutableStateOf<Pair<NumberingEditorState, Map<EstimateType, Long>>?>(null) }
     var presetsOpen by remember { mutableStateOf(false) }
 
@@ -89,7 +90,6 @@ private fun NumberingForm(store: DocumentSettingsStore, initial: NumberingEditor
     LaunchedEffect(candidate, floors) {
         previewReady = false
         preview = null
-        minimum = null
         validatedCandidate = null
         delay(150)
         if (prefixIssue == null && !templateError && !consolidatedTemplateError && !widthError) {
@@ -101,6 +101,7 @@ private fun NumberingForm(store: DocumentSettingsStore, initial: NumberingEditor
                     min to examples
                 }
                 minimum = result.first
+                minimumFor = candidate
                 preview = result.second
                 validatedCandidate = candidate to floors
             }) {}
@@ -148,7 +149,7 @@ private fun NumberingForm(store: DocumentSettingsStore, initial: NumberingEditor
         NumberingDigits(width, Res.string.p8b_min_width, !busy, 2, widthField = true) { width = it }
     }
     SettingsCard(Res.string.p8b_floor) {
-        val currentMinimum = minimum.takeIf { validatedCandidate == (candidate to floors) }
+        val currentMinimum = minimum.takeIf { minimumFor == candidate }
         NumberingDigits(individualFloor, if (policy.mode == EstimateCounterMode.COMMON) Res.string.p8b_common_counter else Res.string.p8b_individual,
             !busy, 19, currentMinimum?.get(EstimateType.INDIVIDUAL)) { individualFloor = it }
         if (policy.mode == EstimateCounterMode.INDEPENDENT)
@@ -158,7 +159,7 @@ private fun NumberingForm(store: DocumentSettingsStore, initial: NumberingEditor
         SettingsCard(Res.string.p8b_number_examples) { NumberExamples(examples, 0) }
         SettingsCard(Res.string.p8b_next_year) { NumberExamples(examples, 1) }
     }
-    if (previewReady && preview == null && prefixIssue == null && !templateError && !consolidatedTemplateError && !widthError && minimum == null)
+    if (previewReady && preview == null && prefixIssue == null && !templateError && !consolidatedTemplateError && !widthError && (minimum == null || minimumFor != candidate))
         NumberHelp(stringResource(Res.string.p8b_number_error), true)
     if (failed) SettingsStatus(stringResource(Res.string.p8b_save_failed))
     Button(enabled = dirty && !busy && preview != null && validatedCandidate == (candidate to floors), onClick = {
@@ -195,7 +196,10 @@ private fun NumberHelp(message: String, error: Boolean = false) {
 @Composable
 private fun PrefixEditor(label: StringResource, prefix: String, source: PrefixSource, busy: Boolean, resolved: String?,
     error: StringResource?, changePrefix: (String) -> Unit, changeSource: (PrefixSource) -> Unit) {
-    EditorToggle(Res.string.p8b_initials, source.useInitials, !busy) { changeSource(source.copy(useInitials = it)) }
+    EditorToggle(Res.string.p8b_initials, source.useInitials, !busy) {
+        val extra = if (!it && !source.extra.matches(Regex("[\\\\p{L}\\\\p{Nd}_-]{0,18}"))) "" else source.extra
+        changeSource(source.copy(useInitials = it, extra = extra))
+    }
     val help = buildString {
         append(stringResource(Res.string.p8b_number_prefix_help))
         if (source.useInitials) {

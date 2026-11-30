@@ -201,7 +201,7 @@ internal fun layoutConsolidatedEstimateDocument(
     issuerHeader(document.issuer, options.pdf, labels.heading,
         if (number != null && version != null) labels.revision.replace("%2\$d", version.toString()).replace("%1\$s", number) else null,
         document.createdOn?.let { roomLabels.date.replace("%1\$s", it) })
-    val title = document.title?.takeUnless { it.equals(labels.heading, ignoreCase = true) }
+    val title = document.title?.takeUnless { it.trim().equals(labels.heading.trim(), ignoreCase = true) }
     pairedText(title.orEmpty(), roomLabels.address.replace("%1\$s", document.currentAddress ?: document.currentProjectTitle), leftBold = true)
     fun money(cents: Long) = options.moneyFormat.format(cents, document.currency)
     summaryTable(document.sections.map { section ->
@@ -219,7 +219,7 @@ internal fun layoutConsolidatedEstimateDocument(
         } else ""
         rightParagraph("${labels.discount} · −${money(amounts.discountCents)}$percent")
     }
-    payable(labels.payable.replace("%1\$s", money(document.totalCents)))
+    payable(roomLabels.payable.replace("%1\$s", money(document.totalCents)))
     if (options.includeBreakdown) {
         val roomOptions = options.copy(order = emptyList())
         document.sections.forEach { section ->
@@ -253,7 +253,7 @@ private fun DocumentPagination.roomSection(
     val date = labels.date.replace("%1\$s", document.createdOn)
     val geometry = listOf(area, perimeter).joinToString("  ·  ")
     if (!compact) {
-        val title = document.title.takeUnless { it.equals(document.room, ignoreCase = true) || it.equals(labels.heading, ignoreCase = true) }
+        val title = document.title.takeUnless { it.trim().equals(document.room.trim(), ignoreCase = true) || it.trim().equals(labels.heading.trim(), ignoreCase = true) }
         title?.let { paragraph(it, 14, bold = true) }
         pairedText(document.room, labels.address.replace("%1\$s", document.currentAddress ?: document.project), leftBold = true)
         if (document.omissions.isNotEmpty()) paragraph(labels.partial, bold = true)
@@ -367,7 +367,10 @@ private fun DocumentPagination.issuerHeader(issuer: DocumentIssuer?, defaults: P
 }
 
 private fun DocumentPagination.issuerFooter(issuer: DocumentIssuer?, defaults: PdfDefaults) {
-    if (issuer == null) return
+    if (issuer == null) {
+        if (defaults.signature) signatureAndRequisites(true, null, emptyList(), emptyList())
+        return
+    }
     val fields = issuer.fields
     val footer = buildList {
         if (defaults.legal) addAll(listOf(fields.taxId, fields.legalAddress))

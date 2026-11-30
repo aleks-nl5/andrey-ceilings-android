@@ -18,6 +18,8 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.AnnotatedString
 import com.andreyceilings.shared.input.CompactOutlinedStringField
+import com.andreyceilings.shared.ui.ContextFeedbackIcon
+import com.andreyceilings.shared.ui.ContextFeedbackKind
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -165,15 +167,21 @@ private fun ProfileForm(store: DocumentSettingsStore, picker: IssuerImagePicker?
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(Res.string.p8b_prefix_conflict))
-                    ProfileText(individual, Res.string.p8b_individual_prefix, !busy) { individual = it }
-                    ProfileText(consolidated, Res.string.p8b_consolidated_prefix, !busy) { consolidated = it }
+                    val duplicate = individual.trim().equals(consolidated.trim(), ignoreCase = true)
+                    fun validPrefix(text: String) = com.andreyceilings.shared.estimate.EstimateNumbering.validatePublic(
+                        com.andreyceilings.shared.estimate.EstimateNumberPolicy(prefix = text.trim())).isEmpty()
+                    ProfileText(individual, Res.string.p8b_individual_prefix, !busy, duplicate || !validPrefix(individual),
+                        errorLabel = if (duplicate) Res.string.p8b_number_duplicate_prefix else Res.string.p8b_number_prefix_invalid) { individual = it }
+                    ProfileText(consolidated, Res.string.p8b_consolidated_prefix, !busy, duplicate || !validPrefix(consolidated),
+                        errorLabel = if (duplicate) Res.string.p8b_number_duplicate_prefix else Res.string.p8b_number_prefix_invalid) { consolidated = it }
                     if (failed) SettingsStatus(stringResource(Res.string.p8b_save_failed))
                 }
             },
             dismissButton = { TextButton(onClick = { conflict = null }, enabled = !busy) {
                 Text(stringResource(Res.string.p5d_cancel))
             } },
-            confirmButton = { TextButton(enabled = !busy && individual.isNotBlank() && consolidated.isNotBlank(),
+            confirmButton = { TextButton(enabled = !busy && com.andreyceilings.shared.estimate.EstimateNumbering.validate(
+                com.andreyceilings.shared.estimate.EstimateIssuancePolicy(individualPrefix = individual.trim(), consolidatedPrefix = consolidated.trim())).isEmpty(),
                 onClick = { save(value, individual.trim() to consolidated.trim()) }) {
                 Text(stringResource(Res.string.oc_save))
             } })
@@ -204,7 +212,8 @@ private fun ProfileForm(store: DocumentSettingsStore, picker: IssuerImagePicker?
 }
 
 @Composable
-private fun ProfileText(value: String, label: StringResource, enabled: Boolean, invalid: Boolean = false, update: (String) -> Unit) {
+private fun ProfileText(value: String, label: StringResource, enabled: Boolean, invalid: Boolean = false,
+    errorLabel: StringResource = Res.string.p8b_field_format_warning, update: (String) -> Unit) {
     val type = when (label) {
         Res.string.oc_phone, Res.string.p8b_extra_phone -> KeyboardType.Phone
         Res.string.oc_email -> KeyboardType.Email
@@ -217,6 +226,8 @@ private fun ProfileText(value: String, label: StringResource, enabled: Boolean, 
     val keys = KeyboardOptions(keyboardType = type, imeAction = if (last) ImeAction.Done else ImeAction.Next,
         capitalization = if (label == Res.string.p8b_iban) KeyboardCapitalization.Characters
             else if (type == KeyboardType.Text) KeyboardCapitalization.Sentences else KeyboardCapitalization.None)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.weight(1f)) {
     if (label == Res.string.p8b_iban) {
         OutlinedTextField(value.filterNot(Char::isWhitespace).uppercase(), { input ->
             val normalized = input.filterNot(Char::isWhitespace).uppercase()
@@ -225,8 +236,12 @@ private fun ProfileText(value: String, label: StringResource, enabled: Boolean, 
             keyboardOptions = keys, keyboardActions = actions, visualTransformation = IbanGrouping, label = { Text(stringResource(label)) })
     } else CompactOutlinedStringField(value, { if (it.length <= 512) update(it) },
         stringResource(label), modifier = measurementFieldFocusModifier(), enabled = enabled, isError = invalid, keyboardOptions = keys, keyboardActions = actions)
-    if (invalid) Text(stringResource(Res.string.p8b_field_format_warning),
-        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+    }
+    if (invalid) {
+        val message = stringResource(errorLabel)
+        ContextFeedbackIcon(message, message, ContextFeedbackKind.ERROR)
+    }
+    }
 }
 
 private object IbanGrouping : VisualTransformation {

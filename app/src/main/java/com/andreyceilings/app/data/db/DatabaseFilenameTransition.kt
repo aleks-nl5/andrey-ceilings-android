@@ -39,6 +39,18 @@ internal object DatabaseFilenameTransition {
         return if (newExists || complete) CeilingsDatabase.DATABASE_NAME else CeilingsDatabase.PREVIOUS_DATABASE_NAME
     }
 
+    /** Pin the chosen new basename before any restore may remove its file. */
+    fun pinRestoreTarget(context: Context, name: String) {
+        check(name == activeName(context))
+        if (name == CeilingsDatabase.DATABASE_NAME) markComplete(context)
+    }
+
+    private fun markComplete(context: Context) {
+        if (!prefs(context).getBoolean(COMPLETE, false)) {
+            check(prefs(context).edit().putBoolean(COMPLETE, true).commit()) { "Could not persist database filename selection" }
+        }
+    }
+
     fun prepare(context: Context, key: ByteArray): String {
         check(!CeilingsDatabase.hasOpenSession())
         val name = activeName(context)
@@ -49,9 +61,7 @@ internal object DatabaseFilenameTransition {
             else check(!hasFiles(old)) { "Missing main database with existing sidecars" }
         }
         check(!hasFiles(current) || current.isFile) { "Missing main database with existing sidecars" }
-        if (!prefs(context).getBoolean(COMPLETE, false)) {
-            check(prefs(context).edit().putBoolean(COMPLETE, true).commit()) { "Could not persist database filename selection" }
-        }
+        markComplete(context)
         return current.name
     }
 

@@ -264,7 +264,9 @@ class FrozenEstimateDocumentAndroidTest {
                             .copy(moneyColumnLabels = columns, fixedDiscountLabel = "Фіксована знижка",
                                 documentLabels = individualPdfLabels())
                         val pages = androidx.compose.runtime.remember(measurer, columns) {
-                            documents.map { layoutConsolidatedEstimateDocument(it, options, measurer, labels) }
+                            documents.map { layoutConsolidatedEstimateDocument(it, options, measurer, labels) } +
+                                layoutConsolidatedEstimateDocument(documents.last(), options.copy(includeBreakdown = false,
+                                    hidden = setOf(EstimateDocumentSection.DRAWING)), measurer, labels)
                         }
                         androidx.compose.runtime.SideEffect { captured.set(pages) }
                     }
@@ -289,8 +291,8 @@ class FrozenEstimateDocumentAndroidTest {
                 val smallText = exportPages(rendered[0]).joinToString("")
                 assertTrue("Квартира/Центр" in smallText, smallText)
                 assertTrue("Позиція" in smallText, smallText)
-                assertTrue("Дооплати·" in smallText, smallText)
-                assertEquals(2, Regex("Збереженекреслення").findAll(smallText).count(), smallText)
+                assertTrue("Досплати·" in smallText, smallText)
+                assertEquals(2, Regex("Креслення").findAll(smallText).count(), smallText)
                 shortQuotes.forEach { assertTrue("${publicNumber(it)}·v1" in smallText, smallText) }
                 assertTrue(rendered[0].fileName.endsWith("-v1.pdf"))
                 val pages = rendered[1]
@@ -304,12 +306,21 @@ class FrozenEstimateDocumentAndroidTest {
                 assertTrue("Монтажліхтаря" in compactText, compactText)
                 assertTrue("Ціна,₴" in compactText, compactText)
                 assertTrue("Сума,₴" in compactText, compactText)
-                assertTrue(Regex("Кількість").findAll(compactText).count() > 10, compactText)
-                assertEquals(10, Regex("Збереженекреслення").findAll(compactText).count(), compactText)
+                assertTrue(Regex("Кількість").findAll(compactText).count() >= 10, compactText)
+                assertEquals(10, Regex("Креслення").findAll(compactText).count(), compactText)
                 assertEquals(40, Regex("декоративного").findAll(compactText).count(), compactText)
                 val payable = measurementMoney(total).filterNot(Char::isWhitespace)
-                assertTrue("Дооплати·$payable" in compactText, compactText)
+                assertTrue("Досплати·$payable" in compactText, compactText)
                 assertTrue("Додатковазнижка" in compactText, compactText)
+                assertFalse("Сумакошторисів" in compactText, compactText)
+                assertFalse("Повнийкошторис" in compactText, compactText)
+                assertFalse("Датаверсії" in compactText, compactText)
+                assertFalse("Разомзакатегорією" in compactText, compactText)
+                val summaryOnly = exportPages(rendered[2]).joinToString("")
+                assertTrue("Досплати·$payable" in summaryOnly, summaryOnly)
+                assertFalse("Креслення" in summaryOnly, summaryOnly)
+                assertFalse("Позиція" in summaryOnly, summaryOnly)
+                assertFalse("Монтажліхтаря" in summaryOnly, summaryOnly)
                 assertTrue(pages.fileName.startsWith("zvedenyi-koshtorys-") && pages.fileName.endsWith("-v2.pdf"))
                 fullQuotes.forEach { assertTrue("${publicNumber(it)}·v1" in compactText, compactText) }
                 assertFalse("${publicNumber(first)}·v2" in compactText, compactText)

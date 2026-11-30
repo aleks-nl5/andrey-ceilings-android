@@ -2,6 +2,10 @@ package com.andreyceilings.shared.settings
 
 import com.andreyceilings.shared.measurement.measurementFieldFocusModifier
 import com.andreyceilings.shared.theme.LocalPaletteEnvironment
+import com.andreyceilings.shared.ui.ContextFeedbackIcon
+import com.andreyceilings.shared.ui.ContextFeedbackKind
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -127,23 +131,29 @@ internal fun PdfAppearanceEditor(pdf: PdfDefaults, accent: String, enabled: Bool
             PdfBrandingMode.MINIMAL -> Res.string.p8b_pdf_brand_minimal
             PdfBrandingMode.FIRM -> Res.string.p8b_pdf_brand_firm
         }) }, enabled = enabled) { onChange(pdf.copy(branding = it)) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.weight(1f)) {
     SettingsChoiceField(pdf.accentMode, PdfAccentMode.entries, Res.string.p8b_pdf_color_mode,
         label = { stringResource(when (it) {
             PdfAccentMode.PALETTE -> Res.string.p8b_pdf_palette_mode
             PdfAccentMode.CUSTOM -> Res.string.p8b_pdf_custom_mode
             PdfAccentMode.MONOCHROME -> Res.string.p8b_monochrome
         }) }, enabled = enabled) { onChange(pdf.withAccentMode(it)) }
-    if (pdf.accentMode == PdfAccentMode.PALETTE) {
-        Text(stringResource(Res.string.p8b_pdf_palette_help), style = MaterialTheme.typography.bodySmall)
+    }
+    val help = stringResource(if (pdf.accentMode == PdfAccentMode.PALETTE) Res.string.p8b_pdf_palette_help else Res.string.p8b_pdf_custom_help)
+    ContextFeedbackIcon(help, help, ContextFeedbackKind.HELP)
     }
     if (pdf.accentMode == PdfAccentMode.CUSTOM) {
         PdfAccentSwatches(pdf.accentRgb, enabled) { onAccent(it.toString(16).uppercase().padStart(6, '0')) }
         val invalid = accent.length != 6
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(accent, { input ->
             if (input.length <= 6 && input.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }) onAccent(input)
-        }, Modifier.fillMaxWidth().then(measurementFieldFocusModifier()), enabled = enabled, singleLine = true, isError = invalid,
-            label = { Text(stringResource(Res.string.p8b_pdf_accent)) },
-            supportingText = if (invalid) {{ Text(stringResource(Res.string.p8b_pdf_accent_invalid)) }} else null)
+        }, Modifier.weight(1f).then(measurementFieldFocusModifier()), enabled = enabled, singleLine = true, isError = invalid,
+            label = { Text(stringResource(Res.string.p8b_pdf_accent)) })
+        val message = stringResource(Res.string.p8b_pdf_accent_invalid)
+        ContextFeedbackIcon(message, message, if (invalid) ContextFeedbackKind.ERROR else ContextFeedbackKind.HELP)
+        }
     }
 }
 
@@ -169,7 +179,6 @@ private fun PdfAccentSwatches(selected: Int, enabled: Boolean, onSelect: (Int) -
             }
         }
     }
-    Text(stringResource(Res.string.p8b_pdf_custom_help), style = MaterialTheme.typography.bodySmall)
 }
 
 internal fun PdfDefaults.accentHex() = accentRgb.toString(16).uppercase().padStart(6, '0')
@@ -212,18 +221,23 @@ private fun PdfDemo(defaults: PdfDefaults, issuer: DocumentIssuer, consolidated:
             document.amounts.finalCents * 4, title = title, currency = currency, issuer = issuer)
     }
     val measurer = rememberTextMeasurer(cacheSize = 0)
+    val renderMutex = remember { Mutex() }
     val labels = ConsolidatedPdfLabels(title, stringResource(Res.string.p5d_revision_heading),
         stringResource(Res.string.p6b_project), stringResource(Res.string.p6b_address),
         stringResource(Res.string.p6b_subtotal), stringResource(Res.string.p6b_payable), stringResource(Res.string.p6b_discount))
     val options = DocumentPresentationOptions(listOf(EstimateDocumentSection.ROOM, EstimateDocumentSection.DRAWING),
         moneyColumnLabels = documentMoneyColumnLabels(), pdf = defaults.resolvedPalette(LocalPaletteEnvironment.current), previewOnly = true,
         documentLabels = individualPdfLabels(), moneyFormat = LocalEstimateMoneyFormat.current)
-    fun pages() = if (consolidated) layoutConsolidatedEstimateDocument(consolidatedDocument, options, measurer, labels)
-        else layoutEstimateDocument(document, options, measurer)
+    suspend fun pages() = renderMutex.withLock {
+        withContext(Dispatchers.Default) {
+            if (consolidated) layoutConsolidatedEstimateDocument(consolidatedDocument, options, measurer, labels)
+            else layoutEstimateDocument(document, options, measurer)
+        }
+    }
     val thumbnail = key(options, document, consolidated) {
         val rendered by produceState<EstimateDocumentPages?>(null) {
             delay(200)
-            runEditorAction({ value = withContext(Dispatchers.Default) { pages() } }) { value = null }
+            runEditorAction({ value = pages() }) { value = null }
         }
         rendered
     }
@@ -233,6 +247,6 @@ private fun PdfDemo(defaults: PdfDefaults, issuer: DocumentIssuer, consolidated:
         else CircularProgressIndicator()
     }
     TextButton(onClick = open, enabled = thumbnail != null) { Text(stringResource(Res.string.p8b_pdf_preview)) }
-    if (fullscreen) EstimateDocumentPreviewDialog(load = { withContext(Dispatchers.Default) { pages() } }, layout = { it, _, _ -> it },
+    if (fullscreen) EstimateDocumentPreviewDialog(load = { pages() }, layout = { it, _, _ -> it },
         onClose = close, allowPresentationEditing = false, presentationDefaults = defaults, demo = true)
 }
