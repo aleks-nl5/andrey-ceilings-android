@@ -415,8 +415,11 @@ internal class AndroidSystemCalendar(
                     }
                 } catch (failure: Exception) {
                     reason = if (!canWrite) CalendarSyncFailure.ACCESS else CalendarSyncFailure.DESTINATION
-                    _problems.value = plan.works.filter { syncAllowed(plan.snapshot, it.work, state.effectiveSuspendedRules(plan.snapshot)) }
-                        .map { it.work.key }.toSet() + mappings().filter { it.mode == "managed" }.map { it.key }
+                    if (isolatedStore == null) {
+                        val suspended = state.effectiveSuspendedRules(plan.snapshot)
+                        _problems.value = plan.works.filter { syncAllowed(plan.snapshot, it.work, suspended) }
+                            .map { it.work.key }.toSet() + mappings().filter { it.mode == "managed" }.map { it.key }
+                    }
                     throw failure
                 }
                 val suspended = state.effectiveSuspendedRules(plan.snapshot)
@@ -495,7 +498,7 @@ internal class AndroidSystemCalendar(
                 }
                 if (previous != null && mappings().none { it.calendarId == previous.id && it.mode == "managed" &&
                         it.encoded !in state.leaving }) state.finishMove()
-                _problems.value = failures
+                if (isolatedStore == null) _problems.value = failures
                 reason = when {
                     deletionFailed -> CalendarSyncFailure.DELETE
                     exportFailed -> CalendarSyncFailure.EXPORT
@@ -517,16 +520,18 @@ internal class AndroidSystemCalendar(
     private fun recordReconciliation(reason: CalendarSyncFailure?, generation: String) {
         // Update only for an attempted reconciliation on the current generation.
         // Do not turn a preference-write failure into a provider retry.
+        val previous = state.syncFailure
         val current = try { state.recordSyncFailure(reason, generation) }
         catch (_: Exception) {
             android.util.Log.w("CalendarIntegration", "Calendar failure status persistence unavailable")
             state.generation == generation
         }
         if (current && state.generation == generation && isolatedStore == null) {
+            val changed = previous != reason || _failureReason.value != reason || _failed.value != (reason != null)
             _failureReason.value = reason
             _failed.value = reason != null
             if (reason == null) _problems.value = emptySet()
-            invalidate()
+            if (changed) invalidate()
         }
     }
 

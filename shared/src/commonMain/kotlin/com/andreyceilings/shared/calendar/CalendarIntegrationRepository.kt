@@ -78,6 +78,8 @@ internal class CalendarIntegrationRepository(private val database: PrototypeData
     }
 
     fun adoptSyncRuleIntents(legacySuspended: Set<CalendarSyncRule>) = database.transaction {
+        val existing = snapshot()
+        if (existing.enabledSyncRules().all { it in existing.syncRuleIntents }) return@transaction
         database.workCalendarQueries.claimCalendarWrite()
         val current = snapshot()
         current.enabledSyncRules().filterNot { it in current.syncRuleIntents }.forEach { rule ->

@@ -1,3 +1,7 @@
+## CURRENT — Final review corrections (01.12.2026)
+
+Owner approved all four review fixes and identical warm-yellow indicator in both themes. Draft PR #195 / 0.6.5, schema v30, minimum installed/portable v27. v29→v30 adds audited per-rule portable sync intent; global disable/enable commits with rule suppression, legacy unknown handled conservatively. Explicit detach leaves external events intact, including abandoned interrupted bookkeeping; worker status only cleared after actual same-generation reconciliation. Added real SQLCipher v27/v28/v29 upgrade and portable restore proofs; previous QUICK #384 passed before corrections. New QUICK and FULL evidence plus targeted APK acceptance outstanding. No autonomous merge or manual FULL.
+
 ## CURRENT — Portable calendar intent (01.12.2026)
 
 Owner approved portable reminder/free-busy setup intent and global integration attention indicators. Draft PR #195; version 0.6.5, current schema v29, minimum installed/portable restore v27. v28→v29 adds only the audited portable intent singleton. Keep permissions, provider IDs, ownership/mappings and alarms device-local; explicit restore confirmation required; no automatic provider writes while paused. Previous 68/70 owner acceptance reported against eee3b5e5, H4/H7 skipped; latest features/migration need targeted acceptance, exact-head QUICK, independent review and authorized FULL. Do not merge/close/dispatch FULL independently. See docs/P8B_ACCEPTANCE_FOLLOWUP.md.

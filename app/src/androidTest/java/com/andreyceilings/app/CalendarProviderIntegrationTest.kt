@@ -64,6 +64,28 @@ class CalendarProviderIntegrationTest {
                 assertFalse(device.paused)
                 assertEquals(true, store.integrationSnapshot().settings.busyRequested)
                 assertEquals(true, store.integrationSnapshot().settings.remindersRequested)
+
+                // An unavailable selected destination cannot permanently block independent reminders/free-busy.
+                device.changeDestination("unavailable-test-destination", move = false)
+                device.pauseForRestore()
+                assertTrue(runCatching { system.confirmRestore() }.isFailure)
+                system.detachSync()
+                assertNull(device.destination)
+                assertFalse(store.integrationSnapshot().settings.syncEnabled)
+                assertEquals(setOf(calendar), device.busyCalendars)
+                assertTrue(device.paused)
+                system.confirmRestore()
+                assertFalse(device.paused)
+
+                // No provider reconciliation took place; skipped/old-generation results cannot clear failure.
+                val generation = device.generation
+                assertTrue(device.recordSyncFailure(CalendarSyncFailure.EXPORT, generation))
+                assertFalse(system.reconcile())
+                assertEquals(CalendarSyncFailure.EXPORT, device.syncFailure)
+                device.pauseForRestore()
+                assertFalse(device.recordSyncFailure(null, generation))
+                assertFalse(system.reconcile())
+                assertEquals(CalendarSyncFailure.EXPORT, device.syncFailure)
             }
         } finally {
             calendarId?.let { id ->
@@ -183,6 +205,7 @@ class CalendarProviderIntegrationTest {
                 val leftId = events().single { it[0] != unrelated }[0]!!
                 interruptAfterProviderCommit(leftId)
                 system.disableSync(remove = false)
+                assertTrue(store.integrationSnapshot().syncRuleIntents.values.all { it })
                 system.reconcile()
                 assertTrue(device.pendingInserts.isEmpty())
                 assertTrue(device.leaving.any { it.split('|')[1] == leftId })
@@ -192,6 +215,7 @@ class CalendarProviderIntegrationTest {
                 val individualId = events().single { it[0] != unrelated && it[0] != leftId }[0]!!
                 interruptAfterProviderCommit(individualId)
                 system.disableSync(remove = true)
+                assertTrue(store.integrationSnapshot().syncRuleIntents.values.all { it })
                 system.reconcile()
                 assertEquals(setOf(unrelated, leftId), events().map { it[0] }.toSet())
 
@@ -200,6 +224,7 @@ class CalendarProviderIntegrationTest {
                 assertFalse(store.integrationSnapshot().settings.syncEnabled)
                 system.reconcile()
                 assertTrue(store.integrationSnapshot().settings.syncEnabled)
+                assertTrue(store.integrationSnapshot().syncRuleIntents.values.none { it })
                 assertNull(device.syncTransition)
                 val recreated = events().single { it[0] != unrelated && it[0] != leftId }[0]!!
                 interruptAfterProviderCommit(recreated)

@@ -1,3 +1,7 @@
+## CURRENT — P8B final review fixes (01.12.2026)
+
+PR #195 / issue #177 Draft, 0.6.5, schema v30 (supported installed/portable floor v27). Portable rule suppression, explicit safe calendar detach, generation-scoped reconciliation failure, fixed warm-yellow warning dot in light/dark, real SQLCipher v27–v29 filename/restore proofs. New exact-head QUICK, owner targeted APK acceptance, final review and owner-authorized FULL pending. Earlier sections historical.
+
 ## CURRENT — P8B portable integration intent (01.12.2026)
 
 PR #195 / issue #177 remains Draft; 0.6.5, schema v29, portable restore v27–v29. Owner approved actionable integration warnings and portable reminder/free-busy intent; device permissions/selections remain local, restore explicit confirmation. Prior 68/70 physical checks reported at eee3b5e5; H4/H7 skipped. Targeted new APK acceptance, independent review and authorized FULL outstanding. [Follow-up](P8B_ACCEPTANCE_FOLLOWUP.md).
