@@ -175,7 +175,9 @@ class DocumentSettingsTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             driver.execute(null, "PRAGMA foreign_keys = ON", 0)
             PriceCatalogSchema.create(driver)
-            assertEquals(27L, PriceCatalogSchema.version)
+            // Exercise document settings on the current schema, not the historical
+            // version in which this feature first appeared.
+            PriceCatalogSchema.verifyStructure(driver, PriceCatalogSchema.version)
             test(driver, PrototypeDatabase(driver))
         }
     }
