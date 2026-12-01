@@ -1,3 +1,7 @@
+## CURRENT — P8B final owner acceptance (01.12.2026)
+
+Owner explicitly authorized version 0.6.5 and absolute horizontal centering of the inline issuer logo in the existing Draft PR #195. Current schema v28, supported installed/portable floor v27, no destructive fallback; preserve CI versionCode and security. QUICK #376 succeeded on b27152e0. New exact-head QUICK, signed APK, owner acceptance, independent review and owner-authorized FULL remain. Read [P8B follow-up](docs/P8B_ACCEPTANCE_FOLLOWUP.md). Earlier version/schema descriptions are historical. No autonomous Ready/merge/closure or manual FULL.
+
 ## CURRENT — P8B owner acceptance follow-up (30.11.2026)
 
 Owner approved accumulated corrections and PDF design G in the existing Draft PR #195. Read [P8B acceptance follow-up](docs/P8B_ACCEPTANCE_FOLLOWUP.md) before further implementation; it supersedes earlier PDF presentation decisions only where explicitly specified. QUICK #367 passed on e58fb469; physical retest, independent review and owner-authorized FULL remain. Keep version 0.6.4, v27, no destructive fallback, no autonomous Ready/merge/closure or manual FULL.

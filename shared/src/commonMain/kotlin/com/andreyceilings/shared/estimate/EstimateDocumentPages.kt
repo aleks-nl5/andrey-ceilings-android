@@ -375,6 +375,13 @@ private fun issuerName(given: String, family: String) = listOf(given, family).fi
 
 private data class DocumentParagraph(val text: String, val font: Int = 11, val bold: Boolean = false)
 
+/** A4 centre is fixed, not a function of either text column. Integer image
+ * coordinates can differ from the exact centre by at most half a point. */
+internal fun centeredHeaderImageX(width: Int): Int = (EstimateDocumentPages.WIDTH - width) / 2
+
+internal fun centeredHeaderSideWidth(logoWidth: Int): Int =
+    minOf(centeredHeaderImageX(logoWidth) - 40, 555 - centeredHeaderImageX(logoWidth) - logoWidth) - 12
+
 /** Fixed units are PDF points, independent of screen density and font scaling. */
 private class DocumentPagination(
     private val fileName: String,
@@ -421,13 +428,16 @@ private class DocumentPagination(
         if (logo != null && leftLogo == null && inline == null) image(logo, logoSize.second, logoSize.first, alignment)
         val hasLeft = details.isNotEmpty() || leftLogo != null
         val inlineWidth = if (inline == null) 0 else minOf(logoSize.first, 125)
-        val leftWidth = if (inline == null) 285 else 285 - inlineWidth - 12
-        val left = details.flatMap { lines(it.text, leftWidth, it.font, it.bold) }
-        val right = heading.flatMap { lines(it.text, if (hasLeft || inline != null) 210 else 515, it.font, it.bold) }
         val inlineSize = inline?.let {
             val ratio = minOf(inlineWidth.toFloat() / it.width, logoSize.second.toFloat() / it.height)
             IntSize((it.width * ratio).roundToInt().coerceAtLeast(1), (it.height * ratio).roundToInt().coerceAtLeast(1))
         }
+        // Both text columns wrap within their own lanes around the fixed logo.
+        val sideWidth = inlineSize?.let { centeredHeaderSideWidth(it.width) }
+        val leftWidth = sideWidth ?: 285
+        val rightWidth = sideWidth ?: if (hasLeft) 210 else 515
+        val left = details.flatMap { lines(it.text, leftWidth, it.font, it.bold) }
+        val right = heading.flatMap { lines(it.text, rightWidth, it.font, it.bold) }
         val logoHeight = leftLogo?.let {
             val scale = minOf(logoSize.first.toFloat() / it.width, logoSize.second.toFloat() / it.height)
             (it.height * scale).roundToInt().coerceAtLeast(1) + 8
@@ -447,7 +457,7 @@ private class DocumentPagination(
             y = top
             right.forEach { place(it, 555f - it.size.width); gap(it.size.height + 3) }
             if (inline != null && inlineSize != null) {
-                val x = 40 + leftWidth + 6 + (inlineWidth - inlineSize.width) / 2
+                val x = centeredHeaderImageX(inlineSize.width)
                 marks.add(DocumentMark.Image(inline, x, top.roundToInt(),
                     inlineSize.width, inlineSize.height, pdf.monochrome))
             }
@@ -727,7 +737,7 @@ private class DocumentPagination(
         keep(height + 8)
         val x = when (alignment) {
             PdfLogoAlignment.LEFT -> 40
-            PdfLogoAlignment.CENTER, PdfLogoAlignment.BETWEEN -> 40 + (515 - width) / 2
+            PdfLogoAlignment.CENTER, PdfLogoAlignment.BETWEEN -> centeredHeaderImageX(width)
             PdfLogoAlignment.RIGHT -> 555 - width
         }
         marks.add(DocumentMark.Image(bitmap, x, y.roundToInt(), width, height, pdf.monochrome))

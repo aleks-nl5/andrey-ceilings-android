@@ -24,6 +24,7 @@ private data class Release(val version: String, val notes: StringResource)
 
 // Add the next documented Android version and its user-facing notes here at release time.
 private val releases = listOf(
+    Release("0.6.5", Res.string.p8b_release_065),
     Release("0.6.4", Res.string.p8a_release_064),
     Release("0.6.3", Res.string.p8a_release_063),
     Release("0.6.2", Res.string.p8a_release_062),

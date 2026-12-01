@@ -12,6 +12,17 @@ import java.util.Base64
 import kotlin.test.*
 
 class DocumentSettingsTest {
+    @Test fun inlineLogoUsesAbsolutePageCentreAndIndependentTextLanes() {
+        for (width in 1..125) {
+            val x = centeredHeaderImageX(width)
+            val side = centeredHeaderSideWidth(width)
+            assertTrue(kotlin.math.abs(x + width / 2f - EstimateDocumentPages.WIDTH / 2f) <= 0.5f)
+            assertTrue(side > 0)
+            assertTrue(40 + side + 12 <= x)
+            assertTrue(x + width + 12 <= 555 - side)
+        }
+    }
+
     @Test fun profileAndCurrencyAreCapturedAndHistoryAndRetryStayExact() = database { driver, db ->
         val settings = DocumentPreferencesRepository(db)
         val numbering = NumberingEditorRepository(db)

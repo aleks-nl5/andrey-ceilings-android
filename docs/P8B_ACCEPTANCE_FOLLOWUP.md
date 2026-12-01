@@ -54,3 +54,7 @@ The new Between issuer-logo placement is the default for new/reset preferences; 
 - Calendar editor route and form draft retained in session memory, cleared when route changes; short next-day indicator beside end time rather than wrapped label.
 - Actual measured financial block replaces fixed 75/100pt reservation, compact footer can share empty left lane of immediately preceding total without overlapping other content; grouped IBAN, top-aligned inline logo, use generic discount resource.
 - Consolidated duplicate check only includes active workflow rows. New immutable row proof is content hash plus revision UUID; legacy unsuffixed proof remains accepted and verified, active duplicates remain rejected under transaction. Preserve original series numbering, history and idempotent receipts. No new schema migration.
+
+## Final acceptance correction — 01.12.2026
+
+QUICK #376 passed on b27152e0. Owner reports nearly all previous corrections accepted, requests absolute horizontal centre for the inline issuer logo (A4 x=297.5pt, integer tolerance 0.5pt), with separate wrapped text lanes and top alignment. Other logo placement modes preserved. Owner authorizes Android version 0.6.5, schema remains v28, CI versionCode unchanged. New exact-head QUICK and signed APK required; final owner checklist, independent review and authorized FULL pending.
