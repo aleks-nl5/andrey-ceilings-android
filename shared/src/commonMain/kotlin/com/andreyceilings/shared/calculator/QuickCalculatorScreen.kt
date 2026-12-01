@@ -63,7 +63,7 @@ fun QuickCalculatorScreen(
         Text(stringResource(Res.string.p5b_catalog_unavailable), Modifier.padding(padding))
         return
     }
-    val draft by store.draft.collectAsState()
+    val draft = store.draft.collectAsState().value
     val catalogState by remember(store) { store.observeCatalog() }.collectAsState(QuickCatalogState.Loading)
     val catalog = (catalogState as? QuickCatalogState.Ready)?.catalog
     // Key the producer so a previously valid value is immediately withdrawn on every edit.
