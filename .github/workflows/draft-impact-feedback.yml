@@ -95,6 +95,10 @@ jobs:
         run: gradle --no-daemon -PquickUnsignedRelease=true :app:assembleRelease :app:testDebugUnitTest :shared:compileKotlinJvm --stacktrace --warning-mode all
       - name: Compile Android instrumentation and shared JVM test sources
         run: gradle --no-daemon :app:compileDebugAndroidTestKotlin :shared:compileTestKotlinJvm --stacktrace --warning-mode all
+      # The release smoke source set differs from debug instrumentation.
+      # Compile it without signing credentials or running an emulator.
+      - name: Compile production release instrumentation without signing
+        run: gradle --no-daemon -PquickUnsignedRelease=true -PproductionReleaseSmoke=true :app:compileReleaseAndroidTestKotlin --stacktrace --warning-mode all
       - name: Run shared geometry and formatting regressions
         run: >-
           gradle --no-daemon :shared:jvmTest
@@ -108,6 +112,10 @@ jobs:
           --tests '*ConsolidatedEstimateRepositoryTest' --tests '*ConsolidatedMigrationTest.currentConsolidatedReopenAndCorruptionAudit'
           --tests '*WorkRecurrenceTest' --tests '*CalendarRepositoryTest' --tests '*CalendarMigrationTest.currentCalendarIntegrationReopenAndCorruptionAudit'
           --tests '*CalendarIntegrationPolicyTest' --tests '*CalendarWeekNumberTest' --tests '*ContactMessengerLinksTest'
+          --tests '*DocumentSettingsTest' --tests '*CalendarIntegrationWarningsTest'
+          --tests '*CalendarMigrationTest.v27To28KeepsExistingCalendarRowsAndEnablesOvernight'
+          --tests '*CalendarMigrationTest.v28PortableIntentMigrationPreservesLegacySettingsAndExplicitChoices'
+          --tests '*CalendarMigrationTest.portableRuleSuspensionSurvivesReopenAndExplicitReactivation'
           --tests '*ThemePaletteTest' --tests '*CeilingsThemeTest'
           --stacktrace --warning-mode all
       - name: Verify unsigned release candidate for trusted signing

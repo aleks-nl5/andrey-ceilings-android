@@ -82,10 +82,10 @@ android {
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
 
-// The app instrumentation proof exercises the actual internal shared writer and
-// PDF layout. Give only the debug instrumentation compiler friend access to
-// the Android API classes jar; do not widen production visibility or suppress
-// Kotlin visibility diagnostics.
+// Debug instrumentation exercises the internal shared writer/PDF layout;
+// production release instrumentation also compiles shared persistence proofs.
+// Grant friend access only to these test compilers, not app production sources.
+// Do not widen production visibility or suppress Kotlin visibility diagnostics.
 val sharedInstrumentationFriends by configurations.creating {
     isCanBeResolved = true
     isCanBeConsumed = false
@@ -99,7 +99,7 @@ val sharedInstrumentationFriends by configurations.creating {
 }
 
 tasks.withType<KotlinJvmCompile>().configureEach {
-    if (name == "compileDebugAndroidTestKotlin") {
+    if (name == "compileDebugAndroidTestKotlin" || name == "compileReleaseAndroidTestKotlin") {
         friendPaths.from(sharedInstrumentationFriends.incoming.files)
     }
 }
