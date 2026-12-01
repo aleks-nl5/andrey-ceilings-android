@@ -737,24 +737,32 @@ internal class AndroidSystemCalendar(
             syncRequests.trySend(context.applicationContext)
         }
 
-        fun reportFailure(failed: Boolean) {
+        fun reportFailure(failed: Boolean, context: Context? = null) {
             if (!failed) _failureReason.value = null
             else if (_failureReason.value == null) _failureReason.value = CalendarSyncFailure.OTHER
             _failed.value = failed
+            // Store only the failure category, never event IDs or provider data.
+            // Failure to persist must not alter provider reconciliation/worker results.
+            if (context != null) {
+                try { CalendarDeviceState(context).recordSyncFailure(_failureReason.value) }
+                catch (_: Exception) { android.util.Log.w("CalendarIntegration", "Calendar failure status persistence unavailable") }
+                invalidate()
+            }
         }
     }
 }
 
 class CalendarSystemSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
-        if (applicationContext.getSystemService(UserManager::class.java).isUserUnlocked)
+        if (applicationContext.getSystemService(UserManager::class.java).isUserUnlocked) {
             AndroidSystemCalendar(applicationContext).reconcile()
-        AndroidSystemCalendar.reportFailure(false)
+            AndroidSystemCalendar.reportFailure(false, applicationContext)
+        }
         Result.success()
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        AndroidSystemCalendar.reportFailure(true)
+        AndroidSystemCalendar.reportFailure(true, applicationContext)
         Result.retry()
     }
 }

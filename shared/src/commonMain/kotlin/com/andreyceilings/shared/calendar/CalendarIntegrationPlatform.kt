@@ -69,6 +69,51 @@ interface CalendarIntegrationPlatform {
 
 val LocalCalendarIntegrationPlatform = compositionLocalOf<CalendarIntegrationPlatform?> { null }
 
+/** Only actionable issues, not unconfigured/disabled features or routine work. */
+data class CalendarIntegrationWarnings(
+    val system: Boolean = false,
+    val reminders: Boolean = false,
+    val systemRestore: Boolean = false,
+    val remindersRestore: Boolean = false,
+) {
+    val any: Boolean get() = system || reminders
+}
+
+data class CalendarIntegrationHealthInput(
+    val syncRequested: Boolean,
+    val busyConfigured: Boolean,
+    val remindersRequested: Boolean,
+    val restorePending: Boolean,
+    val readGranted: Boolean,
+    val writeGranted: Boolean,
+    val destinationConfigured: Boolean,
+    // Null while the provider has not been checked; don't signal a missing
+    // calendar during initial loading or routine refresh.
+    val destinationWritable: Boolean?,
+    val busyAvailable: Boolean?,
+    val syncFailed: Boolean,
+    val pendingCleanup: Boolean,
+    val remindersReady: Boolean,
+)
+
+fun calendarIntegrationWarnings(input: CalendarIntegrationHealthInput): CalendarIntegrationWarnings {
+    val systemConfigured = input.syncRequested || input.busyConfigured || input.pendingCleanup
+    val systemRestore = input.restorePending && systemConfigured
+    val remindersRestore = input.restorePending && input.remindersRequested
+    return CalendarIntegrationWarnings(
+        system = systemRestore ||
+            (input.syncRequested && (!input.writeGranted || !input.destinationConfigured ||
+                input.destinationWritable == false || input.syncFailed)) ||
+            (input.busyConfigured && (!input.readGranted || input.busyAvailable == false)) ||
+            (input.pendingCleanup && (!input.writeGranted || input.destinationWritable == false || input.syncFailed)),
+        reminders = remindersRestore || (input.remindersRequested && !input.remindersReady),
+        systemRestore = systemRestore,
+        remindersRestore = remindersRestore,
+    )
+}
+
+val LocalCalendarIntegrationWarnings = compositionLocalOf { CalendarIntegrationWarnings() }
+
 internal suspend fun externalConflictSnapshot(
     platform: CalendarIntegrationPlatform?, store: CalendarStore, command: CalendarSave,
 ): CalendarAvailability {

@@ -44,6 +44,7 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Boolean) {
     val platform = LocalCalendarIntegrationPlatform.current
+    val warnings = LocalCalendarIntegrationWarnings.current
     val options = calendarOptionsState(store).data()
     val snapshot = integrationSnapshotState(store)
     val coroutine = rememberCoroutineScope()
@@ -89,7 +90,8 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
         }
     }
     if (platform.restorePending) {
-        CalendarFeedback(Res.string.p7b_restore_pending, ContextFeedbackKind.WARNING)
+        CalendarFeedback(Res.string.p7b_restore_pending,
+            if (if (reminders) warnings.remindersRestore else warnings.systemRestore) ContextFeedbackKind.WARNING else ContextFeedbackKind.INFO)
         TextButton(onClick = { perform { platform.confirmRestore() } }, enabled = !busy) {
             Text(stringResource(Res.string.p7b_confirm_restore))
         }
@@ -103,7 +105,8 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
                 }
             }
             if (!platform.remindersReady) {
-                CalendarFeedback(Res.string.p7b_reminder_access_unavailable, ContextFeedbackKind.WARNING)
+                CalendarFeedback(Res.string.p7b_reminder_access_unavailable,
+                    if (warnings.reminders && settings.remindersEnabled) ContextFeedbackKind.WARNING else ContextFeedbackKind.INFO)
                 TextButton(onClick = platform::requestReminders, enabled = !busy) {
                     Text(stringResource(Res.string.p7b_allow_reminders))
                 }
@@ -234,12 +237,18 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
             (settings.syncEnabled || platform.writeCalendarGranted && current?.writable == true && !platform.restorePending)) {
             if (it) perform { platform.enableSync() } else disable = true
         }
-        if (platform.failed || platform.problems.isNotEmpty() || platform.destination != null && current == null) {
-            CalendarFeedback(syncFailureLabel(platform.failureReason), ContextFeedbackKind.WARNING)
+        if (warnings.system && !warnings.systemRestore) {
+            val reason = when {
+                !platform.readCalendarGranted || settings.syncEnabled && !platform.writeCalendarGranted -> CalendarSyncFailure.ACCESS
+                settings.syncEnabled && platform.destination == null -> CalendarSyncFailure.DESTINATION
+                settings.syncEnabled && current != null && !current.writable -> CalendarSyncFailure.DESTINATION
+                else -> platform.failureReason
+            }
+            CalendarFeedback(syncFailureLabel(reason), ContextFeedbackKind.WARNING)
             TextButton(onClick = platform::retry, enabled = !platform.retrying) {
                 Text(stringResource(if (platform.retrying) Res.string.p7b_sync_retrying else Res.string.work_reload))
             }
-        } else if (settings.syncEnabled) {
+        } else if (settings.syncEnabled && !platform.restorePending) {
             Text(stringResource(Res.string.p7b_sync_enabled), style = MaterialTheme.typography.labelMedium)
         }
         options?.types.orEmpty().filterNot { it.archived }.forEach { type ->

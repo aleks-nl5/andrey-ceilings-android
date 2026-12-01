@@ -61,6 +61,9 @@ import com.andreyceilings.shared.resources.navigate_action
 import com.andreyceilings.shared.resources.p6c_ceilings
 import com.andreyceilings.shared.resources.p6c_new_measurement
 import com.andreyceilings.shared.resources.settings_action
+import com.andreyceilings.shared.resources.p7b_integration_attention
+import com.andreyceilings.shared.calendar.LocalCalendarIntegrationWarnings
+import com.andreyceilings.shared.ui.IntegrationWarningDot
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -280,8 +283,12 @@ fun AppHeader(
             actions = {
                 extraActions()
                 if (onSettings != null) {
+                    val warning = LocalCalendarIntegrationWarnings.current.any
                     IconButton(onClick = onSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = stringResource(Res.string.settings_action))
+                        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Settings, contentDescription = stringResource(Res.string.settings_action))
+                            if (warning) IntegrationWarningDot(Modifier.align(Alignment.TopEnd))
+                        }
                     }
                 }
             }

@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.andreyceilings.shared.calculation.MeasurementPrecision
 import com.andreyceilings.shared.calendar.CalendarAndNotificationSettings
+import com.andreyceilings.shared.calendar.LocalCalendarIntegrationWarnings
+import com.andreyceilings.shared.ui.IntegrationWarningDot
 import com.andreyceilings.shared.calendar.CalendarSettingsSection
 import com.andreyceilings.shared.calendar.CalendarStore
 import com.andreyceilings.shared.calendar.WeekNumbersSetting
@@ -247,11 +249,23 @@ private val SettingsPage.title: StringResource get() = when (this) {
 }
 
 @Composable
-private fun SettingsLink(page: SettingsPage, description: StringResource, icon: ImageVector, onOpen: (SettingsPage) -> Unit) =
-    SettingsLink(page.title, description, icon) { onOpen(page) }
+private fun SettingsLink(page: SettingsPage, description: StringResource, icon: ImageVector, onOpen: (SettingsPage) -> Unit) {
+    val warnings = LocalCalendarIntegrationWarnings.current
+    val warning = when (page) {
+        SettingsPage.CALENDAR -> warnings.any
+        SettingsPage.CALENDAR_SYSTEM -> warnings.system
+        SettingsPage.CALENDAR_REMINDERS -> warnings.reminders
+        else -> false
+    }
+    SettingsLink(page.title, description, icon, warning = warning) { onOpen(page) }
+}
 
 @Composable
-private fun SettingsLink(title: StringResource, description: StringResource, icon: ImageVector, onClick: () -> Unit) {
+private fun SettingsLink(title: StringResource, description: StringResource, icon: ImageVector, onClick: () -> Unit) =
+    SettingsLink(title, description, icon, warning = false, onClick = onClick)
+
+@Composable
+private fun SettingsLink(title: StringResource, description: StringResource, icon: ImageVector, warning: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -273,6 +287,7 @@ private fun SettingsLink(title: StringResource, description: StringResource, ico
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (warning) IntegrationWarningDot()
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

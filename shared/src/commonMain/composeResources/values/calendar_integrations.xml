@@ -73,4 +73,5 @@
     <string name="p7b_sync_delete">Не вдалося видалити синхронізовані записи. Повторіть синхронізацію.</string>
     <string name="p7b_sync_export">Не вдалося оновити або створити запис у системному календарі.</string>
     <string name="p7b_sync_retrying">Синхронізація…</string>
+    <string name="p7b_integration_attention">Інтеграція календаря або нагадувань потребує уваги</string>
 </resources>
