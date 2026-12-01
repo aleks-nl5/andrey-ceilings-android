@@ -94,8 +94,11 @@ internal class AndroidSystemCalendar(
 
     suspend fun selectBusy(calendars: Set<String>) = operations.withLock {
         withContext(Dispatchers.IO) {
-            check(calendars.isEmpty() || calendars.all { selection -> calendars().any { it.identity == selection } })
-            state.save("busy_calendars", calendars)
+            withCalendarEffects(context, isolatedStore) {
+                check(calendars.isEmpty() || calendars.all { selection -> calendars().any { it.identity == selection } })
+                state.save("busy_calendars", calendars)
+                saveSettings(snapshot().settings.copy(busyRequested = calendars.isNotEmpty()))
+            }
             invalidate()
         }
     }
@@ -115,7 +118,9 @@ internal class AndroidSystemCalendar(
 
     suspend fun createLocalCalendar(name: String = "libellaro-work"): String = operations.withLock {
         withContext(Dispatchers.IO) {
-            check(canWrite && !state.paused)
+            // Explicit user action may prepare a destination during restore.
+            // No event export or automatic reconciliation is allowed until resume.
+            check(canWrite)
             val account = context.packageName
             val existing = calendars().firstOrNull { calendar ->
                 resolver.query(ContentUris.withAppendedId(Calendars.CONTENT_URI, calendar.id),
@@ -213,6 +218,20 @@ internal class AndroidSystemCalendar(
     suspend fun confirmRestore() = operations.withLock {
         withContext(Dispatchers.IO) {
             withCalendarEffects(context, isolatedStore) {
+                val current = snapshot()
+                val intent = current.settings
+                check(!intent.remindersIntended(state.remindersRequested) ||
+                    state.remindersRequested && canPostCalendarNotifications(context) && canScheduleCalendarAlarms(context)) {
+                    "Reminder access must be configured before resume"
+                }
+                val requestedSync = (state.syncTransition?.enabled ?: intent.syncEnabled) ||
+                    current.enabledSyncRules().any { it.deviceToken() !in suspendedRules(current) }
+                if (requestedSync) requireDestination(state.destination)
+                if (intent.busyIntended(state.busyCalendars.isNotEmpty())) {
+                    check(state.busyCalendars.isNotEmpty()) { "Busy calendars must be selected before resume" }
+                } else if (state.busyCalendars.isNotEmpty()) {
+                    state.save("busy_calendars", emptySet())
+                }
                 val known = state.busyCalendars + listOfNotNull(state.destination, state.previousDestination)
                 if (known.isNotEmpty()) {
                     check(canRead && calendars().map { it.identity }.containsAll(known))

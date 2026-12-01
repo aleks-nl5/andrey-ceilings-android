@@ -90,8 +90,25 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
         }
         read
     }
+    // Adopt legacy unknown intent once on this device; never infer a granted
+    // permission on a new phone. Explicit portable values always win.
+    val portableSettings = snapshot?.settings
+    LaunchedEffect(store, portableSettings?.remindersRequested, portableSettings?.busyRequested, portableSettings != null) {
+        if (store != null && portableSettings != null &&
+            (portableSettings.remindersRequested == null || portableSettings.busyRequested == null)) {
+            try {
+                store.updateIntegrationSettings { current -> current.copy(
+                    remindersRequested = current.remindersRequested ?: device.remindersRequested,
+                    busyRequested = current.busyRequested ?: device.busyCalendars.isNotEmpty(),
+                ) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { /* Retain unknown intent and retry on the next session. */ }
+        }
+    }
     val destination = remember(platformRevision) { device.destination }
-    val selectedBusy = remember(platformRevision) { device.busyCalendars }
+    val deviceBusy = remember(platformRevision) { device.busyCalendars }
+    val busyIntended = portableSettings?.busyIntended(deviceBusy.isNotEmpty()) ?: false
+    val selectedBusy = if (busyIntended) deviceBusy else emptySet()
     val requestedSync = snapshot?.let { current ->
         val global = device.syncTransition?.enabled ?: current.settings.syncEnabled
         val legacySuspended = device.values("sync_suspended").isNotEmpty()
@@ -106,7 +123,7 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
         device.values("remove_queue").isNotEmpty() || device.values("remove_pending").isNotEmpty() ||
             device.previousDestination != null
     }
-    val needsProvider = store != null && (requestedSync || selectedBusy.isNotEmpty() || pendingCleanup)
+    val needsProvider = store != null && (requestedSync || busyIntended || pendingCleanup)
     val choices = key(store, canRead, needsProvider, destination, selectedBusy) {
         val result by produceState<Result<List<SystemCalendarChoice>>?>(null, platformRevision) {
             if (needsProvider && canRead) {
@@ -124,16 +141,17 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
     val warnings = if (store == null || snapshot == null) CalendarIntegrationWarnings() else
         calendarIntegrationWarnings(CalendarIntegrationHealthInput(
             syncRequested = requestedSync,
-            busyConfigured = selectedBusy.isNotEmpty(),
-            remindersRequested = snapshot.settings.remindersEnabled && device.remindersRequested,
+            busyConfigured = busyIntended,
+            remindersRequested = snapshot.settings.remindersIntended(device.remindersRequested),
             restorePending = device.paused,
             readGranted = canRead,
             writeGranted = system.canWrite,
             destinationConfigured = destination != null,
             destinationWritable = knownChoices?.any { it.identity == destination && it.writable }
                 ?: false.takeIf { choices?.isFailure == true },
-            busyAvailable = knownChoices?.let { list -> selectedBusy.all { id -> list.any { it.identity == id } } }
-                ?: false.takeIf { choices?.isFailure == true },
+            busyAvailable = if (busyIntended && selectedBusy.isEmpty()) false else knownChoices?.let { list ->
+                selectedBusy.all { id -> list.any { it.identity == id } }
+            } ?: false.takeIf { choices?.isFailure == true },
             syncFailed = syncFailed || syncProblems.isNotEmpty() || persistedFailure != null,
             pendingCleanup = pendingCleanup,
             remindersReady = device.remindersRequested && canPostCalendarNotifications(app) && canScheduleCalendarAlarms(app),
@@ -142,7 +160,7 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
         val observer = if (store != null && canRead) system.observe() else null
         onDispose { observer?.close() }
     }
-    val bridge = remember(store, platformRevision, syncProblems, syncFailed, syncReason, syncRetrying, persistedFailure) {
+    val bridge = remember(store, platformRevision, syncProblems, syncFailed, syncReason, syncRetrying, persistedFailure, portableSettings, selectedBusy) {
         object : CalendarIntegrationPlatform {
             override val revision = platformRevision
             override val problems = syncProblems
@@ -152,16 +170,26 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
             override val exactAlarmsGranted = canScheduleCalendarAlarms(app)
             override fun requestExactAlarms() = openExactSettings()
             override val restorePending = system.paused
-            override val remindersReady = CalendarDeviceState(app).remindersRequested &&
+            override val remindersReady = portableSettings?.remindersRequested != false && CalendarDeviceState(app).remindersRequested &&
                 canPostCalendarNotifications(app) && canScheduleCalendarAlarms(app)
             override val readCalendarGranted = system.canRead
             override val writeCalendarGranted = system.canWrite
-            override val busySelection = system.busySelection
+            override val busySelection = selectedBusy
             override val destination = system.destinationSelection
 
             override fun requestReminders() {
-                CalendarDeviceState(app).requestReminders()
-                when {
+                val currentStore = store ?: return
+                coroutine.launch {
+                    try {
+                        currentStore.updateIntegrationSettings { it.copy(remindersRequested = true) }
+                        CalendarDeviceState(app).requestReminders()
+                        refresh()
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: Exception) {
+                        Toast.makeText(app, R.string.p7b_exact_open_failed, Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
+                    when {
                     Build.VERSION.SDK_INT >= 33 &&
                         app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED ->
                         notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -173,6 +201,7 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
                             .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName))
                     }
                     else -> refresh()
+                    }
                 }
             }
 
@@ -207,12 +236,7 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
             override suspend fun selectBusy(identities: Set<String>) = system.selectBusy(identities)
             override suspend fun selectDestination(identity: String, move: Boolean) = system.selectDestination(identity, move)
             override suspend fun createDestination() = system.createLocalCalendar()
-            override suspend fun confirmRestore() {
-                val requested = CalendarDeviceState(app).remindersRequested &&
-                    store?.integrationSnapshot()?.settings?.remindersEnabled == true
-                check(!requested || remindersReady)
-                system.confirmRestore()
-            }
+            override suspend fun confirmRestore() = system.confirmRestore()
             override fun reactivateSyncRule(rule: CalendarSyncRule) = CalendarDeviceState(app).activateRule(rule.deviceToken())
             override suspend fun enableSync() = system.enableSync()
             override suspend fun disableSync(remove: Boolean) = system.disableSync(remove)

@@ -172,6 +172,12 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
         if (!platform.readCalendarGranted) TextButton(onClick = { platform.requestCalendarAccess(false) }) {
             Text(stringResource(Res.string.p7b_allow_read))
         }
+        if (settings.busyRequested == true && platform.busySelection.isEmpty()) {
+            CalendarFeedback(Res.string.p7b_busy_unknown, ContextFeedbackKind.WARNING)
+            TextButton(enabled = !busy, onClick = { perform { platform.selectBusy(emptySet()) } }) {
+                Text(stringResource(Res.string.p7b_clear_busy))
+            }
+        }
         (platform.busySelection - choices.map { it.identity }.toSet()).takeIf {
             checkedChoices != null && it.isNotEmpty()
         }?.let {
@@ -221,16 +227,16 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
             choices.filter { it.writable }.forEach { choice ->
                 CalendarMenuItem(text = { Text(choice.label) }, onClick = {
                     if (choice.identity != platform.destination) {
-                        if (platform.destination == null) perform { platform.selectDestination(choice.identity, false) }
+                        if (platform.destination == null || platform.restorePending) perform { platform.selectDestination(choice.identity, false) }
                         else moveTo = choice.identity
                     }
                 })
             }
-            if (platform.writeCalendarGranted && !platform.restorePending) {
+            if (platform.writeCalendarGranted) {
                 CalendarMenuItem(text = { Text(stringResource(Res.string.p7b_create_destination)) }, onClick = {
                     perform {
                         val target = platform.createDestination()
-                        if (platform.destination == null) platform.selectDestination(target, false)
+                        if (platform.destination == null || platform.restorePending) platform.selectDestination(target, false)
                         else if (target != platform.destination) moveTo = target
                     }
                 })

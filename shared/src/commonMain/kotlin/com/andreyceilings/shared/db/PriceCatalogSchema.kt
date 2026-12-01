@@ -50,6 +50,7 @@ object PriceCatalogSchema : SqlSchema<QueryResult.Value<Unit>> {
         database.workCalendarQueries.seedCalendarTypes()
         database.workCalendarQueries.seedCalendarSettings()
         database.calendarIntegrationsQueries.seedIntegrationSettings()
+        database.calendarIntegrationsQueries.seedPortableIntent()
         verifyStructure(driver)
         return QueryResult.Unit
     }

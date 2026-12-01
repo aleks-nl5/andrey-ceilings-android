@@ -78,7 +78,7 @@ internal object CalendarReminderRuntime {
                 val zone = TimeZone.currentSystemDefault()
                 val plan = plan(now.toLocalDateTime(zone).date.shiftBackOne(),
                     end.toLocalDateTime(zone).date, zone, includeLead = true)
-                if (!plan.snapshot.settings.remindersEnabled) {
+                if (!plan.snapshot.settings.remindersIntended(state.remindersRequested)) {
                     clear(context, state)
                     return@withCalendarEffects
                 }
@@ -270,7 +270,7 @@ internal object CalendarReminderRuntime {
             if (at <= now || generation != state.generation || !allowed(context, state)) return@withCalendarEffects false
             val work = exact(key) ?: return@withCalendarEffects false
             val snapshot = snapshot()
-            if (!work.draft.status.active || !snapshot.settings.remindersEnabled) return@withCalendarEffects false
+            if (!work.draft.status.active || !snapshot.settings.remindersIntended(state.remindersRequested)) return@withCalendarEffects false
             if (fromAlert != null && !canAct(context, state, fromAlert, work, snapshot, types())) {
                 return@withCalendarEffects false
             }
@@ -456,7 +456,7 @@ internal object CalendarReminderRuntime {
                 .firstOrNull { it.tag == GROUP_SUMMARY && it.id == 1 }?.notification
             val snapshot = snapshot()
             val now = Clock.System.now()
-            val valid = active?.extras?.getString(OVERFLOW_EXTRA) == token && snapshot.settings.remindersEnabled &&
+            val valid = active?.extras?.getString(OVERFLOW_EXTRA) == token && snapshot.settings.remindersIntended(state.remindersRequested) &&
                 state.overflow.any { id ->
                     val alarm = decode(id)
                     val work = alarm?.let { exact(it.key) }
@@ -501,7 +501,7 @@ internal object CalendarReminderRuntime {
         snapshot: CalendarIntegrationSnapshot, types: List<CalendarWorkType>): Boolean {
         val active = activeNotifications(context.getSystemService(NotificationManager::class.java))[work.key.deviceKey()]
         return activeReminderAction(allowed(context, state), id.takeIf { it in state.visible },
-            active?.extras?.getString(ALERT_EXTRA), id) && snapshot.settings.remindersEnabled &&
+            active?.extras?.getString(ALERT_EXTRA), id) && snapshot.settings.remindersIntended(state.remindersRequested) &&
             work.draft.status.active && isAlertCurrent(id, work, snapshot) &&
             active?.extras?.getString(PAYLOAD_EXTRA) == contentSignature(state, work, snapshot.settings, types)
     }

@@ -16,6 +16,7 @@ class CalendarMigrationTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             driver.execute(null, "PRAGMA foreign_keys = ON", 0)
             PriceCatalogSchema.create(driver)
+            driver.execute(null, "DROP TABLE calendar_portable_intent", 0)
             // Construct the exact previously deployed calendar_days DDL,
             // not a hybrid schema; all other current DDL is unchanged.
             val sql = driver.executeQuery(null, "SELECT sql FROM sqlite_master WHERE name='calendar_days'", { cursor ->
@@ -39,12 +40,44 @@ class CalendarMigrationTest {
             PriceCatalogSchema.migrate(driver, 27, 28)
             driver.execute(null, "PRAGMA user_version=28", 0)
             openDesktopPriceCatalog(driver, true)
-            PriceCatalogSchema.verifyStructure(driver, 28)
+            PriceCatalogSchema.verifyStructure(driver, PriceCatalogSchema.version)
             assertEquals(old.schedule, repo.exact(key)?.draft?.schedule)
             val night = old.copy(schedule = old.schedule.copy(days = listOf(
                 WorkDay(0, kotlinx.datetime.LocalTime(23, 0), kotlinx.datetime.LocalTime(0, 0)))))
             val nightKey = assertIs<CalendarSaveResult.Saved>(repo.save(CalendarSave(night))).key
             assertEquals(night.schedule, repo.exact(nightKey)?.draft?.schedule)
+            verifyCalendarContents(driver)
+        }
+    }
+
+    @Test fun v28PortableIntentMigrationPreservesLegacySettingsAndExplicitChoices() {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            PriceCatalogSchema.create(driver)
+            driver.execute(null, "DROP TABLE calendar_portable_intent", 0)
+            driver.execute(null, "UPDATE calendar_integration_settings SET syncEnabled = 1", 0)
+            PriceCatalogSchema.verifyStructure(driver, 28)
+            assertFailsWith<IllegalStateException> {
+                PriceCatalogSchema.migrate(driver, 28, 29, AfterVersion(28) { error("Injected failure") })
+            }
+            PriceCatalogSchema.verifyStructure(driver, 28)
+            PriceCatalogSchema.migrate(driver, 28, 29)
+            PriceCatalogSchema.verifyStructure(driver, 29)
+            val repository = CalendarIntegrationRepository(PrototypeDatabase(driver))
+            val legacy = repository.snapshot().settings
+            assertTrue(legacy.syncEnabled)
+            assertNull(legacy.remindersRequested)
+            assertNull(legacy.busyRequested)
+            assertFalse(legacy.remindersIntended(false))
+            assertTrue(legacy.remindersIntended(true))
+            val configured = legacy.copy(remindersRequested = true, busyRequested = true)
+            repository.save(configured)
+            val restored = CalendarIntegrationRepository(PrototypeDatabase(driver)).snapshot().settings
+            assertEquals(configured, restored)
+            assertTrue(restored.remindersIntended(false))
+            assertTrue(restored.busyIntended(false))
+            assertFalse(restored.copy(remindersEnabled = false).remindersIntended(true))
+            assertFalse(restored.copy(remindersRequested = false).remindersIntended(true))
+            assertFalse(restored.copy(busyRequested = false).busyIntended(true))
             verifyCalendarContents(driver)
         }
     }

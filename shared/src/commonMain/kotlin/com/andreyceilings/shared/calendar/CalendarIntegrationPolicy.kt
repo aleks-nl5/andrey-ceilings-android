@@ -30,7 +30,14 @@ data class CalendarIntegrationSettings(
     val privateLockscreen: Boolean = true,
     val syncEnabled: Boolean = false,
     val exportFields: Set<CalendarExportField> = emptySet(),
-)
+    // Null means legacy/unknown, never evidence of prior setup on another device.
+    val remindersRequested: Boolean? = null,
+    val busyRequested: Boolean? = null,
+) {
+    fun remindersIntended(deviceRequested: Boolean): Boolean =
+        remindersEnabled && (remindersRequested ?: deviceRequested)
+    fun busyIntended(deviceSelected: Boolean): Boolean = busyRequested ?: deviceSelected
+}
 
 data class CalendarTypeIntegration(val reminders: Set<ReminderRule>? = null, val syncEnabled: Boolean = false)
 

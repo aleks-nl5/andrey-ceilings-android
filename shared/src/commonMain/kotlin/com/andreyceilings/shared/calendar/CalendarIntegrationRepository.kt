@@ -8,6 +8,7 @@ internal class CalendarIntegrationRepository(private val database: PrototypeData
 
     fun snapshot(): CalendarIntegrationSnapshot = database.transactionWithResult {
         val settings = queries.integrationSettings().executeAsOne()
+        val intent = queries.portableIntent().executeAsOne()
         val typeRules = queries.typeReminderRules().executeAsList().groupBy { it.typeCode }
         val workRules = queries.workReminderRules().executeAsList().groupBy { Triple(it.rootUuid, it.originalDay, it.following) }
         val types = queries.typeIntegrations().executeAsList().associate {
@@ -33,15 +34,16 @@ internal class CalendarIntegrationRepository(private val database: PrototypeData
             CalendarIntegrationSettings(settings.remindersEnabled == 1L, settings.privateLockscreen == 1L,
                 settings.syncEnabled == 1L, CalendarExportField.entries.filterTo(mutableSetOf()) {
                     settings.exportFields and (1L shl it.ordinal) != 0L
-                }),
+                }, intent.remindersRequested?.let { it == 1L }, intent.busyRequested?.let { it == 1L }),
             types, occurrences, series,
         )
     }
 
-    fun save(settings: CalendarIntegrationSettings) = queries.saveIntegrationSettings(
-        settings.remindersEnabled.flag(), settings.privateLockscreen.flag(), settings.syncEnabled.flag(),
-        settings.exportFields.sumOf { 1L shl it.ordinal },
-    )
+    fun save(settings: CalendarIntegrationSettings) = database.transaction {
+        queries.saveIntegrationSettings(settings.remindersEnabled.flag(), settings.privateLockscreen.flag(),
+            settings.syncEnabled.flag(), settings.exportFields.sumOf { 1L shl it.ordinal })
+        queries.savePortableIntent(settings.remindersRequested?.flag(), settings.busyRequested?.flag())
+    }
 
     fun saveType(code: String, defaults: CalendarTypeIntegration) = database.transaction {
         require(defaults.reminders.orEmpty().none { it.day == ReminderDay.DAY })

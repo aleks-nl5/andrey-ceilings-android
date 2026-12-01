@@ -23,11 +23,21 @@ internal fun calendarSchemaExists(driver: SqlDriver): Boolean = calendarDefiniti
 internal fun hasV27CalendarSchema(driver: SqlDriver): Boolean =
     calendarDefinitions(driver).any { it.startsWith("CREATE TABLE calendar_types ") && "'clipboard_check'" in it }
 
+internal fun hasV29CalendarSchema(driver: SqlDriver): Boolean =
+    calendarDefinitions(driver).any { it.startsWith("CREATE TABLE calendar_portable_intent ") }
+
 internal fun hasV28CalendarSchema(driver: SqlDriver): Boolean =
     calendarDefinitions(driver).any { it.startsWith("CREATE TABLE calendar_days ") && "startSecond != endSecond" in it }
 
 fun verifyCalendarStructure(driver: SqlDriver, version: Long) {
-    val definitions = calendarDefinitions(driver)
+    val allDefinitions = calendarDefinitions(driver)
+    val portable = allDefinitions.filter { it.startsWith("CREATE TABLE calendar_portable_intent ") }
+    if (version >= 29) {
+        check(portable == listOf("CREATE TABLE calendar_portable_intent ( singleton INTEGER NOT NULL PRIMARY KEY CHECK(singleton = 1), remindersRequested INTEGER CHECK(remindersRequested IN (0, 1)), busyRequested INTEGER CHECK(busyRequested IN (0, 1)) )")) {
+            "Invalid portable calendar integration intent schema"
+        }
+    } else check(portable.isEmpty())
+    val definitions = allDefinitions - portable.toSet()
     if (version < 25) {
         check(definitions.isEmpty()) { "Calendar schema requires version 25" }
         return
@@ -57,6 +67,10 @@ fun verifyCalendarContents(driver: SqlDriver, version: Long = PriceCatalogSchema
         QueryResult.Value(checkNotNull(cursor.getLong(0)))
     }, 0).value
 
+    if (version >= 29) {
+        check(count("SELECT count(*) FROM calendar_portable_intent WHERE singleton = 1") == 1L)
+        check(count("SELECT count(*) FROM calendar_portable_intent WHERE remindersRequested NOT IN (0, 1) OR busyRequested NOT IN (0, 1)") == 0L)
+    }
     if (version >= 26) {
         check(count("SELECT count(*) FROM calendar_integration_settings") == 1L)
         check(count("""
