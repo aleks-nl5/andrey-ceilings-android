@@ -16,6 +16,7 @@ class CalendarMigrationTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             driver.execute(null, "PRAGMA foreign_keys = ON", 0)
             PriceCatalogSchema.create(driver)
+            driver.execute(null, "DROP TABLE calculator_preferences", 0)
             driver.execute(null, "DROP TABLE calendar_sync_rule_intent", 0)
             driver.execute(null, "DROP TABLE calendar_portable_intent", 0)
             // Construct the exact previously deployed calendar_days DDL,
@@ -54,6 +55,7 @@ class CalendarMigrationTest {
     @Test fun v28PortableIntentMigrationPreservesLegacySettingsAndExplicitChoices() {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             PriceCatalogSchema.create(driver)
+            driver.execute(null, "DROP TABLE calculator_preferences", 0)
             driver.execute(null, "DROP TABLE calendar_sync_rule_intent", 0)
             driver.execute(null, "DROP TABLE calendar_portable_intent", 0)
             driver.execute(null, "UPDATE calendar_integration_settings SET syncEnabled = 1", 0)

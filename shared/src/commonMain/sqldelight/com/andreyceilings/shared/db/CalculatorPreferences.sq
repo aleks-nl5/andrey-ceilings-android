@@ -1,0 +1,17 @@
+CREATE TABLE calculator_preferences (
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK(singleton = 1),
+    screenDrawing INTEGER NOT NULL CHECK(screenDrawing IN (0, 1)),
+    pdfDrawing INTEGER NOT NULL CHECK(pdfDrawing IN (0, 1)),
+    detailedText INTEGER NOT NULL CHECK(detailedText IN (0, 1))
+);
+
+selectCalculatorPreferences:
+SELECT screenDrawing, pdfDrawing, detailedText FROM calculator_preferences WHERE singleton = 1;
+
+setCalculatorPreferences:
+INSERT INTO calculator_preferences(singleton, screenDrawing, pdfDrawing, detailedText) VALUES (1, ?, ?, ?)
+ON CONFLICT(singleton) DO UPDATE SET screenDrawing = excluded.screenDrawing,
+    pdfDrawing = excluded.pdfDrawing, detailedText = excluded.detailedText;
+
+claimCalculatorPreferencesWrite:
+UPDATE calculator_preferences SET singleton = singleton WHERE singleton = 1;

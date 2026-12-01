@@ -22,4 +22,5 @@ enum class SettingsPage(val parent: SettingsPage? = null) {
     DIAGNOSTICS(SYSTEM),
     ABOUT(SYSTEM),
     PALETTE(APPEARANCE),
+    CALCULATOR(ROOT),
 }

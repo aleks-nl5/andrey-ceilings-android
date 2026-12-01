@@ -20,6 +20,9 @@ import com.andreyceilings.shared.navigation.AppDestination
 import com.andreyceilings.shared.navigation.AppFloatingNavigation
 import com.andreyceilings.shared.navigation.NavigationFeedback
 
+import com.andreyceilings.shared.navigation.appRouteDisplayTitle
+import com.andreyceilings.shared.navigation.calculatorNavigationCaption
+
 /**
  * Android-only adapter: tab routing, system inset and native haptics.
  * Layout, shape, selected state, original M3 ripple and long-press mechanics
@@ -36,7 +39,9 @@ internal fun FloatingNavigationBar(
     val androidView = LocalView.current
     val navigationInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val newMeasurement = measurementQuickCreateLabel()
-    val destinations = remember(newMeasurement) {
+    val calculator = appRouteDisplayTitle(AppTab.CALCULATOR)
+    val calculatorShort = calculatorNavigationCaption()
+    val destinations = remember(newMeasurement, calculator, calculatorShort) {
         listOf(
             AppDestination(AppTab.DASHBOARD.name, AppTab.DASHBOARD.title, "Панель", Icons.Default.Dashboard),
             AppDestination(
@@ -47,7 +52,7 @@ internal fun FloatingNavigationBar(
                 id = "new-measurement", title = newMeasurement, caption = "", icon = Icons.Default.Add,
                 actionOnly = true
             ),
-            AppDestination(AppTab.CALCULATOR.name, AppTab.CALCULATOR.title, "Кальк.", Icons.Default.Calculate),
+            AppDestination(AppTab.CALCULATOR.name, calculator, calculatorShort, Icons.Default.Calculate),
             AppDestination(AppTab.CALENDAR.name, AppTab.CALENDAR.title, "Календар", Icons.Default.CalendarMonth)
         )
     }

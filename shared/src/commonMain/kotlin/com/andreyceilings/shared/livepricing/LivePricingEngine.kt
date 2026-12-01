@@ -43,7 +43,7 @@ object LivePricingEngine {
             val e = source.elements.singleOrNull { it.uuid == override.measurementElementUuid }
             val role = roles?.roles?.get(e?.uuid)
             val validRole = e != null && BillableOverrideRules.eligible(source, e, role) &&
-                (override.unit !in listOf("шт.", "компл.") || override.quantityMilli % 1000L == 0L)
+                (fractionalBillableQuantity(override.unit) || override.quantityMilli % 1000L == 0L)
             if (override.compositionUuid != compositionUuid || override.basisScopeSignature != scopeSignature || override.projectUuid != source.projectUuid ||
                 override.measurementUuid != source.measurementUuid || override.expectedBusinessRole != role || !validRole ||
                 !override.explicitlyConfirmed || override.quantityMilli !in 1..ElementQuantityRules.MAX_MILLI || override.unit != e?.unit) {
@@ -65,7 +65,7 @@ object LivePricingEngine {
             val cents = item?.let { PricingMath.salePriceCents(it.salePrice) }
             if (item != null && cents == null) reasons += PricingProblemCode.INVALID_PRICE
             val validQuantity = runCatching { ElementQuantityRules.validate(e.quantity, e.unit, selection?.quantityMode) }.isSuccess &&
-                (e.unit !in listOf("шт.", "компл.") || when (val q = e.quantity) {
+                (fractionalBillableQuantity(e.unit) || when (val q = e.quantity) {
                     is ElementQuantity.Exact -> q.milli % 1000 == 0L
                     is ElementQuantity.Range -> q.minMilli % 1000 == 0L && q.maxMilli % 1000 == 0L
                     else -> true
@@ -75,8 +75,8 @@ object LivePricingEngine {
                 ElementQuantity.Unknown -> { reasons += PricingProblemCode.UNKNOWN_QUANTITY; null }
                 is ElementQuantity.Range -> { reasons += PricingProblemCode.RANGE_QUANTITY; null }
                 is ElementQuantity.Exact -> q.milli
-                ElementQuantity.CeilingArea -> if (geometryValid) PricingMath.capturedAreaMilli(source.geometry.areaSquareMeters) else null
-                ElementQuantity.CeilingPerimeter -> if (geometryValid) PricingMath.capturedMilli(source.geometry.perimeterMeters) else null
+                ElementQuantity.CeilingArea -> if (geometryValid) capturedPricingQuantity(e.quantity, source.geometry) else null
+                ElementQuantity.CeilingPerimeter -> if (geometryValid) capturedPricingQuantity(e.quantity, source.geometry) else null
             }
             if (geometryValid && quantity == null && e.quantity in listOf(ElementQuantity.CeilingArea, ElementQuantity.CeilingPerimeter))
                 reasons += PricingProblemCode.QUANTITY_PRECISION

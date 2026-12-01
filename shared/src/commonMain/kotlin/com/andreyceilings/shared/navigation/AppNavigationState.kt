@@ -58,7 +58,6 @@ data class AppNavigationState(
     val measurementQuote: Boolean = false,
     val quickMeasurement: Boolean = false,
     val registrySourceProject: ProjectDetails? = null,
-    val calculatorOrigin: List<String> = emptyList(),
     val calendarLinkReturn: CalendarLinkReturn? = null,
     val settingsPage: SettingsPage = SettingsPage.ROOT,
 ) {
@@ -67,7 +66,7 @@ data class AppNavigationState(
         return copy(
             current = target,
             backStack = if (target == AppRoute.DASHBOARD) emptyList() else listOf(AppRoute.DASHBOARD),
-            settingsPage = SettingsPage.ROOT, pendingQuickCreate = null, projectDetails = null, measurementDetails = null, measurementQuote = false, measurementCreate = null, measurementEdit = null, measurementProjectPicker = false, quickMeasurement = false, registrySourceProject = null, calculatorOrigin = emptyList(), calendarLinkReturn = null
+            settingsPage = SettingsPage.ROOT, pendingQuickCreate = null, projectDetails = null, measurementDetails = null, measurementQuote = false, measurementCreate = null, measurementEdit = null, measurementProjectPicker = false, quickMeasurement = false, registrySourceProject = null, calendarLinkReturn = null
         )
     }
 
@@ -80,16 +79,14 @@ data class AppNavigationState(
                 target == AppRoute.OBJECTS -> null
                 current == AppRoute.OBJECTS -> projectDetails
                 else -> registrySourceProject
-            }, calculatorOrigin = if (target == AppRoute.CALCULATOR && measurementEdit != null)
-                copy(calculatorOrigin = emptyList()).snapshot() else if (target == AppRoute.CALCULATOR)
-                emptyList() else calculatorOrigin,
+            },
             calendarLinkReturn = calendarLinkReturn
         )
     }
 
     fun replace(target: AppRoute, available: Set<AppRoute> = allRoutes): AppNavigationState {
         if (target !in available || current == target) return this
-        return copy(current = target, settingsPage = SettingsPage.ROOT, pendingQuickCreate = null, projectDetails = null, measurementDetails = null, measurementQuote = false, measurementCreate = null, measurementEdit = null, measurementProjectPicker = false, quickMeasurement = false, registrySourceProject = null, calculatorOrigin = emptyList(), calendarLinkReturn = null)
+        return copy(current = target, settingsPage = SettingsPage.ROOT, pendingQuickCreate = null, projectDetails = null, measurementDetails = null, measurementQuote = false, measurementCreate = null, measurementEdit = null, measurementProjectPicker = false, quickMeasurement = false, registrySourceProject = null, calendarLinkReturn = null)
     }
 
     fun openSettingsPage(page: SettingsPage): AppNavigationState =
@@ -140,7 +137,7 @@ data class AppNavigationState(
     }
 
     private fun calendarReturnSnapshot(): List<String> =
-        copy(calendarLinkReturn = null, calculatorOrigin = emptyList(), pendingQuickCreate = null).snapshot()
+        copy(calendarLinkReturn = null, pendingQuickCreate = null).snapshot()
 
     fun openLinkedCeiling(projectId: Long, measurementId: Long, available: Set<AppRoute> = allRoutes): AppNavigationState {
         if (projectId <= 0 || measurementId <= 0) return this
@@ -204,10 +201,6 @@ data class AppNavigationState(
         if (projectDetails != null) return copy(projectDetails = null, measurementDetails = null, measurementQuote = false, measurementCreate = null, measurementEdit = null, measurementProjectPicker = false, pendingQuickCreate = null)
         if (measurementProjectPicker) return copy(measurementProjectPicker = false, pendingQuickCreate = null)
         if (current == AppRoute.SETTINGS) settingsPage.parent?.let { return copy(settingsPage = it) }
-        if (current == AppRoute.CALCULATOR && calculatorOrigin.isNotEmpty()) {
-            val origin = restore(calculatorOrigin, available)
-            if (origin.measurementEdit != null && origin.current == backStack.lastOrNull()) return origin.copy(calendarLinkReturn = calendarLinkReturn ?: origin.calendarLinkReturn)
-        }
         val index = backStack.indexOfLast { it in available && it != current }
         if (index >= 0) {
             return copy(
@@ -216,7 +209,6 @@ data class AppNavigationState(
                 pendingQuickCreate = null,
                 projectDetails = registrySourceProject.takeIf { backStack[index] == AppRoute.OBJECTS },
                 registrySourceProject = registrySourceProject.takeUnless { backStack[index] == AppRoute.OBJECTS },
-                calculatorOrigin = calculatorOrigin.takeUnless { current == AppRoute.CALCULATOR }.orEmpty()
             )
         }
         return if (current != AppRoute.DASHBOARD && AppRoute.DASHBOARD in available)
@@ -249,7 +241,6 @@ data class AppNavigationState(
     fun snapshot(): List<String> =
         listOf(current.name) + backStack.takeLast(maxHistory).map { it.name } +
             (registrySourceProject?.let { listOf("REGISTRY_SOURCE_PROJECT:${it.projectId}") } ?: emptyList()) +
-            (calculatorOrigin.takeIf { it.isNotEmpty() }?.let { listOf("CALCULATOR_ORIGIN:" + it.joinToString("|")) } ?: emptyList()) +
             (calendarLinkReturn?.let { listOf("CALENDAR_LINK_RETURN:${it.projectId}:${it.measurementId ?: 0}:" + it.origin.joinToString("~")) } ?: emptyList()) +
             (if (current == AppRoute.SETTINGS && settingsPage != SettingsPage.ROOT)
                 listOf("SETTINGS_PAGE:${settingsPage.name}") else emptyList()) +
@@ -311,16 +302,6 @@ data class AppNavigationState(
             val edit = if (editArgs.size == 3 && childCount == 1 &&
                 ((details != null && canonicalId(editArgs[1]) == projectId) || globalParent || quick))
                 canonicalId(editArgs[1])?.let { parent -> canonicalId(editArgs[2])?.let { MeasurementEdit(parent, it) } } else null
-            val calculatorSource = snapshot.singleOrNull { it.startsWith("CALCULATOR_ORIGIN:") }
-                ?.substringAfter(':')?.split('|')?.takeIf { tokens ->
-                    tokens.size <= maxHistory + 5 && tokens.none { it.startsWith("CALCULATOR_ORIGIN:") } &&
-                        tokens.firstOrNull()?.let(AppRoute::fromId)?.let { it in available && it != AppRoute.CALCULATOR } == true &&
-                        (route == AppRoute.CALCULATOR || AppRoute.CALCULATOR in history)
-                }?.takeIf { tokens ->
-                    val origin = restore(tokens, available)
-                    val calculatorIndex = if (route == AppRoute.CALCULATOR) history.size else history.indexOf(AppRoute.CALCULATOR)
-                    origin.measurementEdit != null && origin.current == history.getOrNull(calculatorIndex - 1)
-                }.orEmpty()
             val settings = if (route == AppRoute.SETTINGS) {
                 val id = snapshot.singleOrNull { it.startsWith("SETTINGS_PAGE:") }?.substringAfter(':')
                 SettingsPage.entries.firstOrNull { it.name == id } ?: SettingsPage.ROOT
@@ -331,7 +312,7 @@ data class AppNavigationState(
                 measurementProjectPicker = picker && childCount == 0 &&
                     (quick || route == AppRoute.MEASUREMENTS && details == null),
                 quickMeasurement = quick && (picker || create != null || edit != null),
-                registrySourceProject = source, calculatorOrigin = calculatorSource, settingsPage = settings)
+                registrySourceProject = source, settingsPage = settings)
             val linked = snapshot.singleOrNull { it.startsWith("CALENDAR_LINK_RETURN:") }?.split(':', limit = 4)?.let { parts ->
                 if (parts.size != 4) null else {
                     val parent = canonicalId(parts[1])

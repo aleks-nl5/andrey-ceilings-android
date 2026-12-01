@@ -109,36 +109,49 @@ sealed interface MeasurementCreateIntent {
 }
 
 fun MeasurementCreateDraft.reduce(intent: MeasurementCreateIntent): MeasurementCreateDraft {
-    fun editSide(index: Int, edit: (MeasurementSideInput) -> MeasurementSideInput): MeasurementCreateDraft {
-        val input = outline as? MeasurementOutlineDraft.Orthogonal ?: return this
-        if (index !in input.sides.indices) return this
-        return copy(outline = input.copy(sides = input.sides.mapIndexed { i, side -> if (i == index) edit(side) else side }))
-    }
     return when (intent) {
         is MeasurementCreateIntent.Name -> copy(name = intent.value)
         is MeasurementCreateIntent.Notes -> copy(notes = intent.value)
-        is MeasurementCreateIntent.Shape -> if (intent.value == shape) this else when {
-            intent.value == "polygon" -> copy(outline = MeasurementOutlineDraft.Orthogonal(List(4) { MeasurementSideInput() }))
-            CeilingShapeTemplates.template(intent.value) != null -> copy(outline = MeasurementCreateDraft.emptyTemplate(intent.value))
+        else -> copy(outline = outline.reduce(intent))
+    }
+}
+
+internal fun MeasurementOutlineDraft.reduce(intent: MeasurementCreateIntent): MeasurementOutlineDraft {
+    fun editSide(index: Int, edit: (MeasurementSideInput) -> MeasurementSideInput): MeasurementOutlineDraft {
+        val input = this as? MeasurementOutlineDraft.Orthogonal ?: return this
+        if (index !in input.sides.indices) return this
+        return input.copy(sides = input.sides.mapIndexed { i, side -> if (i == index) edit(side) else side })
+    }
+    val shape = when (this) {
+        is MeasurementOutlineDraft.Template -> shape
+        is MeasurementOutlineDraft.Orthogonal -> "polygon"
+        is MeasurementOutlineDraft.Captured -> geometry.shapeType
+    }
+    return when (intent) {
+        is MeasurementCreateIntent.Name, is MeasurementCreateIntent.Notes -> this
+        is MeasurementCreateIntent.Shape -> when {
+            intent.value == shape -> this
+            intent.value == "polygon" -> MeasurementOutlineDraft.Orthogonal(List(4) { MeasurementSideInput() })
+            CeilingShapeTemplates.template(intent.value) != null -> MeasurementCreateDraft.emptyTemplate(intent.value)
             else -> this
         }
         is MeasurementCreateIntent.Dimension -> {
-            val input = outline as? MeasurementOutlineDraft.Template ?: return this
-            if (intent.key !in input.fields) this else copy(outline = input.copy(fields = input.fields + (intent.key to intent.value)))
+            val input = this as? MeasurementOutlineDraft.Template ?: return this
+            if (intent.key !in input.fields) this else input.copy(fields = input.fields + (intent.key to intent.value))
         }
         is MeasurementCreateIntent.SideLength -> editSide(intent.index) { it.copy(length = intent.value) }
         is MeasurementCreateIntent.SideTurn -> editSide(intent.index) { it.copy(turn = intent.value) }
-        MeasurementCreateIntent.ReplaceCapturedWithSides -> if(outline is MeasurementOutlineDraft.Captured)
-            copy(outline=MeasurementOutlineDraft.Orthogonal(List(4){MeasurementSideInput()})) else this
+        MeasurementCreateIntent.ReplaceCapturedWithSides -> if (this is MeasurementOutlineDraft.Captured)
+            MeasurementOutlineDraft.Orthogonal(List(4) { MeasurementSideInput() }) else this
         MeasurementCreateIntent.AddSide -> {
-            val input = outline as? MeasurementOutlineDraft.Orthogonal ?: return this
+            val input = this as? MeasurementOutlineDraft.Orthogonal ?: return this
             if (input.sides.size >= CeilingPolygonCalculator.MAX_VERTICES) this
-            else copy(outline = input.copy(sides = input.sides + MeasurementSideInput()))
+            else input.copy(sides = input.sides + MeasurementSideInput())
         }
         is MeasurementCreateIntent.RemoveSide -> {
-            val input = outline as? MeasurementOutlineDraft.Orthogonal ?: return this
+            val input = this as? MeasurementOutlineDraft.Orthogonal ?: return this
             if (input.sides.size <= 4 || intent.index !in input.sides.indices) this
-            else copy(outline = input.copy(sides = input.sides.filterIndexed { i, _ -> i != intent.index }))
+            else input.copy(sides = input.sides.filterIndexed { i, _ -> i != intent.index })
         }
     }
 }
@@ -185,11 +198,18 @@ fun measurementLengthMm(text: String, precision: MeasurementPrecision): Long {
     return mm
 }
 
-fun validateMeasurementCreate(draft: MeasurementCreateDraft): MeasurementCreateValidation {
+fun validateMeasurementCreate(draft: MeasurementCreateDraft): MeasurementCreateValidation =
+    validateMeasurementOutline(draft.outline, draft.precision)
+        .copy(nameError = if (draft.name.isBlank()) "Введіть назву заміру." else null)
+
+internal fun validateMeasurementOutline(
+    outline: MeasurementOutlineDraft,
+    precision: MeasurementPrecision,
+): MeasurementCreateValidation {
     val errors = linkedMapOf<String, String>()
     val issues = mutableListOf<MeasurementContourIssue>()
     fun length(key: String, label: String, text: String): Long? = try {
-        measurementLengthMm(text, draft.precision)
+        measurementLengthMm(text, precision)
     } catch (failure: IllegalArgumentException) {
         val code = (failure as? MeasurementLengthException)?.code ?: MeasurementContourIssueCode.LENGTH
         issues += MeasurementContourIssue(code, setOf(key))
@@ -198,9 +218,9 @@ fun validateMeasurementCreate(draft: MeasurementCreateDraft): MeasurementCreateV
     }
     var geometryError: String? = null
     val geometry = try {
-        when (val input = draft.outline) {
+        when (val input = outline) {
             is MeasurementOutlineDraft.Captured -> FrozenPolygonGeometryContract.requireValid(input.geometry).also {
-                require(it.precisionStepMeters==draft.precision.stepMeters) { "Точність збереженого контуру не змінюється." }
+                require(it.precisionStepMeters==precision.stepMeters) { "Точність збереженого контуру не змінюється." }
             }
             is MeasurementOutlineDraft.Template -> {
                 val template = requireNotNull(CeilingShapeTemplates.template(input.shape)) { "Невідома форма стелі." }
@@ -226,7 +246,7 @@ fun validateMeasurementCreate(draft: MeasurementCreateDraft): MeasurementCreateV
                 }
                 if (issues.isNotEmpty()) null else {
                     // Retain the existing VerifiedCeilingGeometry capture policies, using exact mm.
-                    val frozen = FrozenPolygonGeometryContract.capture(input.shape, template.build(mm).vertices, mm, draft.precision.stepMeters)
+                    val frozen = FrozenPolygonGeometryContract.capture(input.shape, template.build(mm).vertices, mm, precision.stepMeters)
                     if (input.shape == "l_shaped" && frozen.areaSquareMeters < 1.0) {
                         issues += MeasurementContourIssue(MeasurementContourIssueCode.L_MINIMUM, mm.keys)
                         null
@@ -239,7 +259,7 @@ fun validateMeasurementCreate(draft: MeasurementCreateDraft): MeasurementCreateV
                 val sides = input.sides.mapIndexedNotNull { i, side ->
                     length(side.inputId, "Сторона ${labels[i]}", side.length)?.let { MeasuredOrthogonalSide(it, side.turn) }
                 }
-                if (errors.isNotEmpty()) null else FrozenPolygonGeometryContract.captureSides(sides, draft.precision.stepMeters)
+                if (errors.isNotEmpty()) null else FrozenPolygonGeometryContract.captureSides(sides, precision.stepMeters)
             }
         }
     } catch (failure: IllegalArgumentException) {
@@ -250,12 +270,12 @@ fun validateMeasurementCreate(draft: MeasurementCreateDraft): MeasurementCreateV
             ContourProblem.INTERSECTION -> MeasurementContourIssueCode.INTERSECTION
             null -> MeasurementContourIssueCode.INVALID
         }
-        val sides = (draft.outline as? MeasurementOutlineDraft.Orthogonal)?.sides.orEmpty()
+        val sides = (outline as? MeasurementOutlineDraft.Orthogonal)?.sides.orEmpty()
         val walls = problem?.walls ?: sides.indices.toSet()
         issues += MeasurementContourIssue(code, walls.mapNotNull { sides.getOrNull(it)?.inputId }.toSet(), walls)
         geometryError = failure.message ?: "Некоректна геометрія."
         null
     }
-    return MeasurementCreateValidation(if (draft.name.isBlank()) "Введіть назву заміру." else null,
+    return MeasurementCreateValidation(null,
         errors, geometry, geometryError ?: if (issues.isNotEmpty()) "Перевірте розміри та форму контуру." else null, issues)
 }

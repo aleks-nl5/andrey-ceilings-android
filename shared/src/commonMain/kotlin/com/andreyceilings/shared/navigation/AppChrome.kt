@@ -58,6 +58,8 @@ import com.andreyceilings.shared.resources.Res
 import com.andreyceilings.shared.resources.app_name
 import com.andreyceilings.shared.resources.app_tagline
 import com.andreyceilings.shared.resources.navigate_action
+import com.andreyceilings.shared.resources.quick_calculator
+import com.andreyceilings.shared.resources.quick_calculator_short
 import com.andreyceilings.shared.resources.p6c_ceilings
 import com.andreyceilings.shared.resources.p6c_new_measurement
 import com.andreyceilings.shared.resources.settings_action
@@ -82,7 +84,14 @@ data class AppDestination(
 
 @Composable
 fun appRouteDisplayTitle(route: AppRoute): String =
-    if (route == AppRoute.MEASUREMENTS) stringResource(Res.string.p6c_ceilings) else route.title
+    when (route) {
+        AppRoute.MEASUREMENTS -> stringResource(Res.string.p6c_ceilings)
+        AppRoute.CALCULATOR -> stringResource(Res.string.quick_calculator)
+        else -> route.title
+    }
+
+@Composable
+fun calculatorNavigationCaption(): String = stringResource(Res.string.quick_calculator_short)
 
 @Composable
 fun measurementQuickCreateLabel(): String = stringResource(Res.string.p6c_new_measurement)

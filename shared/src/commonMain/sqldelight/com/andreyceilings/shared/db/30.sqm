@@ -1,0 +1,6 @@
+CREATE TABLE calculator_preferences (
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK(singleton = 1),
+    screenDrawing INTEGER NOT NULL CHECK(screenDrawing IN (0, 1)),
+    pdfDrawing INTEGER NOT NULL CHECK(pdfDrawing IN (0, 1)),
+    detailedText INTEGER NOT NULL CHECK(detailedText IN (0, 1))
+);

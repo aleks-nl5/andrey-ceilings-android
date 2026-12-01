@@ -8,17 +8,8 @@ internal fun formatMeasuredLength(value: Double, precision: MeasurementPrecision
 internal fun formatMeasuredArea(value: Double, precision: MeasurementPrecision): String =
     String.format(java.util.Locale.getDefault(), "%.${precision.areaDigits}f", value)
 
-internal fun calculatorOptionsForSave(value: String): Double = value.toSafeDouble()
-
 internal fun formatNumber(value: Double) = String.format("%.2f", value)
 internal fun money(value: Double) = String.format("%,.0f ₴", value)
-
-internal fun Double.toPriceInput(): String = if (this % 1.0 == 0.0) toLong().toString() else toString()
-
-/** Text boundary only; invalid/partial text must make the calculator unavailable. */
-internal fun String.toSafeDouble(): Double =
-    com.andreyceilings.shared.input.DecimalTextPolicy(3).committed(trim())
-        ?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: Double.NaN
 
 internal fun Double.format2(): String = String.format(java.util.Locale.getDefault(), "%.2f", this)
 

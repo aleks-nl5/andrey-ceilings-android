@@ -237,6 +237,41 @@ internal fun layoutConsolidatedEstimateDocument(
     }
 }.finish()
 
+internal fun layoutQuickPdf(
+    document: com.andreyceilings.shared.calculator.QuickPdfDocument,
+    options: DocumentPresentationOptions,
+    measurer: TextMeasurer,
+    text: com.andreyceilings.shared.calculator.QuickTextLabels,
+    title: String,
+    notice: String,
+): EstimateDocumentPages {
+    val labels = requireNotNull(options.documentLabels)
+    val defaults = options.pdf
+    val filename = sanitizeEstimateFileStem(title, "_") + ".pdf"
+    return DocumentPagination(filename, title, measurer, documentColumns(options, document.currency), defaults,
+        labels, exportable = true).apply {
+        val issuer = document.issuer
+        val details = buildList {
+            if (issuer.person.isNotBlank()) add(DocumentParagraph(issuer.person, 14, true))
+            if (issuer.company.isNotBlank()) add(DocumentParagraph(issuer.company, 13, true))
+            issuer.contacts.forEach { add(DocumentParagraph(it)) }
+        }
+        issuerHeader(details, issuer.logo, defaults, title, reference = null, date = null)
+        com.andreyceilings.shared.calculator.quickGeometryText(document.geometry, text).forEach { paragraph(it) }
+        document.drawing?.let { drawingSection(labels.sections.getValue(EstimateDocumentSection.DRAWING), it) }
+        table(document.rows, "", fixedFraction = options.moneyFormat.fixedFraction)
+        val money = options.moneyFormat
+        val currency = document.currency
+        val amounts = document.amounts
+        financialTotal(listOf(
+            text.subtotal.replace("%1\$s", money.format(amounts.subtotalCents, currency)),
+            com.andreyceilings.shared.calculator.quickDiscountText(amounts, currency, money, text),
+        ), text.total.replace("%1\$s", money.format(amounts.finalCents, currency)))
+        paragraph(notice)
+    }.finish()
+}
+
+
 private val FrozenEstimateDocument.revisionHeading get() = "$publicNumber · v$version"
 
 private fun DocumentPagination.roomSection(
@@ -352,6 +387,13 @@ private fun DocumentPagination.issuerHeader(issuer: DocumentIssuer?, defaults: P
                 .filter(String::isNotBlank).forEach { add(DocumentParagraph(it)) }
         }
     }
+    issuerHeader(details, issuer?.logo?.takeIf { defaults.logo }, defaults, title, reference, date)
+}
+
+private fun DocumentPagination.issuerHeader(
+    details: List<DocumentParagraph>, logo: ImageBitmap?, defaults: PdfDefaults,
+    title: String, reference: String?, date: String?,
+) {
     val logoSize = when (defaults.logoSize) {
         PdfLogoSize.SMALL -> 100 to 48
         PdfLogoSize.MEDIUM -> 165 to 76
@@ -359,7 +401,7 @@ private fun DocumentPagination.issuerHeader(issuer: DocumentIssuer?, defaults: P
     }
     val heading = listOf(DocumentParagraph(title, 14, true)) +
         listOfNotNull(reference, date).filter(String::isNotBlank).map { DocumentParagraph(it) }
-    firstHeader(details, heading, issuer?.logo?.takeIf { defaults.logo }, logoSize, defaults.logoAlignment)
+    firstHeader(details, heading, logo, logoSize, defaults.logoAlignment)
 }
 
 private fun DocumentPagination.issuerFooter(issuer: DocumentIssuer?, defaults: PdfDefaults) {

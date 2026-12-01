@@ -28,6 +28,8 @@ class ProductionDatabaseStartupTest {
 
     @Test fun v29FilenameTransitionKeepsCommittedWalAndExistingKey() = filenameTransition(29L)
 
+    @Test fun v30FilenameTransitionKeepsCommittedWalAndExistingKey() = filenameTransition(30L)
+
     private fun filenameTransition(version: Long) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val writerName = "filename-transition-writer.db"
@@ -38,7 +40,7 @@ class ProductionDatabaseStartupTest {
         names.forEach { context.deleteDatabase(it) }
         try {
             createEncryptedPrototypeDriver(context, key, writerName, enableWalForTesting = true, initializePriceCatalog = true).use { driver ->
-                installExactSupportedCalendarSchema(driver, version)
+                installExactSupportedPreviousSchema(driver, version)
                 driver.executeQuery(null, "PRAGMA wal_autocheckpoint=0", { c -> c.next(); QueryResult.Value(c.getLong(0)) }, 0).value
                 driver.executeQuery(null, "PRAGMA wal_checkpoint(TRUNCATE)", { c -> c.next(); QueryResult.Value(c.getLong(0)) }, 0).value
                 ProjectRepository(PrototypeDatabase(driver)).createReturningId(null, "v$version filename proof", createdAt = 900)
@@ -77,10 +79,11 @@ class ProductionDatabaseStartupTest {
     }
 
     /** Build the audited previous DDL, not a current database with a forged user_version. */
-    private fun installExactSupportedCalendarSchema(driver: app.cash.sqldelight.db.SqlDriver, version: Long) {
-        require(version in 27L..29L)
+    private fun installExactSupportedPreviousSchema(driver: app.cash.sqldelight.db.SqlDriver, version: Long) {
+        require(version in 27L..30L)
         PrototypeDatabase(driver).transaction {
-            driver.execute(null, "DROP TABLE calendar_sync_rule_intent", 0)
+            driver.execute(null, "DROP TABLE calculator_preferences", 0)
+            if (version < 30L) driver.execute(null, "DROP TABLE calendar_sync_rule_intent", 0)
             if (version < 29L) driver.execute(null, "DROP TABLE calendar_portable_intent", 0)
             if (version == 27L) {
                 val ddl = driver.executeQuery(null, "SELECT sql FROM sqlite_master WHERE name='calendar_days'", { c ->
@@ -97,7 +100,7 @@ class ProductionDatabaseStartupTest {
         }
     }
 
-    @Test fun supportedEncryptedPortableVersionsRestoreWithoutLosingCalendar() = preserveProduction { context, key ->
+    @Test fun supportedEncryptedPortableVersionsRestoreCalendarAndCalculatorPreferences() = preserveProduction { context, key ->
         for (version in PriceCatalogSchema.minimumPortableRestoreVersion..PriceCatalogSchema.version) {
             val name = "portable-supported-$version.db"
             context.deleteDatabase(name)
@@ -115,7 +118,8 @@ class ProductionDatabaseStartupTest {
                         "UPDATE calendar_portable_intent SET remindersRequested=1, busyRequested=0", 0)
                     if (version >= 30L) driver.execute(null,
                         "UPDATE calendar_sync_rule_intent SET suspended=1", 0)
-                    if (version < PriceCatalogSchema.version) installExactSupportedCalendarSchema(driver, version)
+                    if (version < PriceCatalogSchema.version) installExactSupportedPreviousSchema(driver, version)
+                    else database.calculatorPreferencesQueries.setCalculatorPreferences(0, 1, 0)
                     work
                 }
                 val source = context.getDatabasePath(name)
@@ -138,6 +142,14 @@ class ProductionDatabaseStartupTest {
                             val rule = snapshot.enabledSyncRules().single { it.key == workKey }
                             assertEquals(true, snapshot.syncRuleIntents[rule])
                             assertFalse(snapshot.managed(checkNotNull(CalendarRepository(restored.database).exact(workKey))))
+                        }
+                        val preferences = restored.database.calculatorPreferencesQueries.selectCalculatorPreferences().executeAsOneOrNull()
+                        if (version < 31L) assertNull(preferences)
+                        else {
+                            assertNotNull(preferences)
+                            assertEquals(0L, preferences.screenDrawing)
+                            assertEquals(1L, preferences.pdfDrawing)
+                            assertEquals(0L, preferences.detailedText)
                         }
                         assertTrue(restored.checkIntegrity())
                     } finally { contents.database.fill(0); contents.passphrase.fill(0) }

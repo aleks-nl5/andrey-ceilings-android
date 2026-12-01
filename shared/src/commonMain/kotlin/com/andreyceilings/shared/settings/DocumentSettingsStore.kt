@@ -4,8 +4,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import app.cash.sqldelight.coroutines.asFlow
+import com.andreyceilings.shared.calculator.LocalQuickCalculatorPreferences
+import com.andreyceilings.shared.calculator.QuickCalculatorPreferences
+import com.andreyceilings.shared.calculator.QuickCalculatorPreferencesRepository
 import com.andreyceilings.shared.db.PrototypeDatabase
 import com.andreyceilings.shared.estimate.NumberingEditorRepository
 import com.andreyceilings.shared.money.LocalBaseEstimateCurrency
@@ -22,6 +26,7 @@ import kotlinx.coroutines.withContext
 class DocumentSettingsStore(private val database: PrototypeDatabase) {
     internal val drafts = SettingsDraftMemory()
     fun discardDrafts() = drafts.clear()
+    internal val calculator = QuickCalculatorPreferencesRepository(database)
     internal val preferences = DocumentPreferencesRepository(database)
     internal val profiles = IssuerProfileRepository(database)
     internal val numbering = NumberingEditorRepository(database)
@@ -31,6 +36,9 @@ class DocumentSettingsStore(private val database: PrototypeDatabase) {
 
     internal suspend fun <T> write(operation: () -> T): T =
         withContext(Dispatchers.Default) { operation() }
+
+    internal fun calculatorChanges() = database.calculatorPreferencesQueries.selectCalculatorPreferences().asFlow()
+        .map { read(calculator::load) }.catch { emit(QuickCalculatorPreferences()) }.flowOn(Dispatchers.Default)
 
     internal fun preferenceChanges() = database.documentSettingsQueries.selectDocumentPreferences().asFlow()
         .map { read(preferences::load) }.catch { emit(DocumentPreferences()) }
@@ -42,6 +50,11 @@ class DocumentSettingsStore(private val database: PrototypeDatabase) {
 fun ProvideDocumentMoneySettings(store: DocumentSettingsStore?, content: @Composable () -> Unit) {
     val flow = remember(store) { store?.preferenceChanges() ?: flowOf(DocumentPreferences()) }
     val settings by flow.collectAsState(DocumentPreferences())
-    CompositionLocalProvider(LocalBaseEstimateCurrency provides settings.currency,
+    val calculator = key(store) {
+        val flow = remember { store?.calculatorChanges() ?: flowOf(QuickCalculatorPreferences()) }
+        flow.collectAsState(QuickCalculatorPreferences()).value
+    }
+    CompositionLocalProvider(LocalQuickCalculatorPreferences provides calculator,
+        LocalBaseEstimateCurrency provides settings.currency,
         LocalEstimateMoneyFormat provides settings.moneyFormat, LocalPdfDefaults provides settings.pdf, content = content)
 }

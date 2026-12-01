@@ -37,7 +37,9 @@ internal fun ElementCatalogItem.supportsWorkspacePlacement(): Boolean = when (pl
     PlacementKind.NONE -> false
 }
 
-internal fun ElementCatalogItem.materialRole(): BusinessRole? = when {
+internal fun ElementCatalogItem.materialRole(): BusinessRole? = materialRole(unit, mode, placementKind)
+
+internal fun materialRole(unit: String, mode: QuantityMode, placementKind: PlacementKind): BusinessRole? = when {
     placementKind != PlacementKind.NONE -> null
     mode == QuantityMode.CEILING_AREA && unit == "м²" -> BusinessRole.CANVAS
     mode == QuantityMode.CEILING_PERIMETER && unit == "м.п." -> BusinessRole.PRIMARY_PROFILE

@@ -12,12 +12,12 @@ import org.jetbrains.compose.resources.stringResource
 /** Consistent compact discount-mode control in individual and consolidated estimates. */
 @Composable
 internal fun QuoteDiscountModeButton(
-    mode: QuoteDiscountMode, enabled: Boolean, onChange: (QuoteDiscountMode) -> Unit
+    mode: QuoteDiscountMode, enabled: Boolean, fixedLabel: String? = null, onChange: (QuoteDiscountMode) -> Unit
 ) {
     OutlinedButton(enabled = enabled, onClick = {
         onChange(if (mode == QuoteDiscountMode.PERCENT) QuoteDiscountMode.FIXED else QuoteDiscountMode.PERCENT)
     }, contentPadding = PaddingValues(horizontal = 10.dp)) {
-        Text(stringResource(if (mode == QuoteDiscountMode.PERCENT)
-            Res.string.p5d_discount_percent else Res.string.p5d_discount_money))
+        Text(if (mode == QuoteDiscountMode.PERCENT) stringResource(Res.string.p5d_discount_percent)
+            else fixedLabel ?: stringResource(Res.string.p5d_discount_money))
     }
 }

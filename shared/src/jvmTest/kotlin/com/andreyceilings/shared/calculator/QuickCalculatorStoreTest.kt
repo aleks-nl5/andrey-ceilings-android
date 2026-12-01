@@ -1,0 +1,152 @@
+package com.andreyceilings.shared.calculator
+
+import app.cash.sqldelight.db.AfterVersion
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.andreyceilings.shared.calculation.MeasurementPrecision
+import com.andreyceilings.shared.db.*
+import com.andreyceilings.shared.livepricing.*
+import com.andreyceilings.shared.measurement.MeasurementOutlineDraft
+import com.andreyceilings.shared.profile.IssuerFields
+import com.andreyceilings.shared.profile.IssuerProfile
+import com.andreyceilings.shared.settings.PdfDefaults
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import java.nio.file.Files
+import kotlin.test.*
+
+class QuickCalculatorStoreTest {
+    @Test fun standaloneUsesTheSameResolvedAmountsAsCeilingPricingWithoutWrites() = runBlocking {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            PriceCatalogSchema.create(driver)
+            val db = PrototypeDatabase(driver)
+            val fixture = MeasurementPricingFixture.seed(db)
+            val saved = assertIs<PricingReadResult.Loaded>(LivePricingReader(db).read(fixture.projectId, fixture.measurementUuid))
+            val preview = saved.buildPreview()
+            val active = saved.catalog.items.associateBy { it.uuid }
+            fun selected(role: BusinessRole) = QuickLineInput(active.getValue(preview.priceableLines.single { it.businessRole == role }.catalogItemUuid))
+            val store = QuickCalculatorStore(db)
+            val draft = QuickDraft(outline = rectangle, canvas = selected(BusinessRole.CANVAS),
+                profile = selected(BusinessRole.PRIMARY_PROFILE), defaultsApplied = true)
+
+            val before = totalChanges(driver)
+            val catalog = assertNotNull(store.readCatalog())
+            store.edit { draft }
+            val result = assertNotNull(calculateQuick(store.draft.value, MeasurementPrecision.ONE_MILLIMETER, catalog.prices).complete)
+            assertEquals(preview.confirmedTotalCents, result.amounts.finalCents)
+            assertEquals(preview.priceableLines.associate { it.catalogItemUuid to it.totalCents },
+                result.lines.associate { it.item.uuid to it.totalCents })
+            val pdf = assertNotNull(store.preparePdf(result, includeDrawing = true, catalog.prices)).document
+            assertEquals(result.amounts, pdf.amounts)
+            assertEquals(before, totalChanges(driver))
+            assertTrue(db.estimateIssuanceQueries.selectAllReservations().executeAsList().isEmpty())
+            assertNull(db.calculatorPreferencesQueries.selectCalculatorPreferences().executeAsOneOrNull())
+
+            store.retire()
+            assertNull(store.readCatalog())
+            assertNull(store.preparePdf(result, includeDrawing = true, catalog.prices))
+            assertEquals(QuickDraft(), store.draft.value)
+            assertEquals(QuickDraft(), QuickCalculatorStore(db).draft.value)
+        }
+    }
+
+    @Test fun priceObservationAndExportValidationRejectAnOldSnapshot() = runBlocking {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            PriceCatalogSchema.create(driver)
+            val db = PrototypeDatabase(driver)
+            val store = QuickCalculatorStore(db)
+            store.edit { it.copy(outline = rectangle, discount = "12") }
+            val events = Channel<QuickCatalogState>(Channel.UNLIMITED)
+            val collector = launch { store.observeCatalog().collect { events.send(it) } }
+            suspend fun awaitCatalog(): QuickCatalog = withTimeout(5_000) {
+                var state = events.receive()
+                while (state !is QuickCatalogState.Ready) state = events.receive()
+                state.catalog
+            }
+            try {
+                val older = awaitCatalog()
+                val draft = store.draft.value
+                val result = assertNotNull(calculateQuick(draft, MeasurementPrecision.ONE_CENTIMETER, older.prices).complete)
+                val repo = PriceRepository(db)
+                val canvas = repo.all().single { it.code == "canvas.pvc_matte" }
+                repo.updateSalePrice(canvas, 100.01, canvas.updatedAt + 1)
+                val latest = awaitCatalog()
+                assertNotEquals(older.prices, latest.prices)
+                val fresh = assertNotNull(calculateQuick(draft, MeasurementPrecision.ONE_CENTIMETER, latest.prices).complete)
+                assertEquals(10001L, fresh.lines.first().priceCents)
+                assertEquals(draft, store.draft.value)
+                assertNull(store.preparePdf(result, includeDrawing = true, older.prices))
+                assertNull(assertNotNull(store.preparePdf(fresh, includeDrawing = false, latest.prices)).document.drawing)
+            } finally {
+                collector.cancelAndJoin()
+                store.retire()
+                events.cancel()
+            }
+        }
+    }
+
+    @Test fun migratedV30DefaultsAndV31PreferencesReopenWithBusinessRowsIntact() {
+        val file = Files.createTempFile("p9-preferences", ".db")
+        fun open() = JdbcSqliteDriver("jdbc:sqlite:$file")
+        val edited = QuickCalculatorPreferences(screenDrawing = false, pdfDrawing = true, detailedText = false)
+        try {
+            open().use { driver ->
+                PriceCatalogSchema.create(driver)
+                driver.execute(null, "DROP TABLE calculator_preferences", 0)
+                driver.execute(null, "PRAGMA user_version=30", 0)
+                PriceCatalogSchema.verifyStructure(driver, 30)
+                val db = PrototypeDatabase(driver)
+                ProjectRepository(db).createReturningId(null, "Existing project", createdAt = 900)
+                assertFailsWith<IllegalStateException> {
+                    PriceCatalogSchema.migrate(driver, 30, 31, AfterVersion(30) { error("Inject rollback") })
+                }
+                PriceCatalogSchema.verifyStructure(driver, 30)
+                openDesktopPriceCatalog(driver, true)
+                val preferences = QuickCalculatorPreferencesRepository(db)
+                val default = QuickCalculatorPreferences()
+                assertEquals(default, preferences.load())
+                assertEquals(31L, scalar(driver, "PRAGMA user_version"))
+                assertTrue(preferences.save(default, edited))
+                assertFalse(preferences.save(default, default))
+            }
+            open().use { driver ->
+                openDesktopPriceCatalog(driver, true)
+                val db = PrototypeDatabase(driver)
+                assertEquals(edited, QuickCalculatorPreferencesRepository(db).load())
+                assertEquals("Existing project", ProjectRepository(db).all().single().title)
+                assertFails { driver.execute(null, "UPDATE calculator_preferences SET screenDrawing = 2", 0) }
+                assertEquals(edited, QuickCalculatorPreferencesRepository(db).load())
+                driver.execute(null, "PRAGMA ignore_check_constraints = ON", 0)
+                driver.execute(null, "UPDATE calculator_preferences SET screenDrawing = 2", 0)
+                assertFailsWith<IllegalStateException> { PriceCatalogSchema.verifyStructure(driver) }
+            }
+        } finally {
+            Files.deleteIfExists(file)
+        }
+    }
+
+    @Test fun preliminaryIssuerProjectionContainsOnlyAllowedProfileFields() {
+        val issuer = IssuerProfile(IssuerFields(givenName = "First", familyName = "Last", company = "Company",
+            phone = "+380123456789", email = "owner@example.test", taxId = "Excluded tax",
+            legalAddress = "Excluded legal", iban = "Excluded bank account", bank = "Excluded bank",
+            signatureRole = "Excluded signature role"))
+        val pdf = issuer.quickPdfIssuer(PdfDefaults(legal = true, bank = true, signature = true))
+        assertEquals(QuickPdfIssuer("First Last", "Company", listOf("+380123456789", "owner@example.test"), null), pdf)
+        assertEquals(QuickPdfIssuer("", "", emptyList(), null),
+            issuer.quickPdfIssuer(PdfDefaults(person = false, company = false, contacts = false)))
+    }
+
+    private fun totalChanges(driver: SqlDriver) = scalar(driver, "SELECT total_changes()")
+
+    private fun scalar(driver: SqlDriver, query: String): Long = driver.executeQuery(null, query, { cursor ->
+        check(cursor.next().value)
+        QueryResult.Value(checkNotNull(cursor.getLong(0)))
+    }, 0).value
+
+    private val rectangle = MeasurementOutlineDraft.Template("rectangle", mapOf("length" to "4", "width" to "3"))
+}

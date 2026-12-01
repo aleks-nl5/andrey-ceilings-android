@@ -1,0 +1,141 @@
+package com.andreyceilings.shared.calculator
+
+import com.andreyceilings.shared.calculation.MeasurementPrecision
+import com.andreyceilings.shared.livepricing.*
+import com.andreyceilings.shared.measurement.MeasurementOutlineDraft
+import com.andreyceilings.shared.measurement.MeasurementSideInput
+import com.andreyceilings.shared.money.EstimateMoneyFormat
+import com.andreyceilings.shared.prices.PlacementKind
+import com.andreyceilings.shared.prices.QuantityMode
+import kotlin.test.*
+
+class QuickCalculationTest {
+    @Test fun allCeilingShapesUseValidatedGeometryAndGlobalPrecision() {
+        val l = MeasurementOutlineDraft.Template("l_shaped", mapOf("A" to "5", "B" to "4", "C" to "2", "D" to "2"))
+        val orthogonal = MeasurementOutlineDraft.Orthogonal(listOf("4", "3", "4", "3").map { MeasurementSideInput(it) })
+        for ((outline, area, perimeter) in listOf(
+            Triple(rectangle, 13.7608, 14.92), Triple(l, 16.0, 18.0), Triple(orthogonal, 12.0, 14.0),
+        )) {
+            val result = assertNotNull(price(draft.copy(outline = outline)).complete)
+            assertEquals(area, result.geometry.areaSquareMeters, 1e-10)
+            assertEquals(perimeter, result.geometry.perimeterMeters, 1e-10)
+            assertEquals(if (outline == l) 6 else 4, result.geometry.vertices.size)
+        }
+        assertNull(price(QuickDraft().initialize(catalog)).complete)
+        assertNull(price(draft.copy(outline = orthogonal.copy(sides = orthogonal.sides.dropLast(1) + MeasurementSideInput("2")))).complete)
+        assertNull(price(draft.copy(outline = l.copy(fields = l.fields + ("C" to "6")))).complete)
+        assertNull(calculateQuick(draft, MeasurementPrecision.FIVE_MILLIMETERS, catalog).complete)
+        val rounded = assertNotNull(price().complete).lines.first()
+        assertEquals(13761L, rounded.quantityMilli)
+        assertEquals(137610L, rounded.totalCents)
+    }
+
+    @Test fun catalogModesAndManualOverridesUseExactMoney() {
+        val spot = item("fixture.spot", "шт.", QuantityMode.MANUAL, PlacementKind.POINT, 0.0)
+        val line = item("fixture.line", "м.п.", QuantityMode.ENTERED_LENGTH, PlacementKind.LINE, 10.01)
+        val area = item("fixture.area", "м²", QuantityMode.MANUAL, PlacementKind.AREA, 4.25)
+        val derived = item("fixture.service", "м²", QuantityMode.CEILING_AREA, PlacementKind.NONE, 1.0)
+        val nextCatalog = catalog.copy(items = catalog.items + listOf(spot, line, area, derived))
+        val extras = listOf(QuickLineInput(spot, "3"), QuickLineInput(line, ".505"), QuickLineInput(area, ",007"),
+            QuickLineInput(derived))
+        val changed = draft.copy(canvas = draft.canvas?.copy(quantity = "1.005"), extras = extras)
+        val result = assertNotNull(price(changed, nextCatalog).complete)
+        assertEquals(listOf(1005L, 14920L, 3000L, 505L, 7L, 13761L), result.lines.map { it.quantityMilli })
+        assertEquals(listOf(10050L, 14920L, 0L, 506L, 3L, 1376L), result.lines.map { it.totalCents })
+        assertEquals(13761L, price(changed.copy(canvas = changed.canvas?.copy(quantity = null)), nextCatalog)
+            .complete?.lines?.first()?.quantityMilli)
+        for (text in listOf("", "0", "0.", "1,2.3", "1.25", "9000000000001", "-1")) {
+            val bad = changed.copy(extras = listOf(QuickLineInput(spot, text)))
+            assertEquals(QuickLineProblem.INVALID_QUANTITY, price(bad, nextCatalog).rows.last().problem)
+            assertNull(price(bad, nextCatalog).complete)
+        }
+    }
+
+    @Test fun latestCatalogUpdatesPriceAndCurrencyButRetainsIncompatibleSelections() {
+        val changed = catalog.copy(currency = "EUR", currencyVersion = 2,
+            items = listOf(canvas.copy(salePrice = 200.01), profile))
+        val updated = price(draft, changed)
+        assertTrue(updated.rows.first().priceChanged)
+        assertEquals(20001L, updated.complete?.lines?.first()?.priceCents)
+        assertEquals("EUR", updated.complete?.currency)
+        val override = draft.copy(canvas = draft.canvas?.copy(quantity = "10.5"))
+        val missing = price(override, changed.copy(items = listOf(profile)))
+        assertNull(missing.complete)
+        assertEquals(QuickLineProblem.MISSING, missing.rows.first().problem)
+        val incompatible = price(override, changed.copy(items = listOf(canvas.copy(unit = "шт."), profile)))
+        assertEquals(QuickLineProblem.CHANGED, incompatible.rows.first().problem)
+        assertNull(incompatible.complete)
+        assertEquals("10.5", override.canvas?.quantity)
+        assertNull(QuickDraft().initialize(changed.copy(items = listOf(profile))).canvas)
+        assertNull(price(draft, catalog.copy(items = listOf(canvas.copy(salePrice = 0.001), profile))).complete)
+    }
+
+    @Test fun blankFixedAndPercentDiscountsAreCheckedAndNoOverflowIsPublished() {
+        val baseline = assertNotNull(price().complete).amounts
+        assertEquals(baseline.subtotalCents, baseline.finalCents)
+        val percent = assertNotNull(price(draft.copy(discount = "12,5")).complete)
+        assertEquals(QuoteDiscount.calculate(baseline.subtotalCents, 1250), percent.amounts)
+        val fixedDraft = draft.copy(discountMode = QuoteDiscountMode.FIXED)
+        assertEquals(baseline.finalCents - 1250, price(fixedDraft.copy(discount = "12.5")).complete?.amounts?.finalCents)
+        assertEquals(baseline.finalCents, price(fixedDraft).complete?.amounts?.finalCents)
+        for (text in listOf("99999999", "2.", "0.001", "-2")) {
+            assertTrue(price(fixedDraft.copy(discount = text)).discountInvalid)
+            assertNull(price(fixedDraft.copy(discount = text)).complete)
+        }
+        val expensive = canvas.copy(salePrice = 999_999_999.99)
+        val expensiveCatalog = catalog.copy(items = listOf(expensive, profile))
+        val excessive = draft.copy(canvas = QuickLineInput(expensive, "9000000000000"))
+        assertEquals(QuickLineProblem.OVERFLOW, price(excessive, expensiveCatalog).rows.first().problem)
+        assertNull(price(excessive, expensiveCatalog).complete)
+        val nearLimit = "60000000"
+        val expensiveProfile = profile.copy(salePrice = expensive.salePrice)
+        val subtotalOverflow = price(draft.copy(canvas = QuickLineInput(expensive, nearLimit),
+            profile = QuickLineInput(expensiveProfile, nearLimit)),
+            catalog.copy(items = listOf(expensive, expensiveProfile)))
+        // Each row fits, while their sum exceeds signed 64-bit cents.
+        assertTrue(subtotalOverflow.rows.all { it.line != null })
+        assertTrue(subtotalOverflow.overflow)
+        assertNull(subtotalOverflow.complete)
+    }
+
+    @Test fun shortAndDetailedTextShareTheAmountsAndPdfProjection() {
+        val snapshot = assertNotNull(price(draft.copy(discount = "10")).complete)
+        val short = formatQuickText(snapshot, false, EstimateMoneyFormat(), labels)
+        val detailed = formatQuickText(snapshot, true, EstimateMoneyFormat(), labels)
+        assertEquals("""
+            Preliminary calculation
+            Area 13,7608 m²
+            Perimeter 14,92 m
+            Corners 4
+
+            Subtotal 1525,30 ₴
+            Discount 10% · 152,53 ₴
+            Total 1372,77 ₴
+        """.trimIndent(), short)
+        assertEquals(short.substringAfter("Subtotal"), detailed.substringAfter("Subtotal"))
+        assertContains(detailed, "13,761 м² × 100 ₴ = 1376,10 ₴")
+        val issuer = QuickPdfIssuer("Installer", "Company", listOf("contact@example.test"), null)
+        val pdf = snapshot.toPdfDocument(issuer, includeDrawing = false)
+        assertNull(pdf.drawing)
+        assertEquals(pdf.amounts, snapshot.amounts)
+        assertEquals(pdf.rows.map { it.totalCents }, snapshot.lines.map { it.totalCents })
+        assertEquals(snapshot.geometry.vertices.size, snapshot.toPdfDocument(issuer, includeDrawing = true).drawing?.contour?.points?.size)
+    }
+
+    private fun price(input: QuickDraft = draft, prices: ActiveCatalogSnapshot = catalog) =
+        calculateQuick(input, MeasurementPrecision.ONE_CENTIMETER, prices)
+
+    private val canvas = item("canvas.pvc_matte", "м²", QuantityMode.CEILING_AREA, PlacementKind.NONE, 100.0)
+    private val profile = item("profile.standard_alu", "м.п.", QuantityMode.CEILING_PERIMETER, PlacementKind.NONE, 10.0)
+    private val catalog = ActiveCatalogSnapshot(listOf(canvas, profile))
+    private val rectangle = MeasurementOutlineDraft.Template("rectangle", mapOf("length" to "4.12", "width" to "3.34"))
+    private val draft = QuickDraft(outline = rectangle).initialize(catalog)
+
+    private fun item(code: String, unit: String, mode: QuantityMode, placement: PlacementKind, price: Double) =
+        ActiveCatalogItem(code, "group", code, code, unit, mode, placement, price, 0L, 0L)
+
+    private val labels = QuickTextLabels(
+        "Preliminary calculation", "Area %1\$s m²", "Perimeter %1\$s m", "Corners %1\$d",
+        "Subtotal %1\$s", "Discount %1\$s", "Total %1\$s", "%1\$s × %2\$s = %3\$s",
+    )
+}
