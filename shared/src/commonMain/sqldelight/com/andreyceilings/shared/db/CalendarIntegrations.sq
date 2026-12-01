@@ -47,6 +47,25 @@ CREATE TABLE calendar_work_reminders (
     FOREIGN KEY(rootUuid, originalDay, following) REFERENCES calendar_work_integrations(rootUuid, originalDay, following) ON DELETE CASCADE
 );
 
+CREATE TABLE calendar_sync_rule_intent (
+    rootUuid TEXT NOT NULL,
+    originalDay INTEGER NOT NULL,
+    following INTEGER NOT NULL CHECK(following IN (0, 1)),
+    suspended INTEGER NOT NULL CHECK(suspended IN (0, 1)),
+    PRIMARY KEY(rootUuid, originalDay, following),
+    FOREIGN KEY(rootUuid, originalDay, following) REFERENCES calendar_work_integrations(rootUuid, originalDay, following) ON DELETE CASCADE
+);
+
+syncRuleIntents:
+SELECT * FROM calendar_sync_rule_intent;
+
+saveSyncRuleIntent:
+INSERT INTO calendar_sync_rule_intent VALUES (?, ?, ?, ?)
+ON CONFLICT(rootUuid, originalDay, following) DO UPDATE SET suspended = excluded.suspended;
+
+clearSyncRuleIntent:
+DELETE FROM calendar_sync_rule_intent WHERE rootUuid = ? AND originalDay = ? AND following = ?;
+
 seedIntegrationSettings:
 INSERT INTO calendar_integration_settings(singleton) VALUES (1);
 
@@ -106,4 +125,5 @@ UNION ALL SELECT count(*) FROM calendar_type_integrations
 UNION ALL SELECT count(*) FROM calendar_type_reminders
 UNION ALL SELECT count(*) FROM calendar_work_integrations
 UNION ALL SELECT count(*) FROM calendar_work_reminders
-UNION ALL SELECT count(*) FROM calendar_portable_intent;
+UNION ALL SELECT count(*) FROM calendar_portable_intent
+UNION ALL SELECT count(*) FROM calendar_sync_rule_intent;

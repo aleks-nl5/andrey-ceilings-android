@@ -110,6 +110,10 @@ class CalendarStore(
 
     suspend fun integrationSnapshot() = access { IntegrationAccess().snapshot() }
 
+    suspend fun adoptSyncRuleIntents(legacySuspended: Set<CalendarSyncRule>) = access {
+        integrations.adoptSyncRuleIntents(legacySuspended)
+    }
+
     suspend fun integrationPlan(from: LocalDate, through: LocalDate, zone: TimeZone, includeLead: Boolean) =
         access { IntegrationAccess().plan(from, through, zone, includeLead) }
 
@@ -143,6 +147,8 @@ class CalendarStore(
         fun exact(key: WorkOccurrenceKey) = repository.exact(key)
         fun types() = repository.types()
         fun saveSettings(settings: CalendarIntegrationSettings) = integrations.save(settings)
+        fun adoptSyncRuleIntents(legacySuspended: Set<CalendarSyncRule>) = integrations.adoptSyncRuleIntents(legacySuspended)
+        fun applySyncTransition(enabled: Boolean) = integrations.applySyncTransition(enabled)
 
         fun plan(from: LocalDate, through: LocalDate, zone: TimeZone, includeLead: Boolean) =
             database.transactionWithResult {

@@ -16,6 +16,7 @@ class CalendarMigrationTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             driver.execute(null, "PRAGMA foreign_keys = ON", 0)
             PriceCatalogSchema.create(driver)
+            driver.execute(null, "DROP TABLE calendar_sync_rule_intent", 0)
             driver.execute(null, "DROP TABLE calendar_portable_intent", 0)
             // Construct the exact previously deployed calendar_days DDL,
             // not a hybrid schema; all other current DDL is unchanged.
@@ -53,6 +54,7 @@ class CalendarMigrationTest {
     @Test fun v28PortableIntentMigrationPreservesLegacySettingsAndExplicitChoices() {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             PriceCatalogSchema.create(driver)
+            driver.execute(null, "DROP TABLE calendar_sync_rule_intent", 0)
             driver.execute(null, "DROP TABLE calendar_portable_intent", 0)
             driver.execute(null, "UPDATE calendar_integration_settings SET syncEnabled = 1", 0)
             PriceCatalogSchema.verifyStructure(driver, 28)
@@ -62,6 +64,8 @@ class CalendarMigrationTest {
             PriceCatalogSchema.verifyStructure(driver, 28)
             PriceCatalogSchema.migrate(driver, 28, 29)
             PriceCatalogSchema.verifyStructure(driver, 29)
+            PriceCatalogSchema.migrate(driver, 29, 30)
+            PriceCatalogSchema.verifyStructure(driver, 30)
             val repository = CalendarIntegrationRepository(PrototypeDatabase(driver))
             val legacy = repository.snapshot().settings
             assertTrue(legacy.syncEnabled)
@@ -78,6 +82,33 @@ class CalendarMigrationTest {
             assertFalse(restored.copy(remindersEnabled = false).remindersIntended(true))
             assertFalse(restored.copy(remindersRequested = false).remindersIntended(true))
             assertFalse(restored.copy(busyRequested = false).busyIntended(true))
+            verifyCalendarContents(driver)
+        }
+    }
+
+    @Test fun portableRuleSuspensionSurvivesReopenAndExplicitReactivation() {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            PriceCatalogSchema.create(driver)
+            val db = PrototypeDatabase(driver)
+            val calendar = CalendarRepository(db)
+            val integrations = CalendarIntegrationRepository(db)
+            val date = LocalDate(2026, 12, 1)
+            val draft = CalendarWorkDraft(date, WorkSchedule(WorkTimeMode.DATE_ONLY, TimeZone.UTC,
+                listOf(WorkDay(0))), "Portable sync", "MEASURE")
+            val key = assertIs<CalendarSaveResult.Saved>(calendar.save(CalendarSave(draft,
+                integration = CalendarWorkIntegration(syncMode = CalendarSyncMode.ON)))).key
+            val rule = integrations.snapshot().enabledSyncRules().single()
+            assertEquals(false, integrations.snapshot().syncRuleIntents[rule])
+            integrations.applySyncTransition(false)
+            val reopened = CalendarIntegrationRepository(PrototypeDatabase(driver))
+            assertEquals(true, reopened.snapshot().syncRuleIntents[rule])
+            assertFalse(reopened.snapshot().managed(checkNotNull(calendar.exact(key))))
+            reopened.saveWork(key, CalendarEditScope.THIS_AND_FOLLOWING, CalendarWorkIntegration(syncMode = CalendarSyncMode.ON))
+            assertEquals(false, reopened.snapshot().syncRuleIntents[rule])
+            assertTrue(reopened.snapshot().managed(checkNotNull(calendar.exact(key))))
+            reopened.applySyncTransition(false)
+            reopened.applySyncTransition(true)
+            assertEquals(false, reopened.snapshot().syncRuleIntents[rule])
             verifyCalendarContents(driver)
         }
     }

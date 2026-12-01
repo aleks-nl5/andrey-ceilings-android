@@ -56,6 +56,8 @@ data class CalendarIntegrationSnapshot(
     val types: Map<String, CalendarTypeIntegration>,
     val occurrences: Map<WorkOccurrenceKey, CalendarWorkIntegration>,
     val series: Map<WorkOccurrenceKey, CalendarWorkIntegration>,
+    // Missing row = legacy unknown. Explicit false overrides old device-local suspension.
+    val syncRuleIntents: Map<CalendarSyncRule, Boolean> = emptyMap(),
 ) {
     fun overrides(key: WorkOccurrenceKey): CalendarWorkIntegration {
         val preceding = series.asSequence().filter {
@@ -87,10 +89,13 @@ data class CalendarIntegrationSnapshot(
         }
     }
 
-    fun managed(work: CalendarWork): Boolean = when (syncRule(work.key)?.mode) {
-        CalendarSyncMode.ON -> true
-        CalendarSyncMode.OFF -> false
-        CalendarSyncMode.INHERIT, null -> settings.syncEnabled && types[work.draft.typeCode]?.syncEnabled == true
+    fun managed(work: CalendarWork): Boolean {
+        val rule = syncRule(work.key)
+        return when (rule?.mode) {
+            CalendarSyncMode.ON -> syncRuleIntents[rule] != true
+            CalendarSyncMode.OFF -> false
+            CalendarSyncMode.INHERIT, null -> settings.syncEnabled && types[work.draft.typeCode]?.syncEnabled == true
+        }
     }
 
     val maximumLeadDays: Int

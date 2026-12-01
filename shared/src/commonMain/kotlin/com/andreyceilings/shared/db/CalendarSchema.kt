@@ -23,6 +23,9 @@ internal fun calendarSchemaExists(driver: SqlDriver): Boolean = calendarDefiniti
 internal fun hasV27CalendarSchema(driver: SqlDriver): Boolean =
     calendarDefinitions(driver).any { it.startsWith("CREATE TABLE calendar_types ") && "'clipboard_check'" in it }
 
+internal fun hasV30CalendarSchema(driver: SqlDriver): Boolean =
+    calendarDefinitions(driver).any { it.startsWith("CREATE TABLE calendar_sync_rule_intent ") }
+
 internal fun hasV29CalendarSchema(driver: SqlDriver): Boolean =
     calendarDefinitions(driver).any { it.startsWith("CREATE TABLE calendar_portable_intent ") }
 
@@ -37,7 +40,13 @@ fun verifyCalendarStructure(driver: SqlDriver, version: Long) {
             "Invalid portable calendar integration intent schema"
         }
     } else check(portable.isEmpty())
-    val definitions = allDefinitions - portable.toSet()
+    val ruleIntents = allDefinitions.filter { it.startsWith("CREATE TABLE calendar_sync_rule_intent ") }
+    if (version >= 30) {
+        check(ruleIntents == listOf("CREATE TABLE calendar_sync_rule_intent ( rootUuid TEXT NOT NULL, originalDay INTEGER NOT NULL, following INTEGER NOT NULL CHECK(following IN (0, 1)), suspended INTEGER NOT NULL CHECK(suspended IN (0, 1)), PRIMARY KEY(rootUuid, originalDay, following), FOREIGN KEY(rootUuid, originalDay, following) REFERENCES calendar_work_integrations(rootUuid, originalDay, following) ON DELETE CASCADE )")) {
+            "Invalid portable sync rule intent schema"
+        }
+    } else check(ruleIntents.isEmpty())
+    val definitions = allDefinitions - portable.toSet() - ruleIntents.toSet()
     if (version < 25) {
         check(definitions.isEmpty()) { "Calendar schema requires version 25" }
         return
@@ -67,6 +76,13 @@ fun verifyCalendarContents(driver: SqlDriver, version: Long = PriceCatalogSchema
         QueryResult.Value(checkNotNull(cursor.getLong(0)))
     }, 0).value
 
+    if (version >= 30) {
+        check(count("""
+            SELECT count(*) FROM calendar_sync_rule_intent i LEFT JOIN calendar_work_integrations w
+                USING(rootUuid, originalDay, following)
+            WHERE w.syncMode IS NULL OR w.syncMode != 'ON' OR i.suspended NOT IN (0, 1)
+        """.trimIndent()) == 0L)
+    }
     if (version >= 29) {
         check(count("SELECT count(*) FROM calendar_portable_intent WHERE singleton = 1") == 1L)
         check(count("SELECT count(*) FROM calendar_portable_intent WHERE remindersRequested NOT IN (0, 1) OR busyRequested NOT IN (0, 1)") == 0L)

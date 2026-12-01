@@ -36,6 +36,10 @@ internal class CalendarIntegrationRepository(private val database: PrototypeData
                     settings.exportFields and (1L shl it.ordinal) != 0L
                 }, intent.remindersRequested?.let { it == 1L }, intent.busyRequested?.let { it == 1L }),
             types, occurrences, series,
+            queries.syncRuleIntents().executeAsList().associate { row ->
+                CalendarSyncRule(WorkOccurrenceKey(row.rootUuid, LocalDate.fromEpochDays(row.originalDay)),
+                    row.following == 1L, CalendarSyncMode.ON) to (row.suspended == 1L)
+            },
         )
     }
 
@@ -63,20 +67,43 @@ internal class CalendarIntegrationRepository(private val database: PrototypeData
             if (value.reminderMode != null) value.reminders else previous?.reminders.orEmpty(),
             value.syncMode ?: previous?.syncMode,
         )
-        writeWork(key, following, merged)
+        writeWork(key, following, merged, syncEdited = value.syncMode != null)
         if (following) current.occurrences[key]?.let { own ->
             writeWork(key, false, CalendarWorkIntegration(
                 own.reminderMode.takeIf { value.reminderMode == null },
                 own.reminders.takeIf { value.reminderMode == null }.orEmpty(),
                 own.syncMode.takeIf { value.syncMode == null },
-            ))
+            ), syncEdited = value.syncMode != null)
         }
     }
 
-    private fun writeWork(key: WorkOccurrenceKey, following: Boolean, value: CalendarWorkIntegration) {
+    fun adoptSyncRuleIntents(legacySuspended: Set<CalendarSyncRule>) = database.transaction {
+        database.workCalendarQueries.claimCalendarWrite()
+        val current = snapshot()
+        current.enabledSyncRules().filterNot { it in current.syncRuleIntents }.forEach { rule ->
+            saveSyncRuleIntent(rule, rule in legacySuspended)
+        }
+    }
+
+    /** The global switch and every explicit rule's effective intent commit together. */
+    fun applySyncTransition(enabled: Boolean) = database.transaction {
+        database.workCalendarQueries.claimCalendarWrite()
+        val current = snapshot()
+        save(current.settings.copy(syncEnabled = enabled))
+        current.enabledSyncRules().forEach { saveSyncRuleIntent(it, !enabled) }
+    }
+
+    private fun saveSyncRuleIntent(rule: CalendarSyncRule, suspended: Boolean) {
+        queries.saveSyncRuleIntent(rule.key.rootUuid, rule.key.originalDate.toEpochDays(),
+            rule.following.flag(), suspended.flag())
+    }
+
+    private fun writeWork(key: WorkOccurrenceKey, following: Boolean, value: CalendarWorkIntegration, syncEdited: Boolean) {
         val scope = following.flag()
         val day = key.originalDate.toEpochDays()
         queries.saveWorkIntegration(key.rootUuid, day, scope, value.reminderMode?.name, value.syncMode?.name)
+        if (value.syncMode != CalendarSyncMode.ON) queries.clearSyncRuleIntent(key.rootUuid, day, scope)
+        else if (syncEdited) saveSyncRuleIntent(CalendarSyncRule(key, following, CalendarSyncMode.ON), false)
         queries.clearWorkReminderRules(key.rootUuid, day, scope)
         for (rule in value.reminders) {
             queries.insertWorkReminderRule(key.rootUuid, day, scope, rule.day.name, rule.offset.toLong(),
