@@ -30,6 +30,55 @@ class CalendarProviderIntegrationTest {
     @get:Rule val access: GrantPermissionRule =
         GrantPermissionRule.grant(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
 
+    @Test fun restoredIntentNeedsFreshDeviceAccessAndSelectionBeforeResume() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val token = UUID.randomUUID().toString()
+        val dbName = "sqldelight_test_calendar_intent_$token.db"
+        val preferences = "calendar_intent_test_$token"
+        val key = ByteArray(32) { 49 }
+        val device = CalendarDeviceState(context, preferences)
+        var calendarId: Long? = null
+        try {
+            CeilingsDatabase.openIsolatedForTesting(context, dbName, key).use { database ->
+                val store = database.objectsClientsStore.calendar
+                store.updateIntegrationSettings {
+                    it.copy(syncEnabled = true, remindersRequested = true, busyRequested = true)
+                }
+                device.pauseForRestore()
+                val system = AndroidSystemCalendar(context, device, store)
+                assertFalse(device.remindersRequested)
+                assertTrue(device.busyCalendars.isEmpty())
+                assertNull(device.destination)
+                assertTrue(runCatching { system.confirmRestore() }.isFailure)
+                assertTrue(device.paused)
+                // Explicit user choice not to configure reminders on this device.
+                store.updateIntegrationSettings { it.copy(remindersEnabled = false) }
+                assertTrue(runCatching { system.confirmRestore() }.isFailure)
+                val calendar = system.createLocalCalendar("libellaro-intent-$token")
+                calendarId = calendar.substringBefore(':').toLong()
+                system.selectDestination(calendar, move = false)
+                assertTrue(runCatching { system.confirmRestore() }.isFailure)
+                system.selectBusy(setOf(calendar))
+                assertTrue(device.paused)
+                system.confirmRestore()
+                assertFalse(device.paused)
+                assertEquals(true, store.integrationSnapshot().settings.busyRequested)
+                assertEquals(true, store.integrationSnapshot().settings.remindersRequested)
+            }
+        } finally {
+            calendarId?.let { id ->
+                val delete = ContentUris.withAppendedId(Calendars.CONTENT_URI, id).buildUpon()
+                    .appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
+                    .appendQueryParameter(Calendars.ACCOUNT_NAME, context.packageName)
+                    .appendQueryParameter(Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL).build()
+                context.contentResolver.delete(delete, null, null)
+            }
+            context.deleteSharedPreferences(preferences)
+            context.deleteDatabase(dbName)
+            key.fill(0)
+        }
+    }
+
     @Test fun localProviderDeduplicatesOwnedExportAndPreservesUnprovedEvents() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val token = UUID.randomUUID().toString()

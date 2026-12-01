@@ -186,7 +186,7 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
                         refresh()
                     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                     catch (_: Exception) {
-                        Toast.makeText(app, R.string.p7b_exact_open_failed, Toast.LENGTH_LONG).show()
+                        Toast.makeText(app, R.string.p7b_intent_save_failed, Toast.LENGTH_LONG).show()
                         return@launch
                     }
                     when {

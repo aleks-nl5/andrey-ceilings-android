@@ -101,7 +101,8 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
         SettingsCard(Res.string.p8a_general_reminders) {
             IntegrationSwitch(Res.string.p7b_reminders, settings.remindersEnabled, !busy) { enabled ->
                 perform {
-                    store.updateIntegrationSettings { it.copy(remindersEnabled = enabled) }
+                    store.updateIntegrationSettings { it.copy(remindersEnabled = enabled,
+                        remindersRequested = if (enabled) true else it.remindersRequested) }
                     platform.remindersChanged()
                 }
             }

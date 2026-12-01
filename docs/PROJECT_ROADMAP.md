@@ -1,3 +1,7 @@
+## CURRENT — P8B portable integration intent (01.12.2026)
+
+PR #195 / issue #177 remains Draft; 0.6.5, schema v29, portable restore v27–v29. Owner approved actionable integration warnings and portable reminder/free-busy intent; device permissions/selections remain local, restore explicit confirmation. Prior 68/70 physical checks reported at eee3b5e5; H4/H7 skipped. Targeted new APK acceptance, independent review and authorized FULL outstanding. [Follow-up](P8B_ACCEPTANCE_FOLLOWUP.md).
+
 ## CURRENT — P8B final acceptance (01.12.2026)
 
 Draft PR #195 / #177: owner authorized 0.6.5; schema v28, v27/v28 portable restore and non-destructive filename transition. QUICK #376 passed on b27152e0; owner requested final absolute horizontal logo centering. Exact-head QUICK, signed APK, final physical acceptance, independent review and owner-authorized FULL pending. See [P8B acceptance follow-up](P8B_ACCEPTANCE_FOLLOWUP.md). Earlier planning entries remain historical; main unchanged.

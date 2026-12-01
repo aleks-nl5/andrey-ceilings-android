@@ -1,3 +1,7 @@
+## CURRENT — Portable calendar intent (01.12.2026)
+
+Owner approved portable reminder/free-busy setup intent and global integration attention indicators. Draft PR #195; version 0.6.5, current schema v29, minimum installed/portable restore v27. v28→v29 adds only the audited portable intent singleton. Keep permissions, provider IDs, ownership/mappings and alarms device-local; explicit restore confirmation required; no automatic provider writes while paused. Previous 68/70 owner acceptance reported against eee3b5e5, H4/H7 skipped; latest features/migration need targeted acceptance, exact-head QUICK, independent review and authorized FULL. Do not merge/close/dispatch FULL independently. See docs/P8B_ACCEPTANCE_FOLLOWUP.md.
+
 ## CURRENT — P8B final owner acceptance (01.12.2026)
 
 Owner explicitly authorized version 0.6.5 and absolute horizontal centering of the inline issuer logo in the existing Draft PR #195. Current schema v28, supported installed/portable floor v27, no destructive fallback; preserve CI versionCode and security. QUICK #376 succeeded on b27152e0. New exact-head QUICK, signed APK, owner acceptance, independent review and owner-authorized FULL remain. Read [P8B follow-up](docs/P8B_ACCEPTANCE_FOLLOWUP.md). Earlier version/schema descriptions are historical. No autonomous Ready/merge/closure or manual FULL.
