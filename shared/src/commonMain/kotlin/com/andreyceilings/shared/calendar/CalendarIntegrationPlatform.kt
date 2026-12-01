@@ -105,7 +105,8 @@ fun calendarIntegrationWarnings(input: CalendarIntegrationHealthInput): Calendar
             (input.syncRequested && (!input.writeGranted || !input.destinationConfigured ||
                 input.destinationWritable == false || input.syncFailed)) ||
             (input.busyConfigured && (!input.readGranted || input.busyAvailable == false)) ||
-            (input.pendingCleanup && (!input.writeGranted || input.destinationWritable == false || input.syncFailed)),
+            (input.pendingCleanup && (!input.writeGranted || !input.destinationConfigured ||
+                input.destinationWritable == false || input.syncFailed)),
         reminders = remindersRestore || (input.remindersRequested && !input.remindersReady),
         systemRestore = systemRestore,
         remindersRestore = remindersRestore,

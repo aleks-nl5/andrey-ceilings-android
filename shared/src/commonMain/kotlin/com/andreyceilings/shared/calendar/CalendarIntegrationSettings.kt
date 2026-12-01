@@ -54,13 +54,14 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
     var moveTo by remember { mutableStateOf<String?>(null) }
     var expandedType by store.settingsDrafts.state<String?>("reminders.expanded") { null }
     val ruleDrafts by store.settingsDrafts.state("reminders.rules") { mutableStateMapOf<String, Set<ReminderRule>>() }
-    val choices by produceState(emptyList<CalendarDestinationChoice>(), platform?.revision, reminders) {
+    val checkedChoices by produceState<List<CalendarDestinationChoice>?>(null, platform?.revision, reminders) {
         if (platform != null && !reminders) {
             try { value = platform.choices() }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { failure = true }
         }
     }
+    val choices = checkedChoices.orEmpty()
     fun perform(action: suspend () -> Unit) {
         if (busy) return
         busy = true
@@ -171,7 +172,9 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
         if (!platform.readCalendarGranted) TextButton(onClick = { platform.requestCalendarAccess(false) }) {
             Text(stringResource(Res.string.p7b_allow_read))
         }
-        (platform.busySelection - choices.map { it.identity }.toSet()).takeIf { it.isNotEmpty() }?.let {
+        (platform.busySelection - choices.map { it.identity }.toSet()).takeIf {
+            checkedChoices != null && it.isNotEmpty()
+        }?.let {
             CalendarFeedback(Res.string.p7b_busy_unknown, ContextFeedbackKind.WARNING)
             TextButton(enabled = !busy, onClick = { perform { platform.selectBusy(emptySet()) } }) {
                 Text(stringResource(Res.string.p7b_clear_busy))

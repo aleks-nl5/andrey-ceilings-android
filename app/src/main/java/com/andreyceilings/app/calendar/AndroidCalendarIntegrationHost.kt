@@ -81,7 +81,8 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
     val device = remember(app) { CalendarDeviceState(app) }
     val snapshot = key(store) {
         val read by produceState<CalendarIntegrationSnapshot?>(null, store) {
-            store?.integrationChanges?.collect {
+            if (store == null) return@produceState
+            store.integrationChanges.collect {
                 try { value = store.integrationSnapshot() }
                 catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                 catch (_: Exception) { value = null }
@@ -106,8 +107,8 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
             device.previousDestination != null
     }
     val needsProvider = store != null && (requestedSync || selectedBusy.isNotEmpty() || pendingCleanup)
-    val choices = key(store, platformRevision, canRead, needsProvider) {
-        val result by produceState<Result<List<SystemCalendarChoice>>?>(null) {
+    val choices = key(store, canRead, needsProvider, destination, selectedBusy) {
+        val result by produceState<Result<List<SystemCalendarChoice>>?>(null, platformRevision) {
             if (needsProvider && canRead) {
                 try {
                     kotlinx.coroutines.delay(150)
