@@ -77,8 +77,18 @@ fun QuickCalculatorScreen(
         calculated
     }
     val complete = result?.complete
+    // Geometry is still current when only a price, quantity or discount changes.
+    // Key by the actual geometry inputs so we never retain an outdated outline.
+    var currentContour by remember(store, draft.outline, precision) {
+        mutableStateOf<MeasurementCreateValidation?>(null)
+    }
     var previouslyComplete by remember(store) { mutableStateOf(false) }
-    SideEffect { if (result != null) previouslyComplete = complete != null }
+    SideEffect {
+        if (result != null) {
+            currentContour = result.contour
+            previouslyComplete = complete != null
+        }
+    }
     var picker by remember(store) { mutableStateOf<Int?>(null) }
     var removing by remember(store) { mutableStateOf<Int?>(null) }
     var reset by remember(store) { mutableStateOf(false) }
@@ -189,7 +199,7 @@ fun QuickCalculatorScreen(
                 Text(stringResource(Res.string.quick_geometry), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 TextButton(onClick = { reset = true }) { Text(stringResource(Res.string.quick_reset)) }
             }
-            QuickOutline(draft.outline, precision, result?.contour, prefs?.screenDrawing == true) { intent ->
+            QuickOutline(draft.outline, precision, result?.contour ?: currentContour, prefs?.screenDrawing == true) { intent ->
                 store.edit { it.copy(outline = it.outline.reduce(intent)) }
             }
             Text(stringResource(Res.string.quick_materials), style = MaterialTheme.typography.titleMedium)
