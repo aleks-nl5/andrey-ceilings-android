@@ -63,24 +63,29 @@ fun QuickCalculatorScreen(
         Text(stringResource(Res.string.p5b_catalog_unavailable), Modifier.padding(padding))
         return
     }
-    val draft = store.draft.collectAsState().value
-    val catalogState by remember(store) { store.observeCatalog() }.collectAsState(QuickCatalogState.Loading)
+    val draft = key(store) { store.draft.collectAsState().value }
+    val catalogState = key(store) {
+        val flow = remember { store.observeCatalog() }
+        flow.collectAsState(QuickCatalogState.Loading).value
+    }
     val catalog = (catalogState as? QuickCatalogState.Ready)?.catalog
-    // Key the producer so a previously valid value is immediately withdrawn on every edit.
-    val result = key(draft, precision, catalog) {
+    // Never use a previous result for export or monetary display during recalculation.
+    val result = if (catalogState == QuickCatalogState.Loading) null else key(store, draft, precision, catalog) {
         val calculated by produceState<QuickResult?>(null) {
             value = withContext(Dispatchers.Default) { calculateQuick(draft, precision, catalog?.prices) }
         }
         calculated
     }
     val complete = result?.complete
-    var picker by remember { mutableStateOf<Int?>(null) }
-    var removing by remember { mutableStateOf<Int?>(null) }
-    var reset by remember { mutableStateOf(false) }
-    var details by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
-    var exporting by remember { mutableStateOf(false) }
-    var pdf by remember { mutableStateOf<QuickPdfSnapshot?>(null) }
+    var previouslyComplete by remember(store) { mutableStateOf(false) }
+    SideEffect { if (result != null) previouslyComplete = complete != null }
+    var picker by remember(store) { mutableStateOf<Int?>(null) }
+    var removing by remember(store) { mutableStateOf<Int?>(null) }
+    var reset by remember(store) { mutableStateOf(false) }
+    var details by remember(store) { mutableStateOf(false) }
+    var menuOpen by remember(store) { mutableStateOf(false) }
+    var exporting by remember(store) { mutableStateOf(false) }
+    var pdf by remember(store) { mutableStateOf<QuickPdfSnapshot?>(null) }
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -88,35 +93,45 @@ fun QuickCalculatorScreen(
     val changed = stringResource(Res.string.quick_export_changed)
     val copied = stringResource(Res.string.quick_copied)
     val failed = stringResource(Res.string.quick_share_failed)
-    val prefs = LocalQuickCalculatorPreferences.current
+    val preferencesState = LocalQuickCalculatorPreferences.current
+    val prefs = (preferencesState as? QuickCalculatorPreferencesState.Ready)?.value
     val textLabels = quickTextLabels()
     val moneyFormat = LocalEstimateMoneyFormat.current
     val currentPrecision by rememberUpdatedState(precision)
     val currentPrefs by rememberUpdatedState(prefs)
-    val hasMenu = menuOpen && complete != null && !exporting
-    LaunchedEffect(complete == null) { if (complete == null) menuOpen = false }
+    val currentMoneyFormat by rememberUpdatedState(moneyFormat)
+    val currentStore by rememberUpdatedState(store)
+    val exportReady = complete != null && prefs != null
+    // Preserve an already-present FAB during calculation, but disable every action.
+    val fabVisible = prefs != null && (complete != null ||
+        result == null && previouslyComplete && catalogState != QuickCatalogState.Unavailable)
+    val hasMenu = menuOpen && exportReady && !exporting
+    LaunchedEffect(exportReady) { if (!exportReady) menuOpen = false }
     backHandler(hasMenu) { menuOpen = false }
 
     fun action(action: QuickAction) {
         val snapshot = complete ?: return
         val input = draft
         val prices = catalog?.prices ?: return
-        if (exporting) return
+        val exportPrefs = prefs ?: return
+        if (exporting || store.isRetired) return
         menuOpen = false
         exporting = true
         scope.launch {
             try {
-                val preparedPdf = if (action == QuickAction.PDF) store.preparePdf(snapshot, prefs.pdfDrawing, prices) else null
-                val fresh = if (action == QuickAction.PDF) preparedPdf != null else store.readCatalog()?.prices == prices
-                if (!fresh || store.draft.value != input || precision != currentPrecision ||
-                    prefs != currentPrefs) {
+                val preparedPdf = if (action == QuickAction.PDF)
+                    store.preparePdf(snapshot, prices, exportPrefs, moneyFormat) else null
+                val fresh = if (action == QuickAction.PDF) preparedPdf != null
+                    else store.canExportText(prices, exportPrefs, moneyFormat)
+                if (!fresh || store.isRetired || currentStore !== store || store.draft.value != input ||
+                    precision != currentPrecision || exportPrefs != currentPrefs || moneyFormat != currentMoneyFormat) {
                     notices.showSnackbar(changed)
                     return@launch
                 }
                 when (action) {
                     QuickAction.PDF -> pdf = preparedPdf
                     QuickAction.COPY, QuickAction.SHARE -> {
-                        val text = formatQuickText(snapshot, prefs.detailedText, moneyFormat, textLabels)
+                        val text = formatQuickText(snapshot, exportPrefs.detailedText, moneyFormat, textLabels)
                         if (action == QuickAction.COPY) {
                             if (copyText(text)) notices.showSnackbar(copied) else notices.showSnackbar(failed)
                         } else if (!shareText(text)) notices.showSnackbar(failed)
@@ -151,7 +166,7 @@ fun QuickCalculatorScreen(
             if (hasMenu) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { menuOpen = false } })
             SnackbarHost(notices, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 76.dp))
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                QuickShareFab(complete != null, hasMenu, !exporting, darkTheme,
+                QuickShareFab(fabVisible, hasMenu, exportReady && !exporting, darkTheme,
                     availableMenuHeight = (maxHeight - insets.calculateTopPadding() - bottom - 76.dp).coerceAtLeast(0.dp),
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp + safeEnd, bottom = bottom),
                     onToggle = {
@@ -174,7 +189,7 @@ fun QuickCalculatorScreen(
                 Text(stringResource(Res.string.quick_geometry), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 TextButton(onClick = { reset = true }) { Text(stringResource(Res.string.quick_reset)) }
             }
-            QuickOutline(draft.outline, precision, result?.contour, prefs.screenDrawing) { intent ->
+            QuickOutline(draft.outline, precision, result?.contour, prefs?.screenDrawing == true) { intent ->
                 store.edit { it.copy(outline = it.outline.reduce(intent)) }
             }
             Text(stringResource(Res.string.quick_materials), style = MaterialTheme.typography.titleMedium)
@@ -186,7 +201,8 @@ fun QuickCalculatorScreen(
                 QuickItemEditor(selection, result?.rows?.getOrNull(index)?.takeIf { catalog != null },
                     stringResource(if (index == 0) Res.string.quick_canvas else Res.string.quick_profile),
                     canChoose = catalog != null, onChoose = { picker = index },
-                    onQuantity = { quantity -> store.edit { it.changeLine(index) { line -> line.copy(quantity = quantity) } } })
+                    onQuantity = { quantity -> store.edit { it.changeLine(index) { line -> line.copy(quantity = quantity) } } },
+                    onAcknowledgePrice = { item -> store.edit { it.changeLine(index) { line -> line.acknowledgePrice(item) } } })
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(Res.string.quick_extras), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -200,6 +216,7 @@ fun QuickCalculatorScreen(
                     QuickItemEditor(selection, result?.rows?.getOrNull(row)?.takeIf { catalog != null }, null, catalog != null,
                         onChoose = { picker = row },
                         onQuantity = { quantity -> store.edit { it.changeLine(row) { line -> line.copy(quantity = quantity) } } },
+                        onAcknowledgePrice = { item -> store.edit { it.changeLine(row) { line -> line.acknowledgePrice(item) } } },
                         onRemove = { removing = index })
                 }
             }
@@ -217,10 +234,13 @@ fun QuickCalculatorScreen(
                 }
             }
             if (result?.discountInvalid == true) WorkspaceFieldError(stringResource(Res.string.p5d_discount_invalid))
-            when {
-                result?.overflow == true -> Text(stringResource(Res.string.quick_overflow), color = MaterialTheme.colorScheme.error)
-                complete != null -> QuickTotals(complete, details) { details = !details }
-                result != null -> Text(stringResource(Res.string.quick_incomplete), style = MaterialTheme.typography.bodyMedium)
+            QuickTotals(result, inputs, catalog?.prices?.currency, details) { details = !details }
+            if (complete != null && prefs == null) {
+                val label = if (preferencesState == QuickCalculatorPreferencesState.Unavailable)
+                    Res.string.quick_export_settings_unavailable else Res.string.quick_export_settings_loading
+                Text(stringResource(label), style = MaterialTheme.typography.bodySmall,
+                    color = if (preferencesState == QuickCalculatorPreferencesState.Unavailable)
+                        MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -258,6 +278,7 @@ fun QuickCalculatorScreen(
         store.edit { QuickDraft().let { empty -> if (catalog == null) empty else empty.initialize(catalog.prices) } }
         reset = false
         details = false
+        previouslyComplete = false
         menuOpen = false
     }
     pdf?.let { snapshot ->
@@ -366,6 +387,7 @@ private fun QuickItemEditor(
     canChoose: Boolean,
     onChoose: () -> Unit,
     onQuantity: (String?) -> Unit,
+    onAcknowledgePrice: (ActiveCatalogItem) -> Unit,
     onRemove: (() -> Unit)? = null,
 ) {
     OutlinedCard(Modifier.fillMaxWidth()) {
@@ -409,8 +431,16 @@ private fun QuickItemEditor(
                 if (problem != QuickLineProblem.GEOMETRY || input?.quantity != null)
                     WorkspaceFieldError(stringResource(problem.label()))
             }
-            if (result?.priceChanged == true) Text(stringResource(Res.string.quick_price_changed),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            val changedItem = result?.line?.item
+            if (result?.priceChanged == true && changedItem != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(Res.string.quick_price_changed), Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    IconButton(onClick = { onAcknowledgePrice(changedItem) }) {
+                        Icon(Icons.Default.Close, stringResource(Res.string.quick_acknowledge_price))
+                    }
+                }
+            }
         }
     }
 }
@@ -425,21 +455,50 @@ private fun QuickLineProblem.label(): StringResource = when (this) {
 }
 
 @Composable
-private fun QuickTotals(snapshot: QuickCalculation, expanded: Boolean, toggle: () -> Unit) {
-    val currency = snapshot.currency
+private fun QuickTotals(
+    result: QuickResult?,
+    inputs: List<QuickLineInput?>,
+    currency: String?,
+    expanded: Boolean,
+    toggle: () -> Unit,
+) {
+    val snapshot = result?.complete
     val labels = quickTextLabels()
     val money = LocalEstimateMoneyFormat.current
-    Text(stringResource(Res.string.p5d_subtotal, money.format(snapshot.amounts.subtotalCents, currency)))
-    Text(quickDiscountText(snapshot, money, labels))
-    Text(stringResource(Res.string.quick_total, money.format(snapshot.amounts.finalCents, currency)),
+    fun amount(cents: Long?): String =
+        if (cents != null && currency != null && EstimateCurrency.supports(currency)) money.format(cents, currency) else "—"
+    val subtotalLabel = if (result != null && snapshot == null) Res.string.quick_known_subtotal else Res.string.p5d_subtotal
+    Text(stringResource(subtotalLabel, amount(result?.knownSubtotalCents)))
+    Text(snapshot?.let { quickDiscountText(it, money, labels) } ?: stringResource(Res.string.quick_discount_amount, "—"))
+    Text(stringResource(Res.string.quick_total, amount(snapshot?.amounts?.finalCents)),
         style = MaterialTheme.typography.titleLarge)
+    val status = when {
+        result == null -> stringResource(Res.string.quick_calculating)
+        result.overflow -> stringResource(Res.string.quick_overflow)
+        snapshot == null -> stringResource(Res.string.quick_incomplete)
+        else -> ""
+    }
+    // Reserve a status line and retain detail structure without previous monetary values.
+    Text(status.ifEmpty { " " }, style = MaterialTheme.typography.bodySmall,
+        color = if (result?.overflow == true) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
     TextButton(onClick = toggle) {
         Text(stringResource(Res.string.quick_details))
         Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
     }
-    if (expanded) snapshot.lines.forEach { line ->
-        Text(line.item.title, style = MaterialTheme.typography.titleSmall)
-        Text(quickLineText(line, currency, money, labels), style = MaterialTheme.typography.bodyMedium)
+    if (expanded) inputs.forEachIndexed { index, input ->
+        val row = result?.rows?.getOrNull(index)
+        val line = row?.line
+        val title = line?.item?.title ?: input?.selected?.title ?: stringResource(
+            if (index == 0) Res.string.quick_canvas else Res.string.quick_profile)
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        if (line != null && currency != null && EstimateCurrency.supports(currency)) {
+            Text(quickLineText(line, currency, money, labels), style = MaterialTheme.typography.bodyMedium)
+        } else {
+            val problem = row?.problem
+            Text(if (problem != null) stringResource(problem.label()) else "—",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

@@ -8,7 +8,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import app.cash.sqldelight.coroutines.asFlow
 import com.andreyceilings.shared.calculator.LocalQuickCalculatorPreferences
-import com.andreyceilings.shared.calculator.QuickCalculatorPreferences
+import com.andreyceilings.shared.calculator.QuickCalculatorPreferencesState
 import com.andreyceilings.shared.calculator.QuickCalculatorPreferencesRepository
 import com.andreyceilings.shared.db.PrototypeDatabase
 import com.andreyceilings.shared.estimate.NumberingEditorRepository
@@ -16,6 +16,9 @@ import com.andreyceilings.shared.money.LocalBaseEstimateCurrency
 import com.andreyceilings.shared.money.LocalEstimateMoneyFormat
 import com.andreyceilings.shared.profile.IssuerProfileRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -37,8 +40,13 @@ class DocumentSettingsStore(private val database: PrototypeDatabase) {
     internal suspend fun <T> write(operation: () -> T): T =
         withContext(Dispatchers.Default) { operation() }
 
-    internal fun calculatorChanges() = database.calculatorPreferencesQueries.selectCalculatorPreferences().asFlow()
-        .map { read(calculator::load) }.catch { emit(QuickCalculatorPreferences()) }.flowOn(Dispatchers.Default)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    internal fun calculatorChanges(): Flow<QuickCalculatorPreferencesState> =
+        database.calculatorPreferencesQueries.selectCalculatorPreferences().asFlow()
+            .transformLatest {
+                emit(QuickCalculatorPreferencesState.Loading)
+                emit(QuickCalculatorPreferencesState.Ready(read(calculator::load)))
+            }.catch { emit(QuickCalculatorPreferencesState.Unavailable) }.flowOn(Dispatchers.Default)
 
     internal fun preferenceChanges() = database.documentSettingsQueries.selectDocumentPreferences().asFlow()
         .map { read(preferences::load) }.catch { emit(DocumentPreferences()) }
@@ -51,8 +59,8 @@ fun ProvideDocumentMoneySettings(store: DocumentSettingsStore?, content: @Compos
     val flow = remember(store) { store?.preferenceChanges() ?: flowOf(DocumentPreferences()) }
     val settings by flow.collectAsState(DocumentPreferences())
     val calculator = key(store) {
-        val flow = remember { store?.calculatorChanges() ?: flowOf(QuickCalculatorPreferences()) }
-        flow.collectAsState(QuickCalculatorPreferences()).value
+        val flow = remember { store?.calculatorChanges() ?: flowOf(QuickCalculatorPreferencesState.Unavailable) }
+        flow.collectAsState(QuickCalculatorPreferencesState.Loading).value
     }
     CompositionLocalProvider(LocalQuickCalculatorPreferences provides calculator,
         LocalBaseEstimateCurrency provides settings.currency,

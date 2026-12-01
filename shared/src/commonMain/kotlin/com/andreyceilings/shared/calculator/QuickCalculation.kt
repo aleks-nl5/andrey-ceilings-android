@@ -10,6 +10,13 @@ import com.andreyceilings.shared.prices.PriceParameters
 
 internal data class QuickLineInput(val selected: ActiveCatalogItem, val quantity: String? = null) {
     val automatic get() = selected.quantityMode.workspaceQuantity() != ElementQuantity.Unknown
+
+    /** Acknowledge only the observed price, never replace selection metadata or quantities. */
+    fun acknowledgePrice(item: ActiveCatalogItem): QuickLineInput =
+        if (selected.uuid == item.uuid && selected.code == item.code && selected.unit == item.unit &&
+            selected.quantityMode == item.quantityMode && selected.placementKind == item.placementKind)
+            copy(selected = selected.copy(salePrice = item.salePrice))
+        else this
 }
 
 internal data class QuickDraft(
@@ -63,6 +70,8 @@ internal data class QuickResult(
     val rows: List<QuickLineResult>,
     val discountInvalid: Boolean,
     val overflow: Boolean,
+    /** Sum of resolved rows only; null if none are known or the sum overflows. */
+    val knownSubtotalCents: Long?,
     val complete: QuickCalculation?,
 )
 
@@ -95,7 +104,7 @@ internal fun calculateQuick(draft: QuickDraft, precision: MeasurementPrecision, 
     val complete = if (geometry != null && amounts != null && catalog != null && EstimateCurrency.supports(catalog.currency))
         QuickCalculation(geometry, lines, amounts, catalog.currency) else null
     return QuickResult(contour, rows, discount == null || allRows && subtotal != null && amounts == null,
-        subtotal == null, complete)
+        subtotal == null, subtotal?.takeIf { lines.isNotEmpty() }, complete)
 }
 
 private fun priceQuickLine(input: QuickLineInput, item: ActiveCatalogItem, geometry: FrozenPolygonGeometry?): QuickLineResult {

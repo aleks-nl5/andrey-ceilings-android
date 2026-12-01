@@ -9,7 +9,14 @@ internal data class QuickCalculatorPreferences(
     val detailedText: Boolean = true,
 )
 
-internal val LocalQuickCalculatorPreferences = staticCompositionLocalOf { QuickCalculatorPreferences() }
+internal sealed interface QuickCalculatorPreferencesState {
+    data object Loading : QuickCalculatorPreferencesState
+    data object Unavailable : QuickCalculatorPreferencesState
+    data class Ready(val value: QuickCalculatorPreferences) : QuickCalculatorPreferencesState
+}
+
+internal val LocalQuickCalculatorPreferences =
+    staticCompositionLocalOf<QuickCalculatorPreferencesState> { QuickCalculatorPreferencesState.Loading }
 
 internal class QuickCalculatorPreferencesRepository(private val database: PrototypeDatabase) {
     private val queries = database.calculatorPreferencesQueries

@@ -70,6 +70,32 @@ class QuickCalculationTest {
         assertNull(price(draft, catalog.copy(items = listOf(canvas.copy(salePrice = 0.001), profile))).complete)
     }
 
+    @Test fun partialAmountsAreNotFinalAndPriceAcknowledgementDoesNotChangeQuantityOrMetadata() {
+        val spot = item("fixture.spot", "шт.", QuantityMode.MANUAL, PlacementKind.POINT, 100.0)
+        val withSpot = catalog.copy(items = catalog.items + spot)
+        val pending = price(draft.copy(extras = listOf(QuickLineInput(spot))), withSpot)
+        assertNull(pending.complete)
+        assertEquals(price().complete?.amounts?.subtotalCents, pending.knownSubtotalCents)
+        assertEquals(QuickLineProblem.INVALID_QUANTITY, pending.rows.last().problem)
+        assertNull(price(QuickDraft().initialize(catalog)).knownSubtotalCents)
+        val invalidDiscount = price(draft.copy(discount = "101"))
+        assertNull(invalidDiscount.complete)
+        assertEquals(price().complete?.amounts?.subtotalCents, invalidDiscount.knownSubtotalCents)
+        val selected = QuickLineInput(canvas, "10.5")
+        val newer = canvas.copy(salePrice = 200.01, updatedAt = 1)
+        val changed = catalog.copy(items = listOf(newer, profile))
+        val before = price(draft.copy(canvas = selected), changed)
+        assertTrue(before.rows.first().priceChanged)
+        val acknowledged = selected.acknowledgePrice(newer)
+        assertEquals(selected.copy(selected = canvas.copy(salePrice = newer.salePrice)), acknowledged)
+        val after = price(draft.copy(canvas = acknowledged), changed)
+        assertFalse(after.rows.first().priceChanged)
+        assertEquals(before.complete, after.complete)
+        assertEquals(acknowledged, acknowledged.acknowledgePrice(newer.copy(unit = "шт.")))
+        assertTrue(price(draft.copy(canvas = acknowledged), changed.copy(items = listOf(newer.copy(salePrice = 201.0), profile)))
+            .rows.first().priceChanged)
+    }
+
     @Test fun blankFixedAndPercentDiscountsAreCheckedAndNoOverflowIsPublished() {
         val baseline = assertNotNull(price().complete).amounts
         assertEquals(baseline.subtotalCents, baseline.finalCents)
@@ -95,6 +121,7 @@ class QuickCalculationTest {
         // Each row fits, while their sum exceeds signed 64-bit cents.
         assertTrue(subtotalOverflow.rows.all { it.line != null })
         assertTrue(subtotalOverflow.overflow)
+        assertNull(subtotalOverflow.knownSubtotalCents)
         assertNull(subtotalOverflow.complete)
     }
 

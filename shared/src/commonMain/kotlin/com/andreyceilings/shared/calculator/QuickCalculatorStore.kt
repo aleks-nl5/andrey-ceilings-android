@@ -5,6 +5,7 @@ import com.andreyceilings.shared.db.PriceGroupRepository
 import com.andreyceilings.shared.db.PrototypeDatabase
 import com.andreyceilings.shared.livepricing.ActiveCatalogSnapshot
 import com.andreyceilings.shared.livepricing.LivePricingReader
+import com.andreyceilings.shared.money.EstimateMoneyFormat
 import com.andreyceilings.shared.profile.IssuerProfileRepository
 import com.andreyceilings.shared.settings.DocumentPreferences
 import com.andreyceilings.shared.profile.IssuerProfile
@@ -28,6 +29,7 @@ internal sealed interface QuickCatalogState {
 class QuickCalculatorStore(private val database: PrototypeDatabase) {
     internal val draft = MutableStateFlow(QuickDraft())
     private val retired = MutableStateFlow(false)
+    internal val isRetired: Boolean get() = retired.value
 
     internal fun edit(change: (QuickDraft) -> QuickDraft) {
         draft.update { if (retired.value) QuickDraft() else change(it) }
@@ -54,16 +56,47 @@ class QuickCalculatorStore(private val database: PrototypeDatabase) {
         }
     }
 
+    /** Read actual settings and price basis in one transaction, never trust UI fallback defaults. */
+    private fun verifiedExportPreferences(
+        expectedCatalog: ActiveCatalogSnapshot,
+        expectedPreferences: QuickCalculatorPreferences,
+        expectedMoneyFormat: EstimateMoneyFormat,
+    ): DocumentPreferences? {
+        if (LivePricingReader(database).readActiveCatalog() != expectedCatalog ||
+            QuickCalculatorPreferencesRepository(database).load() != expectedPreferences) return null
+        return DocumentPreferencesRepository(database).load().takeIf { it.moneyFormat == expectedMoneyFormat }
+    }
+
+    internal suspend fun canExportText(
+        expectedCatalog: ActiveCatalogSnapshot,
+        expectedPreferences: QuickCalculatorPreferences,
+        expectedMoneyFormat: EstimateMoneyFormat,
+    ): Boolean = withContext(Dispatchers.Default) {
+        if (retired.value) return@withContext false
+        try {
+            val current = database.transactionWithResult {
+                verifiedExportPreferences(expectedCatalog, expectedPreferences, expectedMoneyFormat) != null
+            }
+            current && !retired.value
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     internal suspend fun preparePdf(
         calculation: QuickCalculation,
-        includeDrawing: Boolean,
         expectedCatalog: ActiveCatalogSnapshot,
+        expectedPreferences: QuickCalculatorPreferences,
+        expectedMoneyFormat: EstimateMoneyFormat,
     ): QuickPdfSnapshot? = withContext(Dispatchers.Default) {
         if (retired.value) return@withContext null
         try {
             val (preferences, profile) = database.transactionWithResult<Pair<DocumentPreferences, IssuerProfile>?> {
-                if (LivePricingReader(database).readActiveCatalog() != expectedCatalog) return@transactionWithResult null
-                DocumentPreferencesRepository(database).load() to IssuerProfileRepository(database).current()
+                val verified = verifiedExportPreferences(expectedCatalog, expectedPreferences, expectedMoneyFormat)
+                    ?: return@transactionWithResult null
+                verified to IssuerProfileRepository(database).current()
             } ?: return@withContext null
             val pdf = preferences.pdf
             val allowed = PdfDefaults(
@@ -71,7 +104,7 @@ class QuickCalculatorStore(private val database: PrototypeDatabase) {
                 logoAlignment = pdf.logoAlignment, logoSize = pdf.logoSize, accentRgb = pdf.accentRgb,
                 monochrome = pdf.monochrome, followPalette = pdf.followPalette, branding = pdf.branding,
             )
-            QuickPdfSnapshot(calculation.toPdfDocument(profile.quickPdfIssuer(allowed), includeDrawing),
+            QuickPdfSnapshot(calculation.toPdfDocument(profile.quickPdfIssuer(allowed), expectedPreferences.pdfDrawing),
                 QuickPdfAppearance(allowed, preferences.moneyFormat)).takeUnless { retired.value }
         } catch (cancelled: CancellationException) {
             throw cancelled

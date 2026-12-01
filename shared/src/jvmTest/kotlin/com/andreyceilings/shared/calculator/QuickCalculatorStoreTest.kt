@@ -8,6 +8,8 @@ import com.andreyceilings.shared.calculation.MeasurementPrecision
 import com.andreyceilings.shared.db.*
 import com.andreyceilings.shared.livepricing.*
 import com.andreyceilings.shared.measurement.MeasurementOutlineDraft
+import com.andreyceilings.shared.money.EstimateMoneyFormat
+import com.andreyceilings.shared.settings.DocumentPreferencesRepository
 import com.andreyceilings.shared.profile.IssuerFields
 import com.andreyceilings.shared.profile.IssuerProfile
 import com.andreyceilings.shared.settings.PdfDefaults
@@ -41,7 +43,7 @@ class QuickCalculatorStoreTest {
             assertEquals(preview.confirmedTotalCents, result.amounts.finalCents)
             assertEquals(preview.priceableLines.associate { it.catalogItemUuid to it.totalCents },
                 result.lines.associate { it.item.uuid to it.totalCents })
-            val pdf = assertNotNull(store.preparePdf(result, includeDrawing = true, catalog.prices)).document
+            val pdf = assertNotNull(store.preparePdf(result, catalog.prices, QuickCalculatorPreferences(), EstimateMoneyFormat())).document
             assertEquals(result.amounts, pdf.amounts)
             assertEquals(before, totalChanges(driver))
             assertTrue(db.estimateIssuanceQueries.selectAllReservations().executeAsList().isEmpty())
@@ -49,7 +51,7 @@ class QuickCalculatorStoreTest {
 
             store.retire()
             assertNull(store.readCatalog())
-            assertNull(store.preparePdf(result, includeDrawing = true, catalog.prices))
+            assertNull(store.preparePdf(result, catalog.prices, QuickCalculatorPreferences(), EstimateMoneyFormat()))
             assertEquals(QuickDraft(), store.draft.value)
             assertEquals(QuickDraft(), QuickCalculatorStore(db).draft.value)
         }
@@ -80,8 +82,25 @@ class QuickCalculatorStoreTest {
                 val fresh = assertNotNull(calculateQuick(draft, MeasurementPrecision.ONE_CENTIMETER, latest.prices).complete)
                 assertEquals(10001L, fresh.lines.first().priceCents)
                 assertEquals(draft, store.draft.value)
-                assertNull(store.preparePdf(result, includeDrawing = true, older.prices))
-                assertNull(assertNotNull(store.preparePdf(fresh, includeDrawing = false, latest.prices)).document.drawing)
+                assertNull(store.preparePdf(result, older.prices, QuickCalculatorPreferences(), EstimateMoneyFormat()))
+                val prefs = QuickCalculatorPreferencesRepository(db)
+                val oldPrefs = prefs.load()
+                val money = DocumentPreferencesRepository(db).load().moneyFormat
+                assertTrue(store.canExportText(latest.prices, oldPrefs, money))
+                assertFalse(store.canExportText(older.prices, oldPrefs, money))
+                val changedPrefs = oldPrefs.copy(pdfDrawing = false, detailedText = false)
+                assertTrue(prefs.save(oldPrefs, changedPrefs))
+                assertFalse(store.canExportText(latest.prices, oldPrefs, money))
+                assertNull(store.preparePdf(fresh, latest.prices, oldPrefs, money))
+                assertTrue(store.canExportText(latest.prices, changedPrefs, money))
+                assertNull(assertNotNull(store.preparePdf(fresh, latest.prices, changedPrefs, money)).document.drawing)
+                val documents = DocumentPreferencesRepository(db)
+                val current = documents.load()
+                val changedFormat = current.moneyFormat.copy(fixedFraction = !current.moneyFormat.fixedFraction)
+                assertTrue(documents.saveCurrency(current, current.currency, changedFormat))
+                assertFalse(store.canExportText(latest.prices, changedPrefs, money))
+                assertNull(store.preparePdf(fresh, latest.prices, changedPrefs, money))
+                assertTrue(store.canExportText(latest.prices, changedPrefs, changedFormat))
             } finally {
                 collector.cancelAndJoin()
                 store.retire()

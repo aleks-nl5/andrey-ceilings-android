@@ -55,4 +55,9 @@
     <string name="quick_text_detailed">Деталізований</string>
     <string name="quick_pdf_title">Попередній кошторис</string>
     <string name="quick_pdf_notice">Попередній кошторис. Остаточна вартість уточнюється після заміру.</string>
+    <string name="quick_known_subtotal">Проміжна сума (неповна): %1$s</string>
+    <string name="quick_calculating">Оновлення розрахунку…</string>
+    <string name="quick_export_settings_unavailable">Налаштування експорту недоступні. Поширення тимчасово заблоковано.</string>
+    <string name="quick_export_settings_loading">Завантаження налаштувань експорту…</string>
+    <string name="quick_acknowledge_price">Закрити повідомлення про зміну ціни</string>
 </resources>
