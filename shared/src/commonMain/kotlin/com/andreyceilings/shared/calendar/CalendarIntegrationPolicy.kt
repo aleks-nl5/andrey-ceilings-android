@@ -30,7 +30,14 @@ data class CalendarIntegrationSettings(
     val privateLockscreen: Boolean = true,
     val syncEnabled: Boolean = false,
     val exportFields: Set<CalendarExportField> = emptySet(),
-)
+    // Null means legacy/unknown, never evidence of prior setup on another device.
+    val remindersRequested: Boolean? = null,
+    val busyRequested: Boolean? = null,
+) {
+    fun remindersIntended(deviceRequested: Boolean): Boolean =
+        remindersEnabled && (remindersRequested ?: deviceRequested)
+    fun busyIntended(deviceSelected: Boolean): Boolean = busyRequested ?: deviceSelected
+}
 
 data class CalendarTypeIntegration(val reminders: Set<ReminderRule>? = null, val syncEnabled: Boolean = false)
 
@@ -49,6 +56,8 @@ data class CalendarIntegrationSnapshot(
     val types: Map<String, CalendarTypeIntegration>,
     val occurrences: Map<WorkOccurrenceKey, CalendarWorkIntegration>,
     val series: Map<WorkOccurrenceKey, CalendarWorkIntegration>,
+    // Missing row = legacy unknown. Explicit false overrides old device-local suspension.
+    val syncRuleIntents: Map<CalendarSyncRule, Boolean> = emptyMap(),
 ) {
     fun overrides(key: WorkOccurrenceKey): CalendarWorkIntegration {
         val preceding = series.asSequence().filter {
@@ -80,10 +89,13 @@ data class CalendarIntegrationSnapshot(
         }
     }
 
-    fun managed(work: CalendarWork): Boolean = when (syncRule(work.key)?.mode) {
-        CalendarSyncMode.ON -> true
-        CalendarSyncMode.OFF -> false
-        CalendarSyncMode.INHERIT, null -> settings.syncEnabled && types[work.draft.typeCode]?.syncEnabled == true
+    fun managed(work: CalendarWork): Boolean {
+        val rule = syncRule(work.key)
+        return when (rule?.mode) {
+            CalendarSyncMode.ON -> syncRuleIntents[rule] != true
+            CalendarSyncMode.OFF -> false
+            CalendarSyncMode.INHERIT, null -> settings.syncEnabled && types[work.draft.typeCode]?.syncEnabled == true
+        }
     }
 
     val maximumLeadDays: Int
@@ -104,11 +116,10 @@ internal fun effectiveReminderRules(defaults: Set<ReminderRule>, override: Calen
 
 internal fun shiftedWorkEnd(oldStart: String, oldEnd: String, newStart: String, defaultDurationMinutes: Int): String {
     val duration = runCatching {
-        LocalTime.parse(oldEnd).toSecondOfDay() - LocalTime.parse(oldStart).toSecondOfDay()
+        wallDurationSeconds(LocalTime.parse(oldStart), LocalTime.parse(oldEnd))
     }.getOrNull()?.takeIf { it > 0 } ?: defaultDurationMinutes * 60
     return runCatching { LocalTime.parse(newStart).toSecondOfDay() + duration }
-        .getOrNull()?.takeIf { it in 0 until 86400 }
-        ?.let { LocalTime.fromSecondOfDay(it).toString().take(5) }.orEmpty()
+        .getOrNull()?.let { LocalTime.fromSecondOfDay(it % 86400).toString().take(5) }.orEmpty()
 }
 
 val standardReminderRules = setOf(

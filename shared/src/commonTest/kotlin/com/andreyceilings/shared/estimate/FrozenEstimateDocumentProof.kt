@@ -44,7 +44,7 @@ internal suspend fun proveExactEstimateDocuments(driver: SqlDriver) {
     assertTrue(history.setWorkflowStatus(ids[1], 1, EstimateWorkflowStatus.REJECTED, createdAt + 6))
     assertTrue(history.setWorkflowStatus(ids[2], 1, EstimateWorkflowStatus.SENT, createdAt + 6))
     val frozen = ids.map { assertNotNull(history.exactIndividual(series, it)) }
-    assertEquals(listOf(1, 2, 3), frozen.map { it.frozen.formatVersion })
+    assertEquals(listOf(5, 5, 5), frozen.map { it.frozen.formatVersion })
     assertEquals(first.initialRevisionUuid, frozen.last().selectedRevisionUuid)
 
     val store = MeasurementElementsStore(db, { createdAt + 10 })

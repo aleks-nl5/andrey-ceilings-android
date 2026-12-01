@@ -355,7 +355,7 @@ fun PriceCatalogScreen(
                                     TextButton(
                                         onClick = { openEditor(item, PriceEditorMode.QUICK) },
                                         modifier = Modifier.width(126.dp)
-                                    ) { Text("${PriceCatalogRules.formatSalePrice(item.price)} ₴") }
+                                    ) { Text(com.andreyceilings.shared.money.displayCatalogPrice(item.price)) }
                                     TextButton(onClick = { openEditor(item, PriceEditorMode.FULL) }) {
                                         Text("Змінити")
                                     }
@@ -386,7 +386,7 @@ fun PriceCatalogScreen(
                                         )
                                     }
                                     TextButton(onClick = { if (rowWasOpen) swipeState.dismiss() else openEditor(item, PriceEditorMode.QUICK) }) {
-                                        Text("${PriceCatalogRules.formatSalePrice(item.price)} ₴")
+                                        Text(com.andreyceilings.shared.money.displayCatalogPrice(item.price))
                                     }
                                     val actionsLabel = stringResource(Res.string.p8a_price_actions, item.title)
                                     androidx.compose.foundation.layout.Box {

@@ -1,0 +1,130 @@
+CREATE TABLE issuer_assets (
+    digest TEXT NOT NULL PRIMARY KEY CHECK (length(digest) = 64),
+    mimeType TEXT NOT NULL CHECK (mimeType IN ('image/png','image/jpeg')),
+    width INTEGER NOT NULL CHECK (typeof(width) = 'integer' AND width BETWEEN 1 AND 1024),
+    height INTEGER NOT NULL CHECK (typeof(height) = 'integer' AND height BETWEEN 1 AND 1024),
+    content BLOB NOT NULL CHECK (typeof(content) = 'blob' AND length(content) BETWEEN 1 AND 512000)
+);
+
+CREATE TABLE issuer_snapshots (
+    digest TEXT NOT NULL PRIMARY KEY CHECK (length(digest) = 64),
+    fields TEXT NOT NULL CHECK (length(fields) BETWEEN 2 AND 16384),
+    logoDigest TEXT REFERENCES issuer_assets(digest) ON DELETE RESTRICT,
+    signatureDigest TEXT REFERENCES issuer_assets(digest) ON DELETE RESTRICT
+);
+
+CREATE TABLE issuer_profile (
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK (singleton = 1),
+    snapshotDigest TEXT NOT NULL REFERENCES issuer_snapshots(digest) ON DELETE RESTRICT
+);
+
+CREATE TABLE issuer_individual_revisions (
+    revisionUuid TEXT NOT NULL PRIMARY KEY REFERENCES estimate_revisions(revisionUuid) ON DELETE RESTRICT,
+    snapshotDigest TEXT NOT NULL REFERENCES issuer_snapshots(digest) ON DELETE RESTRICT
+);
+
+CREATE TABLE issuer_consolidated_revisions (
+    revisionUuid TEXT NOT NULL PRIMARY KEY REFERENCES consolidated_revisions(revisionUuid) ON DELETE RESTRICT,
+    snapshotDigest TEXT NOT NULL REFERENCES issuer_snapshots(digest) ON DELETE RESTRICT
+);
+
+CREATE INDEX issuer_individual_snapshot ON issuer_individual_revisions(snapshotDigest);
+CREATE INDEX issuer_consolidated_snapshot ON issuer_consolidated_revisions(snapshotDigest);
+CREATE INDEX issuer_snapshot_logo ON issuer_snapshots(logoDigest);
+CREATE INDEX issuer_snapshot_signature ON issuer_snapshots(signatureDigest);
+
+CREATE TABLE document_preferences (
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK (singleton = 1),
+    currency TEXT NOT NULL CHECK (length(currency) = 3 AND currency NOT GLOB '*[^A-Z]*'),
+    currencyVersion INTEGER NOT NULL CHECK (typeof(currencyVersion) = 'integer' AND currencyVersion >= 0),
+    moneyFormat TEXT NOT NULL,
+    pdfDefaults TEXT NOT NULL
+);
+
+CREATE TABLE document_numbering_editor (
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK (singleton = 1),
+    settings TEXT NOT NULL
+);
+
+CREATE TABLE document_sequence_floors (
+    issueYear INTEGER NOT NULL CHECK (typeof(issueYear) = 'integer' AND issueYear BETWEEN 1000 AND 9999),
+    estimateType TEXT NOT NULL CHECK (estimateType IN ('INDIVIDUAL','CONSOLIDATED')),
+    minimumNext INTEGER NOT NULL CHECK (typeof(minimumNext) = 'integer' AND minimumNext >= 1),
+    PRIMARY KEY (issueYear, estimateType)
+);
+
+selectAsset:
+SELECT * FROM issuer_assets WHERE digest = ? AND typeof(content) = 'blob' AND length(content) BETWEEN 1 AND 512000;
+
+selectSnapshot:
+SELECT * FROM issuer_snapshots WHERE digest = ?;
+
+selectProfileDigest:
+SELECT snapshotDigest FROM issuer_profile WHERE singleton = 1;
+
+allAssetDigests:
+SELECT digest FROM issuer_assets;
+
+allSnapshotDigests:
+SELECT digest FROM issuer_snapshots;
+
+insertAsset:
+INSERT INTO issuer_assets VALUES (?, ?, ?, ?, ?);
+
+insertSnapshot:
+INSERT INTO issuer_snapshots VALUES (?, ?, ?, ?);
+
+setProfile:
+INSERT INTO issuer_profile VALUES (1, ?)
+ON CONFLICT(singleton) DO UPDATE SET snapshotDigest = excluded.snapshotDigest;
+
+clearProfile:
+DELETE FROM issuer_profile WHERE singleton = 1;
+
+bindIndividualIssuer:
+INSERT INTO issuer_individual_revisions VALUES (?, ?);
+
+bindConsolidatedIssuer:
+INSERT INTO issuer_consolidated_revisions VALUES (?, ?);
+
+selectIndividualIssuer:
+SELECT snapshotDigest FROM issuer_individual_revisions WHERE revisionUuid = ?;
+
+selectConsolidatedIssuer:
+SELECT snapshotDigest FROM issuer_consolidated_revisions WHERE revisionUuid = ?;
+
+collectSnapshots:
+DELETE FROM issuer_snapshots
+WHERE NOT EXISTS (SELECT 1 FROM issuer_profile WHERE snapshotDigest = issuer_snapshots.digest)
+    AND NOT EXISTS (SELECT 1 FROM issuer_individual_revisions WHERE snapshotDigest = issuer_snapshots.digest)
+    AND NOT EXISTS (SELECT 1 FROM issuer_consolidated_revisions WHERE snapshotDigest = issuer_snapshots.digest);
+
+collectAssets:
+DELETE FROM issuer_assets
+WHERE NOT EXISTS (SELECT 1 FROM issuer_snapshots WHERE logoDigest = issuer_assets.digest)
+    AND NOT EXISTS (SELECT 1 FROM issuer_snapshots WHERE signatureDigest = issuer_assets.digest);
+
+selectDocumentPreferences:
+SELECT * FROM document_preferences WHERE singleton = 1;
+
+setDocumentPreferences:
+INSERT INTO document_preferences VALUES (1, ?, ?, ?, ?)
+ON CONFLICT(singleton) DO UPDATE SET currency = excluded.currency, currencyVersion = excluded.currencyVersion,
+    moneyFormat = excluded.moneyFormat, pdfDefaults = excluded.pdfDefaults;
+
+selectCurrencyBasis:
+SELECT currency, currencyVersion FROM document_preferences WHERE singleton = 1;
+
+selectNumberingEditor:
+SELECT settings FROM document_numbering_editor WHERE singleton = 1;
+
+setNumberingEditor:
+INSERT INTO document_numbering_editor VALUES (1, ?)
+ON CONFLICT(singleton) DO UPDATE SET settings = excluded.settings;
+
+selectSequenceFloor:
+SELECT minimumNext FROM document_sequence_floors WHERE issueYear = ? AND estimateType = ?;
+
+raiseSequenceFloor:
+INSERT INTO document_sequence_floors VALUES (?, ?, ?)
+ON CONFLICT(issueYear, estimateType) DO UPDATE SET minimumNext = max(minimumNext, excluded.minimumNext);

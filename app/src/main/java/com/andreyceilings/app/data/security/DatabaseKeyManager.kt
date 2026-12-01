@@ -31,7 +31,7 @@ internal object DatabaseKeyManager {
         val existing = prefs.getString(PREF_WRAPPED_KEY, null)
         if (existing != null) return unwrap(existing)
 
-        check(!context.getDatabasePath(com.andreyceilings.app.data.db.CeilingsDatabase.DATABASE_NAME).exists()) {
+        check(!com.andreyceilings.app.data.db.DatabaseFilenameTransition.anyDatabaseFiles(context)) {
             "Зашифрована БД існує, але захищений ключ відсутній. Новий ключ не створено."
         }
 

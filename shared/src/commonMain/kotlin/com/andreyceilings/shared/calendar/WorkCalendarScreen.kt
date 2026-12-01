@@ -487,7 +487,10 @@ internal fun CalendarWorkRow(
                     ?: work.days.first()
                 val modeLabel = when (work.draft.schedule.mode) {
                     WorkTimeMode.TIMED -> relevant.interval?.let { interval ->
-                        "${interval.start.toLocalDateTime(localZone).time.shortTime()}–${interval.endExclusive.toLocalDateTime(localZone).time.shortTime()}"
+                        val start = interval.start.toLocalDateTime(localZone)
+                        val end = interval.endExclusive.toLocalDateTime(localZone)
+                        val next = if (end.date != start.date) " · ${end.date.shortDate()}" else ""
+                        "${start.time.shortTime()}–${end.time.shortTime()}$next"
                     }.orEmpty()
                     else -> stringResource(work.draft.schedule.mode.label())
                 }
@@ -739,11 +742,7 @@ internal fun calendarTypeLabel(type: CalendarWorkType?) = type?.label ?: stringR
     else -> Res.string.work_other
 })
 internal fun typeColor(type: CalendarWorkType?) = Color(0xff000000 or (type?.color ?: 9408475).toLong())
-internal fun typeIcon(type: CalendarWorkType?) = when (type?.icon) {
-    "measure" -> Icons.Default.SquareFoot
-    "install" -> Icons.Default.Handyman
-    "deliver" -> Icons.Default.LocalShipping
-    else -> Icons.Default.Event
-}
+internal fun typeIcon(type: CalendarWorkType?) =
+    (CalendarWorkIcon.find(type?.icon) ?: CalendarWorkIcon.OTHER).vector()
 internal fun LocalDate.shortDate() = "${day.toString().padStart(2, '0')}.${monthNumber.toString().padStart(2, '0')}.${year.toString().padStart(4, '0')}"
 internal fun kotlinx.datetime.LocalTime?.shortTime() = this?.toString()?.take(5).orEmpty()

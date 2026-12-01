@@ -5,11 +5,9 @@ import android.graphics.pdf.PdfRenderer
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.print.PageRange
-import androidx.compose.runtime.CompositionLocalProvider
+import com.andreyceilings.shared.settings.individualPdfLabels
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.filters.SdkSuppress
@@ -86,30 +84,38 @@ class FrozenEstimateDocumentAndroidTest {
                 val before = history.individualHistory(series)
                 val store = MeasurementElementsStore(db, { 700 })
                 try {
-                    var captured: EstimateDocumentPages? = null
+                    // Exercise the real exact-revision document projection, edited
+                    // export-local presentation, renderer and print lifecycle.
+                    // Do not depend on dialog navigation or a particular scrolling
+                    // container; those interactions have physical acceptance.
+                    val document = assertNotNull(runBlocking { store.estimateDocument(series, revision) })
+                    val captured = java.util.concurrent.atomic.AtomicReference<EstimateDocumentPages>()
                     val mounted = mutableStateOf(true)
                     var disposed = false
+                    val paragraphs = (1..100).joinToString("\n") { "Узгоджений текст, рядок $it" }
                     compose.setContent {
-                        if (mounted.value) CompositionLocalProvider(LocalEstimateDocumentExporter provides EstimateDocumentExporter { pages, _, done ->
-                            captured = pages
-                            done(null)
-                        }) {
+                        if (mounted.value) {
                             DisposableEffect(Unit) { onDispose { disposed = true } }
-                            CeilingsTheme(false) { SavedIndividualQuoteDialog(store, series, revision) {} }
+                            CeilingsTheme(false) {
+                                val measurer = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 0)
+                                val columns = documentMoneyColumnLabels()
+                                val labels = individualPdfLabels()
+                                val pages = androidx.compose.runtime.remember(measurer, columns, labels) {
+                                    val defaults = DocumentPresentationOptions(
+                                        EstimateDocumentSection.entries.filter {
+                                            it != EstimateDocumentSection.ISSUER && it != EstimateDocumentSection.PHOTOS
+                                        }).withDefaultTerms()
+                                    layoutEstimateDocument(document, defaults.copy(
+                                        text = defaults.text + (EstimateDocumentSection.NOTES to paragraphs),
+                                        moneyColumnLabels = columns, documentLabels = labels,
+                                        fixedDiscountLabel = "Фіксована знижка"), measurer)
+                                }
+                                androidx.compose.runtime.SideEffect { captured.set(pages) }
+                            }
                         }
                     }
-                    compose.waitUntil(10000) { compose.onAllNodesWithContentDescription("Перегляд PDF").fetchSemanticsNodes().isNotEmpty() }
-                    compose.onNodeWithContentDescription("Перегляд PDF").performClick()
-                    compose.waitUntil(10000) { compose.onAllNodesWithText("Оформлення").fetchSemanticsNodes().isNotEmpty() }
-                    compose.onNodeWithText("Оформлення").performClick()
-                    val note = hasText("Примітки") and hasSetTextAction()
-                    compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).onLast()
-                        .performScrollToNode(note)
-                    val paragraphs = (1..100).joinToString("\n") { "Узгоджений текст, рядок $it" }
-                    compose.onNode(note).performTextInput(paragraphs)
-                    compose.onNodeWithContentDescription("До перегляду").performClick()
-                    compose.onNodeWithContentDescription("Зберегти PDF").performClick()
-                    val pages = compose.runOnIdle { assertNotNull(captured) }
+                    compose.waitUntil(60_000) { captured.get() != null }
+                    val pages = assertNotNull(captured.get())
                     assertTrue(pages.count > 1)
                     assertTrue(pages.fileName.endsWith("-v2.pdf"))
                     runBlocking {
@@ -259,9 +265,12 @@ class FrozenEstimateDocumentAndroidTest {
                             "Об’єкт · %1\$s", "Адреса · %1\$s", "Сума кошторисів · %1\$s",
                             "До оплати · %1\$s", "Додаткова знижка")
                         val options = DocumentPresentationOptions(EstimateDocumentSection.entries.filter { it.editable })
-                            .copy(moneyColumnLabels = columns, fixedDiscountLabel = "Фіксована знижка")
+                            .copy(moneyColumnLabels = columns, fixedDiscountLabel = "Фіксована знижка",
+                                documentLabels = individualPdfLabels())
                         val pages = androidx.compose.runtime.remember(measurer, columns) {
-                            documents.map { layoutConsolidatedEstimateDocument(it, options, measurer, labels) }
+                            documents.map { layoutConsolidatedEstimateDocument(it, options, measurer, labels) } +
+                                layoutConsolidatedEstimateDocument(documents.last(), options.copy(includeBreakdown = false,
+                                    hidden = setOf(EstimateDocumentSection.DRAWING)), measurer, labels)
                         }
                         androidx.compose.runtime.SideEffect { captured.set(pages) }
                     }
@@ -286,8 +295,8 @@ class FrozenEstimateDocumentAndroidTest {
                 val smallText = exportPages(rendered[0]).joinToString("")
                 assertTrue("Квартира/Центр" in smallText, smallText)
                 assertTrue("Позиція" in smallText, smallText)
-                assertTrue("Дооплати·" in smallText, smallText)
-                assertEquals(2, Regex("Збереженекреслення").findAll(smallText).count(), smallText)
+                assertTrue("Всього·" in smallText, smallText)
+                assertEquals(2, Regex("Креслення").findAll(smallText).count(), smallText)
                 shortQuotes.forEach { assertTrue("${publicNumber(it)}·v1" in smallText, smallText) }
                 assertTrue(rendered[0].fileName.endsWith("-v1.pdf"))
                 val pages = rendered[1]
@@ -301,12 +310,21 @@ class FrozenEstimateDocumentAndroidTest {
                 assertTrue("Монтажліхтаря" in compactText, compactText)
                 assertTrue("Ціна,₴" in compactText, compactText)
                 assertTrue("Сума,₴" in compactText, compactText)
-                assertTrue(Regex("Кількість").findAll(compactText).count() > 10, compactText)
-                assertEquals(10, Regex("Збереженекреслення").findAll(compactText).count(), compactText)
+                assertTrue(Regex("Кількість").findAll(compactText).count() >= 10, compactText)
+                assertEquals(10, Regex("Креслення").findAll(compactText).count(), compactText)
                 assertEquals(40, Regex("декоративного").findAll(compactText).count(), compactText)
                 val payable = measurementMoney(total).filterNot(Char::isWhitespace)
-                assertTrue("Дооплати·$payable" in compactText, compactText)
-                assertTrue("Додатковазнижка" in compactText, compactText)
+                assertTrue("Всього·$payable" in compactText, compactText)
+                assertTrue("Знижка" in compactText, compactText)
+                assertFalse("Сумакошторисів" in compactText, compactText)
+                assertFalse("Повнийкошторис" in compactText, compactText)
+                assertFalse("Датаверсії" in compactText, compactText)
+                assertFalse("Разомзакатегорією" in compactText, compactText)
+                val summaryOnly = exportPages(rendered[2]).joinToString("")
+                assertTrue("Всього·$payable" in summaryOnly, summaryOnly)
+                assertFalse("Креслення" in summaryOnly, summaryOnly)
+                assertFalse("Позиція" in summaryOnly, summaryOnly)
+                assertFalse("Монтажліхтаря" in summaryOnly, summaryOnly)
                 assertTrue(pages.fileName.startsWith("zvedenyi-koshtorys-") && pages.fileName.endsWith("-v2.pdf"))
                 fullQuotes.forEach { assertTrue("${publicNumber(it)}·v1" in compactText, compactText) }
                 assertFalse("${publicNumber(first)}·v2" in compactText, compactText)

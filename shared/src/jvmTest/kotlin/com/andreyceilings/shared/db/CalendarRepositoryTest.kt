@@ -25,6 +25,16 @@ class CalendarRepositoryTest {
     private val zone = TimeZone.UTC
     private val clock = object : Clock { override fun now() = Instant.parse("2026-11-27T08:00:00Z") }
 
+    @Test fun overnightWorkPersistsAndConflictsOnNextDay() = fixture { _, calendar ->
+        val schedule = WorkSchedule(WorkTimeMode.TIMED, zone, listOf(WorkDay(0, LocalTime(23, 0), LocalTime(1, 0))))
+        val key = saved(calendar.save(CalendarSave(draft(timed = true).copy(schedule = schedule))))
+        assertEquals(schedule, assertNotNull(calendar.exact(key)).draft.schedule)
+        assertTrue(calendar.period(WorkDateRange(today.shift(1), today.shift(1)), zone).any { it.key == key })
+        val overlapping = draft(timed = true).copy(date = today.shift(1), schedule =
+            WorkSchedule(WorkTimeMode.TIMED, zone, listOf(WorkDay(0, LocalTime(0, 0), LocalTime(2, 0)))))
+        assertIs<CalendarSaveResult.Conflicts>(calendar.save(CalendarSave(overlapping)))
+    }
+
     @Test fun integrationObserverCanFinishWhenListenerRegistrationRacesSessionClose() = runBlocking {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             PriceCatalogSchema.create(driver)

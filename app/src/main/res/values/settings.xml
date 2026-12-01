@@ -65,4 +65,5 @@
     <string name="p8a_native_no_plain_header">не виявлено (узгоджується з SQLCipher)</string>
     <string name="p8a_native_restore_schema">Версія БД %1$d не підтримується. Підтримувані версії: %2$d–%3$d. Поточну БД не змінено.</string>
     <string name="p8a_native_disable_running">Вимикаю автоматичне резервування та очищаю автоматичні копії…</string>
+    <string name="p8b_native_schema_version">Версія БД: %1$s</string>
 </resources>

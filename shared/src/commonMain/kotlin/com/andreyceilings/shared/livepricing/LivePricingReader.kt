@@ -11,7 +11,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.MutableStateFlow
 
 sealed interface PricingReadResult {
-    data class Loaded(val source: LiveEstimateSource, val catalog: ActiveCatalogSnapshot) : PricingReadResult {
+    data class Loaded(
+        val source: LiveEstimateSource,
+        val catalog: ActiveCatalogSnapshot,
+        val issuerDigest: String? = null
+    ) : PricingReadResult {
         /** Production roles originate only in this complete, coherent source document. */
         fun buildPreview(): LiveEstimatePreview = LivePricingEngine.buildPreview(source, catalog,
             BusinessRoleBindings(source.signature, source.elements.mapNotNull { element ->
@@ -103,16 +107,19 @@ class LivePricingReader(private val database: PrototypeDatabase) {
                         closed -> PricingReadResult.Unavailable(PricingProblemCode.DATABASE_UNAVAILABLE)
                         expectedSourceSignature != null && source.signature != expectedSourceSignature -> PricingReadResult.Unavailable(PricingProblemCode.STALE_SOURCE)
                         expectedCatalogSignature != null && catalog.signature != expectedCatalogSignature -> PricingReadResult.Unavailable(PricingProblemCode.STALE_CATALOG)
-                        else -> PricingReadResult.Loaded(source, catalog)
+                        else -> PricingReadResult.Loaded(source, catalog,
+                            database.documentSettingsQueries.selectProfileDigest().executeAsOneOrNull())
                     }
     }
 
-    internal fun readActiveCatalog(): ActiveCatalogSnapshot =
-        ActiveCatalogSnapshot(database.livePricingQueries.selectActiveCatalog().executeAsList().map { i ->
+    internal fun readActiveCatalog(): ActiveCatalogSnapshot {
+        val (currency, currencyVersion) = com.andreyceilings.shared.settings.DocumentPreferencesRepository(database).currencyBasis()
+        return ActiveCatalogSnapshot(database.livePricingQueries.selectActiveCatalog().executeAsList().map { i ->
             ActiveCatalogItem(i.uuid, i.groupUuid, i.code, i.title, i.unit,
                 QuantityMode.entries.single { it.value == i.quantityMode }, PlacementKind.entries.single { it.value == i.placementKind },
                 i.price, i.updatedAt, i.groupUpdatedAt)
-        })
+        }, currency = currency, currencyVersion = currencyVersion)
+    }
 
     /** Exact UUID lookup and ownership check, never latest revision and never repricing.
      * Current immutable history cannot establish leaf/element coverage: explicitly unavailable.

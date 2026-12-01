@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
@@ -37,12 +39,12 @@ internal fun CalendarSettingsSection(store: CalendarStore) {
         return
     }
     val scope = rememberCoroutineScope()
-    var zone by remember(options.settings.zone) { mutableStateOf(options.settings.zone.id) }
-    var days by remember(options.settings.workingDays) { mutableStateOf(options.settings.workingDays) }
-    var first by remember(options.settings.firstWeekday) { mutableStateOf(options.settings.firstWeekday) }
+    var zone by store.settingsDrafts.state("calendar.zone" to options.settings.zone) { options.settings.zone.id }
+    var days by store.settingsDrafts.state("calendar.days" to options.settings.workingDays) { options.settings.workingDays }
+    var first by store.settingsDrafts.state("calendar.first" to options.settings.firstWeekday) { options.settings.firstWeekday }
     var failure by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var editor by remember { mutableStateOf<CalendarWorkType?>(null) }
+    var editor by store.settingsDrafts.state<CalendarWorkType?>("calendar.editor") { null }
     val parsedZone = remember(zone) { runCatching { TimeZone.of(zone) }.getOrNull() }
     val changes = parsedZone?.let { CalendarSettings(it, first, days) }?.takeIf { it != options.settings }
 
@@ -59,7 +61,7 @@ internal fun CalendarSettingsSection(store: CalendarStore) {
                 }
             }
         }
-        TextButton(enabled = changes != null && !busy, onClick = {
+        TextButton(modifier = Modifier.align(Alignment.End), enabled = changes != null && !busy, onClick = {
             busy = true
             scope.launch {
                 try { store.saveSettings(checkNotNull(changes)); failure = false }
@@ -89,7 +91,10 @@ internal fun CalendarSettingsSection(store: CalendarStore) {
         }
     }
     editor?.let { type ->
-        CalendarTypeEditor(type, store, onClose = { editor = null })
+        CalendarTypeEditor(type, store, onClose = {
+            store.settingsDrafts.clearGroup("calendar.type.")
+            editor = null
+        })
     }
 }
 
@@ -103,16 +108,16 @@ internal fun WeekNumbersSetting(checked: Boolean, onChange: (Boolean) -> Unit) {
 
 @Composable
 private fun CalendarTypeEditor(type: CalendarWorkType, store: CalendarStore, onClose: () -> Unit) {
-    var label by remember(type) { mutableStateOf(type.label) }
-    var color by remember(type) { mutableStateOf(type.color.toString(16).padStart(6, '0')) }
-    var pickingColor by remember(type) { mutableStateOf(false) }
-    var icon by remember(type) { mutableStateOf(type.icon) }
-    var duration by remember(type) { mutableStateOf(type.durationMinutes.toString()) }
-    var error by remember(type) { mutableStateOf(false) }
+    var label by store.settingsDrafts.state("calendar.type.label" to type.code) { type.label }
+    var color by store.settingsDrafts.state("calendar.type.color" to type.code) { type.color.toString(16).padStart(6, '0') }
+    var pickingColor by store.settingsDrafts.state("calendar.type.pickingColor" to type.code) { false }
+    var icon by store.settingsDrafts.state("calendar.type.icon" to type.code) { type.icon }
+    var duration by store.settingsDrafts.state("calendar.type.duration" to type.code) { type.durationMinutes.toString() }
+    var error by store.settingsDrafts.state("calendar.type.error" to type.code) { false }
     var busy by remember(type) { mutableStateOf(false) }
-    var confirmingDelete by remember(type) { mutableStateOf(false) }
+    var confirmingDelete by store.settingsDrafts.state("calendar.type.confirmingDelete" to type.code) { false }
     val canDelete = !type.label.isNullOrBlank()
-    var deleteRejected by remember(type) { mutableStateOf(false) }
+    var deleteRejected by store.settingsDrafts.state("calendar.type.deleteRejected" to type.code) { false }
     val scope = rememberCoroutineScope()
     val parsedColor = color.toIntOrNull(16)?.takeIf { color.length == 6 && it in 0..16777215 }
     val parsedDuration = duration.toIntOrNull()?.takeIf { it in 1..1439 }
@@ -149,7 +154,8 @@ private fun CalendarTypeEditor(type: CalendarWorkType, store: CalendarStore, onC
     AlertDialog(onDismissRequest = { if (!busy) onClose() },
         title = { Text(if (type.label == "") stringResource(Res.string.work_add_type) else calendarTypeLabel(type)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (label != null) {
                     WorkField(label.orEmpty(), Res.string.work_type_label) { label = it }
                     OutlinedButton(onClick = { pickingColor = true }) {
@@ -158,16 +164,11 @@ private fun CalendarTypeEditor(type: CalendarWorkType, store: CalendarStore, onC
                         Text("#" + color.uppercase())
                     }
                     Text(stringResource(Res.string.work_type_icon), style = MaterialTheme.typography.labelMedium)
-                    Row {
-                        listOf("measure", "install", "deliver", "other").forEach { option ->
-                            FilledTonalIconToggleButton(icon == option, { if (it) icon = option }) {
-                                val semantic = when (option) {
-                                    "measure" -> Res.string.work_measure
-                                    "install" -> Res.string.work_install
-                                    "deliver" -> Res.string.work_delivery
-                                    else -> Res.string.work_other
-                                }
-                                Icon(typeIcon(type.copy(icon = option)), stringResource(semantic))
+                    FlowRow {
+                        CalendarWorkIcon.entries.forEach { option ->
+                            FilledTonalIconToggleButton(icon == option.code, { if (it) icon = option.code },
+                                enabled = !busy) {
+                                Icon(option.vector(), stringResource(option.label))
                             }
                         }
                     }

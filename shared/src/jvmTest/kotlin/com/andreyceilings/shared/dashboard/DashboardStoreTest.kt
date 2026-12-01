@@ -100,7 +100,7 @@ class DashboardStoreTest {
                 assertEquals(1, withTimeout(5_000) { objects.first() }?.projects?.size)
                 assertEquals(1L, withTimeout(5_000) { stats.first() }?.ceilingCount)
                 assertEquals(0L, withTimeout(5_000) { quoteCount.first() })
-                assertEquals(0L, withTimeout(5_000) { finance.first() })
+                assertEquals(emptyMap<String, Long>(), withTimeout(5_000) { finance.first() })
                 assertEquals(0, withTimeout(5_000) { quotes.first() }?.size)
                 assertIs<RegistryRead.Ready<*>>(initial(ceilings))
                 assertIs<RegistryRead.Ready<*>>(initial(objects))

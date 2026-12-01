@@ -6,6 +6,9 @@ import com.andreyceilings.shared.livepricing.QuoteDiscount
 import com.andreyceilings.shared.livepricing.QuoteDiscountMode
 import com.andreyceilings.shared.livepricing.QuoteDiscountValue
 import kotlinx.serialization.Serializable
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 import kotlinx.serialization.encodeToString
 import org.kotlincrypto.hash.sha2.SHA256
 
@@ -43,7 +46,8 @@ internal data class ConsolidatedSave(
     val projectUuid: String,
     val expectedHead: String?,
     val basedOn: String?,
-    val draft: ConsolidatedDraft
+    val draft: ConsolidatedDraft,
+    @kotlinx.serialization.Required val expectedIssuerDigest: String? = null,
 )
 
 @Serializable
@@ -56,7 +60,7 @@ internal data class ConsolidatedMember(
 
 @Serializable
 internal data class FrozenConsolidatedEstimate(
-    val formatVersion: Int = 1,
+    @kotlinx.serialization.Required val formatVersion: Int = 2,
     val seriesUuid: String,
     val revisionUuid: String,
     val version: Long,
@@ -72,6 +76,7 @@ internal data class FrozenConsolidatedEstimate(
     val draft: ConsolidatedDraft,
     val members: List<ConsolidatedMember>,
     val currency: String,
+    @kotlinx.serialization.Required val issuerDigest: String? = null,
     val amounts: QuoteAmounts
 )
 
@@ -82,14 +87,15 @@ internal data class SavedConsolidatedEstimate(
     val deleted: Boolean,
     val individuals: List<SavedIndividualQuote>
 ) {
-    fun document() = ConsolidatedEstimateDocument(
+    fun document(issuer: DocumentIssuer? = null) = ConsolidatedEstimateDocument(
         frozen.projectTitle, frozen.projectAddress,
         individuals.map {
             ConsolidatedEstimateDocument.Section(
                 FrozenEstimateDocument.from(it, currentAddress = null, zone = kotlinx.datetime.TimeZone.UTC), null
             )
         },
-        frozen.amounts.finalCents, frozen.draft.title, frozen.publicNumber, frozen.version, frozen.amounts
+        frozen.amounts.finalCents, frozen.draft.title, frozen.publicNumber, frozen.version, frozen.amounts, frozen.currency, issuer,
+        Instant.fromEpochMilliseconds(frozen.createdAt).toLocalDateTime(TimeZone.currentSystemDefault()).date.toString()
     )
 }
 

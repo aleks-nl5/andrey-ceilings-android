@@ -21,6 +21,7 @@ CREATE TABLE consolidated_revisions (
     draftProof TEXT NOT NULL,
     operationUuid TEXT NOT NULL UNIQUE,
     command TEXT NOT NULL,
+    currency TEXT NOT NULL DEFAULT 'UAH' CHECK (length(currency) = 3 AND currency NOT GLOB '*[^A-Z]*'),
     UNIQUE (seriesUuid, versionNumber),
     UNIQUE (seriesUuid, draftProof),
     UNIQUE (revisionUuid, seriesUuid),
@@ -63,6 +64,11 @@ AND EXISTS (SELECT 1 FROM consolidated_workflow w JOIN consolidated_members m ON
 WHERE w.projectId = old.projectId AND w.status = 'APPROVED' AND m.measurementUuid = old.uuid)
 BEGIN SELECT RAISE(ABORT, 'consolidated_approval_requires_active_ceiling'); END;
 
+CREATE TRIGGER consolidated_member_currency_guard BEFORE INSERT ON consolidated_members
+WHEN (SELECT currency FROM consolidated_revisions WHERE revisionUuid = new.consolidatedRevisionUuid)
+    IS NOT (SELECT currency FROM estimate_revisions WHERE revisionUuid = new.individualRevisionUuid)
+BEGIN SELECT RAISE(ABORT, 'consolidated_currency_mismatch'); END;
+
 projectIdentity:
 SELECT uuid, deletedAt FROM projects WHERE id = ?;
 
@@ -82,10 +88,13 @@ receipt:
 SELECT revisionUuid, command FROM consolidated_revisions WHERE operationUuid = ?;
 
 identicalDraft:
-SELECT revisionUuid FROM consolidated_revisions WHERE seriesUuid = ? AND draftProof = ?;
+SELECT r.revisionUuid FROM consolidated_revisions r JOIN consolidated_workflow w USING(revisionUuid)
+WHERE r.seriesUuid = :seriesUuid AND w.deletedAt IS NULL
+AND (r.draftProof = :contentProof OR r.draftProof = (:contentProof || ':' || r.revisionUuid))
+LIMIT 1;
 
 insertRevision:
-INSERT INTO consolidated_revisions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO consolidated_revisions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 insertMember:
 INSERT INTO consolidated_members VALUES (?, ?, ?, ?);
@@ -103,7 +112,7 @@ approved:
 SELECT * FROM consolidated_workflow WHERE projectId = ? AND status = 'APPROVED';
 
 activeVersions:
-SELECT r.revisionUuid, r.versionNumber, r.title, r.createdAt, r.finalCents, w.status, w.version, n.publicNumber
+SELECT r.revisionUuid, r.versionNumber, r.title, r.createdAt, r.finalCents, r.currency, w.status, w.version, n.publicNumber
 FROM consolidated_series s JOIN consolidated_revisions r USING(seriesUuid)
 JOIN consolidated_workflow w USING(revisionUuid)
 JOIN estimate_number_reservations n USING(seriesUuid)
@@ -144,7 +153,7 @@ WHERE w.projectId = :projectId AND w.status = 'APPROVED' AND m.measurementUuid =
 AND m.individualRevisionUuid = :individualRevisionUuid;
 
 approvedFinance:
-SELECT w.projectId AS ownerId, r.finalCents, r.discountMode, r.discountValue, m.measurementUuid, m.individualRevisionUuid
+SELECT w.projectId AS ownerId, r.finalCents, r.currency, r.discountMode, r.discountValue, m.measurementUuid, m.individualRevisionUuid
 FROM consolidated_workflow w JOIN consolidated_revisions r USING(revisionUuid)
 LEFT JOIN consolidated_members m ON m.consolidatedRevisionUuid = w.revisionUuid
 JOIN projects p ON p.id = w.projectId AND p.deletedAt IS NULL

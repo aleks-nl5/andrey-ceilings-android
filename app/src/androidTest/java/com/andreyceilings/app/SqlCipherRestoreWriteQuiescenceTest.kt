@@ -1,6 +1,8 @@
 package com.andreyceilings.app
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.andreyceilings.app.data.db.CeilingsDatabase
@@ -16,6 +18,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -196,6 +199,76 @@ class SqlCipherRestoreWriteQuiescenceTest {
             release.countDown()
             readers.forEach { it.join(20000) }
             if (restorer.isAlive) restorer.join(20000)
+        }
+    }
+
+    /**
+     * No frame starvation: SQLDelight listener attachment/detachment must never
+     * synchronously wait on the restore lease from a UI collector. Hold the
+     * actual production gate while starting and cancelling collectors on Main.
+     * The independent looper heartbeat must run before releasing that gate.
+     */
+    @Test fun restoreLeaseDoesNotBlockMainWhileManagingGlobalFlows(): Unit = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val current = CeilingsDatabase.get(context)
+        val main = Handler(Looper.getMainLooper())
+        val priceSubscribed = CompletableDeferred<Unit>()
+        val calendarSubscribed = CompletableDeferred<Unit>()
+        val prices = launch(Dispatchers.Main) {
+            current.priceItems().observeAll().collect { priceSubscribed.complete(Unit) }
+        }
+        val calendar = launch(Dispatchers.Main) {
+            current.objectsClientsStore.calendar.integrationChanges.collect {
+                current.objectsClientsStore.calendar.integrationSnapshot()
+                calendarSubscribed.complete(Unit)
+            }
+        }
+        try {
+            withTimeout(15_000L) {
+                priceSubscribed.await()
+                calendarSubscribed.await()
+            }
+            val acquired = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val failure = AtomicReference<Throwable?>(null)
+            val restorer = Thread({
+                try {
+                    ProductionDatabaseGate.restore {
+                        acquired.countDown()
+                        check(release.await(20, TimeUnit.SECONDS))
+                    }
+                } catch (error: Throwable) {
+                    failure.set(error)
+                    acquired.countDown()
+                }
+            }, "restore-flow-lease")
+            var starting: kotlinx.coroutines.Job? = null
+            try {
+                restorer.start()
+                assertTrue("Exclusive lease not acquired", acquired.await(15, TimeUnit.SECONDS))
+                failure.get()?.let { throw AssertionError("Lease failed", it) }
+                val heartbeat = CountDownLatch(1)
+                // Launch from the actual Main looper so collection enters
+                // immediately, then cancel the previously active collectors.
+                main.post {
+                    starting = launch(Dispatchers.Main.immediate, start = CoroutineStart.UNDISPATCHED) {
+                        current.priceItems().observeAll().collect { }
+                    }
+                    prices.cancel()
+                    calendar.cancel()
+                    main.post { heartbeat.countDown() }
+                }
+                assertTrue("Main looper blocked by SQLDelight listener lifecycle during restore",
+                    heartbeat.await(3, TimeUnit.SECONDS))
+            } finally {
+                release.countDown()
+                restorer.join(20_000)
+                starting?.cancelAndJoin()
+            }
+            failure.get()?.let { throw AssertionError("Lease failed", it) }
+        } finally {
+            prices.cancelAndJoin()
+            calendar.cancelAndJoin()
         }
     }
 

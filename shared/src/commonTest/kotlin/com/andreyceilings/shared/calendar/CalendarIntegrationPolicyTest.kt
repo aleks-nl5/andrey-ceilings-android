@@ -33,7 +33,26 @@ class CalendarIntegrationPolicyTest {
         assertEquals("13:00", shiftedWorkEnd("09:00", "10:00", "12:00", 60))
         assertEquals("15:30", shiftedWorkEnd("12:00", "13:30", "14:00", 60))
         assertEquals("10:10", shiftedWorkEnd("", "", "09:10", 60))
-        assertEquals("", shiftedWorkEnd("09:00", "10:00", "23:30", 60))
+        assertEquals("00:30", shiftedWorkEnd("09:00", "10:00", "23:30", 60))
+        assertEquals("00:00", shiftedWorkEnd("09:00", "10:00", "23:00", 60))
+        assertEquals("02:00", shiftedWorkEnd("23:00", "01:00", "00:00", 60))
+    }
+
+    @Test fun overnightWorkExportsActualNextDayAndKeepsMidnightExclusive() {
+        val schedule = WorkSchedule(WorkTimeMode.TIMED, TimeZone.UTC,
+            listOf(WorkDay(0, LocalTime(23, 0), LocalTime(1, 0))))
+        val work = sample(WorkTimeMode.TIMED).let { it.copy(draft = it.draft.copy(schedule = schedule)) }
+        val interval = calendarExportParts(work).single().interval
+        assertEquals(Instant.parse("2026-11-27T23:00:00Z"), interval.start)
+        assertEquals(Instant.parse("2026-11-28T01:00:00Z"), interval.endExclusive)
+        assertEquals(setOf(date, date.shift(1)), work.displayDates(TimeZone.UTC))
+        val exactMidnight = work.copy(draft = work.draft.copy(schedule = schedule.copy(
+            days = listOf(WorkDay(0, LocalTime(23, 0), LocalTime(0, 0))))))
+        assertEquals(setOf(date), exactMidnight.displayDates(TimeZone.UTC))
+        assertEquals(Instant.parse("2026-11-28T00:00:00Z"), calendarExportParts(exactMidnight).single().interval.endExclusive)
+        assertTrue(calendarReminders(work, setOf(ReminderRule(ReminderDay.FIRST, 0, 60)))
+            .any { it.trigger == Instant.parse("2026-11-27T22:00:00Z") })
+        kotlin.test.assertFailsWith<IllegalArgumentException> { WorkDay(0, LocalTime(0, 0), LocalTime(0, 0)) }
     }
 
     @Test fun editorAndSchedulerShareInheritedAddedRemovedAndDisabledRules() {

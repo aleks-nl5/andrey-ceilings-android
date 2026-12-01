@@ -56,7 +56,8 @@ internal data class RegistryRevision(
     val title: String?,
     val status: EstimateWorkflowStatus?,
     val amount: Long?,
-    val ceilingCount: Long? = null
+    val ceilingCount: Long? = null,
+    val currency: String = com.andreyceilings.shared.money.EstimateCurrency.DEFAULT
 ) {
     val filterStatus: String get() = if (amount == null || status == null) CeilingQuoteKind.UNAVAILABLE.name else status.name
 }
@@ -82,9 +83,9 @@ internal fun quoteSeries(individuals: List<IndividualVersions>, consolidated: Li
             first.address.ifBlank { first.projectTitle }, first.projectTitle, first.ceilingName, first.clientName, first.phone,
             rows.map {
                 val status = workflow(it.status)
-                val amount = it.finalCents.takeIf { value -> value >= 0 && it.currency == "UAH" &&
+                val amount = it.finalCents.takeIf { value -> value >= 0 && com.andreyceilings.shared.money.EstimateCurrency.supports(it.currency) &&
                     status != null && !it.title.isNullOrBlank() }
-                RegistryRevision(it.revisionUuid, it.versionNumber, it.createdAt, it.title, status, amount)
+                RegistryRevision(it.revisionUuid, it.versionNumber, it.createdAt, it.title, status, amount, currency = it.currency)
             })
     } + consolidated.groupBy { it.seriesUuid }.map { (id, rows) ->
         val first = rows.first()
@@ -93,9 +94,9 @@ internal fun quoteSeries(individuals: List<IndividualVersions>, consolidated: Li
             rows.map {
                 val status = workflow(it.status)
                 val count = it.ceilingCount.takeIf { value -> value > 0 }
-                val amount = it.finalCents.takeIf { value -> value >= 0 && status != null &&
+                val amount = it.finalCents.takeIf { value -> value >= 0 && com.andreyceilings.shared.money.EstimateCurrency.supports(it.currency) && status != null &&
                     !it.publicNumber.isNullOrBlank() && count != null && first.seriesCreatedAt != null }
-                RegistryRevision(it.revisionUuid, it.versionNumber, it.createdAt, it.title, status, amount, count)
+                RegistryRevision(it.revisionUuid, it.versionNumber, it.createdAt, it.title, status, amount, count, it.currency)
             })
     }
 

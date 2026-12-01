@@ -348,7 +348,7 @@ private fun QuoteSeriesCard(series: RegistrySeries, onOpen: (RegistryRevision) -
                         Text(listOfNotNull(dateOf(version.createdAt).toString(), count).joinToString(" · "),
                             style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     }
-                    if (version.amount != null) Text(compactQuoteAmount(version.amount), style = MaterialTheme.typography.titleSmall)
+                    if (version.amount != null) Text(com.andreyceilings.shared.money.displayMoney(version.amount, version.currency), style = MaterialTheme.typography.titleSmall)
                     if (version.status != null && version.amount != null) {
                         val (icon, tint) = workspaceStatusAppearance(version.status)
                         Icon(icon, workspaceStatusLabel(version.status), Modifier.size(18.dp), tint = tint)

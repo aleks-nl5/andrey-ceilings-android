@@ -49,8 +49,14 @@ data class ActiveCatalogItem(val uuid: String, val groupUuid: String, val code: 
     val unit: String, val quantityMode: QuantityMode, val placementKind: PlacementKind,
     val salePrice: Double, val updatedAt: Long, val groupUpdatedAt: Long)
 
-data class ActiveCatalogSnapshot(val items: List<ActiveCatalogItem>, val versionToken: String = "") {
-    val signature: String get() = contentToken(listOf(versionToken, pricingJson.encodeToString(items.sortedBy { it.uuid })))
+data class ActiveCatalogSnapshot(
+    val items: List<ActiveCatalogItem>,
+    val versionToken: String = "",
+    val currency: String = com.andreyceilings.shared.money.EstimateCurrency.DEFAULT,
+    val currencyVersion: Long = 0,
+) {
+    val signature: String get() = contentToken(listOf(versionToken, currency, currencyVersion.toString(),
+        pricingJson.encodeToString(items.sortedBy { it.uuid })))
 }
 
 /** Trusted classification supplied by the measurement integration, never inferred by pricing. */

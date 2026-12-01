@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.calendar
 
+import com.andreyceilings.shared.measurement.measurementFieldFocusModifier
 import androidx.compose.foundation.layout.*
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -43,22 +44,25 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Boolean) {
     val platform = LocalCalendarIntegrationPlatform.current
+    val warnings = LocalCalendarIntegrationWarnings.current
     val options = calendarOptionsState(store).data()
     val snapshot = integrationSnapshotState(store)
     val coroutine = rememberCoroutineScope()
     var failure by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var disable by remember { mutableStateOf(false) }
+    var detach by remember { mutableStateOf(false) }
     var moveTo by remember { mutableStateOf<String?>(null) }
-    var expandedType by remember { mutableStateOf<String?>(null) }
-    val ruleDrafts = remember { mutableStateMapOf<String, Set<ReminderRule>>() }
-    val choices by produceState(emptyList<CalendarDestinationChoice>(), platform?.revision, reminders) {
+    var expandedType by store.settingsDrafts.state<String?>("reminders.expanded") { null }
+    val ruleDrafts by store.settingsDrafts.state("reminders.rules") { mutableStateMapOf<String, Set<ReminderRule>>() }
+    val checkedChoices by produceState<List<CalendarDestinationChoice>?>(null, platform?.revision, reminders) {
         if (platform != null && !reminders) {
             try { value = platform.choices() }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { failure = true }
         }
     }
+    val choices = checkedChoices.orEmpty()
     fun perform(action: suspend () -> Unit) {
         if (busy) return
         busy = true
@@ -88,7 +92,8 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
         }
     }
     if (platform.restorePending) {
-        CalendarFeedback(Res.string.p7b_restore_pending, ContextFeedbackKind.WARNING)
+        CalendarFeedback(Res.string.p7b_restore_pending,
+            if (if (reminders) warnings.remindersRestore else warnings.systemRestore) ContextFeedbackKind.WARNING else ContextFeedbackKind.INFO)
         TextButton(onClick = { perform { platform.confirmRestore() } }, enabled = !busy) {
             Text(stringResource(Res.string.p7b_confirm_restore))
         }
@@ -97,12 +102,14 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
         SettingsCard(Res.string.p8a_general_reminders) {
             IntegrationSwitch(Res.string.p7b_reminders, settings.remindersEnabled, !busy) { enabled ->
                 perform {
-                    store.updateIntegrationSettings { it.copy(remindersEnabled = enabled) }
+                    store.updateIntegrationSettings { it.copy(remindersEnabled = enabled,
+                        remindersRequested = if (enabled) true else it.remindersRequested) }
                     platform.remindersChanged()
                 }
             }
             if (!platform.remindersReady) {
-                CalendarFeedback(Res.string.p7b_reminder_access_unavailable, ContextFeedbackKind.WARNING)
+                CalendarFeedback(Res.string.p7b_reminder_access_unavailable,
+                    if (warnings.reminders && settings.remindersEnabled) ContextFeedbackKind.WARNING else ContextFeedbackKind.INFO)
                 TextButton(onClick = platform::requestReminders, enabled = !busy) {
                     Text(stringResource(Res.string.p7b_allow_reminders))
                 }
@@ -167,7 +174,15 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
         if (!platform.readCalendarGranted) TextButton(onClick = { platform.requestCalendarAccess(false) }) {
             Text(stringResource(Res.string.p7b_allow_read))
         }
-        (platform.busySelection - choices.map { it.identity }.toSet()).takeIf { it.isNotEmpty() }?.let {
+        if (settings.busyRequested == true && platform.busySelection.isEmpty()) {
+            CalendarFeedback(Res.string.p7b_busy_unknown, ContextFeedbackKind.WARNING)
+            TextButton(enabled = !busy, onClick = { perform { platform.selectBusy(emptySet()) } }) {
+                Text(stringResource(Res.string.p7b_clear_busy))
+            }
+        }
+        (platform.busySelection - choices.map { it.identity }.toSet()).takeIf {
+            checkedChoices != null && it.isNotEmpty()
+        }?.let {
             CalendarFeedback(Res.string.p7b_busy_unknown, ContextFeedbackKind.WARNING)
             TextButton(enabled = !busy, onClick = { perform { platform.selectBusy(emptySet()) } }) {
                 Text(stringResource(Res.string.p7b_clear_busy))
@@ -214,16 +229,16 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
             choices.filter { it.writable }.forEach { choice ->
                 CalendarMenuItem(text = { Text(choice.label) }, onClick = {
                     if (choice.identity != platform.destination) {
-                        if (platform.destination == null) perform { platform.selectDestination(choice.identity, false) }
+                        if (platform.destination == null || platform.restorePending) perform { platform.selectDestination(choice.identity, false) }
                         else moveTo = choice.identity
                     }
                 })
             }
-            if (platform.writeCalendarGranted && !platform.restorePending) {
+            if (platform.writeCalendarGranted) {
                 CalendarMenuItem(text = { Text(stringResource(Res.string.p7b_create_destination)) }, onClick = {
                     perform {
                         val target = platform.createDestination()
-                        if (platform.destination == null) platform.selectDestination(target, false)
+                        if (platform.destination == null || platform.restorePending) platform.selectDestination(target, false)
                         else if (target != platform.destination) moveTo = target
                     }
                 })
@@ -233,12 +248,23 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
             (settings.syncEnabled || platform.writeCalendarGranted && current?.writable == true && !platform.restorePending)) {
             if (it) perform { platform.enableSync() } else disable = true
         }
-        if (platform.failed || platform.problems.isNotEmpty() || platform.destination != null && current == null) {
-            CalendarFeedback(syncFailureLabel(platform.failureReason), ContextFeedbackKind.WARNING)
+        if (platform.destination != null || settings.syncEnabled || snapshot.enabledSyncRules().any { snapshot.syncRuleIntents[it] != true }) {
+            TextButton(onClick = { detach = true }, enabled = !busy) {
+                Text(stringResource(Res.string.p7b_detach_sync))
+            }
+        }
+        if (warnings.system && !warnings.systemRestore) {
+            val reason = when {
+                !platform.readCalendarGranted || settings.syncEnabled && !platform.writeCalendarGranted -> CalendarSyncFailure.ACCESS
+                settings.syncEnabled && platform.destination == null -> CalendarSyncFailure.DESTINATION
+                settings.syncEnabled && current != null && !current.writable -> CalendarSyncFailure.DESTINATION
+                else -> platform.failureReason
+            }
+            CalendarFeedback(syncFailureLabel(reason), ContextFeedbackKind.WARNING)
             TextButton(onClick = platform::retry, enabled = !platform.retrying) {
                 Text(stringResource(if (platform.retrying) Res.string.p7b_sync_retrying else Res.string.work_reload))
             }
-        } else if (settings.syncEnabled) {
+        } else if (settings.syncEnabled && !platform.restorePending) {
             Text(stringResource(Res.string.p7b_sync_enabled), style = MaterialTheme.typography.labelMedium)
         }
         options?.types.orEmpty().filterNot { it.archived }.forEach { type ->
@@ -263,6 +289,15 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
             }
         }
     }
+    if (detach) AlertDialog(
+        onDismissRequest = { detach = false },
+        title = { Text(stringResource(Res.string.p7b_detach_sync)) },
+        text = { Text(stringResource(Res.string.p7b_detach_sync_description)) },
+        dismissButton = { TextButton(onClick = { detach = false }) { Text(stringResource(Res.string.p5d_cancel)) } },
+        confirmButton = { TextButton(onClick = { detach = false; perform { platform.detachSync() } }) {
+            Text(stringResource(Res.string.p7b_leave_exports))
+        } },
+    )
     if (disable) AlertDialog(
         onDismissRequest = { disable = false },
         title = { Text(stringResource(Res.string.p7b_disable_sync)) },
@@ -527,13 +562,13 @@ private fun ReminderRuleFields(rules: Set<ReminderRule>, days: List<Int>, dayTim
         })
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedTextField(lead, { lead = it.filter(Char::isDigit).take(3) }, Modifier.weight(1f),
+        OutlinedTextField(lead, { lead = it.filter(Char::isDigit).take(3) }, Modifier.weight(1f).then(measurementFieldFocusModifier()),
             label = { Text(stringResource(Res.string.p7b_days_before)) }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
         if (localTime(kind)) {
             WorkTimeField(timeOfDay, Res.string.p7b_reminder_time, Modifier.weight(1f)) { timeOfDay = it }
         } else {
-            OutlinedTextField(minute, { minute = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f),
+            OutlinedTextField(minute, { minute = it.filter(Char::isDigit).take(4) }, Modifier.weight(1f).then(measurementFieldFocusModifier()),
                 label = { Text(stringResource(Res.string.p7b_minutes_before)) },
                 singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
         }

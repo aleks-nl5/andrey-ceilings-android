@@ -2,6 +2,7 @@ package com.andreyceilings.app.data.security
 
 import android.content.Context
 import com.andreyceilings.app.data.db.CeilingsDatabase
+import com.andreyceilings.app.data.db.DatabaseFilenameTransition
 import java.io.File
 import java.io.FileOutputStream
 import com.andreyceilings.shared.settings.BackupPhase
@@ -30,7 +31,7 @@ internal object SqlCipherRestoreManager {
             // The original could not be opened, so recovery restores verified BYTE images,
             // including WAL/SHM, without attempting a migration or decrypting its old key.
             RawDatabaseRecovery.restore(RawDatabaseRecovery.root(app),name,
-                app.getDatabasePath(CeilingsDatabase.DATABASE_NAME),DatabaseKeyManager.pendingWrappedForRecovery(app),
+                app.getDatabasePath(DatabaseFilenameTransition.activeName(app)),DatabaseKeyManager.pendingWrappedForRecovery(app),
                 DatabaseKeyManager.pendingRawManifestHash(app))
             DatabaseKeyManager.rollbackPendingRestoreKey(app)
             return
@@ -47,7 +48,7 @@ internal object SqlCipherRestoreManager {
                 "Немає резервного стану для перерваного імпорту."
             }
             PortableBackupManager.verifyEncryptedSnapshot(app, rollback, priorKey)
-            val live = app.getDatabasePath(CeilingsDatabase.DATABASE_NAME)
+            val live = app.getDatabasePath(DatabaseFilenameTransition.activeName(app))
             val staged = File.createTempFile("restore_recovery_", ".db", live.parentFile)
             try {
                 copyAndSync(rollback, staged)
@@ -136,7 +137,11 @@ internal object SqlCipherRestoreManager {
     ): CeilingsDatabase {
         onPhase(BackupPhase.PREPARING_RESTORE)
         recoverIfNeeded(context)
-        val live = context.getDatabasePath(CeilingsDatabase.DATABASE_NAME)
+        // Normal restore has a verified session; resolve its actual path only after startup migration.
+        // Explicit unavailable recovery can target the old basename until the next successful cold open.
+        val live = if (rawRecovery) context.getDatabasePath(DatabaseFilenameTransition.activeName(context))
+            else File(CeilingsDatabase.get(context).path)
+        DatabaseFilenameTransition.pinRestoreTarget(context, live.name)
         val parent = checkNotNull(live.parentFile)
         check(parent.isDirectory || parent.mkdirs()) { "Каталог бази даних недоступний." }
         // Do not create an incoming stage or a durable restore marker unless

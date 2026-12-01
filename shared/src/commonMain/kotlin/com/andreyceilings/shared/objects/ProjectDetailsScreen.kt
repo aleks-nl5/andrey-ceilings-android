@@ -991,14 +991,15 @@ private fun ProjectDetailsSummary(ceilings: List<ProjectMeasurement>, finance: P
         else (ceilings.sumOf { it.area } to ceilings.sumOf { it.perimeter })
             .takeIf { it.first.isFinite() && it.second.isFinite() }
     }
-    val cents = (finance as? ProjectFinanceState.Loaded)?.summary?.approvedCents
-    val amount = if (cents != null) compactQuoteAmount(cents) else stringResource(Res.string.p5d_unknown)
+    val totals = (finance as? ProjectFinanceState.Loaded)?.summary?.approvedByCurrency.orEmpty()
+    val amount = if (totals.isNotEmpty()) com.andreyceilings.shared.money.approvedMoney(totals)
+        else stringResource(Res.string.p5d_unknown)
     val label = when (finance) {
         ProjectFinanceState.Loading -> stringResource(Res.string.p6a_finance_loading)
         ProjectFinanceState.Unavailable -> stringResource(Res.string.p6a_finance_unavailable)
         is ProjectFinanceState.Loaded -> when {
             finance.summary.approvedUnavailable -> stringResource(Res.string.p6a_finance_unavailable)
-            finance.summary.approvedCents == null -> stringResource(Res.string.p6a_no_approved_quotes)
+            totals.isEmpty() -> stringResource(Res.string.p6a_no_approved_quotes)
             else -> stringResource(Res.string.p6a_approved_total, amount)
         }
     }

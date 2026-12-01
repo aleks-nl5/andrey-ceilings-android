@@ -120,10 +120,23 @@
     <string name="work_repeat_anchor">Виберіть день тижня, на який припадає початкова дата.</string>
     <string name="work_invalid_title">Введіть назву роботи.</string>
     <string name="work_invalid_project">Оберіть об’єкт для монтажу.</string>
-    <string name="work_invalid_time">Час завершення має бути пізніше початку.</string>
+    <string name="work_invalid_time">Час початку та завершення не може збігатися.</string>
     <string name="work_reload_discard">Перезавантажити роботу й відкинути незбережені зміни?</string>
     <string name="work_search_projects">Пошук об’єктів</string>
     <string name="work_search_clients">Пошук клієнтів</string>
     <string name="work_search_zones">Пошук часового поясу</string>
     <string name="work_copy_info">Копіювати інформацію</string>
+    <string name="work_icon_wrench">Сервіс</string>
+    <string name="work_icon_settings">Налаштування</string>
+    <string name="work_icon_zap">Електрика</string>
+    <string name="work_icon_lightbulb">Освітлення</string>
+    <string name="work_icon_paint_roller">Оздоблення</string>
+    <string name="work_icon_package">Матеріали</string>
+    <string name="work_icon_shopping_cart">Закупівля</string>
+    <string name="work_icon_users">Зустріч</string>
+    <string name="work_icon_clipboard_check">Приймання</string>
+    <string name="work_icon_file_text">Документи</string>
+    <string name="work_icon_wallet">Оплата</string>
+    <string name="work_end_next_day">Кінець (+1 день)</string>
+    <string name="work_time_next_day">%1$s⁺¹</string>
 </resources>

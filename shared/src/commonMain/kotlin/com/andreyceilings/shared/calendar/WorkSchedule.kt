@@ -25,9 +25,15 @@ enum class WorkTimeMode { TIMED, ALL_DAY, DATE_ONLY }
 data class WorkDay(val offset: Int, val start: LocalTime? = null, val end: LocalTime? = null) {
     init {
         require(offset in 0..365)
-        require((start == null && end == null) || (start != null && end != null && start < end))
+        require((start == null && end == null) || (start != null && end != null && start != end))
     }
+    val crossesMidnight: Boolean get() = start != null && end != null && end < start
+    val durationSeconds: Int? get() = start?.let { wallDurationSeconds(it, checkNotNull(end)) }
 }
+
+/** A timed workday lasts less than 24 wall-clock hours; equal times are invalid. */
+internal fun wallDurationSeconds(start: LocalTime, end: LocalTime): Int =
+    (end.toSecondOfDay() - start.toSecondOfDay() + 86400) % 86400
 
 data class WorkSchedule(val mode: WorkTimeMode, val zone: TimeZone, val days: List<WorkDay>) {
     init {
@@ -48,13 +54,13 @@ data class WorkSchedule(val mode: WorkTimeMode, val zone: TimeZone, val days: Li
             }
             WorkTimeMode.TIMED -> {
                 val localStart = LocalDateTime(localDate, checkNotNull(day.start))
-                val localEnd = LocalDateTime(localDate, checkNotNull(day.end))
+                val localEnd = LocalDateTime(if (day.crossesMidnight) localDate.plus(DatePeriod(days = 1)) else localDate, checkNotNull(day.end))
                 val start = localStart.toInstant(zone)
                 val resolvedEnd = localEnd.toInstant(zone)
                 // Preserve a positive duration if a gap moves the start past
                 // its requested end. A start inside a gap shifts by its size.
                 val end = if (start < resolvedEnd) resolvedEnd
-                    else start + (localEnd.time.toSecondOfDay() - localStart.time.toSecondOfDay()).seconds
+                    else start + checkNotNull(day.durationSeconds).seconds
                 ScheduledWorkDay(localDate, WorkInterval(start, end),
                     changedByZone(localStart, start) || changedByZone(localEnd, resolvedEnd))
             }

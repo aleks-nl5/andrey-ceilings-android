@@ -1,5 +1,11 @@
 package com.andreyceilings.shared.measurement
 
+import com.andreyceilings.shared.money.displayMoney
+import org.jetbrains.compose.resources.stringResource
+import com.andreyceilings.shared.resources.Res
+import com.andreyceilings.shared.resources.p8b_confirmed_amount
+import com.andreyceilings.shared.resources.p8b_potential_amount
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -43,8 +49,8 @@ fun MeasurementPricingSection(state: MeasurementPricingState, elements: List<Mea
                         PricingProblemCode.DUPLICATE_MAIN_CANVAS, PricingProblemCode.DUPLICATE_PRIMARY_PROFILE) }
                     if (invalid) Text("Розрахунок потребує перевірки; суми недоступні.", color = MaterialTheme.colorScheme.error)
                     else {
-                        Text("Погоджено: ${measurementMoney(p.confirmedTotalCents)}", style = MaterialTheme.typography.titleMedium)
-                        Text("Можливі роботи: ${measurementMoney(p.potentialTotalCents)} · умовна сума")
+                        Text(stringResource(Res.string.p8b_confirmed_amount, displayMoney(p.confirmedTotalCents)), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(Res.string.p8b_potential_amount, displayMoney(p.potentialTotalCents)))
                         if (p.potentialIncomplete) Text("Сума можливих робіт неповна: є непрораховані позиції.")
                         if (p.unresolvedItems.any { it.bucket == PricingBucket.CONFIRMED }) Text("Погоджена сума неповна: є непрораховані позиції.")
                     }

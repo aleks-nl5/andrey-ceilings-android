@@ -1,5 +1,8 @@
 package com.andreyceilings.shared.measurement
 
+import com.andreyceilings.shared.money.displayMoney
+import com.andreyceilings.shared.money.LocalBaseEstimateCurrency
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -63,8 +66,8 @@ internal fun WorkspaceLiveCost(
                             if (bucket == PricingBucket.CONFIRMED && issues.isNotBlank()) WorkspaceCostHelp(issues, compact = true, kind = ContextFeedbackKind.WARNING)
                         }
                         Text(if (subtotal == null) stringResource(Res.string.p5d_unknown)
-                            else if (bucket == PricingBucket.POTENTIAL) stringResource(Res.string.p5d_plus_amount, measurementMoney(subtotal))
-                            else measurementMoney(subtotal), style = MaterialTheme.typography.titleLarge,
+                            else if (bucket == PricingBucket.POTENTIAL) stringResource(Res.string.p5d_plus_amount, displayMoney(subtotal))
+                            else displayMoney(subtotal), style = MaterialTheme.typography.titleLarge,
                             fontWeight = if (bucket == PricingBucket.CONFIRMED) FontWeight.SemiBold else FontWeight.Normal)
                     }
                 }
@@ -141,7 +144,8 @@ internal fun bucketLabel(bucket: PricingBucket) = stringResource(
 )
 
 @Composable
-internal fun WorkspaceFinancialRow(line: LiveEstimateLine, showRate: Boolean = false, onOpen: (() -> Unit)? = null) {
+internal fun WorkspaceFinancialRow(line: LiveEstimateLine, showRate: Boolean = false,
+    currency: String = LocalBaseEstimateCurrency.current, onOpen: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
         .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
         .padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -154,14 +158,14 @@ internal fun WorkspaceFinancialRow(line: LiveEstimateLine, showRate: Boolean = f
                 }
             }
             if (showRate) Text(stringResource(Res.string.p5d_line_rate, formatElementMilli(line.effectiveBillableQuantityMilli),
-                line.unit, measurementMoney(line.unitPriceCents)), style = MaterialTheme.typography.labelSmall,
+                line.unit, displayMoney(line.unitPriceCents, currency)), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             else if (line.quantityOrigin == QuantityOrigin.EXPLICIT_BILLABLE_OVERRIDE) {
                 Text(stringResource(Res.string.p5d_override_quantity, formatElementMilli(line.effectiveBillableQuantityMilli), line.unit),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Text(measurementMoney(line.totalCents), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        Text(displayMoney(line.totalCents, currency), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
     }
 }
 

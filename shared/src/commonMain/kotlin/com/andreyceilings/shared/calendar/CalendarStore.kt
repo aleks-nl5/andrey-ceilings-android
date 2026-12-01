@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -44,6 +45,20 @@ class CalendarStore(
     private val clock: Clock = Clock.System,
     private val physicalLease: ((() -> Unit) -> Unit)? = null,
 ) {
+    internal val editorDrafts = com.andreyceilings.shared.settings.SettingsDraftMemory()
+    private val editorRouteBacking = androidx.compose.runtime.mutableStateOf<CalendarEditorRoute?>(null)
+    val editorRouteState: androidx.compose.runtime.MutableState<CalendarEditorRoute?> =
+        object : androidx.compose.runtime.MutableState<CalendarEditorRoute?> by editorRouteBacking {
+            override var value: CalendarEditorRoute?
+                get() = editorRouteBacking.value
+                set(value) {
+                    if (editorRouteBacking.value != value) editorDrafts.clear()
+                    editorRouteBacking.value = value
+                }
+        }
+    val projectCalendarRoute = androidx.compose.runtime.mutableStateOf<String?>(null)
+    internal val settingsDrafts = com.andreyceilings.shared.settings.SettingsDraftMemory()
+    fun discardSettingsDrafts() = settingsDrafts.clear()
     private val repository = CalendarRepository(database, clock)
     private val integrations = CalendarIntegrationRepository(database)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -88,13 +103,20 @@ class CalendarStore(
                 }
                 .map { Unit },
         ).takeWhile { !closed.value })
-    }
+        // SQLDelight asFlow registers and removes listeners in its collection
+        // context. Those operations can wait for Android's exclusive restore
+        // lease even though the actual snapshot query already runs off Main.
+    }.flowOn(Dispatchers.Default)
 
     fun observeIntegrationChanges(onChange: suspend () -> Unit) {
         scope.launch { integrationChanges.collect { onChange() } }
     }
 
     suspend fun integrationSnapshot() = access { IntegrationAccess().snapshot() }
+
+    suspend fun adoptSyncRuleIntents(legacySuspended: Set<CalendarSyncRule>) = access {
+        integrations.adoptSyncRuleIntents(legacySuspended)
+    }
 
     suspend fun integrationPlan(from: LocalDate, through: LocalDate, zone: TimeZone, includeLead: Boolean) =
         access { IntegrationAccess().plan(from, through, zone, includeLead) }
@@ -129,6 +151,8 @@ class CalendarStore(
         fun exact(key: WorkOccurrenceKey) = repository.exact(key)
         fun types() = repository.types()
         fun saveSettings(settings: CalendarIntegrationSettings) = integrations.save(settings)
+        fun adoptSyncRuleIntents(legacySuspended: Set<CalendarSyncRule>) = integrations.adoptSyncRuleIntents(legacySuspended)
+        fun applySyncTransition(enabled: Boolean) = integrations.applySyncTransition(enabled)
 
         fun plan(from: LocalDate, through: LocalDate, zone: TimeZone, includeLead: Boolean) =
             database.transactionWithResult {

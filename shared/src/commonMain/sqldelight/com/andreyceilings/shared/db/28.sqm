@@ -1,0 +1,7 @@
+-- Preserve portable setup intent independently of Android permission and provider IDs.
+CREATE TABLE calendar_portable_intent (
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK(singleton = 1),
+    remindersRequested INTEGER CHECK(remindersRequested IN (0, 1)),
+    busyRequested INTEGER CHECK(busyRequested IN (0, 1))
+);
+INSERT INTO calendar_portable_intent(singleton) VALUES (1);

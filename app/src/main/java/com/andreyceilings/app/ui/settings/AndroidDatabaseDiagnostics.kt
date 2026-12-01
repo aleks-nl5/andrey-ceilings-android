@@ -34,6 +34,7 @@ internal suspend fun inspectDatabase(context: Context, db: CeilingsDatabase, las
     val cipherVersion = runCatching {
         db.queryText("PRAGMA cipher_version")?.takeIf { it.isNotBlank() }
     }.getOrNull()
+    val schemaVersion = db.queryLong("PRAGMA user_version")
     val schema = runCatching { db.queryLong("SELECT count(*) FROM sqlite_master") ?: -1L }
     val schemaStatus = schema.fold(
         onSuccess = { count ->
@@ -50,6 +51,7 @@ internal suspend fun inspectDatabase(context: Context, db: CeilingsDatabase, las
         else -> context.getString(R.string.p8a_native_wal_unknown, wal.synchronousMode)
     }
     return listOf(
+        context.getString(R.string.p8b_native_schema_version, schemaVersion?.toString() ?: "—"),
         context.getString(
             R.string.p8a_native_counts, db.clients().count(), db.projects().count(),
             db.measurements().count(), db.activeEstimateCount(), db.priceItems().count(),

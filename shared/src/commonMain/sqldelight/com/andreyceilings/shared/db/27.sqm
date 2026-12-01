@@ -1,0 +1,17 @@
+-- v27 -> v28: preserve all existing calendar days and override masks.
+-- No foreign key references calendar_days itself; keep calendar_works intact.
+ALTER TABLE calendar_days RENAME TO calendar_days_before_overnight;
+CREATE TABLE calendar_days (
+    workUuid TEXT NOT NULL REFERENCES calendar_works(uuid),
+    dayOffset INTEGER NOT NULL CHECK (dayOffset BETWEEN 0 AND 365),
+    startSecond INTEGER CHECK (startSecond BETWEEN 0 AND 86399),
+    endSecond INTEGER CHECK (endSecond BETWEEN 0 AND 86399),
+    overrideFields INTEGER NOT NULL DEFAULT 0 CHECK (overrideFields BETWEEN 0 AND 3),
+    PRIMARY KEY (workUuid, dayOffset),
+    CHECK ((startSecond IS NULL AND endSecond IS NULL)
+        OR (startSecond IS NOT NULL AND endSecond IS NOT NULL AND startSecond != endSecond))
+);
+INSERT INTO calendar_days(workUuid, dayOffset, startSecond, endSecond, overrideFields)
+SELECT workUuid, dayOffset, startSecond, endSecond, overrideFields
+FROM calendar_days_before_overnight;
+DROP TABLE calendar_days_before_overnight;

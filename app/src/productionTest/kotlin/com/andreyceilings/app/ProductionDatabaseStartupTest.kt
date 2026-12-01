@@ -22,6 +22,130 @@ import java.io.File
 /** Exact singleton/filename/Keystore/WAL path, shared by debug and signed release instrumentation. */
 @RunWith(AndroidJUnit4::class)
 class ProductionDatabaseStartupTest {
+    @Test fun v27FilenameTransitionKeepsCommittedWalAndExistingKey() = filenameTransition(27L)
+
+    @Test fun v28FilenameTransitionKeepsCommittedWalAndExistingKey() = filenameTransition(28L)
+
+    @Test fun v29FilenameTransitionKeepsCommittedWalAndExistingKey() = filenameTransition(29L)
+
+    private fun filenameTransition(version: Long) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val writerName = "filename-transition-writer.db"
+        val oldName = "filename-transition-old.db"
+        val newName = "filename-transition-new.db"
+        val names = listOf(writerName, oldName, newName)
+        val key = ByteArray(32) { 37 }
+        names.forEach { context.deleteDatabase(it) }
+        try {
+            createEncryptedPrototypeDriver(context, key, writerName, enableWalForTesting = true, initializePriceCatalog = true).use { driver ->
+                installExactSupportedCalendarSchema(driver, version)
+                driver.executeQuery(null, "PRAGMA wal_autocheckpoint=0", { c -> c.next(); QueryResult.Value(c.getLong(0)) }, 0).value
+                driver.executeQuery(null, "PRAGMA wal_checkpoint(TRUNCATE)", { c -> c.next(); QueryResult.Value(c.getLong(0)) }, 0).value
+                ProjectRepository(PrototypeDatabase(driver)).createReturningId(null, "v$version filename proof", createdAt = 900)
+                val source = context.getDatabasePath(writerName)
+                val old = context.getDatabasePath(oldName)
+                val wal = File(source.path + "-wal")
+                assertTrue(wal.length() > 32L)
+                source.copyTo(old)
+                wal.copyTo(File(old.path + "-wal"))
+            }
+            val old = context.getDatabasePath(oldName)
+            val target = context.getDatabasePath(newName)
+            val original = old.readBytes()
+            target.writeBytes(byteArrayOf(7))
+            assertFails { DatabaseFilenameTransition.renameVerified(context, oldName, newName, key) }
+            assertContentEquals(original, old.readBytes())
+            assertContentEquals(byteArrayOf(7), target.readBytes())
+            assertTrue(target.delete())
+            assertFails { DatabaseFilenameTransition.renameVerified(context, oldName, newName, ByteArray(32) { 38 }) }
+            assertTrue(old.isFile)
+            assertFalse(target.exists())
+            DatabaseFilenameTransition.renameVerified(context, oldName, newName, key)
+            assertFalse(old.exists())
+            assertFalse(File(old.path + "-wal").exists())
+            assertFalse(File(old.path + "-shm").exists())
+            createEncryptedPrototypeDriver(context, key, newName, enableWalForTesting = true, initializePriceCatalog = true,
+                requireExistingSchema = true, minimumExistingVersion = PriceCatalogSchema.version).use { driver ->
+                assertEquals(1L, driver.executeQuery(null, "SELECT count(*) FROM projects WHERE title='v$version filename proof'", { c ->
+                    c.next(); QueryResult.Value(c.getLong(0))
+                }, 0).value)
+            }
+        } finally {
+            names.forEach { context.deleteDatabase(it) }
+            key.fill(0)
+        }
+    }
+
+    /** Build the audited previous DDL, not a current database with a forged user_version. */
+    private fun installExactSupportedCalendarSchema(driver: app.cash.sqldelight.db.SqlDriver, version: Long) {
+        require(version in 27L..29L)
+        PrototypeDatabase(driver).transaction {
+            driver.execute(null, "DROP TABLE calendar_sync_rule_intent", 0)
+            if (version < 29L) driver.execute(null, "DROP TABLE calendar_portable_intent", 0)
+            if (version == 27L) {
+                val ddl = driver.executeQuery(null, "SELECT sql FROM sqlite_master WHERE name='calendar_days'", { c ->
+                    check(c.next().value); QueryResult.Value(checkNotNull(c.getString(0)))
+                }, 0).value
+                driver.execute(null, "ALTER TABLE calendar_days RENAME TO previous_calendar_days", 0)
+                driver.execute(null, ddl.replace("startSecond != endSecond", "startSecond < endSecond"), 0)
+                driver.execute(null, "INSERT INTO calendar_days SELECT * FROM previous_calendar_days", 0)
+                driver.execute(null, "DROP TABLE previous_calendar_days", 0)
+            }
+            driver.execute(null, "PRAGMA user_version = $version", 0)
+            PriceCatalogSchema.verifyStructure(driver, version)
+            verifyCalendarContents(driver, version)
+        }
+    }
+
+    @Test fun supportedEncryptedPortableVersionsRestoreWithoutLosingCalendar() = preserveProduction { context, key ->
+        for (version in PriceCatalogSchema.minimumPortableRestoreVersion..PriceCatalogSchema.version) {
+            val name = "portable-supported-$version.db"
+            context.deleteDatabase(name)
+            try {
+                val draft = CalendarWorkDraft(LocalDate(2026, 12, 1),
+                    WorkSchedule(WorkTimeMode.TIMED, TimeZone.UTC,
+                        listOf(WorkDay(0, kotlinx.datetime.LocalTime(9, 0), kotlinx.datetime.LocalTime(10, 0)))),
+                    "Supported v$version calendar", "MEASURE")
+                val workKey = createEncryptedPrototypeDriver(context, key, name, initializePriceCatalog = true).use { driver ->
+                    val database = PrototypeDatabase(driver)
+                    ProjectRepository(database).createReturningId(null, "Supported v$version project", createdAt = 900)
+                    val work = assertIs<CalendarSaveResult.Saved>(CalendarRepository(database).save(CalendarSave(draft,
+                        integration = CalendarWorkIntegration(syncMode = CalendarSyncMode.ON)))).key
+                    if (version >= 29L) driver.execute(null,
+                        "UPDATE calendar_portable_intent SET remindersRequested=1, busyRequested=0", 0)
+                    if (version >= 30L) driver.execute(null,
+                        "UPDATE calendar_sync_rule_intent SET suspended=1", 0)
+                    if (version < PriceCatalogSchema.version) installExactSupportedCalendarSchema(driver, version)
+                    work
+                }
+                val source = context.getDatabasePath(name)
+                val bytes = source.readBytes()
+                try {
+                    PortableBackupManager.verifyEncryptedSnapshot(context, source, key)
+                    assertContentEquals(bytes, source.readBytes())
+                    val contents = PortableBackupPayload.Contents(bytes.copyOf(), key.copyOf())
+                    try {
+                        val restored = SqlCipherRestoreManager.restore(context, contents)
+                        assertEquals(PriceCatalogSchema.version, restored.queryLong("PRAGMA user_version"))
+                        assertEquals(draft, CalendarRepository(restored.database).exact(workKey)?.draft)
+                        val snapshot = restored.objectsClientsStore.calendar.integrationSnapshot()
+                        assertTrue(snapshot.enabledSyncRules().any { it.key == workKey })
+                        if (version >= 29L) {
+                            assertEquals(true, snapshot.settings.remindersRequested)
+                            assertEquals(false, snapshot.settings.busyRequested)
+                        }
+                        if (version >= 30L) {
+                            val rule = snapshot.enabledSyncRules().single { it.key == workKey }
+                            assertEquals(true, snapshot.syncRuleIntents[rule])
+                            assertFalse(snapshot.managed(checkNotNull(CalendarRepository(restored.database).exact(workKey))))
+                        }
+                        assertTrue(restored.checkIntegrity())
+                    } finally { contents.database.fill(0); contents.passphrase.fill(0) }
+                } finally { bytes.fill(0) }
+            } finally { context.deleteDatabase(name) }
+        }
+    }
+
     @Test fun freshProductionColdOpenCreatesListsExportsVerifiesAndRestores() = preserveProduction { context,key ->
         replaceClosedProduction(context,null)
         val db=CeilingsDatabase.get(context)

@@ -88,7 +88,10 @@ class ImmutableEstimateRepository(private val database: PrototypeDatabase) {
                 frozenEstimateJson.decodeFromString<EstimateNumberPolicy>(number.policy) == f.numberPolicy)
             verifyFrozenRevisionIdentity(f, it.seriesUuid, it.revisionUuid, it.versionNumber, it.parentRevisionUuid)
             val revision = checkNotNull(revision(it.revisionUuid))
-            require(revision.detailsJson == it.payload && revision.sourceMeasurementJson == f.source.drawingJson)
+            require(revision.detailsJson == it.payload && revision.sourceMeasurementJson == f.source.drawingJson &&
+                revision.currency == f.currency)
+            com.andreyceilings.shared.profile.IssuerProfileRepository(database)
+                .verifyRevision(revisionUuid, f.issuerDigest, consolidated = false)
             if (it.versionNumber > 1) {
                 val parent = checkNotNull(revision(checkNotNull(it.parentRevisionUuid)))
                 require(parent.seriesUuid == seriesUuid && parent.versionNumber == it.versionNumber - 1)

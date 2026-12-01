@@ -56,6 +56,7 @@ fun createEncryptedPrototypeDriver(
                 // Bare-schema databases omit the starter price catalog, not mandatory
                 // calendar defaults. Match the v26 invariant on fresh creation only.
                 database.calendarIntegrationsQueries.seedIntegrationSettings()
+                database.calendarIntegrationsQueries.seedPortableIntent()
             }
             QueryResult.Unit
         }

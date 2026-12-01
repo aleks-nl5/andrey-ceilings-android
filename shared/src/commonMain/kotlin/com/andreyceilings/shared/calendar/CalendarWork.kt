@@ -64,8 +64,12 @@ data class CalendarWork(
             val interval = day.interval
             if (interval == null || draft.schedule.mode != WorkTimeMode.TIMED) add(day.date)
             else {
-                add(interval.start.toLocalDateTime(zone).date)
-                add((interval.endExclusive - 1.nanoseconds).toLocalDateTime(zone).date)
+                var displayed = interval.start.toLocalDateTime(zone).date
+                val last = (interval.endExclusive - 1.nanoseconds).toLocalDateTime(zone).date
+                while (displayed <= last) {
+                    add(displayed)
+                    displayed = displayed.shift(1)
+                }
             }
         }
     }

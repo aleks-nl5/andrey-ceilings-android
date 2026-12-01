@@ -24,6 +24,7 @@ private data class Release(val version: String, val notes: StringResource)
 
 // Add the next documented Android version and its user-facing notes here at release time.
 private val releases = listOf(
+    Release("0.6.5", Res.string.p8b_release_065),
     Release("0.6.4", Res.string.p8a_release_064),
     Release("0.6.3", Res.string.p8a_release_063),
     Release("0.6.2", Res.string.p8a_release_062),
@@ -37,6 +38,7 @@ private val licenses = listOf(
     LibraryLicense(Res.string.p8a_license_apache_libraries, "Apache License 2.0", "apache-2.0.txt"),
     LibraryLicense(Res.string.p8a_license_cipher, "BSD 3-Clause", "sqlcipher.txt"),
     LibraryLicense(Res.string.p8a_license_libtomcrypt, "Public domain / WTFPL v2", "libtomcrypt.txt"),
+    LibraryLicense(Res.string.p8b_license_cldr, "Unicode License v3", "unicode-cldr.txt"),
     LibraryLicense(Res.string.p8a_license_inter, "SIL Open Font License 1.1", "inter-ofl.txt"),
 )
 

@@ -17,12 +17,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.andreyceilings.shared.calculation.MeasurementPrecision
 import com.andreyceilings.shared.calendar.CalendarAndNotificationSettings
+import com.andreyceilings.shared.calendar.LocalCalendarIntegrationWarnings
+import com.andreyceilings.shared.ui.IntegrationWarningDot
 import com.andreyceilings.shared.calendar.CalendarSettingsSection
 import com.andreyceilings.shared.calendar.CalendarStore
 import com.andreyceilings.shared.calendar.WeekNumbersSetting
 import com.andreyceilings.shared.dashboard.DashboardAppearanceSettings
 import com.andreyceilings.shared.dashboard.DashboardPreferences
-import com.andreyceilings.shared.estimate.EstimateNumberSettingsSection
 import com.andreyceilings.shared.localization.AppLanguageSettings
 import com.andreyceilings.shared.localization.AppLanguageState
 import com.andreyceilings.shared.navigation.SettingsPage
@@ -33,6 +34,9 @@ import com.andreyceilings.shared.ui.CeilingsPinnedContent
 import com.andreyceilings.shared.ui.CeilingsScreenScaffold
 import com.andreyceilings.shared.ui.CeilingsHeaderBackAction
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalLayoutDirection
+import com.andreyceilings.shared.measurement.LocalMeasurementInputFocus
+import com.andreyceilings.shared.measurement.MeasurementInputFocus
 import com.andreyceilings.shared.ui.ContextFeedbackIcon
 import com.andreyceilings.shared.ui.ContextFeedbackKind
 import org.jetbrains.compose.resources.StringResource
@@ -59,6 +63,10 @@ fun SettingsScreen(
     platform: SettingsPlatform,
     bottomBarPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    documentSettings: DocumentSettingsStore? = null,
+    issuerImagePicker: com.andreyceilings.shared.profile.IssuerImagePicker? = null,
+    onDocumentEdit: (dirty: Boolean, busy: Boolean) -> Unit = { _, _ -> },
+
 ) {
     val pages = rememberSaveableStateHolder()
     // Share a single page-owned scroll state between the content and the actual
@@ -66,6 +74,8 @@ fun SettingsScreen(
     val rootScroll = rememberScrollState()
     val detailScroll = remember(page) { ScrollState(0) }
     val scroll = if (page == SettingsPage.ROOT) rootScroll else detailScroll
+    val keyboardVisible = WindowInsets.ime.asPaddingValues().calculateBottomPadding() > 0.dp
+    val direction = LocalLayoutDirection.current
     CeilingsScreenScaffold(
         modifier = modifier,
         contentPadding = bottomBarPadding,
@@ -111,74 +121,87 @@ fun SettingsScreen(
         },
     ) { padding ->
         pages.SaveableStateProvider(page.name) {
-            Column(
-                Modifier.fillMaxSize().testTag("settings-scroll").verticalScroll(scroll)
-                    .padding(padding).padding(horizontal = 16.dp, vertical = 12.dp)
-                    .padding(bottom = if (page == SettingsPage.ROOT && platform.version != null) 24.dp else 0.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                when (page) {
-                    SettingsPage.ROOT -> {
-                        SettingsLink(Res.string.p8a_prices, Res.string.p8a_prices_description, Icons.Default.PriceChange, onPriceList)
-                        SettingsLink(SettingsPage.CALENDAR, Res.string.p8a_calendar_description, Icons.Default.CalendarMonth, onOpen)
-                        SettingsLink(SettingsPage.CALCULATIONS, Res.string.p8a_calculations_description, Icons.Default.Calculate, onOpen)
-                        SettingsLink(SettingsPage.APPEARANCE, Res.string.p8a_appearance_description, Icons.Default.Palette, onOpen)
-                        SettingsLink(SettingsPage.DATA, Res.string.p8a_data_description, Icons.Default.Backup, onOpen)
-                        SettingsLink(SettingsPage.SYSTEM, Res.string.p8a_system_description, Icons.Default.Build, onOpen)
-                    }
-                    SettingsPage.CALENDAR -> {
-                        SettingsCard { WeekNumbersSetting(showWeekNumbers, onShowWeekNumbersChange) }
-                        if (calendarStore == null) {
-                            SettingsStatus(stringResource(Res.string.p8a_calendar_unavailable))
-                        } else {
-                            SettingsLink(SettingsPage.CALENDAR_WORK, Res.string.p8a_work_description, Icons.Default.CalendarMonth, onOpen)
-                            SettingsLink(SettingsPage.CALENDAR_REMINDERS, Res.string.p8a_reminders_description, Icons.Default.Notifications, onOpen)
-                            SettingsLink(SettingsPage.CALENDAR_SYSTEM, Res.string.p8a_calendar_sync_description, Icons.Default.Sync, onOpen)
+            CompositionLocalProvider(LocalMeasurementInputFocus provides MeasurementInputFocus(null)) {
+                val bottomInset = if (keyboardVisible) padding.calculateBottomPadding() else 0.dp
+                val itemPadding = PaddingValues(start = padding.calculateStartPadding(direction),
+                    top = padding.calculateTopPadding(), end = padding.calculateEndPadding(direction),
+                    bottom = padding.calculateBottomPadding() - bottomInset)
+                Column(
+                    Modifier.fillMaxSize().padding(bottom = bottomInset).testTag("settings-scroll").verticalScroll(scroll)
+                        .padding(itemPadding).padding(horizontal = 16.dp, vertical = 12.dp)
+                        .padding(bottom = if (page == SettingsPage.ROOT && platform.version != null) 24.dp else 0.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    when (page) {
+                        SettingsPage.ROOT -> {
+                            SettingsLink(Res.string.p8a_prices, Res.string.p8a_prices_description, Icons.Default.PriceChange, onPriceList)
+                            SettingsLink(SettingsPage.PROFILE, Res.string.p8b_profile_description, Icons.Default.Person, onOpen)
+                            SettingsLink(SettingsPage.CALENDAR, Res.string.p8a_calendar_description, Icons.Default.CalendarMonth, onOpen)
+                            SettingsLink(SettingsPage.CALCULATIONS, Res.string.p8a_calculations_description, Icons.Default.Calculate, onOpen)
+                            SettingsLink(SettingsPage.APPEARANCE, Res.string.p8a_appearance_description, Icons.Default.Palette, onOpen)
+                            SettingsLink(SettingsPage.DATA, Res.string.p8a_data_description, Icons.Default.Backup, onOpen)
+                            SettingsLink(SettingsPage.SYSTEM, Res.string.p8a_system_description, Icons.Default.Build, onOpen)
                         }
-                    }
-                    SettingsPage.CALENDAR_WORK, SettingsPage.CALENDAR_SYSTEM -> {
-                        SettingsCard {
-                            if (calendarStore == null) SettingsStatus(stringResource(Res.string.p8a_calendar_unavailable))
-                            else if (page == SettingsPage.CALENDAR_WORK) CalendarSettingsSection(calendarStore)
-                            else CalendarAndNotificationSettings(calendarStore, reminders = false)
+                        SettingsPage.CALENDAR -> {
+                            SettingsCard { WeekNumbersSetting(showWeekNumbers, onShowWeekNumbersChange) }
+                            if (calendarStore == null) {
+                                SettingsStatus(stringResource(Res.string.p8a_calendar_unavailable))
+                            } else {
+                                SettingsLink(SettingsPage.CALENDAR_WORK, Res.string.p8a_work_description, Icons.Default.CalendarMonth, onOpen)
+                                SettingsLink(SettingsPage.CALENDAR_REMINDERS, Res.string.p8a_reminders_description, Icons.Default.Notifications, onOpen)
+                                SettingsLink(SettingsPage.CALENDAR_SYSTEM, Res.string.p8a_calendar_sync_description, Icons.Default.Sync, onOpen)
+                            }
                         }
-                    }
-                    SettingsPage.CALENDAR_REMINDERS -> {
-                        if (calendarStore == null) SettingsCard {
-                            SettingsStatus(stringResource(Res.string.p8a_calendar_unavailable))
-                        } else CalendarAndNotificationSettings(calendarStore, reminders = true)
-                    }
-                    SettingsPage.CALCULATIONS -> {
-                        SettingsCard { PrecisionSetting(precision, onPrecisionChange) }
-                        SettingsCard(Res.string.p8a_estimates) { EstimateNumberSettingsSection() }
-                    }
-                    SettingsPage.APPEARANCE -> {
-                        SettingsLink(SettingsPage.PALETTE, Res.string.p8a_palette_description, Icons.Default.Palette, onOpen)
-                        SettingsLink(SettingsPage.DASHBOARD, Res.string.p8a_appearance_description, Icons.Default.Dashboard, onOpen)
-                    }
-                    SettingsPage.PALETTE -> PaletteSettings()
-                    SettingsPage.DASHBOARD -> SettingsCard {
-                        DashboardAppearanceSettings(dashboardPreferences, onDashboardPreferences, dashboardSaving, dashboardSaveFailed)
-                    }
-                    SettingsPage.DATA -> {
-                        SettingsLink(SettingsPage.BACKUP, Res.string.p8a_backup_description, Icons.Default.Backup, onOpen)
-                        SettingsLink(SettingsPage.RESTORE, Res.string.p8a_restore_description, Icons.Default.Restore, onOpen)
-                    }
-                    SettingsPage.SYSTEM -> {
-                        SettingsLink(SettingsPage.DATABASE, Res.string.p8a_database_description, Icons.Default.Lock, onOpen)
-                        if (platform.diagnostics.testExportAvailable || platform.diagnostics.performance != null) {
-                            SettingsLink(SettingsPage.DIAGNOSTICS, Res.string.p8a_diagnostics_description, Icons.Default.Build, onOpen)
+                        SettingsPage.CALENDAR_WORK, SettingsPage.CALENDAR_SYSTEM -> {
+                            SettingsCard {
+                                if (calendarStore == null) SettingsStatus(stringResource(Res.string.p8a_calendar_unavailable))
+                                else if (page == SettingsPage.CALENDAR_WORK) CalendarSettingsSection(calendarStore)
+                                else CalendarAndNotificationSettings(calendarStore, reminders = false)
+                            }
                         }
-                        SettingsLink(SettingsPage.ABOUT, Res.string.p8a_about_description, Icons.Default.Info, onOpen)
+                        SettingsPage.CALENDAR_REMINDERS -> {
+                            if (calendarStore == null) SettingsCard {
+                                SettingsStatus(stringResource(Res.string.p8a_calendar_unavailable))
+                            } else CalendarAndNotificationSettings(calendarStore, reminders = true)
+                        }
+                        SettingsPage.CALCULATIONS -> {
+                            SettingsLink(SettingsPage.PRECISION, Res.string.p8a_precision_help, Icons.Default.Calculate, onOpen)
+                            SettingsLink(SettingsPage.CURRENCY, Res.string.p8b_currency_description, Icons.Default.CurrencyExchange, onOpen)
+                            SettingsLink(SettingsPage.NUMBERING, Res.string.p8b_numbering_description, Icons.Default.Tag, onOpen)
+                            SettingsLink(SettingsPage.PDF, Res.string.p8b_pdf_description, Icons.Default.PictureAsPdf, onOpen)
+                        }
+                        SettingsPage.PRECISION -> SettingsCard { PrecisionSetting(precision, onPrecisionChange) }
+                        SettingsPage.PROFILE -> ProfileSettings(documentSettings, issuerImagePicker, onDocumentEdit)
+                        SettingsPage.CURRENCY -> CurrencySettings(documentSettings, onDocumentEdit)
+                        SettingsPage.NUMBERING -> NumberingSettings(documentSettings, onDocumentEdit)
+                        SettingsPage.PDF -> PdfSettings(documentSettings, onDocumentEdit)
+                        SettingsPage.APPEARANCE -> {
+                            SettingsLink(SettingsPage.PALETTE, Res.string.p8a_palette_description, Icons.Default.Palette, onOpen)
+                            SettingsLink(SettingsPage.DASHBOARD, Res.string.p8a_appearance_description, Icons.Default.Dashboard, onOpen)
+                        }
+                        SettingsPage.PALETTE -> PaletteSettings()
+                        SettingsPage.DASHBOARD -> SettingsCard {
+                            DashboardAppearanceSettings(dashboardPreferences, onDashboardPreferences, dashboardSaving, dashboardSaveFailed)
+                        }
+                        SettingsPage.DATA -> {
+                            SettingsLink(SettingsPage.BACKUP, Res.string.p8a_backup_description, Icons.Default.Backup, onOpen)
+                            SettingsLink(SettingsPage.RESTORE, Res.string.p8a_restore_description, Icons.Default.Restore, onOpen)
+                        }
+                        SettingsPage.SYSTEM -> {
+                            SettingsLink(SettingsPage.DATABASE, Res.string.p8a_database_description, Icons.Default.Lock, onOpen)
+                            if (platform.diagnostics.testExportAvailable || platform.diagnostics.performance != null) {
+                                SettingsLink(SettingsPage.DIAGNOSTICS, Res.string.p8a_diagnostics_description, Icons.Default.Build, onOpen)
+                            }
+                            SettingsLink(SettingsPage.ABOUT, Res.string.p8a_about_description, Icons.Default.Info, onOpen)
+                        }
+                        SettingsPage.BACKUP -> BackupSettings(platform.backup, platform.automaticBackup, platform.database.available)
+                        SettingsPage.RESTORE -> RestoreSettings(platform.restore, platform.database.available)
+                        SettingsPage.DATABASE -> DatabaseSettings(platform.database)
+                        SettingsPage.DIAGNOSTICS -> DiagnosticsSettings(platform.diagnostics, platform.database.available)
+                        SettingsPage.ABOUT -> AboutSettings(platform.version)
                     }
-                    SettingsPage.BACKUP -> BackupSettings(platform.backup, platform.automaticBackup, platform.database.available)
-                    SettingsPage.RESTORE -> RestoreSettings(platform.restore, platform.database.available)
-                    SettingsPage.DATABASE -> DatabaseSettings(platform.database)
-                    SettingsPage.DIAGNOSTICS -> DiagnosticsSettings(platform.diagnostics, platform.database.available)
-                    SettingsPage.ABOUT -> AboutSettings(platform.version)
                 }
             }
-
         }
     }
     if (platform.restore.blocksNavigation) {
@@ -208,6 +231,11 @@ private val SettingsPage.title: StringResource get() = when (this) {
     SettingsPage.CALENDAR_REMINDERS -> Res.string.p7b_reminders
     SettingsPage.CALENDAR_SYSTEM -> Res.string.p7b_system
     SettingsPage.CALCULATIONS -> Res.string.p8a_calculations
+    SettingsPage.PROFILE -> Res.string.p8b_profile
+    SettingsPage.PRECISION -> Res.string.p8b_precision
+    SettingsPage.CURRENCY -> Res.string.p8b_currency
+    SettingsPage.NUMBERING -> Res.string.p8b_numbering
+    SettingsPage.PDF -> Res.string.p8b_pdf
     SettingsPage.APPEARANCE -> Res.string.p6c_appearance
     SettingsPage.DASHBOARD -> Res.string.p6c_dashboard
     SettingsPage.PALETTE -> Res.string.p8a_palette
@@ -221,11 +249,23 @@ private val SettingsPage.title: StringResource get() = when (this) {
 }
 
 @Composable
-private fun SettingsLink(page: SettingsPage, description: StringResource, icon: ImageVector, onOpen: (SettingsPage) -> Unit) =
-    SettingsLink(page.title, description, icon) { onOpen(page) }
+private fun SettingsLink(page: SettingsPage, description: StringResource, icon: ImageVector, onOpen: (SettingsPage) -> Unit) {
+    val warnings = LocalCalendarIntegrationWarnings.current
+    val warning = when (page) {
+        SettingsPage.CALENDAR -> warnings.any
+        SettingsPage.CALENDAR_SYSTEM -> warnings.system
+        SettingsPage.CALENDAR_REMINDERS -> warnings.reminders
+        else -> false
+    }
+    SettingsLink(page.title, description, icon, warning = warning) { onOpen(page) }
+}
 
 @Composable
-private fun SettingsLink(title: StringResource, description: StringResource, icon: ImageVector, onClick: () -> Unit) {
+private fun SettingsLink(title: StringResource, description: StringResource, icon: ImageVector, onClick: () -> Unit) =
+    SettingsLink(title, description, icon, warning = false, onClick = onClick)
+
+@Composable
+private fun SettingsLink(title: StringResource, description: StringResource, icon: ImageVector, warning: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -247,6 +287,7 @@ private fun SettingsLink(title: StringResource, description: StringResource, ico
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (warning) IntegrationWarningDot()
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

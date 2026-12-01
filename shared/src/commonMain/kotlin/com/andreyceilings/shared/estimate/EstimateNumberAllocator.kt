@@ -64,14 +64,57 @@ internal class EstimateNumberAllocator(private val database: PrototypeDatabase) 
         if (EstimateNumbering.validate(policy).isNotEmpty()) throw IndividualEstimateSaveFailure(Reason.NUMBER_POLICY)
     }
 
-    private fun next(type: EstimateType, date: LocalDate, policy: EstimateIssuancePolicy): EstimateReservation {
+    /** Each column shows three consecutive issues of that type under the selected policy. */
+    fun examples(date: LocalDate, policy: EstimateIssuancePolicy, floors: Map<EstimateType, Long>):
+        Map<EstimateType, List<List<String>>> {
+        require(floorsAreIncreasing(date, policy, floors))
+        return EstimateType.entries.associateWith { type ->
+            val nextYear = LocalDate(date.year + 1, 1, 1)
+            listOf(date, nextYear).map { day ->
+                var previous = 0L
+                List(3) {
+                    val number = next(type, day, policy, if (day == date) floors else emptyMap(), previous)
+                    previous = number.sequence
+                    number.publicNumber
+                }
+            }
+        }
+    }
+
+    fun minimumNext(date: LocalDate, policy: EstimateIssuancePolicy): Map<EstimateType, Long> =
+        EstimateType.entries.associateWith { next(it, date, policy).sequence }
+
+    private fun floorsAreIncreasing(date: LocalDate, policy: EstimateIssuancePolicy, floors: Map<EstimateType, Long>) =
+        floors.all { (type, value) -> value >= next(type, date, policy).sequence }
+
+    fun raiseFloors(date: LocalDate, policy: EstimateIssuancePolicy, floors: Map<EstimateType, Long>): Boolean {
+        if (!floorsAreIncreasing(date, policy, floors)) return false
+        for ((type, value) in floors) {
+            val affected = if (policy.mode == EstimateCounterMode.COMMON) EstimateType.entries else listOf(type)
+            affected.forEach { queriesForFloors.raiseSequenceFloor(date.year.toLong(), it.name, value) }
+        }
+        return true
+    }
+
+    private val queriesForFloors get() = database.documentSettingsQueries
+
+    private fun next(
+        type: EstimateType,
+        date: LocalDate,
+        policy: EstimateIssuancePolicy,
+        floorOverrides: Map<EstimateType, Long> = emptyMap(),
+        previous: Long = 0L,
+    ): EstimateReservation {
         require(date.year in 1000..9999)
-        fun highWater(type: EstimateType) =
-            queries.selectHighWater(date.year.toLong(), type.name).executeAsOneOrNull() ?: 0L
-        var sequence = when (policy.mode) {
+        fun highWater(type: EstimateType): Long {
+            val issued = queries.selectHighWater(date.year.toLong(), type.name).executeAsOneOrNull() ?: 0L
+            val floor = queriesForFloors.selectSequenceFloor(date.year.toLong(), type.name).executeAsOneOrNull() ?: 1L
+            return maxOf(issued, floor - 1, (floorOverrides[type] ?: 1L) - 1)
+        }
+        var sequence = maxOf(previous, when (policy.mode) {
             EstimateCounterMode.INDEPENDENT -> highWater(type)
             EstimateCounterMode.COMMON -> EstimateType.entries.maxOf(::highWater)
-        }
+        })
         val format = policy.resolve(type)
         repeat(64) {
             if (sequence == Long.MAX_VALUE) throw IndividualEstimateSaveFailure(Reason.SEQUENCE_EXHAUSTED)

@@ -95,7 +95,7 @@ internal fun CompactCeilingCard(
                         {
                             Row(verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(compactQuoteAmount(quote.finalCents), style = if (address != null) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall)
+                                Text(com.andreyceilings.shared.money.displayMoney(quote.finalCents, quote.currency), style = if (address != null) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall)
                                 val (icon, tint) = workspaceStatusAppearance(quote.status)
                                 Icon(icon, workspaceStatusLabel(quote.status), Modifier.size(14.dp), tint = tint)
                             }

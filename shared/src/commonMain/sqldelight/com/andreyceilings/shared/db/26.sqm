@@ -1,0 +1,67 @@
+-- Update the CHECK in place without dropping the table targeted by calendar foreign keys.
+ALTER TABLE calendar_types RENAME COLUMN icon TO previousIcon;
+ALTER TABLE calendar_types ADD COLUMN icon TEXT NOT NULL DEFAULT 'other' CHECK (icon IN ('measure','install','deliver','other','wrench','settings','zap','lightbulb','paint_roller','package','shopping_cart','users','clipboard_check','file_text','wallet'));
+UPDATE calendar_types SET icon = previousIcon;
+ALTER TABLE calendar_types DROP COLUMN previousIcon;
+
+CREATE TABLE issuer_assets (
+    digest TEXT NOT NULL PRIMARY KEY CHECK (length(digest) = 64),
+    mimeType TEXT NOT NULL CHECK (mimeType IN ('image/png','image/jpeg')),
+    width INTEGER NOT NULL CHECK (typeof(width) = 'integer' AND width BETWEEN 1 AND 1024),
+    height INTEGER NOT NULL CHECK (typeof(height) = 'integer' AND height BETWEEN 1 AND 1024),
+    content BLOB NOT NULL CHECK (typeof(content) = 'blob' AND length(content) BETWEEN 1 AND 512000)
+);
+
+CREATE TABLE issuer_snapshots (
+    digest TEXT NOT NULL PRIMARY KEY CHECK (length(digest) = 64),
+    fields TEXT NOT NULL CHECK (length(fields) BETWEEN 2 AND 16384),
+    logoDigest TEXT REFERENCES issuer_assets(digest) ON DELETE RESTRICT,
+    signatureDigest TEXT REFERENCES issuer_assets(digest) ON DELETE RESTRICT
+);
+
+CREATE TABLE issuer_profile (
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK (singleton = 1),
+    snapshotDigest TEXT NOT NULL REFERENCES issuer_snapshots(digest) ON DELETE RESTRICT
+);
+
+CREATE TABLE issuer_individual_revisions (
+    revisionUuid TEXT NOT NULL PRIMARY KEY REFERENCES estimate_revisions(revisionUuid) ON DELETE RESTRICT,
+    snapshotDigest TEXT NOT NULL REFERENCES issuer_snapshots(digest) ON DELETE RESTRICT
+);
+
+CREATE TABLE issuer_consolidated_revisions (
+    revisionUuid TEXT NOT NULL PRIMARY KEY REFERENCES consolidated_revisions(revisionUuid) ON DELETE RESTRICT,
+    snapshotDigest TEXT NOT NULL REFERENCES issuer_snapshots(digest) ON DELETE RESTRICT
+);
+
+CREATE INDEX issuer_individual_snapshot ON issuer_individual_revisions(snapshotDigest);
+CREATE INDEX issuer_consolidated_snapshot ON issuer_consolidated_revisions(snapshotDigest);
+CREATE INDEX issuer_snapshot_logo ON issuer_snapshots(logoDigest);
+CREATE INDEX issuer_snapshot_signature ON issuer_snapshots(signatureDigest);
+
+CREATE TABLE document_preferences (
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK (singleton = 1),
+    currency TEXT NOT NULL CHECK (length(currency) = 3 AND currency NOT GLOB '*[^A-Z]*'),
+    currencyVersion INTEGER NOT NULL CHECK (typeof(currencyVersion) = 'integer' AND currencyVersion >= 0),
+    moneyFormat TEXT NOT NULL,
+    pdfDefaults TEXT NOT NULL
+);
+
+ALTER TABLE consolidated_revisions ADD COLUMN currency TEXT NOT NULL DEFAULT 'UAH' CHECK (length(currency) = 3 AND currency NOT GLOB '*[^A-Z]*');
+
+CREATE TRIGGER consolidated_member_currency_guard BEFORE INSERT ON consolidated_members
+WHEN (SELECT currency FROM consolidated_revisions WHERE revisionUuid = new.consolidatedRevisionUuid)
+    IS NOT (SELECT currency FROM estimate_revisions WHERE revisionUuid = new.individualRevisionUuid)
+BEGIN SELECT RAISE(ABORT, 'consolidated_currency_mismatch'); END;
+
+CREATE TABLE document_numbering_editor (
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK (singleton = 1),
+    settings TEXT NOT NULL
+);
+
+CREATE TABLE document_sequence_floors (
+    issueYear INTEGER NOT NULL CHECK (typeof(issueYear) = 'integer' AND issueYear BETWEEN 1000 AND 9999),
+    estimateType TEXT NOT NULL CHECK (estimateType IN ('INDIVIDUAL','CONSOLIDATED')),
+    minimumNext INTEGER NOT NULL CHECK (typeof(minimumNext) = 'integer' AND minimumNext >= 1),
+    PRIMARY KEY (issueYear, estimateType)
+);

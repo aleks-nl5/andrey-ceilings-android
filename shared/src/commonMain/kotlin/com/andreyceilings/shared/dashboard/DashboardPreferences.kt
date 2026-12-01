@@ -6,8 +6,8 @@ enum class DashboardBlock(val mandatory: Boolean, val defaultVisible: Boolean, i
     AREA(false, true, 1),
     CEILINGS(true, true, 2),
     QUOTES(true, true, 2),
-    OBJECTS(false, false, 2),
-    CLIENTS(false, false, 2),
+    OBJECTS(false, true, 2),
+    CLIENTS(false, true, 2),
     RATES(true, true, 0)
 }
 

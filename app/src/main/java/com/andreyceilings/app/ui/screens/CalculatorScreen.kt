@@ -1,5 +1,8 @@
 package com.andreyceilings.app.ui.screens
 
+import com.andreyceilings.shared.calculation.calculatorCanvasPriceLabel
+import com.andreyceilings.shared.calculation.calculatorCostSummary
+import com.andreyceilings.shared.calculation.calculatorProfilePriceLabel
 import com.andreyceilings.shared.input.DecimalInputField
 
 import com.andreyceilings.app.ui.theme.AppAlertDialog
@@ -175,8 +178,8 @@ internal fun CalculatorScreen(
     }
     Text("Округлення розмірів до вибраного кроку; грошові суми округлюються окремо.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    DecimalInputField(price, onPrice, "Полотно, ₴/м²", modifier = Modifier.fillMaxWidth())
-    DecimalInputField(profilePrice, onProfilePrice, "Профіль, ₴/м.п.", modifier = Modifier.fillMaxWidth())
+    DecimalInputField(price, onPrice, calculatorCanvasPriceLabel(), modifier = Modifier.fillMaxWidth())
+    DecimalInputField(profilePrice, onProfilePrice, calculatorProfilePriceLabel(), modifier = Modifier.fillMaxWidth())
     var materialExpanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded = materialExpanded, onExpandedChange = { materialExpanded = it }) {
         OutlinedTextField(
@@ -245,11 +248,10 @@ internal fun CalculatorScreen(
                 Text("Площа: ${formatMeasuredArea(estimate.area, measurementPrecision)} м²")
                 Text("Периметр: ${formatMeasuredLength(estimate.perimeter, measurementPrecision)} м")
                 HorizontalDivider()
-                Text("Полотно: ${money(estimate.canvasCost)}")
-                Text("Профіль: ${money(estimate.profileCost)}")
-                Text("Складність: ${money(estimate.complexityCost)}")
-                Text("Додаткові роботи: ${money(estimate.optionsCost)}")
-                Text("Разом: ${money(estimate.total)}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                val amounts = calculatorCostSummary(estimate.canvasCost, estimate.profileCost,
+                    estimate.complexityCost, estimate.optionsCost, estimate.total)
+                amounts.dropLast(1).forEach { Text(it) }
+                Text(amounts.last(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             }
         }
     } else {

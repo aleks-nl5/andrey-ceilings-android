@@ -20,15 +20,54 @@ private fun calendarDefinitions(driver: SqlDriver): List<String> = driver.execut
 
 internal fun calendarSchemaExists(driver: SqlDriver): Boolean = calendarDefinitions(driver).isNotEmpty()
 
+internal fun hasV27CalendarSchema(driver: SqlDriver): Boolean =
+    calendarDefinitions(driver).any { it.startsWith("CREATE TABLE calendar_types ") && "'clipboard_check'" in it }
+
+internal fun hasV30CalendarSchema(driver: SqlDriver): Boolean =
+    calendarDefinitions(driver).any { it.startsWith("CREATE TABLE calendar_sync_rule_intent ") }
+
+internal fun hasV29CalendarSchema(driver: SqlDriver): Boolean =
+    calendarDefinitions(driver).any { it.startsWith("CREATE TABLE calendar_portable_intent ") }
+
+internal fun hasV28CalendarSchema(driver: SqlDriver): Boolean =
+    calendarDefinitions(driver).any { it.startsWith("CREATE TABLE calendar_days ") && "startSecond != endSecond" in it }
+
 fun verifyCalendarStructure(driver: SqlDriver, version: Long) {
-    val definitions = calendarDefinitions(driver)
+    val allDefinitions = calendarDefinitions(driver)
+    val portable = allDefinitions.filter { it.startsWith("CREATE TABLE calendar_portable_intent ") }
+    if (version >= 29) {
+        check(portable == listOf("CREATE TABLE calendar_portable_intent ( singleton INTEGER NOT NULL PRIMARY KEY CHECK(singleton = 1), remindersRequested INTEGER CHECK(remindersRequested IN (0, 1)), busyRequested INTEGER CHECK(busyRequested IN (0, 1)) )")) {
+            "Invalid portable calendar integration intent schema"
+        }
+    } else check(portable.isEmpty())
+    val ruleIntents = allDefinitions.filter { it.startsWith("CREATE TABLE calendar_sync_rule_intent ") }
+    if (version >= 30) {
+        check(ruleIntents == listOf("CREATE TABLE calendar_sync_rule_intent ( rootUuid TEXT NOT NULL, originalDay INTEGER NOT NULL, following INTEGER NOT NULL CHECK(following IN (0, 1)), suspended INTEGER NOT NULL CHECK(suspended IN (0, 1)), PRIMARY KEY(rootUuid, originalDay, following), FOREIGN KEY(rootUuid, originalDay, following) REFERENCES calendar_work_integrations(rootUuid, originalDay, following) ON DELETE CASCADE )")) {
+            "Invalid portable sync rule intent schema"
+        }
+    } else check(ruleIntents.isEmpty())
+    val definitions = allDefinitions - portable.toSet() - ruleIntents.toSet()
     if (version < 25) {
         check(definitions.isEmpty()) { "Calendar schema requires version 25" }
         return
     }
     check(definitions.size == if (version >= 26) 24 else 19)
-    val signature = SHA256().digest(definitions.joinToString("\n").encodeToByteArray()).toHexString()
-    check(signature == (if (version >= 26) CALENDAR_V26_SIGNATURE else CALENDAR_V25_SIGNATURE)) { "Invalid calendar schema" }
+    // v28 changes exactly one CHECK in calendar_days. Normalize that known
+    // delta only, then use the exact audited v27 fingerprint for all other DDL.
+    if (version >= 28) check(definitions.count { it.startsWith("CREATE TABLE calendar_days ") } == 1)
+    val audited = if (version >= 28) definitions.map { definition ->
+        if (definition.startsWith("CREATE TABLE calendar_days ")) {
+            check("startSecond != endSecond" in definition) { "Missing overnight calendar constraint" }
+            definition.replace("startSecond != endSecond", "startSecond < endSecond")
+        } else definition
+    } else definitions
+    val signature = SHA256().digest(audited.joinToString("\n").encodeToByteArray()).toHexString()
+    val expectedSignature = when {
+        version >= 27 -> CALENDAR_V27_SIGNATURE
+        version == 26L -> CALENDAR_V26_SIGNATURE
+        else -> CALENDAR_V25_SIGNATURE
+    }
+    check(signature == expectedSignature) { "Invalid calendar schema" }
 }
 
 fun verifyCalendarContents(driver: SqlDriver, version: Long = PriceCatalogSchema.version) {
@@ -37,6 +76,17 @@ fun verifyCalendarContents(driver: SqlDriver, version: Long = PriceCatalogSchema
         QueryResult.Value(checkNotNull(cursor.getLong(0)))
     }, 0).value
 
+    if (version >= 30) {
+        check(count("""
+            SELECT count(*) FROM calendar_sync_rule_intent i LEFT JOIN calendar_work_integrations w
+                USING(rootUuid, originalDay, following)
+            WHERE w.syncMode IS NULL OR w.syncMode != 'ON' OR i.suspended NOT IN (0, 1)
+        """.trimIndent()) == 0L)
+    }
+    if (version >= 29) {
+        check(count("SELECT count(*) FROM calendar_portable_intent WHERE singleton = 1") == 1L)
+        check(count("SELECT count(*) FROM calendar_portable_intent WHERE remindersRequested NOT IN (0, 1) OR busyRequested NOT IN (0, 1)") == 0L)
+    }
     if (version >= 26) {
         check(count("SELECT count(*) FROM calendar_integration_settings") == 1L)
         check(count("""
@@ -48,6 +98,12 @@ fun verifyCalendarContents(driver: SqlDriver, version: Long = PriceCatalogSchema
                 USING(rootUuid, originalDay, following)
             WHERE w.reminderMode IS NULL OR w.reminderMode NOT IN ('ADD', 'REPLACE')
         """.trimIndent()) == 0L)
+    }
+    if (version >= 27) {
+        val icons = com.andreyceilings.shared.calendar.CalendarWorkIcon.entries.joinToString(",") { "'${it.code}'" }
+        check(count("SELECT count(*) FROM calendar_types WHERE icon NOT IN ($icons)") == 0L) {
+            "Invalid calendar icon"
+        }
     }
     check(count("SELECT count(*) FROM calendar_settings") == 1L)
     check(count("SELECT count(*) FROM calendar_types WHERE code IN ('MEASURE','INSTALL','DELIVER','OTHER')") == 4L)
@@ -80,3 +136,5 @@ fun verifyCalendarContents(driver: SqlDriver, version: Long = PriceCatalogSchema
 private const val CALENDAR_V25_SIGNATURE = "cae9557977546a56ad7f53399ac68c0e8296b7d6244eeb1bb619d1cc91d667fa"
 
 private const val CALENDAR_V26_SIGNATURE = "5c4c0e288607af703de07c931ae843ac6e6e6c57012a2f4c3b1177c1ecf9a171"
+
+private const val CALENDAR_V27_SIGNATURE = "bc9dff8d791c10ddd9e748eba289c524a1844cac56bf758bc7edf2ee9f68447d"

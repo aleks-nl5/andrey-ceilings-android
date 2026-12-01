@@ -8,6 +8,7 @@ import android.graphics.pdf.PdfRenderer
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.annotation.RequiresApi
+import com.andreyceilings.shared.estimate.IndividualPdfLabels
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Density
@@ -85,7 +86,7 @@ class FrozenEstimatePdfShapeTest {
                     // Exercise the same exact-revision reader, pagination and Android writer
                     // as the preview, without Compose test recomposition or UI gestures.
                     fun exportFirstRevision(): List<RectF> {
-                        runBlocking {
+                        val location = runBlocking {
                             val document = assertNotNull(store.estimateDocument(
                                 frozen.seriesUuid, frozen.initialRevisionUuid
                             ))
@@ -97,7 +98,14 @@ class FrozenEstimatePdfShapeTest {
                                     order = EstimateDocumentSection.entries.filter {
                                         it != EstimateDocumentSection.ISSUER && it != EstimateDocumentSection.PHOTOS
                                     },
-                                    moneyColumnLabels = DocumentMoneyColumnLabels("Ціна, грн", "Сума, грн")
+                                    moneyColumnLabels = DocumentMoneyColumnLabels("Ціна, грн", "Сума, грн"),
+                                    documentLabels = IndividualPdfLabels(
+                                        "Estimate", "Project %1\$s", "Address %1\$s", "Room %1\$s",
+                                        "Date %1\$s", "Complete", "Partial", "Subtotal %1\$s",
+                                        "Discount", "Payable %1\$s", "Omitted", listOf("Item", "Unit", "Qty"),
+                                        "Area %1\$s", "Perimeter %1\$s", "Rounded area %1\$s", "Page %1\$d / %2\$d",
+                                        EstimateDocumentSection.entries.associateWith { it.name }
+                                    )
                                 )
                                 layoutEstimateDocument(document, options, measurer)
                             }
@@ -105,8 +113,9 @@ class FrozenEstimatePdfShapeTest {
                             assertTrue(pages.exportable)
                             assertTrue(pages.count > 0)
                             writeEstimateDocumentPdf(pages, 0 until pages.count) { file.outputStream() }
+                            pages.drawingLocations().single()
                         }
-                        return assertRenderedContour(file, contour, edge, interior)
+                        return assertRenderedContour(file, contour, edge, interior, location)
                     }
 
                     val firstLetters = exportFirstRevision()
@@ -132,19 +141,21 @@ class FrozenEstimatePdfShapeTest {
         file: File,
         contour: MeasurementDrawingContour,
         edge: Pair<Int, Int>,
-        interior: Pair<Int, Int>
+        interior: Pair<Int, Int>,
+        location: Pair<Int, Float>
     ): List<RectF> {
         PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { pdf ->
-            for (index in 0 until pdf.pageCount) {
+            val (index, panelY) = location
+            require(index in 0 until pdf.pageCount)
+            run {
                 pdf.openPage(index).use page@{ page ->
                     val bitmap = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)
                     try {
                         bitmap.eraseColor(Color.WHITE)
                         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        val top = (0 until page.height - 195).firstOrNull { y ->
-                            listOf(45, 550).all { x -> bitmap.isDrawingBackground(x, y) &&
-                                bitmap.isDrawingBackground(x, y + 5) }
-                        } ?: return@page
+                        val top = panelY.toInt()
+                        assertTrue(top >= 0 && top + 195 <= page.height)
+                        assertTrue(Color.red(bitmap.getPixel(45, top + 5)) >= 250)
                         assertTrue(bitmap.hasInk(edge.first, top + edge.second))
                         assertFalse(bitmap.hasInk(interior.first, top + interior.second))
                         return if (Build.VERSION.SDK_INT >= 35) assertVertexLetters(page, bitmap, contour, top)
@@ -180,12 +191,6 @@ class FrozenEstimatePdfShapeTest {
     private fun isNearVertex(glyph: RectF, vertex: DrawingPoint, panelTop: Int): Boolean =
         abs(glyph.centerX() - (40 + vertex.x)) <= 24 &&
             abs(glyph.centerY() - (panelTop + vertex.y)) <= 24
-
-    private fun Bitmap.isDrawingBackground(x: Int, y: Int): Boolean {
-        val color = getPixel(x, y)
-        return Color.red(color) in 237..245 && Color.green(color) in 242..250 &&
-            Color.blue(color) in 242..250
-    }
 
     private fun Bitmap.hasInk(x: Int, y: Int): Boolean =
         (x - 3..x + 3).any { column -> (y - 3..y + 3).any { row -> Color.red(getPixel(column, row)) < 100 } }

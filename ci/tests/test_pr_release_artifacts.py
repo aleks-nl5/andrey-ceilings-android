@@ -21,6 +21,15 @@ class PrReleaseArtifactPolicyTest(unittest.TestCase):
         self.assertNotIn("secrets.ANDROID_KEYSTORE", workflow)
         self.assertNotIn("workflow_dispatch:", workflow.split("concurrency:", 1)[0])
 
+    def test_quick_compiles_both_instrumentation_source_sets_without_signing(self):
+        workflow = PR.read_text(encoding="utf-8")
+        gradle = GRADLE.read_text(encoding="utf-8")
+        self.assertIn(":app:compileDebugAndroidTestKotlin", workflow)
+        self.assertIn("-PquickUnsignedRelease=true -PproductionReleaseSmoke=true :app:compileReleaseAndroidTestKotlin", workflow)
+        self.assertIn('if (name == "compileDebugAndroidTestKotlin" || name == "compileReleaseAndroidTestKotlin")', gradle)
+        self.assertNotIn(":app:connectedReleaseAndroidTest", workflow)
+        self.assertNotIn("secrets.ANDROID_KEYSTORE", workflow)
+
     def test_signing_uses_only_trusted_workflow_without_checkout_or_build(self):
         signer = SIGN.read_text(encoding="utf-8")
         self.assertIn("  workflow_run:", signer)

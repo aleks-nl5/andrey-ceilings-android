@@ -14,6 +14,7 @@ import com.andreyceilings.shared.prices.PriceParameters
 import com.andreyceilings.shared.prices.normalizedNameKey
 import com.andreyceilings.shared.prices.DuplicateItemTitle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
 
 /**
  * Shared business-data access, independent of platform SQLCipher drivers.
@@ -25,7 +26,7 @@ class ClientRepository(private val database: PrototypeDatabase) {
     fun tombstones() = queries.selectDeletedClients().executeAsList()
     fun all() = queries.selectClients().executeAsList()
     fun observeQuery() = queries.selectClients()
-    fun observeAll() = queries.selectClients().asFlow().mapToList(Dispatchers.Default)
+    fun observeAll() = queries.selectClients().asFlow().mapToList(Dispatchers.Default).flowOn(Dispatchers.Default)
     fun count() = queries.countClients().executeAsOne()
     fun findByName(name: String) = queries.findClientByName(name).executeAsOneOrNull()
     fun createReturningId(name: String, phone: String = "", email: String = "", notes: String = "", createdAt: Long): Long =
@@ -58,7 +59,7 @@ class ProjectRepository(
     fun tombstones() = queries.selectDeletedProjects().executeAsList()
     fun all() = queries.selectProjects().executeAsList()
     fun observeQuery() = queries.selectProjects()
-    fun observeAll() = queries.selectProjects().asFlow().mapToList(Dispatchers.Default)
+    fun observeAll() = queries.selectProjects().asFlow().mapToList(Dispatchers.Default).flowOn(Dispatchers.Default)
     fun count() = queries.countProjects().executeAsOne()
     fun updateStatus(id: Long, status: String, updatedAt: Long) =
         queries.updateProjectStatus(status, updatedAt, id)
@@ -73,7 +74,7 @@ class ProjectRepository(
         notes: String = "", createdAt: Long, updatedAt: Long = createdAt
     ): Long = queries.insertProjectReturningId(clientId, title, address, status, notes, createdAt, updatedAt, newRecordUuid()).executeAsOne()
     fun find(id: Long) = queries.selectProjectById(id).executeAsOneOrNull()
-    fun observeById(id: Long) = queries.selectProjectById(id).asFlow().mapToOneOrNull(Dispatchers.Default)
+    fun observeById(id: Long) = queries.selectProjectById(id).asFlow().mapToOneOrNull(Dispatchers.Default).flowOn(Dispatchers.Default)
     fun byClient(clientId: Long) = queries.selectProjectsByClient(clientId).executeAsList()
     fun create(
         clientId: Long?, title: String, address: String = "", status: String = "measurement",
@@ -106,11 +107,11 @@ class MeasurementRepository(private val database: PrototypeDatabase) {
 
     fun forProject(projectId: Long) = queries.selectMeasurementsForProject(projectId).executeAsList()
     fun forProjectQuery(projectId: Long) = queries.selectMeasurementsForProject(projectId)
-    fun observeForProject(projectId: Long) = queries.selectMeasurementsForProject(projectId).asFlow().mapToList(Dispatchers.Default)
+    fun observeForProject(projectId: Long) = queries.selectMeasurementsForProject(projectId).asFlow().mapToList(Dispatchers.Default).flowOn(Dispatchers.Default)
     fun tombstones() = queries.selectDeletedMeasurements().executeAsList()
     fun all() = queries.selectAllMeasurements().executeAsList()
     fun observeQuery() = queries.selectAllMeasurements()
-    fun observeAll() = queries.selectAllMeasurements().asFlow().mapToList(Dispatchers.Default)
+    fun observeAll() = queries.selectAllMeasurements().asFlow().mapToList(Dispatchers.Default).flowOn(Dispatchers.Default)
     fun count() = queries.countMeasurements().executeAsOne()
     fun findByUuid(uuid: String) = queries.selectMeasurementByUuid(uuid).executeAsOneOrNull()
     fun createReturningId(
@@ -121,7 +122,7 @@ class MeasurementRepository(private val database: PrototypeDatabase) {
         recordUuid: String = newRecordUuid()
     ): Long = queries.insertMeasurementReturningId(projectId, name, shape, lengthMeters, widthMeters,
         areaSquareMeters, perimeterMeters, drawingJson, notes, createdAt, recordUuid, createdAt).executeAsOne()
-    fun observeById(id: Long) = queries.selectMeasurementById(id).asFlow().mapToOneOrNull(Dispatchers.Default)
+    fun observeById(id: Long) = queries.selectMeasurementById(id).asFlow().mapToOneOrNull(Dispatchers.Default).flowOn(Dispatchers.Default)
     fun find(id: Long) = queries.selectMeasurementById(id).executeAsOneOrNull()
     fun create(
         projectId: Long, name: String, shape: String = "rectangle",
@@ -181,7 +182,7 @@ class PriceRepository(private val database: PrototypeDatabase) {
     fun tombstones() = queries.selectDeletedPriceItems().executeAsList()
     fun all() = queries.selectPriceItems().executeAsList()
     fun observeQuery() = queries.selectPriceItems()
-    fun observeAll() = queries.selectPriceItems().asFlow().mapToList(Dispatchers.Default)
+    fun observeAll() = queries.selectPriceItems().asFlow().mapToList(Dispatchers.Default).flowOn(Dispatchers.Default)
     fun count() = queries.countPriceItems().executeAsOne()
     fun find(id: Long) = queries.selectPriceItemById(id).executeAsOneOrNull()
 
@@ -319,11 +320,11 @@ class EstimateRepository(private val database: PrototypeDatabase) {
 
     fun forProject(projectId: Long) = queries.selectEstimatesForProject(projectId).executeAsList()
     fun forProjectQuery(projectId: Long) = queries.selectEstimatesForProject(projectId)
-    fun observeForProject(projectId: Long) = queries.selectEstimatesForProject(projectId).asFlow().mapToList(Dispatchers.Default)
+    fun observeForProject(projectId: Long) = queries.selectEstimatesForProject(projectId).asFlow().mapToList(Dispatchers.Default).flowOn(Dispatchers.Default)
     fun tombstones() = queries.selectDeletedEstimates().executeAsList()
     fun all() = queries.selectAllEstimates().executeAsList()
     fun observeQuery() = queries.selectAllEstimates()
-    fun observeAll() = queries.selectAllEstimates().asFlow().mapToList(Dispatchers.Default)
+    fun observeAll() = queries.selectAllEstimates().asFlow().mapToList(Dispatchers.Default).flowOn(Dispatchers.Default)
     fun count() = queries.countEstimates().executeAsOne()
     fun createReturningId(
         projectId: Long, name: String, material: String, profileType: String, complexity: String,

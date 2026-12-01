@@ -1,6 +1,14 @@
 package com.andreyceilings.shared.estimate
 
 import androidx.compose.ui.graphics.ImageBitmap
+import com.andreyceilings.shared.resources.*
+import org.jetbrains.compose.resources.StringResource
+import com.andreyceilings.shared.money.EstimateCurrency
+import com.andreyceilings.shared.money.EstimateMoneyFormat
+import com.andreyceilings.shared.profile.IssuerFields
+import com.andreyceilings.shared.profile.IssuerProfile
+import com.andreyceilings.shared.settings.PdfDefaults
+import com.andreyceilings.shared.settings.bitmap
 import com.andreyceilings.shared.livepricing.BusinessRole
 import com.andreyceilings.shared.livepricing.ExclusionReason
 import com.andreyceilings.shared.livepricing.QuoteAmounts
@@ -21,15 +29,16 @@ private val unsafeFileCharacters = Regex("[^\\p{L}\\p{N}._-]")
 internal fun sanitizeEstimateFileStem(value: String, replacement: String): String =
     value.replace(unsafeFileCharacters, replacement)
 
-internal enum class EstimateDocumentSection(val label: String, val editable: Boolean = false) {
-    ROOM("Параметри приміщення"),
-    DRAWING("Збережене креслення"),
-    NOTES("Примітки", true),
-    PAYMENT("Умови оплати", true),
-    DEADLINES("Строки", true),
-    WARRANTY("Гарантійні умови", true),
-    ISSUER("Виконавець"),
-    PHOTOS("Фото об’єкта")
+@kotlinx.serialization.Serializable
+internal enum class EstimateDocumentSection(val label: StringResource, val editable: Boolean = false) {
+    ROOM(Res.string.p8b_pdf_section_room),
+    DRAWING(Res.string.p8b_pdf_section_drawing),
+    NOTES(Res.string.p8b_pdf_section_notes, true),
+    PAYMENT(Res.string.p8b_pdf_section_payment, true),
+    DEADLINES(Res.string.p8b_pdf_section_deadlines, true),
+    WARRANTY(Res.string.p8b_pdf_section_warranty, true),
+    ISSUER(Res.string.p8b_pdf_section_issuer),
+    PHOTOS(Res.string.p8b_pdf_section_photos)
 }
 
 internal data class DocumentMoneyColumnLabels(val unitPrice: String, val total: String)
@@ -39,12 +48,33 @@ internal data class DocumentPresentationOptions(
     val hidden: Set<EstimateDocumentSection> = emptySet(),
     val text: Map<EstimateDocumentSection, String> = emptyMap(),
     val fixedDiscountLabel: String? = null,
-    val moneyColumnLabels: DocumentMoneyColumnLabels? = null
+    val moneyColumnLabels: DocumentMoneyColumnLabels? = null,
+    val pdf: PdfDefaults = PdfDefaults(),
+    val moneyFormat: EstimateMoneyFormat = EstimateMoneyFormat(fixedFraction = true),
+    val documentLabels: IndividualPdfLabels? = null,
+    val previewOnly: Boolean = false,
+    val includeBreakdown: Boolean = true,
 )
 
-internal data class DocumentIssuer(val name: String, val contacts: List<String>, val logo: ImageBitmap?)
+/** Copy saved terms into a fresh, export-local presentation. Never reapply
+ * defaults after editing, otherwise a cleared or hidden term would reappear. */
+internal fun DocumentPresentationOptions.withDefaultTerms(): DocumentPresentationOptions {
+    val sections = EstimateDocumentSection.entries.filter { it.editable }
+    return copy(
+        order = order + sections.filterNot { it in order },
+        hidden = hidden + sections.filterNot { pdf.term(it).enabled },
+        text = sections.associateWith { pdf.term(it).text } + text,
+    )
+}
+
+internal fun DocumentPresentationOptions.visibleTerms(): List<Pair<EstimateDocumentSection, String>> =
+    order.distinct().filter { it.editable && it !in hidden }.mapNotNull { section ->
+        text[section]?.trim()?.takeIf(String::isNotEmpty)?.let { section to it }
+    }
+
+internal data class DocumentIssuer(val fields: IssuerFields, val logo: ImageBitmap?, val signature: ImageBitmap?)
+internal fun IssuerProfile.documentIssuer() = DocumentIssuer(fields, logo?.bitmap(), signature?.bitmap())
 internal data class DocumentPhoto(val image: ImageBitmap, val caption: String)
-internal fun interface DocumentIssuerProvider { fun currentIssuer(): DocumentIssuer? }
 internal fun interface DocumentPhotoProvider { fun currentPhotos(): List<DocumentPhoto> }
 
 internal class FrozenEstimateDocument private constructor(
@@ -60,7 +90,9 @@ internal class FrozenEstimateDocument private constructor(
     val rows: List<Row>,
     val amounts: QuoteAmounts,
     val omissions: List<String>,
-    val drawing: Drawing
+    val drawing: Drawing,
+    val currency: String,
+    val issuer: DocumentIssuer?,
 ) {
     data class Row(
         val title: String,
@@ -68,7 +100,8 @@ internal class FrozenEstimateDocument private constructor(
         val quantityMilli: Long,
         val unitPriceCents: Long,
         val totalCents: Long,
-        val roundedAreaMilli: Long?
+        val roundedAreaMilli: Long?,
+        val category: FrozenPriceCategory? = null,
     )
 
     data class Drawing(
@@ -81,8 +114,17 @@ internal class FrozenEstimateDocument private constructor(
     val fileName: String get() = "${sanitizeEstimateFileStem(publicNumber, "_").take(64).trim('.', '_').ifEmpty { "koshtorys" }}-v$version.pdf"
 
     companion object {
+        fun demo(title: String, room: String, material: String, unit: String, currency: String,
+            issuer: DocumentIssuer?, drawing: Drawing): FrozenEstimateDocument {
+            val item = Row(material, unit, 14200L, 12500L, 177500L, null, FrozenPriceCategory("demo", material))
+            return FrozenEstimateDocument("", 1, "2026-12-01", title, title, null, room, "14,2", "15,2",
+                listOf(item), requireNotNull(com.andreyceilings.shared.livepricing.QuoteDiscount.calculate(item.totalCents, 0)),
+                emptyList(), drawing, currency, issuer)
+        }
+
         /** Receives an exact repository projection after the stored proof and receipts were checked. */
-        internal fun from(saved: SavedIndividualQuote, currentAddress: String?, zone: TimeZone): FrozenEstimateDocument {
+        internal fun from(saved: SavedIndividualQuote, currentAddress: String?, zone: TimeZone,
+            issuer: DocumentIssuer? = null): FrozenEstimateDocument {
             val frozen = saved.frozen
             val source = frozen.source
             val geometry = MeasurementGeometryCodec.read(source.drawingJson)
@@ -98,11 +140,13 @@ internal class FrozenEstimateDocument private constructor(
                 room = source.measurementName,
                 measuredArea = geometry.areaSquareMeters.toString().replace('.', ','),
                 perimeter = geometry.perimeterMeters.toString().replace('.', ','),
-                rows = frozen.rows.map { (_, row) ->
+                rows = frozen.rows.map { (_, row, category) ->
                     Row(row.title, row.unit, row.effectiveBillableQuantityMilli, row.unitPriceCents, row.totalCents,
-                        row.sourceQuantityMilli.takeIf { row.quantityRoundingPolicy != null })
+                        row.sourceQuantityMilli.takeIf { row.quantityRoundingPolicy != null }, category)
                 },
                 amounts = frozen.amounts,
+                currency = frozen.currency,
+                issuer = issuer,
                 omissions = frozen.omissions.map { omitted ->
                     val element = checkNotNull(elements[omitted.sourceKey])
                     require(element.approval == ElementApproval.APPROVED &&

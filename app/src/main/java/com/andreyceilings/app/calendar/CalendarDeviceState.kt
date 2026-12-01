@@ -17,6 +17,35 @@ internal class CalendarDeviceState(context: Context, fileName: String = "calenda
     }
     val paused: Boolean get() = prefs.getBoolean("restore_pending", false)
     val remindersRequested: Boolean get() = prefs.getBoolean("reminders_requested", false)
+    val syncFailure: com.andreyceilings.shared.calendar.CalendarSyncFailure? get() =
+        prefs.getString("sync_failure", null)?.let { value ->
+            com.andreyceilings.shared.calendar.CalendarSyncFailure.entries.firstOrNull { it.name == value }
+        }
+
+    fun recordSyncFailure(reason: com.andreyceilings.shared.calendar.CalendarSyncFailure?, expectedGeneration: String): Boolean = synchronized(lock) {
+        if (generation != expectedGeneration) return@synchronized false
+        val edit = prefs.edit()
+        if (reason == null) edit.remove("sync_failure") else edit.putString("sync_failure", reason.name)
+        check(edit.commit())
+        true
+    }
+
+    /** User explicitly abandons sync bookkeeping. Never touch provider rows here. */
+    fun beginDetachCalendarSync(rules: Set<String>) = synchronized(lock) {
+        // Journal the disable and abandon every outstanding local operation in one
+        // commit. A crash before the DB commit cannot allow a queued provider delete.
+        check(prefs.edit().remove("destination").remove("previous_destination")
+            .putStringSet("left_events", leaving + exports)
+            .putStringSet("suspended_rules", rules)
+            .putString("sync_transition", SyncTransition.DISABLE.name)
+            .remove("sync_suspended").remove("manual_after_disable").remove("activated_legacy_rules")
+            .remove("pending_inserts").remove("remove_queue").remove("remove_pending")
+            .remove("leave_pending").remove("sync_failure").commit())
+    }
+
+    val hasPendingSyncCleanup: Boolean get() = previousDestination != null ||
+        values("remove_queue").isNotEmpty() || values("remove_pending").isNotEmpty() ||
+        (pendingInserts - leftPending).isNotEmpty()
     val hasBatchedSchedule get() = prefs.contains("exact_wakeups")
     val alarmKeys: Set<String> get() = values("alarms")
     val scheduledBoot: Int get() = prefs.getInt("scheduled_boot", -1)

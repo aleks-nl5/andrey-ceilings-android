@@ -122,7 +122,7 @@ internal object PortableBackupManager {
             "Резервна копія не зашифрована SQLCipher."
         }
         createEncryptedPrototypeDriver(context, key, staged.name, initializePriceCatalog = true,
-            requireExistingSchema = true, minimumExistingVersion = PriceCatalogSchema.minimumSupportedVersion,
+            requireExistingSchema = true, minimumExistingVersion = PriceCatalogSchema.minimumPortableRestoreVersion,
             beforeMigration = { driver, _ -> verifyIntegrity(driver) }).use { driver ->
             verifyIntegrity(driver)
             val count = driver.executeQuery(null,
