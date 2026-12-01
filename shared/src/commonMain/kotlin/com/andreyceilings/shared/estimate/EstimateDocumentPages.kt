@@ -484,19 +484,19 @@ private class DocumentPagination(
     private fun place(text: TextLayoutResult, x: Float) { marks.add(DocumentMark.Text(text, x, y)) }
 
     private fun measure(text: String, font: Int, bold: Boolean, width: Int? = null,
-        weight: FontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal): TextLayoutResult {
-        val style = TextStyle(color = if (bold && font >= 14) accent else drawingPalette.ink, fontSize = font.sp,
-            fontWeight = weight)
+        color: Color = if (bold && font >= 14) accent else drawingPalette.ink): TextLayoutResult {
+        val style = TextStyle(color = color, fontSize = font.sp,
+            fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal)
         return measurer.measure(text, style = style, softWrap = width != null,
             constraints = if (width == null) Constraints() else Constraints(maxWidth = width),
             density = Density(1f), layoutDirection = LayoutDirection.Ltr)
     }
 
     private fun lines(text: String, width: Int, font: Int, bold: Boolean = false,
-        weight: FontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal): List<TextLayoutResult> {
-        val layout = measure(text, font, bold, width, weight)
+        color: Color = if (bold && font >= 14) accent else drawingPalette.ink): List<TextLayoutResult> {
+        val layout = measure(text, font, bold, width, color)
         return List(layout.lineCount) { line ->
-            measure(text.substring(layout.getLineStart(line), layout.getLineEnd(line, visibleEnd = true)), font, bold, weight = weight)
+            measure(text.substring(layout.getLineStart(line), layout.getLineEnd(line, visibleEnd = true)), font, bold, color = color)
         }
     }
 
@@ -707,11 +707,11 @@ private class DocumentPagination(
     }
 
     /** Terms are visually subordinate to the financial and drawing headings.
-     * Keep the accent and font size, use medium weight and tight spacing.
+     * Keep the accent and original semibold weight at a smaller size with tight spacing.
      * Keep the heading with the first line; long text may flow onto further pages.
      */
     fun compactTerm(title: String, text: String) {
-        val header = lines(title, 515, 14, bold = true, weight = FontWeight.Medium)
+        val header = lines(title, 515, 12, bold = true, color = accent)
         val body = lines(text, 515, 11)
         val headerHeight = header.sumOf { it.size.height + 1 }
         keep(4 + headerHeight + 1 + (body.firstOrNull()?.size?.height ?: 0) + 2)
