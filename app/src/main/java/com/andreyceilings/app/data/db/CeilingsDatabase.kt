@@ -75,11 +75,11 @@ internal class CeilingsDatabase private constructor(
                 if (state.destination != null && !state.paused) {
                     try {
                         AndroidSystemCalendar(context).reconcile()
-                        AndroidSystemCalendar.reportFailure(false)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
-                        AndroidSystemCalendar.reportFailure(true)
+                        // Reconciliation records its own generation-scoped result.
+                        // The durable worker was already enqueued above.
                     }
                 }
             }
