@@ -1,5 +1,7 @@
 # P8B — owner acceptance follow-up (30.11.2026)
 
+> **Фінальний статус 01.12.2026:** [P8B прийнято, всі три CI успішні на cc5683d7](P8B_FINAL_ACCEPTANCE.md). 0.6.5 / v30, підтримуваний мінімум v27. Нижче — історичний handoff/аудит/послідовність уточнень; новіші рішення і фінальний звіт мають пріоритет. Злиття власником, без нового manual FULL.
+
 PR #195, issue #177. Owner approved one accumulated follow-up package, version 0.6.4, schema v27, existing Draft PR. APK #416 / 7be746b0: 58/65 passed, 7 failed, 0 skipped. The earlier acceptance fixes e58fb469 passed QUICK #367, but are not physically accepted yet.
 
 ## Functional requirements

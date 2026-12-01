@@ -1,5 +1,7 @@
 # Libellaro P8B · реалізація та приймання
 
+> **Фінальний статус 01.12.2026:** [P8B прийнято, всі три CI успішні на cc5683d7](P8B_FINAL_ACCEPTANCE.md). 0.6.5 / v30, підтримуваний мінімум v27. Нижче — історичний handoff/аудит/послідовність уточнень; новіші рішення і фінальний звіт мають пріоритет. Злиття власником, без нового manual FULL.
+
 [Draft PR #195](https://github.com/aleks-nl5/andrey-ceilings-android/pull/195) · [Погодження #177](https://github.com/aleks-nl5/andrey-ceilings-android/issues/177) · [Handoff](P8B_CODEX_HANDOFF.md)
 
 ## Технічний аудит

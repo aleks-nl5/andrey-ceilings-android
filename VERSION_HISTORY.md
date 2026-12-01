@@ -10,14 +10,17 @@
 ## Поточна версія
 
 - **Базова версія у main:** `0.6.4` (P8A, PR #190 merged 30.11.2026, схема v26).
-- **Тестова гілка P8B (Draft PR #195):** `0.6.5`, схема v30; CI `0.6.5-ci<versionCode>`. Монотонна політика versionCode збережена.
+- **Прийнята гілка P8B (PR #195, до злиття):** `0.6.5`, схема v30; CI `0.6.5-ci<versionCode>`. Монотонна політика versionCode збережена.
 - **Android package:** `com.andreyceilings.app`
 - **Основна гілка:** `main`
 - **Репозиторій:** [aleks-nl5/andrey-ceilings-android](https://github.com/aleks-nl5/andrey-ceilings-android)
 
 ## Історія змін
 
-### 0.6.5 — P8B (PR #195, Draft, 01.12.2026)
+### 0.6.5 — P8B (PR #195, прийнято, до злиття, 01.12.2026)
+
+- Фінальні CI: [QUICK #393](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/46713337073) (attempt 2), [Android FULL #1410](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/46714218873) (attempt 1), [CMP FULL #1147](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/46714258798) (attempt 1) — SUCCESS, all jobs and receipts verified on exact tested SHA `cc5683d772338f07a008235c5273c3ba118172fc`. Android signed production open/recovery passed; CMP Windows, macOS and iOS passed. QUICK first attempt had abandoned/cancelled iOS job, not a test assertion failure. New QUICK also compiles release instrumentation unsigned and runs targeted P8B JVM tests.
+- Приймання: 68/70 та 35/39, 0 помилок; пропущені сценарії збережені в [звіті](docs/P8B_FINAL_ACCEPTANCE.md). Власник підтвердив усунення зависання анімації відновлення. Типові умови PDF для обох видів документів, локальні правки при експорті. Перед злиттям оновлено лише документацію, нові FULL не запускаємо за рішенням власника.
 
 - Профіль майстра, графічний логотип і підпис, реквізити, нумерація, валюта та незмінні дані ревізій.
 - Нове оформлення індивідуального й зведеного PDF, параметри експорту, фірмовий знак, компактна пагінація.

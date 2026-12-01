@@ -1,5 +1,7 @@
 # P8B — Codex implementation handoff
 
+> **Фінальний статус 01.12.2026:** [P8B прийнято, всі три CI успішні на cc5683d7](P8B_FINAL_ACCEPTANCE.md). 0.6.5 / v30, підтримуваний мінімум v27. Нижче — історичний handoff/аудит/послідовність уточнень; новіші рішення і фінальний звіт мають пріоритет. Злиття власником, без нового manual FULL.
+
 Owner authorization: 30.11.2026. One production Draft PR, branch feat/p8b-profile-numbering-currency-pdf from main bd3e28f83444acf2ee6082276827671f9685bd80. Read AGENTS.md, this document, #177, #114, #137, #143A/#143B and P8A audit. Latest decisions override historical planning. Android-first, shared KMP/CMP; native Windows/iOS products not in scope, shared platform CI retained.
 
 ## Gate and workflow
