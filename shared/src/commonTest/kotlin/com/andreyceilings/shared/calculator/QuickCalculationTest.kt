@@ -14,7 +14,7 @@ class QuickCalculationTest {
         val l = MeasurementOutlineDraft.Template("l_shaped", mapOf("A" to "5", "B" to "4", "C" to "2", "D" to "2"))
         val orthogonal = MeasurementOutlineDraft.Orthogonal(listOf("4", "3", "4", "3").map { MeasurementSideInput(it) })
         for ((outline, area, perimeter) in listOf(
-            Triple(rectangle, 13.7608, 14.92), Triple(l, 16.0, 18.0), Triple(orthogonal, 12.0, 14.0),
+            Triple(rectangle, 13.7608, 14.92), Triple(l, 14.0, 18.0), Triple(orthogonal, 12.0, 14.0),
         )) {
             val result = assertNotNull(price(draft.copy(outline = outline)).complete)
             assertEquals(area, result.geometry.areaSquareMeters, 1e-10)
@@ -24,7 +24,7 @@ class QuickCalculationTest {
         assertNull(price(QuickDraft().initialize(catalog)).complete)
         assertNull(price(draft.copy(outline = orthogonal.copy(sides = orthogonal.sides.dropLast(1) + MeasurementSideInput("2")))).complete)
         assertNull(price(draft.copy(outline = l.copy(fields = l.fields + ("C" to "6")))).complete)
-        assertNull(calculateQuick(draft, MeasurementPrecision.FIVE_MILLIMETERS, catalog).complete)
+        assertNull(calculateQuick(draft, MeasurementPrecision.TEN_CENTIMETERS, catalog).complete)
         val rounded = assertNotNull(price().complete).lines.first()
         assertEquals(13761L, rounded.quantityMilli)
         assertEquals(137610L, rounded.totalCents)

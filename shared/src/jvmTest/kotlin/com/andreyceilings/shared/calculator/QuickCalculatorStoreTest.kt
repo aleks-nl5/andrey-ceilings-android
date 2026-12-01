@@ -121,9 +121,17 @@ class QuickCalculatorStoreTest {
                 assertEquals("Existing project", ProjectRepository(db).all().single().title)
                 assertFails { driver.execute(null, "UPDATE calculator_preferences SET screenDrawing = 2", 0) }
                 assertEquals(edited, QuickCalculatorPreferencesRepository(db).load())
-                driver.execute(null, "PRAGMA ignore_check_constraints = ON", 0)
-                driver.execute(null, "UPDATE calculator_preferences SET screenDrawing = 2", 0)
-                assertFailsWith<IllegalStateException> { PriceCatalogSchema.verifyStructure(driver) }
+                db.transaction {
+                    driver.execute(null, "PRAGMA ignore_check_constraints = ON", 0)
+                    try {
+                        driver.execute(null, "UPDATE calculator_preferences SET screenDrawing = 2", 0)
+                        assertFailsWith<IllegalStateException> { PriceCatalogSchema.verifyStructure(driver) }
+                    } finally {
+                        driver.execute(null, "PRAGMA ignore_check_constraints = OFF", 0)
+                    }
+                    rollback()
+                }
+                assertEquals(edited, QuickCalculatorPreferencesRepository(db).load())
             }
         } finally {
             Files.deleteIfExists(file)
