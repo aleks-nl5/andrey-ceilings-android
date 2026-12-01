@@ -173,6 +173,7 @@ internal fun layoutEstimateDocument(
     issuerHeader(document.issuer, options.pdf, labels.heading, document.revisionHeading,
         null)
     roomSection(document, options, photoProvider)
+    documentTerms(options)
     issuerFooter(document.issuer, options.pdf)
 }.finish()
 
@@ -226,6 +227,7 @@ internal fun layoutConsolidatedEstimateDocument(
             roomSection(section.document, roomOptions, null, compact = true)
         }
     }
+    documentTerms(options)
     issuerFooter(document.issuer, options.pdf)
     if (EstimateDocumentSection.DRAWING !in options.hidden) {
         document.sections.forEach { section ->
@@ -296,11 +298,17 @@ private fun DocumentPagination.roomSection(
                     }
                 }
             }
-            else -> options.text[section]?.trim()?.takeIf(String::isNotEmpty)?.let {
-                heading(labels.sections.getValue(section))
-                paragraph(it)
-            }
+            else -> Unit
         }
+    }
+}
+
+private fun DocumentPagination.documentTerms(options: DocumentPresentationOptions) {
+    val labels = requireNotNull(options.documentLabels)
+    options.visibleTerms().forEach { (section, text) ->
+        keep(45)
+        heading(labels.sections.getValue(section))
+        paragraph(text)
     }
 }
 

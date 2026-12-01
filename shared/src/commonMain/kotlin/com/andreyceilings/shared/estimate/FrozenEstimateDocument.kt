@@ -29,6 +29,7 @@ private val unsafeFileCharacters = Regex("[^\\p{L}\\p{N}._-]")
 internal fun sanitizeEstimateFileStem(value: String, replacement: String): String =
     value.replace(unsafeFileCharacters, replacement)
 
+@kotlinx.serialization.Serializable
 internal enum class EstimateDocumentSection(val label: StringResource, val editable: Boolean = false) {
     ROOM(Res.string.p8b_pdf_section_room),
     DRAWING(Res.string.p8b_pdf_section_drawing),
@@ -54,6 +55,22 @@ internal data class DocumentPresentationOptions(
     val previewOnly: Boolean = false,
     val includeBreakdown: Boolean = true,
 )
+
+/** Copy saved terms into a fresh, export-local presentation. Never reapply
+ * defaults after editing, otherwise a cleared or hidden term would reappear. */
+internal fun DocumentPresentationOptions.withDefaultTerms(): DocumentPresentationOptions {
+    val sections = EstimateDocumentSection.entries.filter { it.editable }
+    return copy(
+        order = order + sections.filterNot { it in order },
+        hidden = hidden + sections.filterNot { pdf.term(it).enabled },
+        text = sections.associateWith { pdf.term(it).text } + text,
+    )
+}
+
+internal fun DocumentPresentationOptions.visibleTerms(): List<Pair<EstimateDocumentSection, String>> =
+    order.distinct().filter { it.editable && it !in hidden }.mapNotNull { section ->
+        text[section]?.trim()?.takeIf(String::isNotEmpty)?.let { section to it }
+    }
 
 internal data class DocumentIssuer(val fields: IssuerFields, val logo: ImageBitmap?, val signature: ImageBitmap?)
 internal fun IssuerProfile.documentIssuer() = DocumentIssuer(fields, logo?.bitmap(), signature?.bitmap())

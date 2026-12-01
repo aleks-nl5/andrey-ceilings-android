@@ -534,7 +534,7 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
                 val pages = layoutEstimateDocument(document, DocumentPresentationOptions(EstimateDocumentSection.entries.filter {
                     it != EstimateDocumentSection.ISSUER && it != EstimateDocumentSection.PHOTOS
                 }, fixedDiscountLabel = fixedDiscountLabel, moneyColumnLabels = moneyColumns, pdf = pdfDefaults,
-                    moneyFormat = moneyFormat, documentLabels = pdfLabels), textMeasurer)
+                    moneyFormat = moneyFormat, documentLabels = pdfLabels).withDefaultTerms(), textMeasurer)
                 exporter.exportWithShareConfirmation(pages, action, onComplete = {
                     failed = it != null
                     exporting = false

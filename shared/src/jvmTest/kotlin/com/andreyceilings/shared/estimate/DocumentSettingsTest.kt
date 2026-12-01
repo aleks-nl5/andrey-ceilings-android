@@ -23,6 +23,35 @@ class DocumentSettingsTest {
         }
     }
 
+    @Test fun commonPdfTermsPersistAndExportOverridesDoNotChangeDefaults() = database { _, db ->
+        val repository = DocumentPreferencesRepository(db)
+        val old = repository.load().pdf
+        assertTrue(frozenEstimateJson.decodeFromString<PdfDefaults>("{}").terms.isEmpty())
+        val notes = EstimateDocumentSection.NOTES
+        val payment = EstimateDocumentSection.PAYMENT
+        val deadlines = EstimateDocumentSection.DEADLINES
+        val warranty = EstimateDocumentSection.WARRANTY
+        val draft = old
+            .withTerm(notes, com.andreyceilings.shared.settings.PdfTermDefaults("  Примітка  "))
+            .withTerm(payment, com.andreyceilings.shared.settings.PdfTermDefaults("Передоплата 50%", enabled = false))
+            .withTerm(deadlines, com.andreyceilings.shared.settings.PdfTermDefaults("10 робочих днів"))
+            .withTerm(warranty, com.andreyceilings.shared.settings.PdfTermDefaults("  "))
+        assertTrue(repository.savePdf(old, draft))
+        assertEquals(draft, repository.load().pdf)
+        val individual = DocumentPresentationOptions(listOf(EstimateDocumentSection.ROOM, EstimateDocumentSection.DRAWING),
+            pdf = repository.load().pdf).withDefaultTerms()
+        val consolidated = DocumentPresentationOptions(emptyList(), pdf = repository.load().pdf).withDefaultTerms()
+        assertEquals(listOf(notes to "Примітка", deadlines to "10 робочих днів"), individual.visibleTerms())
+        assertEquals(individual.visibleTerms(), consolidated.visibleTerms())
+        val overridden = consolidated.copy(order = listOf(deadlines, payment, notes, warranty),
+            hidden = consolidated.hidden - payment,
+            text = consolidated.text + (notes to "") + (payment to "Оплата після монтажу"))
+        assertEquals(listOf(deadlines to "10 робочих днів", payment to "Оплата після монтажу"), overridden.visibleTerms())
+        assertEquals(draft, repository.load().pdf)
+        assertEquals(individual.visibleTerms(), DocumentPresentationOptions(emptyList(), pdf = repository.load().pdf)
+            .withDefaultTerms().visibleTerms())
+    }
+
     @Test fun profileAndCurrencyAreCapturedAndHistoryAndRetryStayExact() = database { driver, db ->
         val settings = DocumentPreferencesRepository(db)
         val numbering = NumberingEditorRepository(db)

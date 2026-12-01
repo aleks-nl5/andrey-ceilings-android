@@ -2,6 +2,7 @@ package com.andreyceilings.shared.settings
 
 import com.andreyceilings.shared.db.PrototypeDatabase
 import com.andreyceilings.shared.estimate.frozenEstimateJson
+import com.andreyceilings.shared.estimate.EstimateDocumentSection
 import com.andreyceilings.shared.money.EstimateCurrency
 import com.andreyceilings.shared.money.EstimateMoneyFormat
 import kotlinx.serialization.Serializable
@@ -20,6 +21,11 @@ internal enum class PdfAccentMode { PALETTE, CUSTOM, MONOCHROME }
 @Serializable
 internal enum class PdfBrandingMode { OFF, MINIMAL, FIRM }
 
+internal const val PDF_TERM_MAX_LENGTH = 4000
+
+@Serializable
+internal data class PdfTermDefaults(val text: String = "", val enabled: Boolean = true)
+
 @Serializable
 internal data class PdfDefaults(
     val language: String = "uk",
@@ -36,6 +42,7 @@ internal data class PdfDefaults(
     val monochrome: Boolean = false,
     val followPalette: Boolean = true,
     val branding: PdfBrandingMode = PdfBrandingMode.FIRM,
+    val terms: Map<EstimateDocumentSection, PdfTermDefaults> = emptyMap(),
 ) {
     val accentMode: PdfAccentMode get() = when {
         monochrome -> PdfAccentMode.MONOCHROME
@@ -54,8 +61,16 @@ internal data class PdfDefaults(
         if (accentMode == PdfAccentMode.PALETTE) copy(accentRgb = palette.scheme(darkTheme = false).primary.toArgb() and 0xffffff)
         else this
 
+    fun term(section: EstimateDocumentSection): PdfTermDefaults = terms[section] ?: PdfTermDefaults()
+
+    fun withTerm(section: EstimateDocumentSection, value: PdfTermDefaults): PdfDefaults {
+        require(section.editable && value.text.length <= PDF_TERM_MAX_LENGTH)
+        return copy(terms = if (value == PdfTermDefaults()) terms - section else terms + (section to value))
+    }
+
     fun validate() {
         require(language == "uk" && accentRgb in 0..0xffffff)
+        require(terms.all { (section, value) -> section.editable && value.text.length <= PDF_TERM_MAX_LENGTH })
     }
 }
 

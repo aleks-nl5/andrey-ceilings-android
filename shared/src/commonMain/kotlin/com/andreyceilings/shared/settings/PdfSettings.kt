@@ -7,6 +7,8 @@ import com.andreyceilings.shared.ui.ContextFeedbackKind
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
@@ -70,6 +72,21 @@ private fun PdfForm(store: DocumentSettingsStore, initial: PdfDefaults, issuer: 
             accent = it.uppercase()
             if (it.length == 6) it.toIntOrNull(16)?.let { color -> draft = draft.copy(accentRgb = color) }
         }, onChange = { draft = it })
+    }
+    SettingsCard(Res.string.p8b_pdf_terms_defaults) {
+        EstimateDocumentSection.entries.filter { it.editable }.forEach { section ->
+            key(section) {
+                val term = draft.term(section)
+                EditorToggle(section.label, term.enabled, !busy) {
+                    draft = draft.withTerm(section, term.copy(enabled = it))
+                }
+                OutlinedTextField(term.text, { value ->
+                    if (value.length <= PDF_TERM_MAX_LENGTH) draft = draft.withTerm(section, term.copy(text = value))
+                }, Modifier.fillMaxWidth().then(measurementFieldFocusModifier()), enabled = !busy && term.enabled,
+                    label = { Text(stringResource(section.label)) }, minLines = 2,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+            }
+        }
     }
     SettingsCard(Res.string.p8b_pdf_settings_preview) {
         EditorToggle(Res.string.p8b_consolidated, consolidated, !busy) { consolidated = it }
@@ -227,7 +244,7 @@ private fun PdfDemo(defaults: PdfDefaults, issuer: DocumentIssuer, consolidated:
         stringResource(Res.string.p6b_subtotal), stringResource(Res.string.p6b_payable), stringResource(Res.string.p6b_discount))
     val options = DocumentPresentationOptions(listOf(EstimateDocumentSection.ROOM, EstimateDocumentSection.DRAWING),
         moneyColumnLabels = documentMoneyColumnLabels(), pdf = defaults.resolvedPalette(LocalPaletteEnvironment.current), previewOnly = true,
-        documentLabels = individualPdfLabels(), moneyFormat = LocalEstimateMoneyFormat.current)
+        documentLabels = individualPdfLabels(), moneyFormat = LocalEstimateMoneyFormat.current).withDefaultTerms()
     suspend fun pages() = renderMutex.withLock {
         withContext(Dispatchers.Default) {
             if (consolidated) layoutConsolidatedEstimateDocument(consolidatedDocument, options, measurer, labels)

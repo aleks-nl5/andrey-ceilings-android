@@ -128,7 +128,7 @@
     <string name="p8b_pdf_section_drawing">Креслення</string>
     <string name="p8b_pdf_section_notes">Примітки</string>
     <string name="p8b_pdf_section_payment">Умови оплати</string>
-    <string name="p8b_pdf_section_deadlines">Строки</string>
+    <string name="p8b_pdf_section_deadlines">Строки виконання робіт</string>
     <string name="p8b_pdf_section_warranty">Гарантійні умови</string>
     <string name="p8b_pdf_section_issuer">Виконавець</string>
     <string name="p8b_pdf_section_photos">Фото об’єкта</string>
@@ -181,4 +181,5 @@
     <string name="p8b_number_template_invalid">Шаблон має містити префікс, рік і номер без повторів чи невідомих токенів.</string>
     <string name="p8b_number_width_help">Мінімальна кількість цифр — від 1 до 12.</string>
     <string name="p8b_release_065">Профіль майстра, логотип, підпис і реквізити.\nНалаштування нумерації та валюти кошторисів.\nОновлене оформлення PDF, креслення та брендинг.\nРоботи календаря після опівночі, збереження чернеток при повороті екрана.\nОновлення зашифрованої бази даних до v28.</string>
+    <string name="p8b_pdf_terms_defaults">Типові умови кошторисів</string>
 </resources>

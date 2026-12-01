@@ -132,7 +132,7 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
         mutableStateOf(DocumentPresentationOptions(EstimateDocumentSection.entries.filter {
             if (editRoomSections) it != EstimateDocumentSection.ISSUER && it != EstimateDocumentSection.PHOTOS
             else false
-        }, pdf = presentationDefaults))
+        }, pdf = presentationDefaults).withDefaultTerms())
     }
     LaunchedEffect(Unit) {
         try {
@@ -259,7 +259,7 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
                                 options = options.copy(pdf = options.pdf.copy(accentRgb = rgb))
                             }
                         }, onChange = { options = options.copy(pdf = it) })
-                        if (editRoomSections) EstimateDocumentEditor(options) { options = it }
+                        EstimateDocumentEditor(options) { options = it }
                     }
                     }
                 } else if (pages != null) {
@@ -316,6 +316,7 @@ private fun EstimateDocumentEditor(
     onChange: (DocumentPresentationOptions) -> Unit
 ) {
     Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(stringResource(Res.string.p8b_pdf_terms_defaults), style = MaterialTheme.typography.titleMedium)
         val editableOrder = options.order.filter { it.editable }
         editableOrder.forEachIndexed { index, section ->
             key(section) {
