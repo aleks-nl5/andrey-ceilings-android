@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -102,7 +103,10 @@ class CalendarStore(
                 }
                 .map { Unit },
         ).takeWhile { !closed.value })
-    }
+        // SQLDelight asFlow registers and removes listeners in its collection
+        // context. Those operations can wait for Android's exclusive restore
+        // lease even though the actual snapshot query already runs off Main.
+    }.flowOn(Dispatchers.Default)
 
     fun observeIntegrationChanges(onChange: suspend () -> Unit) {
         scope.launch { integrationChanges.collect { onChange() } }

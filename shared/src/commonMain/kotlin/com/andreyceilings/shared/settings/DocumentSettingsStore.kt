@@ -14,6 +14,7 @@ import com.andreyceilings.shared.profile.IssuerProfileRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -33,6 +34,8 @@ class DocumentSettingsStore(private val database: PrototypeDatabase) {
 
     internal fun preferenceChanges() = database.documentSettingsQueries.selectDocumentPreferences().asFlow()
         .map { read(preferences::load) }.catch { emit(DocumentPreferences()) }
+        // Keep listener registration and cancellation off Main as well as SQL reads.
+        .flowOn(Dispatchers.Default)
 }
 
 @Composable
