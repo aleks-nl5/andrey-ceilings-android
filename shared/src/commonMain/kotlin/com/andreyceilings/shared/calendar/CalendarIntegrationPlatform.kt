@@ -59,6 +59,7 @@ interface CalendarIntegrationPlatform {
     fun reactivateSyncRule(rule: CalendarSyncRule)
     suspend fun enableSync()
     suspend fun disableSync(remove: Boolean)
+    suspend fun detachSync() = disableSync(remove = false)
     suspend fun manualExport(key: WorkOccurrenceKey, version: Long, managed: Boolean,
         confirmation: CalendarExportConfirmation? = null): CalendarManualExportResult
     suspend fun snooze(key: WorkOccurrenceKey, at: Instant): Boolean

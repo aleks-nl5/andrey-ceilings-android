@@ -51,6 +51,7 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
     var failure by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var disable by remember { mutableStateOf(false) }
+    var detach by remember { mutableStateOf(false) }
     var moveTo by remember { mutableStateOf<String?>(null) }
     var expandedType by store.settingsDrafts.state<String?>("reminders.expanded") { null }
     val ruleDrafts by store.settingsDrafts.state("reminders.rules") { mutableStateMapOf<String, Set<ReminderRule>>() }
@@ -247,6 +248,11 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
             (settings.syncEnabled || platform.writeCalendarGranted && current?.writable == true && !platform.restorePending)) {
             if (it) perform { platform.enableSync() } else disable = true
         }
+        if (platform.destination != null || settings.syncEnabled || snapshot.enabledSyncRules().any { snapshot.syncRuleIntents[it] != true }) {
+            TextButton(onClick = { detach = true }, enabled = !busy) {
+                Text(stringResource(Res.string.p7b_detach_sync))
+            }
+        }
         if (warnings.system && !warnings.systemRestore) {
             val reason = when {
                 !platform.readCalendarGranted || settings.syncEnabled && !platform.writeCalendarGranted -> CalendarSyncFailure.ACCESS
@@ -283,6 +289,15 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
             }
         }
     }
+    if (detach) AlertDialog(
+        onDismissRequest = { detach = false },
+        title = { Text(stringResource(Res.string.p7b_detach_sync)) },
+        text = { Text(stringResource(Res.string.p7b_detach_sync_description)) },
+        dismissButton = { TextButton(onClick = { detach = false }) { Text(stringResource(Res.string.work_cancel)) } },
+        confirmButton = { TextButton(onClick = { detach = false; perform { platform.detachSync() } }) {
+            Text(stringResource(Res.string.p7b_leave_exports))
+        } },
+    )
     if (disable) AlertDialog(
         onDismissRequest = { disable = false },
         title = { Text(stringResource(Res.string.p7b_disable_sync)) },

@@ -218,6 +218,8 @@ internal class AndroidSystemCalendar(
     suspend fun confirmRestore() = operations.withLock {
         withContext(Dispatchers.IO) {
             withCalendarEffects(context, isolatedStore) {
+                val legacy = snapshot()
+                adoptSyncRuleIntents(state.legacySuspendedRules(legacy))
                 val current = snapshot()
                 val intent = current.settings
                 check(!intent.remindersIntended(state.remindersRequested) ||
@@ -225,23 +227,28 @@ internal class AndroidSystemCalendar(
                     "Reminder access must be configured before resume"
                 }
                 val requestedSync = (state.syncTransition?.enabled ?: intent.syncEnabled) ||
-                    current.enabledSyncRules().any { it.deviceToken() !in suspendedRules(current) }
+                    current.enabledSyncRules().any { it.deviceToken() !in state.effectiveSuspendedRules(current) }
                 if (requestedSync) requireDestination(state.destination)
                 if (intent.busyIntended(state.busyCalendars.isNotEmpty())) {
                     check(state.busyCalendars.isNotEmpty()) { "Busy calendars must be selected before resume" }
                 } else if (state.busyCalendars.isNotEmpty()) {
                     state.save("busy_calendars", emptySet())
                 }
-                val known = state.busyCalendars + listOfNotNull(state.destination, state.previousDestination)
-                if (known.isNotEmpty()) {
-                    check(canRead && calendars().map { it.identity }.containsAll(known))
-                    state.destination?.let { requireDestination(it) }
-                    state.previousDestination?.let { requireDestination(it) }
+                val activeMappings = mappings().filter { it.mode == "managed" && it.encoded !in state.leaving }
+                val syncObligations = requestedSync || state.hasPendingSyncCleanup || activeMappings.isNotEmpty()
+                if (state.busyCalendars.isNotEmpty()) {
+                    check(canRead && calendars().map { it.identity }.containsAll(state.busyCalendars))
                 }
-                recoverPendingInserts()
-                for (mapping in mappings().filter { it.mode == "managed" && it.encoded !in state.leaving }) {
-                    val event = row(mapping.eventId)
-                    check(event == null || event.calendarId == mapping.calendarId && event.marker == mapping.marker)
+                // An unused, stale destination cannot block independent reminders.
+                // Pending ownership obligations must still be verified, or explicitly abandoned.
+                if (syncObligations) {
+                    requireDestination(state.destination)
+                    state.previousDestination?.let { requireDestination(it) }
+                    recoverPendingInserts()
+                    for (mapping in mappings().filter { it.mode == "managed" && it.encoded !in state.leaving }) {
+                        val event = row(mapping.eventId)
+                        check(event == null || event.calendarId == mapping.calendarId && event.marker == mapping.marker)
+                    }
                 }
                 state.resumeAfterRestore()
             }
@@ -296,9 +303,10 @@ internal class AndroidSystemCalendar(
         }
 
     private fun CalendarStore.IntegrationAccess.activateManaged(key: WorkOccurrenceKey, version: Long) {
-        val suspended = suspendedRules(snapshot())
+        val legacy = snapshot()
+        adoptSyncRuleIntents(state.legacySuspendedRules(legacy))
         check(setManagedExport(key, version))
-        state.replaceSuspendedRules(suspended - CalendarSyncRule(key, false, CalendarSyncMode.ON).deviceToken())
+        state.activateRule(CalendarSyncRule(key, false, CalendarSyncMode.ON).deviceToken())
     }
 
     private fun CalendarStore.IntegrationAccess.promoteOneShots(oneShots: List<Mapping>, version: Long) {
@@ -349,27 +357,48 @@ internal class AndroidSystemCalendar(
 
     private fun CalendarStore.IntegrationAccess.finishPendingSyncTransition() {
         val transition = state.syncTransition ?: return
-        val current = snapshot().settings
-        if (current.syncEnabled != transition.enabled) saveSettings(current.copy(syncEnabled = transition.enabled))
+        applySyncTransition(transition.enabled)
         state.finishSyncTransition(transition)
     }
 
-    private fun suspendedRules(snapshot: CalendarIntegrationSnapshot): Set<String> {
-        if (state.values("sync_suspended").isEmpty()) return state.suspendedRules
-        val manual = state.values("manual_after_disable")
-        val activated = state.values("activated_legacy_rules")
-        return snapshot.enabledSyncRules().filterNot {
-            it.deviceToken() in activated || !it.following && it.key.deviceKey() in manual
+    /** Explicit leave/abandon choice: commit disabled portable intent first.
+     * No ownership assumptions or provider deletes, even for an interrupted insert. */
+    suspend fun detachSync() = operations.withLock {
+        withContext(Dispatchers.IO) {
+            withCalendarEffects(context, isolatedStore) {
+                val current = snapshot()
+                state.suspendSync(mappings().filter { it.mode == "managed" }.mapTo(mutableSetOf()) { it.encoded },
+                    current.enabledSyncRules().mapTo(mutableSetOf()) { it.deviceToken() }, false)
+                finishPendingSyncTransition()
+                state.detachCalendarSync()
+                if (isolatedStore == null) {
+                    _problems.value = emptySet()
+                    _failureReason.value = null
+                    _failed.value = false
+                }
+            }
+            invalidate()
         }
-            .mapTo(mutableSetOf()) { it.deviceToken() }.also(state::replaceSuspendedRules)
     }
 
-    suspend fun reconcile() = operations.withLock {
+    suspend fun reconcile(): Boolean = operations.withLock {
         withContext(Dispatchers.IO) {
-            if (state.paused || state.destination == null) return@withContext
+            if (state.paused) return@withContext false
+            val generation = state.generation
+            var reason: CalendarSyncFailure? = null
+            try {
             withCalendarEffects(context, isolatedStore) {
-                if (state.paused || state.destination == null) return@withCalendarEffects
+                if (state.paused || state.generation != generation) return@withCalendarEffects false
                 finishPendingSyncTransition()
+                val legacy = snapshot()
+                adoptSyncRuleIntents(state.legacySuspendedRules(legacy))
+                val current = snapshot()
+                val requested = current.settings.syncEnabled ||
+                    current.enabledSyncRules().any { current.syncRuleIntents[it] != true }
+                val activeMappings = mappings().any { it.mode == "managed" && it.encoded !in state.leaving }
+                if (!requested && !state.hasPendingSyncCleanup && !activeMappings && state.pendingInserts.isEmpty())
+                    return@withCalendarEffects false
+                if (state.destination == null) return@withCalendarEffects false
                 val zone = TimeZone.currentSystemDefault()
                 val now = Clock.System.now()
                 val today = now.toLocalDateTime(zone).date
@@ -385,12 +414,12 @@ internal class AndroidSystemCalendar(
                         plan = plan(today, today.shiftBy(89), zone, false)
                     }
                 } catch (failure: Exception) {
-                    _failureReason.value = if (!canWrite) CalendarSyncFailure.ACCESS else CalendarSyncFailure.DESTINATION
-                    _problems.value = plan.works.filter { syncAllowed(plan.snapshot, it.work, state.suspendedRules) }
+                    reason = if (!canWrite) CalendarSyncFailure.ACCESS else CalendarSyncFailure.DESTINATION
+                    _problems.value = plan.works.filter { syncAllowed(plan.snapshot, it.work, state.effectiveSuspendedRules(plan.snapshot)) }
                         .map { it.work.key }.toSet() + mappings().filter { it.mode == "managed" }.map { it.key }
                     throw failure
                 }
-                val suspended = suspendedRules(plan.snapshot)
+                val suspended = state.effectiveSuspendedRules(plan.snapshot)
                 val allMappings = mappings()
                 val leftKeys = allMappings.filter { it.mode == "managed" && it.encoded in state.leaving }.mapTo(mutableSetOf()) { it.key }
                 val known = allMappings.filter { it.mode == "managed" && it.encoded !in state.leaving }
@@ -409,7 +438,7 @@ internal class AndroidSystemCalendar(
                             deleteOwned(mapping)
                             forget(mapping)
                         } catch (failure: Exception) {
-                            _failureReason.value = CalendarSyncFailure.DELETE
+                            reason = CalendarSyncFailure.DELETE
                             throw failure
                         }
                     }
@@ -467,13 +496,37 @@ internal class AndroidSystemCalendar(
                 if (previous != null && mappings().none { it.calendarId == previous.id && it.mode == "managed" &&
                         it.encoded !in state.leaving }) state.finishMove()
                 _problems.value = failures
-                _failureReason.value = when {
+                reason = when {
                     deletionFailed -> CalendarSyncFailure.DELETE
                     exportFailed -> CalendarSyncFailure.EXPORT
                     else -> null
                 }
                 if (failures.isNotEmpty()) error("Calendar reconciliation incomplete")
+                recordReconciliation(null, generation)
+                true
             }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                recordReconciliation(reason ?: CalendarSyncFailure.OTHER, generation)
+                throw failure
+            }
+        }
+    }
+
+    private fun recordReconciliation(reason: CalendarSyncFailure?, generation: String) {
+        // Update only for an attempted reconciliation on the current generation.
+        // Do not turn a preference-write failure into a provider retry.
+        val current = try { state.recordSyncFailure(reason, generation) }
+        catch (_: Exception) {
+            android.util.Log.w("CalendarIntegration", "Calendar failure status persistence unavailable")
+            state.generation == generation
+        }
+        if (current && state.generation == generation && isolatedStore == null) {
+            _failureReason.value = reason
+            _failed.value = reason != null
+            if (reason == null) _problems.value = emptySet()
+            invalidate()
         }
     }
 
@@ -756,18 +809,6 @@ internal class AndroidSystemCalendar(
             syncRequests.trySend(context.applicationContext)
         }
 
-        fun reportFailure(failed: Boolean, context: Context? = null) {
-            if (!failed) _failureReason.value = null
-            else if (_failureReason.value == null) _failureReason.value = CalendarSyncFailure.OTHER
-            _failed.value = failed
-            // Store only the failure category, never event IDs or provider data.
-            // Failure to persist must not alter provider reconciliation/worker results.
-            if (context != null) {
-                try { CalendarDeviceState(context).recordSyncFailure(_failureReason.value) }
-                catch (_: Exception) { android.util.Log.w("CalendarIntegration", "Calendar failure status persistence unavailable") }
-                invalidate()
-            }
-        }
     }
 }
 
@@ -775,13 +816,11 @@ class CalendarSystemSyncWorker(context: Context, params: WorkerParameters) : Cor
     override suspend fun doWork(): Result = try {
         if (applicationContext.getSystemService(UserManager::class.java).isUserUnlocked) {
             AndroidSystemCalendar(applicationContext).reconcile()
-            AndroidSystemCalendar.reportFailure(false, applicationContext)
         }
         Result.success()
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        AndroidSystemCalendar.reportFailure(true, applicationContext)
         Result.retry()
     }
 }

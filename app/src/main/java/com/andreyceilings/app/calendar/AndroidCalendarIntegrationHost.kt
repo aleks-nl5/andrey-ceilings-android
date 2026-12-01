@@ -111,17 +111,19 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
     val selectedBusy = if (busyIntended) deviceBusy else emptySet()
     val requestedSync = snapshot?.let { current ->
         val global = device.syncTransition?.enabled ?: current.settings.syncEnabled
-        val legacySuspended = device.values("sync_suspended").isNotEmpty()
-        val explicit = current.enabledSyncRules().any { rule ->
-            if (legacySuspended) rule.deviceToken() in device.values("activated_legacy_rules") ||
-                !rule.following && rule.key.deviceKey() in device.values("manual_after_disable")
-            else rule.deviceToken() !in device.suspendedRules
-        }
+        val suspended = device.effectiveSuspendedRules(current)
+        val explicit = current.enabledSyncRules().any { it.deviceToken() !in suspended }
         global || explicit
     } ?: false
-    val pendingCleanup = remember(platformRevision) {
-        device.values("remove_queue").isNotEmpty() || device.values("remove_pending").isNotEmpty() ||
-            device.previousDestination != null
+    val pendingCleanup = remember(platformRevision) { device.hasPendingSyncCleanup }
+    LaunchedEffect(store, snapshot?.syncRuleIntents, snapshot?.enabledSyncRules(), platformRevision) {
+        val current = snapshot ?: return@LaunchedEffect
+        if (store != null && device.syncTransition == null &&
+            current.enabledSyncRules().any { it !in current.syncRuleIntents }) {
+            try { store.adoptSyncRuleIntents(device.legacySuspendedRules(current)) }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { /* Worker/confirmation can retry. */ }
+        }
     }
     val needsProvider = store != null && (requestedSync || busyIntended || pendingCleanup)
     val choices = key(store, canRead, needsProvider, destination, selectedBusy) {
@@ -217,11 +219,10 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
                     try {
                         AndroidSystemCalendar.enqueue(app)
                         system.reconcile()
-                        AndroidSystemCalendar.reportFailure(false, app)
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
-                        AndroidSystemCalendar.reportFailure(true, app)
+                        // Reconciliation records its own generation-scoped result.
                     } finally {
                         syncRetrying = false
                         AndroidSystemCalendar.invalidate()
@@ -240,6 +241,7 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
             override fun reactivateSyncRule(rule: CalendarSyncRule) = CalendarDeviceState(app).activateRule(rule.deviceToken())
             override suspend fun enableSync() = system.enableSync()
             override suspend fun disableSync(remove: Boolean) = system.disableSync(remove)
+            override suspend fun detachSync() = system.detachSync()
             override suspend fun manualExport(key: WorkOccurrenceKey, version: Long, managed: Boolean,
                 confirmation: CalendarExportConfirmation?): CalendarManualExportResult {
                 val result = system.manualExport(key, version, managed, confirmation)
