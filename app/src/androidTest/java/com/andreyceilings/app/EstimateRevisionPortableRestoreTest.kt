@@ -4,17 +4,14 @@ import android.content.Context
 import com.andreyceilings.app.calendar.CalendarDeviceState
 import kotlinx.coroutines.runBlocking
 import com.andreyceilings.shared.calendar.*
-import com.andreyceilings.shared.db.removeEmptyCalendarSchema
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
-import com.andreyceilings.shared.db.EstimateV22MigrationProof
 import com.andreyceilings.shared.db.FrozenIndividualEstimateProof
 import com.andreyceilings.shared.db.MeasurementPricingFixture
 import com.andreyceilings.shared.db.MeasurementRepository
 import com.andreyceilings.shared.db.PriceCatalogSchema
 import com.andreyceilings.shared.db.PrototypeDatabase
-import com.andreyceilings.shared.db.removeEmptyConsolidatedSchema
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
@@ -120,15 +117,13 @@ class EstimateRevisionPortableRestoreTest {
             System.loadLibrary("sqlcipher")
             for (version in listOf(21L, 23L, 24L, 25L, 26L, PriceCatalogSchema.version + 1)) {
                 context.deleteDatabase(sourceName)
-                val schema = if (version == 21L) EstimateV22MigrationProof.v21Schema else PriceCatalogSchema
-                AndroidSqliteDriver(schema, context, sourceName,
+                // The version guard must reject before any migration or structure
+                // audit, even for an otherwise valid encrypted current image.
+                // This is a version-marker rejection test, not an archived
+                // schema migration proof (supported v27..current has its own test).
+                AndroidSqliteDriver(PriceCatalogSchema, context, sourceName,
                     factory = SupportOpenHelperFactory(key.copyOf())).use { driver ->
-                    when (version) {
-                        21L -> EstimateV22MigrationProof.seed(driver)
-                        23L -> removeEmptyConsolidatedSchema(driver)
-                        24L -> removeEmptyCalendarSchema(driver)
-                        25L -> com.andreyceilings.shared.db.removeCalendarIntegrationsSchema(driver)
-                    }
+                    PriceCatalogSchema.verifyStructure(driver)
                     driver.execute(null, "PRAGMA user_version = $version", 0)
                 }
                 val bytes = source.readBytes()

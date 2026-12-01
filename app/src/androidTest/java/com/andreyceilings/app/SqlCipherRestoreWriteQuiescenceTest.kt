@@ -208,7 +208,7 @@ class SqlCipherRestoreWriteQuiescenceTest {
      * actual production gate while starting and cancelling collectors on Main.
      * The independent looper heartbeat must run before releasing that gate.
      */
-    @Test fun restoreLeaseDoesNotBlockMainWhileManagingGlobalFlows() = runBlocking {
+    @Test fun restoreLeaseDoesNotBlockMainWhileManagingGlobalFlows(): Unit = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val current = CeilingsDatabase.get(context)
         val main = Handler(Looper.getMainLooper())
