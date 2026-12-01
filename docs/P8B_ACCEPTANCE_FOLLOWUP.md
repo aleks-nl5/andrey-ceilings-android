@@ -61,3 +61,5 @@ QUICK #376 passed on b27152e0. Owner reports nearly all previous corrections acc
 
 ## Shared PDF terms — 01.12.2026
 Owner approved common default Notes, Payment terms, Work execution deadlines, Warranty terms in PDF settings, empty initially, optional independent visibility. Use saved defaults in both document types, demo and direct export; export-local text/order/visibility changes never update global defaults. Print nonblank enabled terms once after financial breakdown before issuer footer/technical appendix. This is presentation data, not a calendar field or frozen financial/issuer revision change. Existing preferences decode without migration; each default text is bounded to 4000 characters. Physical acceptance: save/reopen/rotate, both PDF types, hide/reorder/clear per export, next export restores defaults, blank terms omitted, backup/restore. Version 0.6.5, v28 unchanged. QUICK and physical acceptance pending.
+
+Owner refinement: compact PDF terms only, medium-weight headings retaining the existing accent and font size, reduced vertical gaps, measured heading + first body line pagination. Other PDF sections and settings UI unchanged.

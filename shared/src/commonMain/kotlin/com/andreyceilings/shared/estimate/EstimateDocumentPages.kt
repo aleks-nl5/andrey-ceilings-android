@@ -306,9 +306,7 @@ private fun DocumentPagination.roomSection(
 private fun DocumentPagination.documentTerms(options: DocumentPresentationOptions) {
     val labels = requireNotNull(options.documentLabels)
     options.visibleTerms().forEach { (section, text) ->
-        keep(45)
-        heading(labels.sections.getValue(section))
-        paragraph(text)
+        compactTerm(labels.sections.getValue(section), text)
     }
 }
 
@@ -485,18 +483,20 @@ private class DocumentPagination(
     private fun rule(color: Color = accent) { marks.add(DocumentMark.Rule(y, color)) }
     private fun place(text: TextLayoutResult, x: Float) { marks.add(DocumentMark.Text(text, x, y)) }
 
-    private fun measure(text: String, font: Int, bold: Boolean, width: Int? = null): TextLayoutResult {
+    private fun measure(text: String, font: Int, bold: Boolean, width: Int? = null,
+        weight: FontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal): TextLayoutResult {
         val style = TextStyle(color = if (bold && font >= 14) accent else drawingPalette.ink, fontSize = font.sp,
-            fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal)
+            fontWeight = weight)
         return measurer.measure(text, style = style, softWrap = width != null,
             constraints = if (width == null) Constraints() else Constraints(maxWidth = width),
             density = Density(1f), layoutDirection = LayoutDirection.Ltr)
     }
 
-    private fun lines(text: String, width: Int, font: Int, bold: Boolean = false): List<TextLayoutResult> {
-        val layout = measure(text, font, bold, width)
+    private fun lines(text: String, width: Int, font: Int, bold: Boolean = false,
+        weight: FontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal): List<TextLayoutResult> {
+        val layout = measure(text, font, bold, width, weight)
         return List(layout.lineCount) { line ->
-            measure(text.substring(layout.getLineStart(line), layout.getLineEnd(line, visibleEnd = true)), font, bold)
+            measure(text.substring(layout.getLineStart(line), layout.getLineEnd(line, visibleEnd = true)), font, bold, weight = weight)
         }
     }
 
@@ -704,6 +704,27 @@ private class DocumentPagination(
         keep(54)
         gap(12)
         paragraph(text, 14, bold = true)
+    }
+
+    /** Terms are visually subordinate to the financial and drawing headings.
+     * Keep the accent and font size, use medium weight and tight spacing.
+     * Keep the heading with the first line; long text may flow onto further pages.
+     */
+    fun compactTerm(title: String, text: String) {
+        val header = lines(title, 515, 14, bold = true, weight = FontWeight.Medium)
+        val body = lines(text, 515, 11)
+        val headerHeight = header.sumOf { it.size.height + 1 }
+        keep(4 + headerHeight + 1 + (body.firstOrNull()?.size?.height ?: 0) + 2)
+        if (y > pageTop) gap(4)
+        header.forEach { place(it, 40f); gap(it.size.height + 1) }
+        gap(1)
+        body.forEach {
+            val step = it.size.height + 2
+            keep(step)
+            place(it, 40f)
+            gap(step)
+        }
+        gap(2)
     }
 
     fun drawingSection(title: String, drawing: FrozenEstimateDocument.Drawing) {
