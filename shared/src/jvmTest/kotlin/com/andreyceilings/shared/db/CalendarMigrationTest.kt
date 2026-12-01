@@ -64,6 +64,10 @@ class CalendarMigrationTest {
             PriceCatalogSchema.verifyStructure(driver, 28)
             PriceCatalogSchema.migrate(driver, 28, 29)
             PriceCatalogSchema.verifyStructure(driver, 29)
+            assertFailsWith<IllegalStateException> {
+                PriceCatalogSchema.migrate(driver, 29, 30, AfterVersion(29) { error("Injected rule-intent failure") })
+            }
+            PriceCatalogSchema.verifyStructure(driver, 29)
             PriceCatalogSchema.migrate(driver, 29, 30)
             PriceCatalogSchema.verifyStructure(driver, 30)
             val repository = CalendarIntegrationRepository(PrototypeDatabase(driver))

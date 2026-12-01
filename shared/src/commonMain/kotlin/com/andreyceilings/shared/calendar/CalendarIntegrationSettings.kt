@@ -293,7 +293,7 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
         onDismissRequest = { detach = false },
         title = { Text(stringResource(Res.string.p7b_detach_sync)) },
         text = { Text(stringResource(Res.string.p7b_detach_sync_description)) },
-        dismissButton = { TextButton(onClick = { detach = false }) { Text(stringResource(Res.string.work_cancel)) } },
+        dismissButton = { TextButton(onClick = { detach = false }) { Text(stringResource(Res.string.p5d_cancel)) } },
         confirmButton = { TextButton(onClick = { detach = false; perform { platform.detachSync() } }) {
             Text(stringResource(Res.string.p7b_leave_exports))
         } },

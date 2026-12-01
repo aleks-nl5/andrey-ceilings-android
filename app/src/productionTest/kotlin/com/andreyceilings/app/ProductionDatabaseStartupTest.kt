@@ -98,7 +98,7 @@ class ProductionDatabaseStartupTest {
     }
 
     @Test fun supportedEncryptedPortableVersionsRestoreWithoutLosingCalendar() = preserveProduction { context, key ->
-        for (version in 27L..29L) {
+        for (version in PriceCatalogSchema.minimumPortableRestoreVersion..PriceCatalogSchema.version) {
             val name = "portable-supported-$version.db"
             context.deleteDatabase(name)
             try {
@@ -111,9 +111,11 @@ class ProductionDatabaseStartupTest {
                     ProjectRepository(database).createReturningId(null, "Supported v$version project", createdAt = 900)
                     val work = assertIs<CalendarSaveResult.Saved>(CalendarRepository(database).save(CalendarSave(draft,
                         integration = CalendarWorkIntegration(syncMode = CalendarSyncMode.ON)))).key
-                    if (version == 29L) driver.execute(null,
+                    if (version >= 29L) driver.execute(null,
                         "UPDATE calendar_portable_intent SET remindersRequested=1, busyRequested=0", 0)
-                    installExactSupportedCalendarSchema(driver, version)
+                    if (version >= 30L) driver.execute(null,
+                        "UPDATE calendar_sync_rule_intent SET suspended=1", 0)
+                    if (version < PriceCatalogSchema.version) installExactSupportedCalendarSchema(driver, version)
                     work
                 }
                 val source = context.getDatabasePath(name)
@@ -128,9 +130,14 @@ class ProductionDatabaseStartupTest {
                         assertEquals(draft, CalendarRepository(restored.database).exact(workKey)?.draft)
                         val snapshot = restored.objectsClientsStore.calendar.integrationSnapshot()
                         assertTrue(snapshot.enabledSyncRules().any { it.key == workKey })
-                        if (version == 29L) {
+                        if (version >= 29L) {
                             assertEquals(true, snapshot.settings.remindersRequested)
                             assertEquals(false, snapshot.settings.busyRequested)
+                        }
+                        if (version >= 30L) {
+                            val rule = snapshot.enabledSyncRules().single { it.key == workKey }
+                            assertEquals(true, snapshot.syncRuleIntents[rule])
+                            assertFalse(snapshot.managed(checkNotNull(CalendarRepository(restored.database).exact(workKey))))
                         }
                         assertTrue(restored.checkIntegrity())
                     } finally { contents.database.fill(0); contents.passphrase.fill(0) }

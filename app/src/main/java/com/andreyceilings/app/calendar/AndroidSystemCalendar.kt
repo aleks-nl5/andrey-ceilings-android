@@ -218,6 +218,7 @@ internal class AndroidSystemCalendar(
     suspend fun confirmRestore() = operations.withLock {
         withContext(Dispatchers.IO) {
             withCalendarEffects(context, isolatedStore) {
+                finishPendingSyncTransition()
                 val legacy = snapshot()
                 adoptSyncRuleIntents(state.legacySuspendedRules(legacy))
                 val current = snapshot()
@@ -339,6 +340,7 @@ internal class AndroidSystemCalendar(
                     current.enabledSyncRules().mapTo(mutableSetOf()) { it.deviceToken() }, remove)
                 finishPendingSyncTransition()
             }
+            invalidate()
             enqueueLiveStore()
         }
     }
@@ -351,6 +353,7 @@ internal class AndroidSystemCalendar(
                 state.beginSyncEnable()
                 finishPendingSyncTransition()
             }
+            invalidate()
             enqueueLiveStore()
         }
     }
@@ -367,10 +370,8 @@ internal class AndroidSystemCalendar(
         withContext(Dispatchers.IO) {
             withCalendarEffects(context, isolatedStore) {
                 val current = snapshot()
-                state.suspendSync(mappings().filter { it.mode == "managed" }.mapTo(mutableSetOf()) { it.encoded },
-                    current.enabledSyncRules().mapTo(mutableSetOf()) { it.deviceToken() }, false)
+                state.beginDetachCalendarSync(current.enabledSyncRules().mapTo(mutableSetOf()) { it.deviceToken() })
                 finishPendingSyncTransition()
-                state.detachCalendarSync()
                 if (isolatedStore == null) {
                     _problems.value = emptySet()
                     _failureReason.value = null
@@ -385,6 +386,7 @@ internal class AndroidSystemCalendar(
         withContext(Dispatchers.IO) {
             if (state.paused) return@withContext false
             val generation = state.generation
+            val previousCleanup = state.hasPendingSyncCleanup
             var reason: CalendarSyncFailure? = null
             try {
             withCalendarEffects(context, isolatedStore) {
@@ -513,6 +515,9 @@ internal class AndroidSystemCalendar(
             } catch (failure: Exception) {
                 recordReconciliation(reason ?: CalendarSyncFailure.OTHER, generation)
                 throw failure
+            } finally {
+                if (isolatedStore == null && state.generation == generation &&
+                    previousCleanup != state.hasPendingSyncCleanup) invalidate()
             }
         }
     }

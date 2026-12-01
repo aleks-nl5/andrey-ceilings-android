@@ -31,11 +31,16 @@ internal class CalendarDeviceState(context: Context, fileName: String = "calenda
     }
 
     /** User explicitly abandons sync bookkeeping. Never touch provider rows here. */
-    fun detachCalendarSync() = synchronized(lock) {
+    fun beginDetachCalendarSync(rules: Set<String>) = synchronized(lock) {
+        // Journal the disable and abandon every outstanding local operation in one
+        // commit. A crash before the DB commit cannot allow a queued provider delete.
         check(prefs.edit().remove("destination").remove("previous_destination")
             .putStringSet("left_events", leaving + exports)
+            .putStringSet("suspended_rules", rules)
+            .putString("sync_transition", SyncTransition.DISABLE.name)
+            .remove("sync_suspended").remove("manual_after_disable").remove("activated_legacy_rules")
             .remove("pending_inserts").remove("remove_queue").remove("remove_pending")
-            .remove("leave_pending").remove("sync_transition").remove("sync_failure").commit())
+            .remove("leave_pending").remove("sync_failure").commit())
     }
 
     val hasPendingSyncCleanup: Boolean get() = previousDestination != null ||
