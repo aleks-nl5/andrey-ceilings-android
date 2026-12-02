@@ -264,7 +264,8 @@ fun QuickCalculatorScreen(
                 QuickItemEditor(selection, result?.rows?.getOrNull(index)?.takeIf { catalog != null },
                     stringResource(if (index == 0) Res.string.quick_canvas else Res.string.quick_profile),
                     canChoose = catalog != null, geometry = geometry,
-                    emptyUnit = if (index == 0) "м²" else "м.п.", onChoose = { picker = index },
+                    emptyUnit = stringResource(if (index == 0) Res.string.p8b_square_meter else Res.string.quick_linear_meter),
+                    onChoose = { picker = index },
                     onQuantity = { quantity -> store.edit { it.changeLine(index) { line -> line.copy(quantity = quantity) } } },
                     onAcknowledgePrice = { item -> store.edit { it.changeLine(index) { line -> line.acknowledgePrice(item) } } })
             }

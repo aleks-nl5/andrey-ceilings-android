@@ -64,4 +64,5 @@
     <string name="quick_total_label">Разом</string>
     <string name="quick_subtotal_label">До знижки</string>
     <string name="quick_partial_label">Проміжна сума (неповна)</string>
+    <string name="quick_linear_meter">м.п.</string>
 </resources>
