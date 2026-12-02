@@ -434,8 +434,7 @@ private fun QuickLiveHeader(
     val progress by animateFloatAsState(if (scrolled) 1f else 0f, tween(180))
     val touchHeight = CeilingsFabProfile.COMPACT.touchSize
     val dataProgress by animateFloatAsState(
-        targetValue = if (showData) 1f else 0f, animationSpec = tween(260),
-        label = "Calculator title to data")
+        targetValue = if (showData) 1f else 0f, animationSpec = tween(260))
     // Fade the title out before revealing the amounts; both use the same measured
     // slot, so the reset FAB and the rest of the page do not change positions.
     val titleAlpha = (1f - 2f * dataProgress).coerceIn(0f, 1f)
