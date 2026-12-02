@@ -70,7 +70,9 @@ internal fun formatQuickText(
         }
     }
     add("")
-    add(labels.subtotal.replace("%1\$s", money.format(snapshot.amounts.subtotalCents, snapshot.currency)))
-    add(quickDiscountText(snapshot, money, labels))
+    if (snapshot.amounts.discountCents != 0L) {
+        add(labels.subtotal.replace("%1\$s", money.format(snapshot.amounts.subtotalCents, snapshot.currency)))
+        add(quickDiscountText(snapshot, money, labels))
+    }
     add(labels.total.replace("%1\$s", money.format(snapshot.amounts.finalCents, snapshot.currency)))
 }.joinToString("\n")

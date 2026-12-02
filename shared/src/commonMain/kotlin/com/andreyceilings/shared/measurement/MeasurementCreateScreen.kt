@@ -67,7 +67,8 @@ fun MeasurementCreateWorkspace(
 @Composable
 internal fun MeasurementLengthField(value: String, label: String, error: String?, enabled: Boolean,
     modifier: Modifier = Modifier, selected: Boolean = false, onFocus: (Boolean) -> Unit = {},
-    onNext: (() -> Unit)? = null, onChange: (String) -> Unit) {
+    onNext: (() -> Unit)? = null, centerValue: Boolean = false,
+    selectAllOnFocus: Boolean = false, onChange: (String) -> Unit) {
     var field by remember { mutableStateOf(TextFieldValue(value, selection = TextRange(value.length))) }
     LaunchedEffect(value) {
         if (field.text != value) {
@@ -103,6 +104,9 @@ internal fun MeasurementLengthField(value: String, label: String, error: String?
     }
     val fieldModifier = modifier.then(measurementFieldFocusModifier()).fillMaxWidth()
         .onFocusChanged {
+            if (selectAllOnFocus && it.isFocused && !hasRealFocus) {
+                field = field.copy(selection = TextRange(0, field.text.length))
+            }
             hasRealFocus = it.isFocused
             onFocus(it.isFocused)
         }
@@ -111,7 +115,10 @@ internal fun MeasurementLengthField(value: String, label: String, error: String?
     val actions = KeyboardActions(onNext = onNext?.let { next -> { next() } })
     CompactOutlinedField(field, ::update, label, modifier = fieldModifier,
         enabled = enabled, isError = error != null, interactionSource = interactionSource,
-        keyboardOptions = keys, keyboardActions = actions)
+        keyboardOptions = keys, keyboardActions = actions,
+        textStyle = MaterialTheme.typography.bodyLarge.let {
+            if (centerValue) it.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center) else it
+        })
 }
 
 @Composable

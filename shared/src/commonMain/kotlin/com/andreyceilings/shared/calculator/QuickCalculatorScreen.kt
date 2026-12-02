@@ -20,8 +20,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -37,6 +39,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.andreyceilings.shared.calculation.CeilingPolygonCalculator
+import com.andreyceilings.shared.calculation.CeilingShapeTemplates
 import com.andreyceilings.shared.calculation.MeasurementPrecision
 import com.andreyceilings.shared.calculation.OrthogonalTurn
 import com.andreyceilings.shared.input.DecimalInputField
@@ -48,6 +51,7 @@ import com.andreyceilings.shared.livepricing.capturedPricingQuantity
 import com.andreyceilings.shared.estimate.FrozenPolygonGeometry
 import com.andreyceilings.shared.theme.CeilingsEdge
 import com.andreyceilings.shared.theme.CeilingsEdgeGradient
+import com.andreyceilings.shared.theme.CeilingsEdgeDefaults
 import com.andreyceilings.shared.measurement.*
 import com.andreyceilings.shared.money.*
 import com.andreyceilings.shared.prices.normalizedNameKey
@@ -112,6 +116,7 @@ fun QuickCalculatorScreen(
         }
     }
     var picker by remember(store) { mutableStateOf<Int?>(null) }
+    var quantityFocus by remember(store) { mutableStateOf<Pair<Int, String>?>(null) }
     var removing by remember(store) { mutableStateOf<Int?>(null) }
     var reset by remember(store) { mutableStateOf(false) }
     var details by remember(store) { mutableStateOf(false) }
@@ -176,20 +181,20 @@ fun QuickCalculatorScreen(
     }
 
     val ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-    val navPadding = padding.calculateBottomPadding()
-    // Match Objects and Calendar create FAB geometry rather than the navigation padding.
-    val bottom = maxOf(ime + 8.dp, QuickCreateFabBottom)
-    val keyboardSpace = (ime + 8.dp - navPadding).coerceAtLeast(0.dp)
-    val bottomReserve = (bottom + CeilingsFabProfile.CREATE.drawSize + 8.dp -
-        navPadding - keyboardSpace).coerceAtLeast(0.dp)
+    val keyboardVisible = ime > 0.dp
+    val navPadding = if (keyboardVisible) 0.dp else padding.calculateBottomPadding()
+    val bottom = QuickCreateFabBottom
+    val keyboardSpace = if (keyboardVisible) ime + 8.dp else 0.dp
+    val bottomReserve = if (keyboardVisible) 8.dp else
+        (bottom + CeilingsFabProfile.CREATE.drawSize + 8.dp - navPadding).coerceAtLeast(0.dp)
+    val inputFocus = remember { MeasurementInputFocus(null) }
+    LaunchedEffect(keyboardVisible) { if (keyboardVisible) menuOpen = false }
     val safe = WindowInsets.safeDrawing.asPaddingValues()
     val direction = LocalLayoutDirection.current
     val safeStart = safe.calculateStartPadding(direction)
     val safeEnd = safe.calculateEndPadding(direction)
-    val safeTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val density = LocalDensity.current
     val scroll = rememberScrollState()
-    var headerRowHeight by remember(store) { mutableStateOf(56.dp) }
     var totalAnchorTop by remember(store) { mutableStateOf<Float?>(null) }
     var totalAnchorHeight by remember(store) { mutableFloatStateOf(0f) }
     var viewportBottom by remember(store) { mutableFloatStateOf(0f) }
@@ -198,39 +203,46 @@ fun QuickCalculatorScreen(
     }
     val geometry = (result?.contour ?: currentContour)?.geometry
     val contentPadding = PaddingValues(
-        start = 16.dp + safe.calculateStartPadding(direction),
+        start = 16.dp + safeStart,
         end = 16.dp + safeEnd,
-        top = padding.calculateTopPadding(),
         bottom = navPadding,
     )
+    // Same physical-edge gradient and measured header/pinned slots as ObjectsClientsScreen.
+    val headerFraction = headerVisibleFraction.coerceIn(0f, 1f)
+    val headerSpace = (padding.calculateTopPadding() - 56.dp).coerceAtLeast(0.dp) + 56.dp * headerFraction
+    val systemTopInset = (padding.calculateTopPadding() - 72.dp).coerceAtLeast(0.dp)
+    val scrolled = scroll.value > 0 || headerFraction < 0.99f
+    val pinnedControlsProgress by animateFloatAsState(
+        targetValue = maxOf(1f - headerFraction, if (scrolled) 1f else 0f),
+        animationSpec = tween(180),
+    )
+    val atRestFadeHeight = systemTopInset + (56.dp + CeilingsEdgeDefaults.FadeHeight) * headerFraction
+    val dock = if (scroll.value == 0) 0f else dockProgress
     CeilingsScreenScaffold(
         modifier = modifier,
         contentPadding = contentPadding,
         windowInsets = WindowInsets(0, 0, 0, 0),
-        topGradient = {},
+        topGradient = { measuredHeight ->
+            CeilingsEdgeGradient(CeilingsEdge.TOP,
+                Modifier.fillMaxWidth().height(atRestFadeHeight +
+                    (measuredHeight - atRestFadeHeight) * pinnedControlsProgress),
+                color = lerp(MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.surface,
+                    pinnedControlsProgress))
+        },
         bottomGradient = false,
+        header = { Spacer(Modifier.height(headerSpace)) },
+        pinned = {
+            QuickLiveHeader(complete, geometry, 1f - dock, scrolled, darkTheme,
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp + safeStart, end = 6.dp + safeEnd),
+                onReset = { reset = true })
+        },
         overlay = { insets ->
-            val pinnedTop = safeTop + 8.dp + 56.dp * headerVisibleFraction.coerceIn(0f, 1f)
-            val rowTop = maxOf(insets.calculateTopPadding() - with(density) { scroll.value.toDp() }, pinnedTop)
-            val scrolled = scroll.value > 0 || headerVisibleFraction < 0.99f
-            val dock = if (scroll.value == 0) 0f else dockProgress
-            Box(Modifier.fillMaxWidth().offset(y = rowTop)) {
-                if (scrolled) CeilingsEdgeGradient(CeilingsEdge.TOP,
-                    Modifier.fillMaxWidth().height(headerRowHeight + 24.dp))
-                CeilingsPinnedContent(interceptInput = scrolled && dock < 1f && geometry != null) {
-                    QuickLiveHeader(complete, geometry, 1f - dock, scrolled, darkTheme,
-                        modifier = Modifier.fillMaxWidth()
-                            .onSizeChanged { headerRowHeight = with(density) { it.height.toDp() } }
-                            .padding(start = 16.dp + safeStart, end = 6.dp + safeEnd),
-                        onReset = { reset = true })
-                }
-            }
             if (hasMenu) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { menuOpen = false } })
             SnackbarHost(notices, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 76.dp))
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                QuickShareFab(fabVisible, hasMenu, exportReady && !exporting, darkTheme,
+                QuickShareFab(fabVisible && !keyboardVisible, hasMenu && !keyboardVisible, exportReady && !exporting && !keyboardVisible, darkTheme,
                     availableMenuHeight = (maxHeight - insets.calculateTopPadding() - bottom - 76.dp).coerceAtLeast(0.dp),
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 6.dp + safeEnd, bottom = bottom),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = bottom),
                     onToggle = {
                         if (!hasMenu) {
                             focus.clearFocus()
@@ -246,12 +258,11 @@ fun QuickCalculatorScreen(
             viewportBottom = coordinates.positionInRoot().y + coordinates.size.height -
                 with(density) { navPadding.toPx() }
         }) {
+        CompositionLocalProvider(LocalMeasurementInputFocus provides inputFocus) {
         Column(
             Modifier.fillMaxSize().verticalScroll(scroll).padding(insets).padding(bottom = bottomReserve),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // The one live header is drawn in the overlay; reserve its original row.
-            Spacer(Modifier.height(headerRowHeight))
             QuickOutline(draft.outline, precision, result?.contour ?: currentContour, prefs?.screenDrawing == true) { intent ->
                 store.edit { it.copy(outline = it.outline.reduce(intent)) }
             }
@@ -264,14 +275,16 @@ fun QuickCalculatorScreen(
                 QuickItemEditor(selection, result?.rows?.getOrNull(index)?.takeIf { catalog != null },
                     stringResource(if (index == 0) Res.string.quick_canvas else Res.string.quick_profile),
                     canChoose = catalog != null, geometry = geometry,
+                    requestQuantityFocus = quantityFocus?.first == index && quantityFocus?.second == selection?.selected?.uuid,
+                    onQuantityFocusConsumed = { quantityFocus = null },
                     emptyUnit = stringResource(if (index == 0) Res.string.p8b_square_meter else Res.string.quick_linear_meter),
-                    onChoose = { picker = index },
+                    onChoose = { focus.clearFocus(); keyboard?.hide(); picker = index },
                     onQuantity = { quantity -> store.edit { it.changeLine(index) { line -> line.copy(quantity = quantity) } } },
                     onAcknowledgePrice = { item -> store.edit { it.changeLine(index) { line -> line.acknowledgePrice(item) } } })
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(Res.string.quick_extras), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                FilledTonalIconButton(enabled = catalog != null, onClick = { picker = ADD_EXTRA }) {
+                IconButton(enabled = catalog != null, onClick = { focus.clearFocus(); keyboard?.hide(); picker = ADD_EXTRA }) {
                     Icon(Icons.Default.Add, stringResource(Res.string.quick_add))
                 }
             }
@@ -279,7 +292,9 @@ fun QuickCalculatorScreen(
                 key(selection.selected.uuid) {
                     val row = index + 2
                     QuickItemEditor(selection, result?.rows?.getOrNull(row)?.takeIf { catalog != null }, null, catalog != null,
-                        geometry = geometry, onChoose = { picker = row },
+                        geometry = geometry, requestQuantityFocus = quantityFocus?.first == row && quantityFocus?.second == selection.selected.uuid,
+                        onQuantityFocusConsumed = { quantityFocus = null },
+                        onChoose = { focus.clearFocus(); keyboard?.hide(); picker = row },
                         onQuantity = { quantity -> store.edit { it.changeLine(row) { line -> line.copy(quantity = quantity) } } },
                         onAcknowledgePrice = { item -> store.edit { it.changeLine(row) { line -> line.acknowledgePrice(item) } } },
                         onRemove = { removing = index })
@@ -294,7 +309,8 @@ fun QuickCalculatorScreen(
                 val label = stringResource(Res.string.p5d_discount)
                 Spacer(Modifier.weight(1f))
                 DecimalInputField(draft.discount, { value -> store.edit { it.copy(discount = value) } },
-                    label, modifier = Modifier.width(96.dp), compact = true, dense = true,
+                    label, modifier = Modifier.width(96.dp).then(measurementFieldFocusModifier()), compact = true, dense = true,
+                    centerValue = true, selectAllOnFocus = true,
                     isError = result?.discountInvalid == true)
                 QuoteDiscountModeButton(draft.discountMode, enabled = true, fixedLabel = currencyLabel) { mode ->
                     store.edit { it.copy(discountMode = mode, discount = "") }
@@ -317,6 +333,7 @@ fun QuickCalculatorScreen(
             }
         }
         }
+        }
     }
 
     picker?.let { index ->
@@ -335,6 +352,8 @@ fun QuickCalculatorScreen(
                     }
                 }
             }
+            val selectedIndex = if (index == ADD_EXTRA) store.draft.value.extras.lastIndex + 2 else index
+            quantityFocus = selectedIndex to selected.uuid
             picker = null
         }
     }
@@ -349,6 +368,9 @@ fun QuickCalculatorScreen(
     }
     if (reset) QuickConfirm(stringResource(Res.string.quick_reset), stringResource(Res.string.quick_reset_message),
         stringResource(Res.string.quick_reset), onDismiss = { reset = false }) {
+        focus.clearFocus()
+        keyboard?.hide()
+        quantityFocus = null
         store.edit { QuickDraft() }
         scope.launch {
             scroll.scrollTo(0)
@@ -383,21 +405,35 @@ private fun QuickLiveHeader(
                 Modifier.alpha(alpha), style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        if (geometry != null && alpha > 0f) Column(Modifier.alpha(alpha), horizontalAlignment = Alignment.End) {
-            Text(stringResource(Res.string.quick_area_value, formatMeasurementArea(geometry.areaSquareMeters)),
-                style = MaterialTheme.typography.bodySmall)
-            Text(stringResource(Res.string.quick_perimeter_value, formatMeasurementLength(geometry.perimeterMeters)),
-                style = MaterialTheme.typography.bodySmall)
+        if (geometry != null && alpha > 0f) Row(
+            Modifier.weight(1.25f).alpha(alpha),
+            horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val area = stringResource(Res.string.quick_area_value, formatMeasurementAreaCompact(geometry.areaSquareMeters))
+            val perimeter = stringResource(Res.string.quick_perimeter_value, formatMeasurementLengthCompact(geometry.perimeterMeters))
+            Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Icon(Icons.Default.CropSquare, stringResource(Res.string.p5b_live_area_label, area),
+                    tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))
+                Text(area, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            }
+            Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Icon(Icons.Default.Straighten, stringResource(Res.string.p5b_live_perimeter_label, perimeter),
+                    tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))
+                Text(perimeter, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            }
         }
         if (scrolled) {
             CeilingsFab(onClick = onReset, actionLabel = resetLabel, profile = CeilingsFabProfile.COMPACT,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 outlineAlpha = ceilingsFloatingOutlineAlpha(darkTheme)) {
-                Icon(Icons.Default.CleaningServices, null, tint = MaterialTheme.colorScheme.onSurface,
+                Icon(Icons.Default.ClearAll, null, tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(23.dp))
             }
         } else IconButton(onClick = onReset, modifier = Modifier.size(56.dp)) {
-            Icon(Icons.Default.CleaningServices, resetLabel, modifier = Modifier.size(25.dp))
+            Icon(Icons.Default.ClearAll, resetLabel, modifier = Modifier.size(25.dp))
         }
     }
 }
@@ -417,6 +453,8 @@ private fun QuickOutline(
     onIntent: (MeasurementCreateIntent) -> Unit,
 ) {
     val shape = if (outline is MeasurementOutlineDraft.Template) outline.shape else "polygon"
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     var pendingShape by remember { mutableStateOf<String?>(null) }
     MeasurementShapePicker(shape, true) {
         if (it != shape && outline.hasEnteredDimensions()) pendingShape = it
@@ -424,14 +462,20 @@ private fun QuickOutline(
     }
     when (outline) {
         is MeasurementOutlineDraft.Template -> {
-            outline.fields.entries.toList().chunked(2).forEach { fields ->
+            val keys = CeilingShapeTemplates.template(outline.shape)!!.parameterKeys
+            val requesters = remember(keys) { List(keys.size) { FocusRequester() } }
+            keys.withIndex().toList().chunked(2).forEach { fields ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    fields.forEach { (dimension, value) ->
+                    fields.forEach { (index, dimension) ->
+                        val value = outline.fields.getValue(dimension)
                         key(dimension) {
                             MeasurementLengthField(value, quickDimensionLabel(shape, dimension),
                                 if (value.isNotEmpty() && validation?.contourIssues?.any { dimension in it.fields } == true)
                                     stringResource(Res.string.quick_geometry_invalid) else null, true,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).focusRequester(requesters[index]),
+                                centerValue = true, selectAllOnFocus = true,
+                                onNext = { requesters.getOrNull(index + 1)?.requestFocus()
+                                    ?: run { focusManager.clearFocus(); keyboard?.hide() } },
                                 onChange = { onIntent(MeasurementCreateIntent.Dimension(dimension, it)) })
                         }
                     }
@@ -441,6 +485,8 @@ private fun QuickOutline(
         }
         is MeasurementOutlineDraft.Orthogonal -> {
             val names = measurementSideLabels(outline.sides.size)
+            val ids = outline.sides.map { it.inputId }
+            val requesters = remember(ids) { List(ids.size) { FocusRequester() } }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 // Keep two columns on normal phones; allow enlarged text / very narrow windows to fit.
                 val columns = if (maxWidth < 280.dp || LocalDensity.current.fontScale > 1.4f) 1 else 2
@@ -454,7 +500,10 @@ private fun QuickOutline(
                                             MeasurementLengthField(side.length, stringResource(Res.string.quick_wall, names[index]),
                                                 if (side.length.isNotEmpty() && validation?.contourIssues?.any { side.inputId in it.fields } == true)
                                                     stringResource(Res.string.quick_geometry_invalid) else null, true,
-                                                modifier = Modifier.weight(1f),
+                                                modifier = Modifier.weight(1f).focusRequester(requesters[index]),
+                                                centerValue = true, selectAllOnFocus = true,
+                                                onNext = { requesters.getOrNull(index + 1)?.requestFocus()
+                                                    ?: run { focusManager.clearFocus(); keyboard?.hide() } },
                                                 onChange = { onIntent(MeasurementCreateIntent.SideLength(index, it)) })
                                             val left = side.turn == OrthogonalTurn.LEFT
                                             IconButton(onClick = {
@@ -489,7 +538,7 @@ private fun QuickOutline(
     val geometry = validation?.geometry
     if (geometry != null) {
         if (drawing) MeasurementDrawing(MeasurementGeometryView.Captured(geometry),
-            modifier = Modifier.fillMaxWidth(), showSideLegend = false)
+            modifier = Modifier.fillMaxWidth(), showSideLegend = false, workspaceOrientation = true)
     } else if (validation != null && outline.hasEnteredDimensions() &&
         validation.contourIssues.any { it.code != MeasurementContourIssueCode.MISSING }) {
         val message = validation.contourIssues.first { it.code != MeasurementContourIssueCode.MISSING }
@@ -524,6 +573,8 @@ private fun QuickItemEditor(
     roleLabel: String?,
     canChoose: Boolean,
     geometry: FrozenPolygonGeometry?,
+    requestQuantityFocus: Boolean,
+    onQuantityFocusConsumed: () -> Unit,
     onChoose: () -> Unit,
     onQuantity: (String?) -> Unit,
     onAcknowledgePrice: (ActiveCatalogItem) -> Unit,
@@ -532,24 +583,27 @@ private fun QuickItemEditor(
 ) {
     OutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            val quantityRequester = remember { FocusRequester() }
+            val keyboard = LocalSoftwareKeyboardController.current
+            LaunchedEffect(requestQuantityFocus, input?.selected?.uuid) {
+                if (requestQuantityFocus && input != null) {
+                    withFrameNanos { }
+                    quantityRequester.requestFocus()
+                    keyboard?.show()
+                    onQuantityFocusConsumed()
+                }
+            }
+            if (roleLabel != null) Text(roleLabel, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Column(Modifier.weight(1f)) {
-                    if (roleLabel != null) Text(roleLabel, style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedButton(onClick = onChoose, enabled = canChoose,
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
-                            Text(result?.line?.item?.title ?: input?.selected?.title ?: stringResource(Res.string.quick_choose),
-                                Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 3,
-                                overflow = TextOverflow.Ellipsis)
-                            Icon(Icons.Default.ArrowDropDown, null, modifier = Modifier.size(18.dp))
-                        }
-                        if (onRemove != null) IconButton(onClick = onRemove, modifier = Modifier.size(40.dp)) {
-                            Icon(Icons.Default.DeleteOutline, stringResource(Res.string.p5b_delete),
-                                modifier = Modifier.size(20.dp))
-                        }
-                    }
+                OutlinedButton(onClick = onChoose, enabled = canChoose,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
+                    Text(result?.line?.item?.title ?: input?.selected?.title ?: stringResource(Res.string.quick_choose),
+                        Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 3,
+                        overflow = TextOverflow.Ellipsis)
+                    Icon(Icons.Default.ArrowDropDown, null, modifier = Modifier.size(18.dp))
                 }
                 if (input != null || emptyUnit.isNotEmpty()) {
                     val unit = input?.selected?.unit ?: emptyUnit
@@ -557,17 +611,23 @@ private fun QuickItemEditor(
                         capturedPricingQuantity(input.selected.quantityMode.workspaceQuantity(), geometry)?.let(::formatElementMilli)
                     else null
                     val quantityLabel = stringResource(Res.string.quick_quantity, unit)
-                    Column(horizontalAlignment = Alignment.End) {
-                        DecimalInputField(input?.quantity ?: automaticValue.orEmpty(), { onQuantity(it) },
-                            unit, modifier = Modifier.width(84.dp).semantics { contentDescription = quantityLabel },
-                            enabled = input != null, compact = true, dense = true,
-                            isError = result?.problem == QuickLineProblem.INVALID_QUANTITY,
-                            allowDecimalSeparator = fractionalBillableQuantity(unit))
-                        if (input != null && input.automatic && input.quantity != null) IconButton(
-                            onClick = { onQuantity(null) }, modifier = Modifier.size(40.dp)) {
-                            Icon(Icons.Default.RestartAlt, stringResource(Res.string.quick_auto), modifier = Modifier.size(18.dp))
-                        }
-                    }
+                    DecimalInputField(input?.quantity ?: automaticValue.orEmpty(), { onQuantity(it) },
+                        unit, modifier = Modifier.width(84.dp).then(measurementFieldFocusModifier())
+                            .semantics { contentDescription = quantityLabel },
+                        enabled = input != null, compact = true, dense = true,
+                        centerValue = true, selectAllOnFocus = true, externalFocusRequester = quantityRequester,
+                        isError = result?.problem == QuickLineProblem.INVALID_QUANTITY,
+                        allowDecimalSeparator = fractionalBillableQuantity(unit))
+                }
+                // Permanent action slot prevents row movement when automatic quantity is restored.
+                if (roleLabel != null || input?.automatic == true) IconButton(
+                    onClick = { onQuantity(null) },
+                    enabled = input?.automatic == true && input.quantity != null,
+                    modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.RestartAlt, stringResource(Res.string.quick_auto), modifier = Modifier.size(20.dp))
+                }
+                if (onRemove != null) IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.DeleteOutline, stringResource(Res.string.p5b_delete), modifier = Modifier.size(20.dp))
                 }
             }
             result?.problem?.let { problem ->
@@ -614,26 +674,9 @@ private fun QuickTotals(
         if (cents != null && currency != null && EstimateCurrency.supports(currency)) money.format(cents, currency) else "—"
     val subtotalLabel = if (result != null && snapshot == null) Res.string.quick_partial_label else Res.string.quick_subtotal_label
     OutlinedCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            QuickMoneyRow(stringResource(subtotalLabel), amount(result?.knownSubtotalCents))
-            QuickMoneyRow(stringResource(Res.string.p5d_discount),
-                snapshot?.let { quickDiscountText(it, money, labels.copy(discount = "%1\$s")) } ?: "—")
-            HorizontalDivider()
-            QuickMoneyRow(stringResource(Res.string.quick_total_label), amount(snapshot?.amounts?.finalCents),
-                modifier = totalAnchor, prominent = true, valueAlpha = if (snapshot == null) 1f else totalAlpha)
-            val status = when {
-                result == null -> stringResource(Res.string.quick_calculating)
-                result.overflow -> stringResource(Res.string.quick_overflow)
-                snapshot == null -> stringResource(Res.string.quick_incomplete)
-                else -> null
-            }
-            if (status != null) Text(status, style = MaterialTheme.typography.bodySmall,
-                color = if (result?.overflow == true) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-    OutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             TextButton(onClick = toggle, modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                 contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)) {
                 Text(stringResource(Res.string.quick_details), Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Start)
@@ -662,6 +705,24 @@ private fun QuickTotals(
                 }
             }
             if (expanded) Spacer(Modifier.height(4.dp))
+        }
+    }
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            QuickMoneyRow(stringResource(subtotalLabel), amount(result?.knownSubtotalCents))
+            QuickMoneyRow(stringResource(Res.string.p5d_discount),
+                snapshot?.let { quickDiscountText(it, money, labels.copy(discount = "%1\$s")) } ?: "—")
+            HorizontalDivider()
+            QuickMoneyRow(stringResource(Res.string.quick_total_label), amount(snapshot?.amounts?.finalCents),
+                modifier = totalAnchor, prominent = true, valueAlpha = if (snapshot == null) 1f else totalAlpha)
+            val status = when {
+                result == null -> stringResource(Res.string.quick_calculating)
+                result.overflow -> stringResource(Res.string.quick_overflow)
+                snapshot == null -> stringResource(Res.string.quick_incomplete)
+                else -> null
+            }
+            if (status != null) Text(status, style = MaterialTheme.typography.bodySmall,
+                color = if (result?.overflow == true) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -709,18 +770,20 @@ private fun QuickCatalogPicker(
     }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            singleLine = true, label = { Text(stringResource(Res.string.p5b_catalog_search)) },
+            singleLine = true, label = { Text(stringResource(Res.string.p5b_search_short)) },
             leadingIcon = { Icon(Icons.Default.Search, null) })
         LazyColumn(contentPadding = PaddingValues(16.dp)) {
             if (filtered.isEmpty()) item {
                 Text(stringResource(if (catalog == null) Res.string.p5b_catalog_loading else Res.string.p5b_catalog_empty))
             }
             filtered.forEach { (group, entries) ->
-                item(key = group) { Text(groups[group].orEmpty(), style = MaterialTheme.typography.titleSmall) }
+                item(key = group) { Text(groups[group].orEmpty(), Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                    style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center) }
                 items(entries, key = { it.uuid }) { item ->
                     WorkspaceCatalogRow(item.title,
                         stringResource(Res.string.p5b_catalog_metadata, stringResource(placementLabel(item.placementKind)), item.unit),
-                        Modifier) { onSelect(item) }
+                        Modifier, largeTitle = true) { onSelect(item) }
                 }
             }
         }
@@ -739,11 +802,10 @@ private fun QuickShareFab(
     onAction: (QuickAction) -> Unit,
 ) {
     val visibility by animateFloatAsState(if (valid) 1f else 0f, tween(190))
-    if (visibility <= 0f && !valid) return
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    Box(modifier, contentAlignment = Alignment.BottomEnd) {
         AnimatedVisibility(
             visible = open,
-            modifier = Modifier.align(Alignment.End),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = CeilingsFabProfile.CREATE.drawSize),
             enter = expandVertically(tween(190), expandFrom = Alignment.Bottom) + fadeIn(tween(190)),
             exit = shrinkVertically(tween(190), shrinkTowards = Alignment.Bottom) + fadeOut(tween(190)),
         ) {
@@ -770,11 +832,11 @@ private fun QuickShareFab(
                 }
             }
         }
-        CeilingsFab(onClick = onToggle, modifier = Modifier.align(Alignment.End).alpha(visibility),
+        CeilingsFab(onClick = onToggle, modifier = Modifier.align(Alignment.BottomEnd),
             actionLabel = stringResource(if (open) Res.string.oc_close else Res.string.quick_share_menu),
-            enabled = valid && enabled) {
+            progress = visibility, enabled = valid && enabled) {
             Icon(if (open) Icons.Default.Close else Icons.Default.Share, null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = visibility))
         }
     }
 }

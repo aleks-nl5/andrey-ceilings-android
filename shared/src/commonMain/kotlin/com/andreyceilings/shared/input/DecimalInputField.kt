@@ -3,6 +3,7 @@ package com.andreyceilings.shared.input
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -29,9 +30,12 @@ fun DecimalInputField(
     compact: Boolean = false,
     dense: Boolean = false,
     selectAllOnFocus: Boolean = false,
-    zeroWhenBlankOnBlur: Boolean = false
+    zeroWhenBlankOnBlur: Boolean = false,
+    centerValue: Boolean = false,
+    externalFocusRequester: FocusRequester? = null
 ) {
-    val requester = remember { FocusRequester() }
+    val internalRequester = remember { FocusRequester() }
+    val requester = externalFocusRequester ?: internalRequester
     var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     LaunchedEffect(value) {
         if (field.text != value) field = TextFieldValue(value, TextRange(
@@ -72,15 +76,16 @@ fun DecimalInputField(
         imeAction = if (onNext == null) ImeAction.Default else ImeAction.Next
     )
     val actions = KeyboardActions(onNext = onNext?.let { next -> { next() } })
+    val valueStyle = MaterialTheme.typography.bodyLarge.let { if (centerValue) it.copy(textAlign = TextAlign.Center) else it }
     if (compact || dense) {
         CompactOutlinedField(field, ::update, label, modifier = inputModifier,
             enabled = enabled, isError = isError, keyboardOptions = options,
-            keyboardActions = actions, leadingIcon = signIcon, dense = dense)
+            keyboardActions = actions, leadingIcon = signIcon, dense = dense, textStyle = valueStyle)
     } else {
         OutlinedTextField(field, ::update, label = { Text(label) },
             modifier = inputModifier, enabled = enabled, singleLine = true,
             isError = isError, keyboardOptions = options, keyboardActions = actions,
-            leadingIcon = signIcon)
+            leadingIcon = signIcon, textStyle = if (centerValue) valueStyle else LocalTextStyle.current)
     }
 }
 

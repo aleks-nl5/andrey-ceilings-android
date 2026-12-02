@@ -258,7 +258,7 @@ internal fun layoutQuickPdf(
         }
         issuerHeader(details, issuer.logo, defaults, title, reference = null, date = null)
         rightParagraph(com.andreyceilings.shared.calculator.quickGeometryText(document.geometry, text).joinToString("  ·  "))
-        document.drawing?.let { drawingSection(labels.sections.getValue(EstimateDocumentSection.DRAWING), it) }
+        document.drawing?.let { drawingSection(labels.sections.getValue(EstimateDocumentSection.DRAWING), it, compact = true) }
         table(document.rows, "", fixedFraction = options.moneyFormat.fixedFraction)
         val money = options.moneyFormat
         val currency = document.currency
@@ -771,20 +771,27 @@ private class DocumentPagination(
         gap(2)
     }
 
-    fun drawingSection(title: String, drawing: FrozenEstimateDocument.Drawing) {
+    fun drawingSection(title: String, drawing: FrozenEstimateDocument.Drawing, compact: Boolean = false) {
         val legend = drawing.contour.namedSideLabels.joinToString("  ·  ")
-        val overhead = paragraphHeight(lines(title, 515, 14, true)) + 12 + paragraphHeight(lines(legend, 515, 10)) + 10
-        val minHeight = (DrawingHeight * 0.75f).roundToInt()
+        val headingGap = if (compact) 4 else 12
+        val drawingGap = if (compact) 3 else 10
+        val maxHeight = if (compact) DrawingHeight * 0.82f else DrawingHeight
+        val overhead = paragraphHeight(lines(title, 515, 14, true)) + headingGap +
+            paragraphHeight(lines(legend, 515, 10)) + drawingGap
+        val minHeight = (maxHeight * 0.75f).roundToInt()
         keep(overhead + minHeight)
-        heading(title)
-        val available = (bottom - y - paragraphHeight(lines(legend, 515, 10)) - 10).toInt()
-        val height = available.coerceIn(minHeight, DrawingHeight.toInt()).toFloat()
-        drawing(drawing, height)
+        if (compact) {
+            gap(headingGap)
+            paragraph(title, 14, bold = true)
+        } else heading(title)
+        val available = (bottom - y - paragraphHeight(lines(legend, 515, 10)) - drawingGap).toInt()
+        val height = available.coerceIn(minHeight, maxHeight.toInt()).toFloat()
+        drawing(drawing, height, drawingGap)
         centeredParagraph(legend, 10)
     }
 
-    fun drawing(drawing: FrozenEstimateDocument.Drawing, panelHeight: Float = DrawingHeight) {
-        keep(panelHeight.toInt() + 10)
+    fun drawing(drawing: FrozenEstimateDocument.Drawing, panelHeight: Float = DrawingHeight, afterGap: Int = 10) {
+        keep(panelHeight.toInt() + afterGap)
         val contour = drawing.contour
         val textLayouts = contour.vertexNames.map { measure(it, 10, bold = true) }
         val sizes = textLayouts.map { DrawingLabelSize(it.size.width.toFloat(), it.size.height.toFloat()) }
@@ -799,7 +806,7 @@ private class DocumentPagination(
         )
         val labels = layout.vertexLabels.map { DocumentMark.VertexLabel(it, textLayouts[it.sideIndex]) }
         marks.add(DocumentMark.Drawing(drawing, projection, labels, y, accent, drawingPalette, panelHeight))
-        gap(panelHeight.toInt() + 10)
+        gap(panelHeight.toInt() + afterGap)
     }
 
     fun image(bitmap: ImageBitmap, maxHeight: Int, maxWidth: Int = 515,

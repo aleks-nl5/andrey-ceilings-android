@@ -141,6 +141,21 @@ class QuickCalculationTest {
         assertNull(subtotalOverflow.complete)
     }
 
+    @Test fun zeroDiscountIsOmittedFromBothSharingFormats() {
+        for (input in listOf(draft, draft.copy(discount = "0"),
+            draft.copy(discountMode = QuoteDiscountMode.FIXED, discount = "0"))) {
+            val snapshot = assertNotNull(price(input).complete)
+            for (detailed in listOf(false, true)) {
+                val text = formatQuickText(snapshot, detailed, EstimateMoneyFormat(), labels)
+                assertFalse(text.contains("Subtotal"))
+                assertFalse(text.contains("Discount"))
+                assertContains(text, "Total 1525,30 ₴")
+            }
+        }
+        val fixed = assertNotNull(price(draft.copy(discountMode = QuoteDiscountMode.FIXED, discount = "5")).complete)
+        assertContains(formatQuickText(fixed, false, EstimateMoneyFormat(), labels), "Discount 5 ₴")
+    }
+
     @Test fun shortAndDetailedTextShareTheAmountsAndPdfProjection() {
         val snapshot = assertNotNull(price(draft.copy(discount = "10")).complete)
         val short = formatQuickText(snapshot, false, EstimateMoneyFormat(), labels)

@@ -789,7 +789,7 @@ private fun CeilingsAppContent(
             shadeOpacity = if (tab == AppTab.OBJECTS && !isProjectDetailsOpen)
                 0.50f else headerShadeOpacity,
             drawGradient = (tab != AppTab.OBJECTS || isProjectDetailsOpen) &&
-                !(tab == AppTab.ESTIMATES || tab == AppTab.MEASUREMENTS && !navigation.measurementProjectPicker),
+                !(tab == AppTab.CALCULATOR || tab == AppTab.ESTIMATES || tab == AppTab.MEASUREMENTS && !navigation.measurementProjectPicker),
             statusBarHeight = statusBarInset,
             windowInsets = WindowInsets.statusBarsIgnoringVisibility,
             scrollBehavior = if (isProjectDetailsOpen) null else topAppBarScrollBehavior,

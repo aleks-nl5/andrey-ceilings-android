@@ -23,7 +23,7 @@
     <string name="quick_quantity_invalid">Введіть допустиму кількість.</string>
     <string name="quick_geometry_required">Для автоматичної кількості потрібен валідний контур.</string>
     <string name="quick_overflow">Сума перевищує допустиму межу.</string>
-    <string name="quick_reset">Новий розрахунок</string>
+    <string name="quick_reset">Очистити</string>
     <string name="quick_reset_message">Поточні розміри, полотно, профіль, елементи, кількості та знижку буде очищено.</string>
     <string name="quick_remove_message">Прибрати «%1$s» з розрахунку?</string>
     <string name="quick_share_menu">Поширити розрахунок</string>

@@ -357,10 +357,13 @@ internal fun WorkspaceCatalogSearch(
 }
 
 @Composable
-internal fun WorkspaceCatalogRow(title: String, detail: String, modifier: Modifier, onClick: () -> Unit) {
+internal fun WorkspaceCatalogRow(title: String, detail: String, modifier: Modifier,
+    largeTitle: Boolean = false, onClick: () -> Unit) {
     Column(modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(vertical = 4.dp),
         verticalArrangement = Arrangement.Center) {
-        Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(title, style = if (largeTitle) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
+            color = if (largeTitle) MaterialTheme.colorScheme.onSurface else androidx.compose.ui.graphics.Color.Unspecified,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
