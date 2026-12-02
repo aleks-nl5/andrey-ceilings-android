@@ -69,6 +69,7 @@ class QuickCalculatorAndroidTest {
                     assertTrue(pages.exportable)
                     assertTrue(pages.count > 1)
                     assertEquals(if (withDrawing) 1 else 0, pages.drawingLocations().size)
+                    assertEquals(if (withDrawing) listOf(180f) else emptyList(), pages.drawingPanelHeights())
                     val content = (0 until pages.count).joinToString("\n") { pages.pageText(it) }
                     assertContains(content, "Preliminary estimate")
                     assertContains(content, "issuer@example.test")

@@ -32,6 +32,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,6 +81,10 @@ internal fun quickTotalDockProgress(anchorTop: Float?, visibleBottom: Float, row
 internal fun quickShareFabVisible(ready: Boolean, pending: Boolean, previouslyReady: Boolean, unavailable: Boolean): Boolean =
     !unavailable && (ready || pending && previouslyReady)
 
+/** A transient calculation refresh must not restart the empty-title animation. */
+internal fun quickHeaderShowsData(complete: Boolean, pending: Boolean, previouslyComplete: Boolean): Boolean =
+    complete || pending && previouslyComplete
+
 @Composable
 fun QuickCalculatorScreen(
     store: QuickCalculatorStore?,
@@ -117,9 +122,12 @@ fun QuickCalculatorScreen(
         mutableStateOf<MeasurementCreateValidation?>(null)
     }
     var previouslyExportReady by remember(store) { mutableStateOf(false) }
+    var previouslyHeaderComplete by remember(store) { mutableStateOf(false) }
+    val headerShowsData = quickHeaderShowsData(complete != null, result == null, previouslyHeaderComplete)
     SideEffect {
         if (result != null) {
             currentContour = result.contour
+            previouslyHeaderComplete = complete != null
         }
     }
     var picker by remember(store) { mutableStateOf<Int?>(null) }
@@ -249,7 +257,7 @@ fun QuickCalculatorScreen(
         bottomGradient = false,
         header = { Spacer(Modifier.height(headerSpace)) },
         pinned = {
-            QuickLiveHeader(complete, geometry, 1f - dock, scrolled, darkTheme,
+            QuickLiveHeader(complete, geometry, headerShowsData, 1f - dock, scrolled, darkTheme,
                 modifier = Modifier.fillMaxWidth().padding(start = 16.dp + safeStart, end = 6.dp + safeEnd),
                 onReset = { reset = true })
         },
@@ -401,6 +409,7 @@ fun QuickCalculatorScreen(
         reset = false
         details = false
         previouslyExportReady = false
+        previouslyHeaderComplete = false
         menuOpen = false
     }
     pdf?.let { snapshot ->
@@ -412,6 +421,7 @@ fun QuickCalculatorScreen(
 private fun QuickLiveHeader(
     complete: QuickCalculation?,
     geometry: FrozenPolygonGeometry?,
+    showData: Boolean,
     alpha: Float,
     scrolled: Boolean,
     darkTheme: Boolean,
@@ -423,46 +433,53 @@ private fun QuickLiveHeader(
     val scheme = MaterialTheme.colorScheme
     val progress by animateFloatAsState(if (scrolled) 1f else 0f, tween(180))
     val touchHeight = CeilingsFabProfile.COMPACT.touchSize
+    val dataProgress by animateFloatAsState(
+        targetValue = if (showData) 1f else 0f, animationSpec = tween(260),
+        label = "Calculator title to data")
+    // Fade the title out before revealing the amounts; both use the same measured
+    // slot, so the reset FAB and the rest of the page do not change positions.
+    val titleAlpha = (1f - 2f * dataProgress).coerceIn(0f, 1f)
+    val dataAlpha = (2f * dataProgress - 1f).coerceIn(0f, 1f)
     Row(modifier.heightIn(min = touchHeight), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (complete != null && alpha > 0f) {
-                val value = money.format(complete.amounts.finalCents, complete.currency)
-                val measurer = rememberTextMeasurer()
-                val base = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold)
-                val availableWidth = constraints.maxWidth
-                // Keep the entire value visible whenever possible, rather than clipping
-                // a price to accommodate the geometry labels.
-                val style = remember(value, availableWidth, base, measurer) {
-                    (listOf(base.fontSize.value, 26f, 24f, 22f, 20f, 18f, 16f)
-                        .filter { it <= base.fontSize.value }.distinct()
-                        .map { base.copy(fontSize = it.sp, lineHeight = (it + 4f).sp) })
-                        .firstOrNull { candidate ->
-                            !measurer.measure(value, candidate, softWrap = false, maxLines = 1,
-                                constraints = Constraints(maxWidth = availableWidth)).hasVisualOverflow
-                        } ?: base.copy(fontSize = 16.sp, lineHeight = 20.sp)
+        Box(Modifier.weight(1f).heightIn(min = touchHeight), contentAlignment = Alignment.CenterStart) {
+            if (titleAlpha > 0f) {
+                QuickHeaderFittedText(
+                    stringResource(Res.string.quick_calculator_ceiling_title),
+                    MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                    titleAlpha, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+            if (dataAlpha > 0f) Row(
+                Modifier.fillMaxWidth().alpha(dataAlpha),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    // A previous monetary value is never drawn during recalculation.
+                    if (complete != null && alpha > 0f) QuickHeaderFittedText(
+                        money.format(complete.amounts.finalCents, complete.currency),
+                        MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
+                        alpha, singleLine = false, modifier = Modifier.fillMaxWidth())
                 }
-                Text(value, Modifier.alpha(alpha), style = style, color = scheme.onSurface,
-                    maxLines = 2)
-            }
-        }
-        // Only the amount participates in the bottom-docking crossfade.
-        if (geometry != null) Column(
-            Modifier.widthIn(max = 132.dp),
-            horizontalAlignment = Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically)
-        ) {
-            val area = stringResource(Res.string.quick_area_value, formatMeasurementAreaCompact(geometry.areaSquareMeters))
-            val perimeter = stringResource(Res.string.quick_perimeter_value, formatMeasurementLengthCompact(geometry.perimeterMeters))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(Icons.Default.CropSquare, stringResource(Res.string.p5b_live_area_label, area),
-                    tint = scheme.onSurface, modifier = Modifier.size(18.dp))
-                Text(area, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(Icons.Default.Straighten, stringResource(Res.string.p5b_live_perimeter_label, perimeter),
-                    tint = scheme.onSurface, modifier = Modifier.size(18.dp))
-                Text(perimeter, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+                // Metrics are independent of the total's bottom-docking crossfade.
+                if (geometry != null) Column(
+                    Modifier.widthIn(max = 132.dp),
+                    horizontalAlignment = Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically)
+                ) {
+                    val area = stringResource(Res.string.quick_area_value, formatMeasurementAreaCompact(geometry.areaSquareMeters))
+                    val perimeter = stringResource(Res.string.quick_perimeter_value, formatMeasurementLengthCompact(geometry.perimeterMeters))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Default.CropSquare, stringResource(Res.string.p5b_live_area_label, area),
+                            tint = scheme.onSurface, modifier = Modifier.size(18.dp))
+                        Text(area, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Default.Straighten, stringResource(Res.string.p5b_live_perimeter_label, perimeter),
+                            tint = scheme.onSurface, modifier = Modifier.size(18.dp))
+                        Text(perimeter, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+                    }
+                }
             }
         }
         // The same mounted compact FAB and tint transition as ProjectDetailsScreen.
@@ -473,6 +490,28 @@ private fun QuickLiveHeader(
             Icon(Icons.Default.RestartAlt, null, tint = lerp(scheme.primary, scheme.onSurface, progress),
                 modifier = Modifier.size(23.dp))
         }
+    }
+}
+
+/** Fit the title/amount without changing the existing header action slot. */
+@Composable
+private fun QuickHeaderFittedText(
+    value: String, base: TextStyle, alpha: Float, singleLine: Boolean, modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
+        val measurer = rememberTextMeasurer()
+        val availableWidth = constraints.maxWidth
+        val style = remember(value, availableWidth, base, measurer) {
+            (listOf(base.fontSize.value, 26f, 24f, 22f, 20f, 18f, 16f)
+                .filter { it <= base.fontSize.value }.distinct()
+                .map { base.copy(fontSize = it.sp, lineHeight = (it + 4f).sp) })
+                .firstOrNull { candidate ->
+                    !measurer.measure(value, candidate, softWrap = false, maxLines = 1,
+                        constraints = Constraints(maxWidth = availableWidth)).hasVisualOverflow
+                } ?: base.copy(fontSize = 16.sp, lineHeight = 20.sp)
+        }
+        Text(value, Modifier.alpha(alpha), style = style, color = MaterialTheme.colorScheme.onSurface,
+            maxLines = if (singleLine) 1 else 2, overflow = if (singleLine) TextOverflow.Ellipsis else TextOverflow.Clip)
     }
 }
 

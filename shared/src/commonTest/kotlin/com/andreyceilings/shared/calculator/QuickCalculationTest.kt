@@ -71,6 +71,15 @@ class QuickCalculationTest {
         assertNull(price(draft, catalog.copy(items = listOf(canvas.copy(salePrice = 0.001), profile))).complete)
     }
 
+    @Test fun emptyHeaderIsReplacedOnlyByValidDataAndDoesNotFlashDuringRefresh() {
+        assertFalse(quickHeaderShowsData(complete = false, pending = true, previouslyComplete = false))
+        assertFalse(quickHeaderShowsData(complete = false, pending = false, previouslyComplete = false))
+        assertTrue(quickHeaderShowsData(complete = true, pending = false, previouslyComplete = false))
+        assertTrue(quickHeaderShowsData(complete = false, pending = true, previouslyComplete = true))
+        assertFalse(quickHeaderShowsData(complete = false, pending = false, previouslyComplete = true))
+        assertFalse(quickHeaderShowsData(complete = false, pending = true, previouslyComplete = false))
+    }
+
     @Test fun shareFabAppearsOnlyAfterInitialValidationAndRemainsStableDuringRefresh() {
         assertFalse(quickShareFabVisible(ready = false, pending = true, previouslyReady = false, unavailable = false))
         assertFalse(quickShareFabVisible(ready = false, pending = false, previouslyReady = false, unavailable = false))

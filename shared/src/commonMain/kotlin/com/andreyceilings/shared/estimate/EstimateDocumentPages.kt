@@ -60,6 +60,10 @@ class EstimateDocumentPages internal constructor(
         marks.filterIsInstance<DocumentMark.Drawing>().map { index to it.y }
     }
 
+    internal fun drawingPanelHeights(): List<Float> = pages.flatMap { marks ->
+        marks.filterIsInstance<DocumentMark.Drawing>().map { it.panelHeight }
+    }
+
     internal fun pageText(index: Int): String =
         pages[index].filterIsInstance<DocumentMark.Text>().joinToString("\n") { it.layout.layoutInput.text.text }
 
@@ -155,6 +159,7 @@ internal sealed interface DocumentMark {
 
 private const val DrawingWidth = 515f
 private const val DrawingHeight = 195f
+private const val QuickDrawingHeight = 180f
 
 private val Ink = Color(0xFF172D36)
 internal data class DocumentDrawingPalette(val ink: Color, val guide: Color, val background: Color)
@@ -775,7 +780,7 @@ private class DocumentPagination(
         val legend = drawing.contour.namedSideLabels.joinToString("  ·  ")
         val headingGap = if (compact) 4 else 12
         val drawingGap = if (compact) 3 else 10
-        val maxHeight = if (compact) DrawingHeight * 0.82f else DrawingHeight
+        val maxHeight = if (compact) QuickDrawingHeight else DrawingHeight
         val overhead = paragraphHeight(lines(title, 515, 14, true)) + headingGap +
             paragraphHeight(lines(legend, 515, 10)) + drawingGap
         val minHeight = (maxHeight * 0.75f).roundToInt()
