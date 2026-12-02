@@ -19,9 +19,13 @@ internal fun QuickCalculatorHost(
     padding: PaddingValues,
     darkTheme: Boolean,
     modifier: Modifier = Modifier,
+    headerVisibleFraction: Float = 0f,
+    onResetScroll: () -> Unit = {},
 ) {
     val context = LocalContext.current
     QuickCalculatorScreen(store, precision, padding, darkTheme, modifier,
+        headerVisibleFraction = headerVisibleFraction,
+        onResetScroll = onResetScroll,
         backHandler = { enabled, close -> BackHandler(enabled, close) },
         shareText = { text ->
             val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)

@@ -21,7 +21,7 @@ class QuickCalculationTest {
             assertEquals(perimeter, result.geometry.perimeterMeters, 1e-10)
             assertEquals(if (outline == l) 6 else 4, result.geometry.vertices.size)
         }
-        assertNull(price(QuickDraft().initialize(catalog)).complete)
+        assertNull(price(QuickDraft()).complete)
         assertNull(price(draft.copy(outline = orthogonal.copy(sides = orthogonal.sides.dropLast(1) + MeasurementSideInput("2")))).complete)
         assertNull(price(draft.copy(outline = l.copy(fields = l.fields + ("C" to "6")))).complete)
         assertNull(calculateQuick(draft, MeasurementPrecision.TEN_CENTIMETERS, catalog).complete)
@@ -66,8 +66,24 @@ class QuickCalculationTest {
         assertEquals(QuickLineProblem.CHANGED, incompatible.rows.first().problem)
         assertNull(incompatible.complete)
         assertEquals("10.5", override.canvas?.quantity)
-        assertNull(QuickDraft().initialize(changed.copy(items = listOf(profile))).canvas)
+        assertNull(QuickDraft().canvas)
+        assertNull(QuickDraft().profile)
         assertNull(price(draft, catalog.copy(items = listOf(canvas.copy(salePrice = 0.001), profile))).complete)
+    }
+
+    @Test fun explicitMaterialsAreRequiredAndDockProgressTracksActualTotalRow() {
+        val blank = QuickDraft(outline = rectangle)
+        assertNull(price(blank).complete)
+        assertNull(price(blank.copy(canvas = QuickLineInput(canvas))).complete)
+        assertNull(price(blank.copy(profile = QuickLineInput(profile))).complete)
+        assertNotNull(price(blank.copy(canvas = QuickLineInput(canvas), profile = QuickLineInput(profile))).complete)
+        assertEquals(0f, quickTotalDockProgress(null, 600f, 40f))
+        assertEquals(0f, quickTotalDockProgress(620f, 600f, 40f))
+        assertEquals(0.5f, quickTotalDockProgress(580f, 600f, 40f))
+        assertEquals(1f, quickTotalDockProgress(560f, 600f, 40f))
+        assertEquals(1f, quickTotalDockProgress(200f, 600f, 40f))
+        assertEquals(0.5f, quickTotalDockProgress(580f, 600f, 40f))
+        assertEquals(0f, quickTotalDockProgress(600f, 600f, 40f))
     }
 
     @Test fun partialAmountsAreNotFinalAndPriceAcknowledgementDoesNotChangeQuantityOrMetadata() {
@@ -77,7 +93,7 @@ class QuickCalculationTest {
         assertNull(pending.complete)
         assertEquals(price().complete?.amounts?.subtotalCents, pending.knownSubtotalCents)
         assertEquals(QuickLineProblem.INVALID_QUANTITY, pending.rows.last().problem)
-        assertNull(price(QuickDraft().initialize(catalog)).knownSubtotalCents)
+        assertNull(price(QuickDraft()).knownSubtotalCents)
         val invalidDiscount = price(draft.copy(discount = "101"))
         assertNull(invalidDiscount.complete)
         assertEquals(price().complete?.amounts?.subtotalCents, invalidDiscount.knownSubtotalCents)
@@ -133,7 +149,6 @@ class QuickCalculationTest {
             Preliminary calculation
             Area 13,7608 m²
             Perimeter 14,92 m
-            Corners 4
 
             Subtotal 1525,30 ₴
             Discount 10% · 152,53 ₴
@@ -156,13 +171,13 @@ class QuickCalculationTest {
     private val profile = item("profile.standard_alu", "м.п.", QuantityMode.CEILING_PERIMETER, PlacementKind.NONE, 10.0)
     private val catalog = ActiveCatalogSnapshot(listOf(canvas, profile))
     private val rectangle = MeasurementOutlineDraft.Template("rectangle", mapOf("length" to "4.12", "width" to "3.34"))
-    private val draft = QuickDraft(outline = rectangle).initialize(catalog)
+    private val draft = QuickDraft(outline = rectangle, canvas = QuickLineInput(canvas), profile = QuickLineInput(profile))
 
     private fun item(code: String, unit: String, mode: QuantityMode, placement: PlacementKind, price: Double) =
         ActiveCatalogItem(code, "group", code, code, unit, mode, placement, price, 0L, 0L)
 
     private val labels = QuickTextLabels(
-        "Preliminary calculation", "Area %1\$s m²", "Perimeter %1\$s m", "Corners %1\$d",
+        "Preliminary calculation", "Area %1\$s m²", "Perimeter %1\$s m",
         "Subtotal %1\$s", "Discount %1\$s", "Total %1\$s", "%1\$s × %2\$s = %3\$s",
     )
 }

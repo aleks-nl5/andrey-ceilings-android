@@ -34,7 +34,7 @@ class QuickCalculatorStoreTest {
             fun selected(role: BusinessRole) = QuickLineInput(active.getValue(preview.priceableLines.single { it.businessRole == role }.catalogItemUuid))
             val store = QuickCalculatorStore(db)
             val draft = QuickDraft(outline = rectangle, canvas = selected(BusinessRole.CANVAS),
-                profile = selected(BusinessRole.PRIMARY_PROFILE), defaultsApplied = true)
+                profile = selected(BusinessRole.PRIMARY_PROFILE))
 
             val before = totalChanges(driver)
             val catalog = assertNotNull(store.readCatalog())
@@ -72,6 +72,13 @@ class QuickCalculatorStoreTest {
             }
             try {
                 val older = awaitCatalog()
+                assertNull(store.draft.value.canvas)
+                assertNull(store.draft.value.profile)
+                assertNull(calculateQuick(store.draft.value, MeasurementPrecision.ONE_CENTIMETER, older.prices).complete)
+                store.edit { it.copy(
+                    canvas = QuickLineInput(older.prices.items.single { item -> item.code == "canvas.pvc_matte" }),
+                    profile = QuickLineInput(older.prices.items.single { item -> item.code == "profile.standard_alu" }),
+                ) }
                 val draft = store.draft.value
                 val result = assertNotNull(calculateQuick(draft, MeasurementPrecision.ONE_CENTIMETER, older.prices).complete)
                 val repo = PriceRepository(db)

@@ -740,7 +740,13 @@ private fun CeilingsAppContent(
             } else if (tab == AppTab.CALCULATOR) {
                 QuickCalculatorHost(database?.quickCalculator, measurementPrecision,
                     PaddingValues(top = topContentPadding, bottom = bottomContentPadding),
-                    useDarkTheme, Modifier.nestedScroll(screenScrollConnection))
+                    useDarkTheme, Modifier.nestedScroll(screenScrollConnection),
+                    headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
+                    onResetScroll = {
+                        topAppBarScrollBehavior.state.heightOffset = 0f
+                        topAppBarScrollBehavior.state.contentOffset = 0f
+                        contentScrolledPx.floatValue = 0f
+                    })
             } else {
                 Column(
                     modifier = Modifier.fillMaxSize()

@@ -257,16 +257,17 @@ internal fun layoutQuickPdf(
             issuer.contacts.forEach { add(DocumentParagraph(it)) }
         }
         issuerHeader(details, issuer.logo, defaults, title, reference = null, date = null)
-        com.andreyceilings.shared.calculator.quickGeometryText(document.geometry, text).forEach { paragraph(it) }
+        rightParagraph(com.andreyceilings.shared.calculator.quickGeometryText(document.geometry, text).joinToString("  ·  "))
         document.drawing?.let { drawingSection(labels.sections.getValue(EstimateDocumentSection.DRAWING), it) }
         table(document.rows, "", fixedFraction = options.moneyFormat.fixedFraction)
         val money = options.moneyFormat
         val currency = document.currency
         val amounts = document.amounts
-        financialTotal(listOf(
+        val deductions = if (amounts.discountCents != 0L) listOf(
             text.subtotal.replace("%1\$s", money.format(amounts.subtotalCents, currency)),
             com.andreyceilings.shared.calculator.quickDiscountText(amounts, currency, money, text),
-        ), text.total.replace("%1\$s", money.format(amounts.finalCents, currency)))
+        ) else emptyList()
+        financialTotal(deductions, text.total.replace("%1\$s", money.format(amounts.finalCents, currency)))
         paragraph(notice)
     }.finish()
 }
@@ -506,7 +507,8 @@ private class DocumentPagination(
             right.forEach { place(it, 555f - it.size.width); gap(it.size.height + 3) }
             if (inline != null && inlineSize != null) {
                 val x = centeredHeaderImageX(inlineSize.width)
-                marks.add(DocumentMark.Image(inline, x, top.roundToInt(),
+                // Optical alignment with the first line of the two text columns.
+                marks.add(DocumentMark.Image(inline, x, (top - 8f).roundToInt(),
                     inlineSize.width, inlineSize.height, pdf.monochrome))
             }
             y = maxOf(y, leftBottom, top + height)

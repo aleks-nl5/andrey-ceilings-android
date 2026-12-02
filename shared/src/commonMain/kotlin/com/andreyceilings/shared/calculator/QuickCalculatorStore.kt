@@ -119,7 +119,6 @@ class QuickCalculatorStore(private val database: PrototypeDatabase) {
         else database.livePricingQueries.selectPricingInvalidations().asFlow().transformLatest {
             emit(QuickCatalogState.Loading)
             val catalog = readCatalog()
-            if (catalog != null) edit { it.initialize(catalog.prices) }
             emit(if (catalog == null) QuickCatalogState.Unavailable else QuickCatalogState.Ready(catalog))
         }
     }.catch { emit(QuickCatalogState.Unavailable) }.flowOn(Dispatchers.Default)

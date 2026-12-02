@@ -24,7 +24,7 @@
     <string name="quick_geometry_required">Для автоматичної кількості потрібен валідний контур.</string>
     <string name="quick_overflow">Сума перевищує допустиму межу.</string>
     <string name="quick_reset">Новий розрахунок</string>
-    <string name="quick_reset_message">Поточні розміри, елементи, змінені кількості та знижку буде очищено.</string>
+    <string name="quick_reset_message">Поточні розміри, полотно, профіль, елементи, кількості та знижку буде очищено.</string>
     <string name="quick_remove_message">Прибрати «%1$s» з розрахунку?</string>
     <string name="quick_share_menu">Поширити розрахунок</string>
     <string name="quick_copy">Копіювати</string>
@@ -32,7 +32,6 @@
     <string name="quick_pdf">PDF</string>
     <string name="quick_share_failed">Поширити розрахунок не вдалося.</string>
     <string name="quick_export_changed">Розрахунок оновився. Перевірте результат і повторіть дію.</string>
-    <string name="quick_corners">Кути: %1$d</string>
     <string name="quick_export_area">Площа: %1$s м²</string>
     <string name="quick_export_perimeter">Периметр: %1$s м</string>
     <string name="quick_wall">Сторона %1$s, м</string>
@@ -60,4 +59,9 @@
     <string name="quick_export_settings_unavailable">Налаштування експорту недоступні. Поширення тимчасово заблоковано.</string>
     <string name="quick_export_settings_loading">Завантаження налаштувань експорту…</string>
     <string name="quick_acknowledge_price">Закрити повідомлення про зміну ціни</string>
+    <string name="quick_area_value">%1$s м²</string>
+    <string name="quick_perimeter_value">%1$s м</string>
+    <string name="quick_total_label">Разом</string>
+    <string name="quick_subtotal_label">До знижки</string>
+    <string name="quick_partial_label">Проміжна сума (неповна)</string>
 </resources>

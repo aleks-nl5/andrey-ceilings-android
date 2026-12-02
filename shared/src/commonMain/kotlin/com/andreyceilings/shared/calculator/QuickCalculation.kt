@@ -26,20 +26,7 @@ internal data class QuickDraft(
     val extras: List<QuickLineInput> = emptyList(),
     val discount: String = "",
     val discountMode: QuoteDiscountMode = QuoteDiscountMode.PERCENT,
-    val defaultsApplied: Boolean = false,
-) {
-    fun initialize(catalog: ActiveCatalogSnapshot): QuickDraft {
-        if (defaultsApplied) return this
-        fun default(code: String, role: BusinessRole) = catalog.items
-            .firstOrNull { it.code == code && it.materialRole() == role }
-            ?.let(::QuickLineInput)
-        return copy(
-            canvas = default("canvas.pvc_matte", BusinessRole.CANVAS),
-            profile = default("profile.standard_alu", BusinessRole.PRIMARY_PROFILE),
-            defaultsApplied = true,
-        )
-    }
-}
+)
 
 internal fun ActiveCatalogItem.materialRole() = materialRole(unit, quantityMode, placementKind)
 

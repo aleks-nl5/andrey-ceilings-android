@@ -16,7 +16,6 @@ internal data class QuickTextLabels(
     val title: String,
     val area: String,
     val perimeter: String,
-    val corners: String,
     val subtotal: String,
     val discount: String,
     val total: String,
@@ -28,7 +27,6 @@ internal fun quickTextLabels() = QuickTextLabels(
     stringResource(Res.string.quick_result),
     stringResource(Res.string.quick_export_area),
     stringResource(Res.string.quick_export_perimeter),
-    stringResource(Res.string.quick_corners),
     stringResource(Res.string.p5d_subtotal),
     stringResource(Res.string.quick_discount_amount),
     stringResource(Res.string.quick_total),
@@ -38,7 +36,6 @@ internal fun quickTextLabels() = QuickTextLabels(
 internal fun quickGeometryText(geometry: FrozenPolygonGeometry, labels: QuickTextLabels): List<String> = listOf(
     labels.area.replace("%1\$s", formatMeasurementArea(geometry.areaSquareMeters)),
     labels.perimeter.replace("%1\$s", formatMeasurementLength(geometry.perimeterMeters)),
-    labels.corners.replace("%1\$d", geometry.vertices.size.toString()),
 )
 
 internal fun quickDiscountText(snapshot: QuickCalculation, money: EstimateMoneyFormat, labels: QuickTextLabels) =

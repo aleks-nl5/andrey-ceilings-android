@@ -39,7 +39,10 @@ class QuickCalculatorAndroidTest {
                 val extras = List(80) { index -> source.copy(uuid = "item-$index", code = "test.item-$index", title = "Point $index") }
                 val prices = catalog.copy(items = catalog.items + extras)
                 val draft = QuickDraft(outline = MeasurementOutlineDraft.Template("rectangle",
-                    mapOf("length" to "5", "width" to "4")), extras = extras.map { QuickLineInput(it, "2") }).initialize(prices)
+                    mapOf("length" to "5", "width" to "4")),
+                    canvas = QuickLineInput(prices.items.single { it.code == "canvas.pvc_matte" }),
+                    profile = QuickLineInput(prices.items.single { it.code == "profile.standard_alu" }),
+                    extras = extras.map { QuickLineInput(it, "2") })
                 val calculated = assertNotNull(calculateQuick(draft, MeasurementPrecision.ONE_CENTIMETER, prices).complete)
                 val defaults = PdfDefaults(bank = true, legal = true, signature = true)
                     .withTerm(EstimateDocumentSection.PAYMENT, com.andreyceilings.shared.settings.PdfTermDefaults("PRIVATE_PAYMENT"))
@@ -56,7 +59,7 @@ class QuickCalculatorAndroidTest {
                         EstimateDocumentSection.entries.associateWith { it.name },
                     ))
                 val labels = QuickTextLabels("Preliminary calculation", "Area %1\$s", "Perimeter %1\$s",
-                    "Corners %1\$d", "Subtotal %1\$s", "Discount %1\$s", "Total %1\$s", "%1\$s × %2\$s = %3\$s")
+                    "Subtotal %1\$s", "Discount %1\$s", "Total %1\$s", "%1\$s × %2\$s = %3\$s")
                 for (withDrawing in listOf(true, false)) {
                     val pages = withContext(Dispatchers.Main.immediate) {
                         val measurer = TextMeasurer(createFontFamilyResolver(context), Density(1f), LayoutDirection.Ltr)
@@ -72,6 +75,9 @@ class QuickCalculatorAndroidTest {
                     assertContains(content, "Final price to be confirmed after measurement.")
                     assertContains(content, "Total " + options.moneyFormat.format(calculated.amounts.finalCents, calculated.currency))
                     assertFalse(content.contains("PRIVATE_"))
+                    assertFalse(content.contains("Corners"))
+                    assertFalse(content.contains("Discount"))
+                    assertTrue(content.lineSequence().any { "Area " in it && "Perimeter " in it })
                     writeEstimateDocumentPdf(pages, 0 until pages.count) { file.outputStream() }
                     PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { renderer ->
                         assertEquals(pages.count, renderer.pageCount)
