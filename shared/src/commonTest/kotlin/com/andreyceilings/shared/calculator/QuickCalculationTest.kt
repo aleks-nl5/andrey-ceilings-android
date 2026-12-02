@@ -71,6 +71,15 @@ class QuickCalculationTest {
         assertNull(price(draft, catalog.copy(items = listOf(canvas.copy(salePrice = 0.001), profile))).complete)
     }
 
+    @Test fun shareFabAppearsOnlyAfterInitialValidationAndRemainsStableDuringRefresh() {
+        assertFalse(quickShareFabVisible(ready = false, pending = true, previouslyReady = false, unavailable = false))
+        assertFalse(quickShareFabVisible(ready = false, pending = false, previouslyReady = false, unavailable = false))
+        assertTrue(quickShareFabVisible(ready = true, pending = false, previouslyReady = false, unavailable = false))
+        assertTrue(quickShareFabVisible(ready = false, pending = true, previouslyReady = true, unavailable = false))
+        assertFalse(quickShareFabVisible(ready = false, pending = false, previouslyReady = true, unavailable = false))
+        assertFalse(quickShareFabVisible(ready = false, pending = true, previouslyReady = true, unavailable = true))
+    }
+
     @Test fun explicitMaterialsAreRequiredAndDockProgressTracksActualTotalRow() {
         val blank = QuickDraft(outline = rectangle)
         assertNull(price(blank).complete)
