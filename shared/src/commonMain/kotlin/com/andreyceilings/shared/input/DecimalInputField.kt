@@ -15,6 +15,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
@@ -34,7 +38,8 @@ fun DecimalInputField(
     zeroWhenBlankOnBlur: Boolean = false,
     centerValue: Boolean = false,
     externalFocusRequester: FocusRequester? = null,
-    compactHorizontalPadding: Dp? = null
+    compactHorizontalPadding: Dp? = null,
+    formatUnfocusedValue: ((String) -> String)? = null
 ) {
     val internalRequester = remember { FocusRequester() }
     val requester = externalFocusRequester ?: internalRequester
@@ -73,6 +78,18 @@ fun DecimalInputField(
         }
         focused = it.isFocused
     }
+    // Only the presentation changes: no onValueChange, no draft/fingerprint
+    // rewrite and no cursor interference during active input.
+    val transformation = if (!focused && formatUnfocusedValue != null) VisualTransformation { original ->
+        val display = formatUnfocusedValue(original.text)
+        if (display == original.text) TransformedText(original, OffsetMapping.Identity)
+        else TransformedText(AnnotatedString(display), object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int =
+                if (offset == original.length) display.length else offset.coerceAtMost(display.length)
+            override fun transformedToOriginal(offset: Int): Int =
+                if (offset == display.length) original.length else offset.coerceAtMost(original.length)
+        })
+    } else VisualTransformation.None
     val options = KeyboardOptions(
         keyboardType = if (allowDecimalSeparator) KeyboardType.Decimal else KeyboardType.Number,
         imeAction = if (onNext == null) ImeAction.Default else ImeAction.Next
@@ -83,12 +100,13 @@ fun DecimalInputField(
         CompactOutlinedField(field, ::update, label, modifier = inputModifier,
             enabled = enabled, isError = isError, keyboardOptions = options,
             keyboardActions = actions, leadingIcon = signIcon, dense = dense, textStyle = valueStyle,
-            horizontalContentPadding = compactHorizontalPadding)
+            horizontalContentPadding = compactHorizontalPadding, visualTransformation = transformation)
     } else {
         OutlinedTextField(field, ::update, label = { Text(label) },
             modifier = inputModifier, enabled = enabled, singleLine = true,
             isError = isError, keyboardOptions = options, keyboardActions = actions,
-            leadingIcon = signIcon, textStyle = if (centerValue) valueStyle else LocalTextStyle.current)
+            leadingIcon = signIcon, textStyle = if (centerValue) valueStyle else LocalTextStyle.current,
+            visualTransformation = transformation)
     }
 }
 

@@ -38,7 +38,6 @@ import com.andreyceilings.shared.measurement.PointPositionMm
 import com.andreyceilings.shared.measurement.formatElementMilli
 import com.andreyceilings.shared.measurement.layoutMeasurementDrawingForProjectedPoints
 import com.andreyceilings.shared.measurement.optimalMeasurementDrawingProjection
-import com.andreyceilings.shared.measurement.formatMeasurementMoneyNumber
 import kotlin.math.roundToInt
 
 /** Resolved A4 pages. The platform draws the same vector content as the preview. */
@@ -226,7 +225,7 @@ internal fun layoutConsolidatedEstimateDocument(
     val amounts = document.amounts
     val deductions = if (amounts != null && amounts.discountCents != 0L) {
         val percent = if (amounts.discountMode == com.andreyceilings.shared.livepricing.QuoteDiscountMode.PERCENT) {
-            " · ${formatMeasurementMoneyNumber(amounts.discountBasisPoints.toLong())}%"
+            " · ${com.andreyceilings.shared.livepricing.formatDiscountPercent(amounts.discountBasisPoints)}%"
         } else ""
         listOf(roomLabels.subtotal.replace("%1\$s", money(amounts.subtotalCents)),
             "${roomLabels.discount} · −${money(amounts.discountCents)}$percent")

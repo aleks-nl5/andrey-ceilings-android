@@ -50,11 +50,12 @@ fun CompactOutlinedField(
     textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
     maxLines: Int = 1,
     dense: Boolean = false,
-    horizontalContentPadding: Dp? = null
+    horizontalContentPadding: Dp? = null,
+    visualTransformation: VisualTransformation = VisualTransformation.None
 ) {
     require(maxLines > 0)
     val singleLine = maxLines == 1
-    val transformation = VisualTransformation.None
+    val transformation = visualTransformation
     val colors = OutlinedTextFieldDefaults.colors()
     val defaultPadding = if (dense && singleLine) CeilingsFieldDefaults.DenseCompactContentPadding
         else CeilingsFieldDefaults.CompactContentPadding
@@ -68,6 +69,7 @@ fun CompactOutlinedField(
             CeilingsFieldDefaults.DenseCompactHeight else CeilingsFieldDefaults.CompactHeight),
         enabled = enabled, singleLine = singleLine, maxLines = maxLines,
         keyboardOptions = keyboardOptions, keyboardActions = keyboardActions,
+        visualTransformation = transformation,
         textStyle = textStyle.copy(color = if (enabled) MaterialTheme.colorScheme.onSurface
             else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),

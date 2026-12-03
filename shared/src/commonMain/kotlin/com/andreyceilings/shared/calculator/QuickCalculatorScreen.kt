@@ -51,6 +51,7 @@ import com.andreyceilings.shared.input.DecimalInputField
 import com.andreyceilings.shared.livepricing.ActiveCatalogItem
 import com.andreyceilings.shared.livepricing.BusinessRole
 import com.andreyceilings.shared.livepricing.QuoteDiscountMode
+import com.andreyceilings.shared.livepricing.displayDiscountPercentInput
 import com.andreyceilings.shared.livepricing.fractionalBillableQuantity
 import com.andreyceilings.shared.livepricing.capturedPricingQuantity
 import com.andreyceilings.shared.estimate.FrozenPolygonGeometry
@@ -334,7 +335,8 @@ fun QuickCalculatorScreen(
                 DecimalInputField(draft.discount, { value -> store.edit { it.copy(discount = value) } },
                     label, modifier = Modifier.width(96.dp).then(measurementFieldFocusModifier()), compact = true, dense = true,
                     centerValue = true, selectAllOnFocus = true,
-                    isError = result?.discountInvalid == true)
+                    isError = result?.discountInvalid == true,
+                    formatUnfocusedValue = if (draft.discountMode == QuoteDiscountMode.PERCENT) ::displayDiscountPercentInput else null)
                 QuoteDiscountModeButton(draft.discountMode, enabled = true, fixedLabel = currencyLabel) { mode ->
                     store.edit { it.copy(discountMode = mode, discount = "") }
                 }
