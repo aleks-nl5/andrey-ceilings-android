@@ -95,6 +95,22 @@ class QuickCalculationTest {
         assertFalse(saved.matches(draft, precision, changed))
     }
 
+    @Test fun quantityResetIsHiddenOnlyForExtraProfilesAndManualExtras() {
+        val profileInput = QuickLineInput(profile)
+        assertEquals(BusinessRole.PRIMARY_PROFILE, profile.materialRole())
+        assertTrue(quickQuantityResetVisible(null, materialSlot = true))
+        assertTrue(quickQuantityResetVisible(QuickLineInput(canvas), materialSlot = true))
+        assertTrue(quickQuantityResetVisible(profileInput, materialSlot = true))
+        assertTrue(quickQuantityResetVisible(profileInput.copy(quantity = "2.5"), materialSlot = true))
+        assertFalse(quickQuantityResetVisible(profileInput, materialSlot = false))
+        assertFalse(quickQuantityResetVisible(profileInput.copy(quantity = "2.5"), materialSlot = false))
+        val automaticExtra = QuickLineInput(item("fixture.service", "м²", QuantityMode.CEILING_AREA, PlacementKind.NONE, 1.0))
+        assertTrue(quickQuantityResetVisible(automaticExtra, materialSlot = false))
+        assertTrue(quickQuantityResetVisible(automaticExtra.copy(quantity = "3"), materialSlot = false))
+        val manualExtra = QuickLineInput(item("fixture.spot", "шт.", QuantityMode.MANUAL, PlacementKind.POINT, 1.0), "3")
+        assertFalse(quickQuantityResetVisible(manualExtra, materialSlot = false))
+    }
+
     @Test fun shareFabAppearsOnlyAfterInitialValidationAndRemainsStableDuringRefresh() {
         assertFalse(quickShareFabVisible(ready = false, pending = true, previouslyReady = false, unavailable = false))
         assertFalse(quickShareFabVisible(ready = false, pending = false, previouslyReady = false, unavailable = false))
