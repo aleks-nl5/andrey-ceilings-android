@@ -1,4 +1,7 @@
 # P9 — Codex implementation handoff
+
+**Історичне завдання, не поточний стан.** Реалізацію вже виконано в Draft PR #197. Актуальна точка продовження 03.12.2026: [PROJECT_HANDOVER.md](PROJECT_HANDOVER.md), [P9_CALCULATOR_SPEC.md](P9_CALCULATOR_SPEC.md) та [P9_IMPLEMENTATION.md](P9_IMPLEMENTATION.md). Не починати реалізацію повторно; останній runtime SHA `909d6af4`, QUICK #409 SUCCESS на `e861376f`, #410 queued при перевірці. P9 v31 погоджена, P8B FULL #1411/#1148 успішні. Фінальні APK/review/FULL ще попереду.
+
 01.12.2026 · Libellaro 0.6.5 · SQLCipher v30 (installed/portable v27–v30)
 Canonical issue #139; product contract: [P9_CALCULATOR_SPEC.md](P9_CALCULATOR_SPEC.md). Read AGENTS.md, PROJECT_ROADMAP.md, PROJECT_HANDOVER.md and P8B_FINAL_ACCEPTANCE.md. One bounded Draft PR, branch `feat/p9-quick-calculator`; start production work only when owner explicitly delegates to Codex. Do not autonomously mark Ready, merge, close issues, dispatch FULL, bump version or change CI gates. No Firebase, branding, optimization audit or other release scope.
 
