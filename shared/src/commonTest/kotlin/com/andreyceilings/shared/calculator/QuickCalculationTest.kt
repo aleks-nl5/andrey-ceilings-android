@@ -34,7 +34,7 @@ class QuickCalculationTest {
         val spot = item("fixture.spot", "шт.", QuantityMode.MANUAL, PlacementKind.POINT, 0.0)
         val line = item("fixture.line", "м.п.", QuantityMode.ENTERED_LENGTH, PlacementKind.LINE, 10.01)
         val area = item("fixture.area", "м²", QuantityMode.MANUAL, PlacementKind.AREA, 4.25)
-        val derived = item("fixture.service", "м²", QuantityMode.CEILING_AREA, PlacementKind.NONE, 1.0)
+        val derived = item("fixture.service", "м²", QuantityMode.CEILING_AREA, PlacementKind.AREA, 1.0)
         val nextCatalog = catalog.copy(items = catalog.items + listOf(spot, line, area, derived))
         val extras = listOf(QuickLineInput(spot, "3"), QuickLineInput(line, ".505"), QuickLineInput(area, ",007"),
             QuickLineInput(derived))
@@ -95,16 +95,41 @@ class QuickCalculationTest {
         assertFalse(saved.matches(draft, precision, changed))
     }
 
-    @Test fun quantityResetIsHiddenOnlyForExtraProfilesAndManualExtras() {
-        val profileInput = QuickLineInput(profile)
-        assertEquals(BusinessRole.PRIMARY_PROFILE, profile.materialRole())
+    @Test fun additionalMaterialsRequireManualQuantityAndHaveNoResetAction() {
+        val extraCanvas = canvas.copy(uuid = "extra.canvas", code = "canvas.extra")
+        val extraProfile = profile.copy(uuid = "extra.profile", code = "profile.extra")
+        val prices = catalog.copy(items = catalog.items + listOf(extraCanvas, extraProfile))
+        assertEquals(BusinessRole.CANVAS, extraCanvas.materialRole())
+        assertEquals(BusinessRole.PRIMARY_PROFILE, extraProfile.materialRole())
         assertTrue(quickQuantityResetVisible(null, materialSlot = true))
-        assertTrue(quickQuantityResetVisible(QuickLineInput(canvas), materialSlot = true))
-        assertTrue(quickQuantityResetVisible(profileInput, materialSlot = true))
-        assertTrue(quickQuantityResetVisible(profileInput.copy(quantity = "2.5"), materialSlot = true))
-        assertFalse(quickQuantityResetVisible(profileInput, materialSlot = false))
-        assertFalse(quickQuantityResetVisible(profileInput.copy(quantity = "2.5"), materialSlot = false))
-        val automaticExtra = QuickLineInput(item("fixture.service", "м²", QuantityMode.CEILING_AREA, PlacementKind.NONE, 1.0))
+        for (material in listOf(extraCanvas, extraProfile)) {
+            val input = QuickLineInput(material)
+            assertTrue(input.supportsAutomaticQuantity(materialSlot = true))
+            assertTrue(quickQuantityResetVisible(input, materialSlot = true))
+            assertTrue(quickQuantityResetVisible(input.copy(quantity = "2.5"), materialSlot = true))
+            for (quantity in listOf(null, "", "2.5")) {
+                val extra = input.copy(quantity = quantity)
+                assertFalse(extra.supportsAutomaticQuantity(materialSlot = false))
+                assertFalse(quickQuantityResetVisible(extra, materialSlot = false))
+                val result = price(draft.copy(extras = listOf(extra)), prices)
+                if (quantity.isNullOrBlank()) {
+                    assertEquals(QuickLineProblem.INVALID_QUANTITY, result.rows.last().problem)
+                    assertNull(result.complete)
+                } else {
+                    assertEquals(2500L, assertNotNull(result.complete).lines.last().quantityMilli)
+                }
+            }
+        }
+        val both = draft.copy(extras = listOf(QuickLineInput(extraCanvas, "2.5"), QuickLineInput(extraProfile, "3.75")))
+        val initial = assertNotNull(price(both, prices).complete)
+        assertEquals(listOf(13761L, 14920L, 2500L, 3750L), initial.lines.map { it.quantityMilli })
+        assertEquals(listOf(25000L, 3750L), initial.lines.drop(2).map { it.totalCents })
+        val resized = both.copy(outline = MeasurementOutlineDraft.Template("rectangle", mapOf("length" to "4", "width" to "3")))
+        assertEquals(listOf(12000L, 14000L, 2500L, 3750L),
+            assertNotNull(price(resized, prices).complete).lines.map { it.quantityMilli })
+        val automaticExtra = QuickLineInput(item("fixture.service", "м²", QuantityMode.CEILING_AREA, PlacementKind.AREA, 1.0))
+        assertNull(automaticExtra.selected.materialRole())
+        assertTrue(automaticExtra.supportsAutomaticQuantity(materialSlot = false))
         assertTrue(quickQuantityResetVisible(automaticExtra, materialSlot = false))
         assertTrue(quickQuantityResetVisible(automaticExtra.copy(quantity = "3"), materialSlot = false))
         val manualExtra = QuickLineInput(item("fixture.spot", "шт.", QuantityMode.MANUAL, PlacementKind.POINT, 1.0), "3")
