@@ -1,6 +1,5 @@
 package com.andreyceilings.shared.dashboard
 
-import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -152,7 +151,6 @@ fun UpcomingEventsCard(
                         Icon(Icons.Default.Add, stringResource(Res.string.work_add))
                     }
                 }
-                if (loading) CeilingsLoadingBar(Modifier.padding(horizontal = 12.dp), verticalPadding = 0.dp)
             }
         } else upcoming.forEachIndexed { index, event ->
             val closest = index == 0

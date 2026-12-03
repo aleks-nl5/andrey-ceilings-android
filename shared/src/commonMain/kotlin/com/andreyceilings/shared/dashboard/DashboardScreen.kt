@@ -1,6 +1,5 @@
 package com.andreyceilings.shared.dashboard
 
-import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -133,13 +132,8 @@ fun DashboardScreen(
                             DashboardBlock.CLIENTS -> onClients
                             else -> null
                         }
-                        val loading = databaseOpening || when (block) {
-                            DashboardBlock.FINANCE -> finance is RegistryRead.Loading
-                            DashboardBlock.QUOTES -> count is RegistryRead.Loading
-                            else -> summary is RegistryRead.Loading
-                        }
                         DashboardTile(block, value, Modifier.weight(1f).fillMaxHeight(),
-                            action.takeUnless { databaseOpening }, loading && value.isBlank())
+                            action.takeUnless { databaseOpening })
                     }
                 }
             }
@@ -148,7 +142,7 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun DashboardTile(block: DashboardBlock, value: String, modifier: Modifier, action: (() -> Unit)?, loading: Boolean) {
+private fun DashboardTile(block: DashboardBlock, value: String, modifier: Modifier, action: (() -> Unit)?) {
     val isRegistry = block.columns == 2
     val shape = RoundedCornerShape(16.dp)
     val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -162,12 +156,9 @@ private fun DashboardTile(block: DashboardBlock, value: String, modifier: Modifi
                 modifier = Modifier.size(if (isRegistry) 32.dp else 20.dp))
             Text(stringResource(block.label()), style = if (isRegistry) MaterialTheme.typography.titleMedium
                 else MaterialTheme.typography.titleSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            // Reserve the same text line height so the card does not jump when data arrives.
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
-                Text(value, minLines = 1, style = if (isRegistry) MaterialTheme.typography.bodySmall else MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                if (loading) CeilingsLoadingBar(Modifier.fillMaxWidth(.65f), verticalPadding = 0.dp)
-            }
+            // Keep the text line reserved; cached values stay visible, uncached reads stay blank.
+            Text(value, minLines = 1, style = if (isRegistry) MaterialTheme.typography.bodySmall else MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
     if (action == null) Card(modifier, shape = shape, colors = colors, content = content)

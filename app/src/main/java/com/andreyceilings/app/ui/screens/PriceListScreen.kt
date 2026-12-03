@@ -2,9 +2,10 @@ package com.andreyceilings.app.ui.screens
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,6 +28,7 @@ import kotlinx.coroutines.withContext
  * The same KMP catalog/store is used by Windows; no duplicate Android DAO mapping,
  * price validation, identity logic or CRUD rules remain in this screen.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PriceListScreen(database: CeilingsDatabase?, darkTheme: Boolean, onBack: () -> Unit,
     databaseOpening: Boolean = false) {
@@ -57,8 +59,8 @@ internal fun PriceListScreen(database: CeilingsDatabase?, darkTheme: Boolean, on
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
-                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 84.dp
+                top = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding(),
+                bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + 84.dp
             ),
             onSave = { original, draft ->
                 withContext(Dispatchers.IO) {

@@ -5,10 +5,11 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
@@ -43,6 +44,7 @@ private sealed interface ObjectRowsRead {
  * Thin Android-only boundary: real SQLCipher session + OS intents.
  * Search, edits, confirmation and CRUD rules are shared in commonMain.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ObjectsClientsHost(
     database: CeilingsDatabase?,
@@ -140,8 +142,8 @@ internal fun ObjectsClientsHost(
         horizontalOverlayInset = 16.dp,
         contentPadding = if (measurementEdit != null || measurementCreate != null) measurementEditorPadding() else PaddingValues(
             start = 16.dp, end = 16.dp,
-            top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 72.dp,
-            bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + if (fullscreen) 0.dp else 84.dp
+            top = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding() + 72.dp,
+            bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + if (fullscreen) 0.dp else 84.dp
         ),
         onSaveClient = { id, draft ->
             withContext(Dispatchers.IO) {
