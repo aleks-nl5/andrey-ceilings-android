@@ -104,7 +104,7 @@ internal fun rememberAndroidPriceCsvFiles(session: PriceCsvStore?): PriceCsvFile
                 }
             }
 
-            override suspend fun share(bytes: ByteArray) {
+            override suspend fun share(bytes: ByteArray, beforeChooser: suspend () -> Unit) {
                 var stage: File? = null
                 var handedOff = false
                 try {
@@ -128,6 +128,9 @@ internal fun rememberAndroidPriceCsvFiles(session: PriceCsvStore?): PriceCsvFile
                         clipData = ClipData.newRawUri(file.name, uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
+                    beforeChooser()
+                    currentCoroutineContext().ensureActive()
+                    session.requireActiveSession()
                     context.startActivity(Intent.createChooser(send, null))
                     handedOff = true
                 } finally {

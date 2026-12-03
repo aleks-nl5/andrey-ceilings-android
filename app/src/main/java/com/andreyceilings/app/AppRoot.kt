@@ -134,6 +134,7 @@ internal fun CeilingsApp(
     onNotificationOpened: () -> Unit = {},
     notificationCalendar: Boolean = false,
     onNotificationCalendarOpened: () -> Unit = {},
+    navigationState: MutableState<AppNavigationState>? = null,
 ) {
     val context = LocalContext.current.applicationContext
     val appLanguage = remember(context) { AppLanguageState(AndroidAppLanguageStorage(context)) }
@@ -144,7 +145,7 @@ internal fun CeilingsApp(
             CeilingsAppContent(
                 databaseStatus, database, onDatabaseReplaced, themeMode, onThemeModeChange,
                 initialNavigation, appLanguage, notificationWork, onNotificationOpened,
-                notificationCalendar, onNotificationCalendarOpened, documentSettings,
+                notificationCalendar, onNotificationCalendarOpened, documentSettings, navigationState,
             )
         }
         }
@@ -166,10 +167,12 @@ private fun CeilingsAppContent(
     notificationCalendar: Boolean,
     onNotificationCalendarOpened: () -> Unit,
     documentSettings: DocumentSettingsStore?,
+    navigationState: MutableState<AppNavigationState>?,
 ) {
-    var navigation by rememberSaveable(stateSaver = navigationStateSaver) {
+    val routeState = navigationState ?: rememberSaveable(stateSaver = navigationStateSaver) {
         mutableStateOf(initialNavigation.restoreCeilingWorkspace())
     }
+    var navigation by routeState
     val cardSwipes = remember(database) { CardSwipeState() }
     LaunchedEffect(navigation, cardSwipes) { cardSwipes.dismiss() }
     val editorSession: MeasurementEditorSession = androidx.lifecycle.viewmodel.compose.viewModel()

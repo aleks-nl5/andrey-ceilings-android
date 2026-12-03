@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -46,7 +47,7 @@ import org.jetbrains.compose.resources.stringResource
 interface PriceCsvFiles {
     suspend fun open(): ByteArray?
     suspend fun save(bytes: ByteArray): Boolean
-    suspend fun share(bytes: ByteArray)
+    suspend fun share(bytes: ByteArray, beforeChooser: suspend () -> Unit)
 }
 
 private sealed interface CsvDialog {
@@ -82,7 +83,7 @@ internal fun PriceCsvActions(
         mayLeaveFile: Boolean = false,
         block: suspend () -> CsvDialog?
     ) {
-        if (dialog is CsvDialog.Busy) return
+        if (activeJob != null || dialog is CsvDialog.Busy) return
         dialog = CsvDialog.Busy(cancellable, mayLeaveFile)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
@@ -127,7 +128,7 @@ internal fun PriceCsvActions(
     }
 
     Box {
-        IconButton(enabled = enabled && dialog == null, onClick = {
+        IconButton(enabled = enabled && dialog == null && activeJob == null, onClick = {
             onOpenMenu()
             menu = true
         }) { Icon(Icons.Default.MoreVert, contentDescription = stringResource(Res.string.price_csv_actions)) }
@@ -201,7 +202,14 @@ internal fun PriceCsvActions(
             val failure = if (share) Res.string.price_csv_share_error else Res.string.price_csv_write_error
             work(failure, mayLeaveFile = !share) {
                 val bytes = store.export(selected)
-                if (share) files.share(bytes)
+                if (share) files.share(bytes) {
+                    // Stage the file while progress is visible, then remove the
+                    // Compose dialog window before handing off to Android's chooser.
+                    // P9 shares from the normal screen without an app modal window.
+                    dialog = null
+                    withFrameNanos { }
+                    withFrameNanos { }
+                }
                 else if (files.save(bytes)) {
                     // The file adapter may return after cancellation; suppress a stale success.
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
