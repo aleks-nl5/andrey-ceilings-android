@@ -112,7 +112,7 @@ class QuickCalculatorAndroidTest {
                             assertEquals(842, page.height)
                         }
                         if (Build.VERSION.SDK_INT >= 35) {
-                            fun normalize(value: String) = value.replace(Regex("[\\\\s\\\\u00a0\\\\u202f]+"), " ").trim()
+                            fun normalize(value: String) = value.replace(Regex("""[\s\u00a0\u202f]+"""), " ").trim()
                             val rendered = normalize((0 until renderer.pageCount).joinToString(" ") { index ->
                                 renderer.openPage(index).use { page -> page.textContents.joinToString(" ") { it.text } }
                             })
