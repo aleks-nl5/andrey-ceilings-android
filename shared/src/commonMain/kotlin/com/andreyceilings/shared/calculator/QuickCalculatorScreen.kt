@@ -75,10 +75,10 @@ internal fun quickTotalDockProgress(anchorTop: Float?, visibleBottom: Float, row
     if (anchorTop == null || rowHeight <= 0f || visibleBottom <= 0f) 0f
     else ((visibleBottom - anchorTop) / rowHeight).coerceIn(0f, 1f)
 
-/** Do not paint the first FAB until verified, or flash on a temporary refresh. */
 internal fun quickQuantityResetVisible(input: QuickLineInput?, materialSlot: Boolean): Boolean =
-    materialSlot || (input?.automatic == true && input.selected.materialRole() != BusinessRole.PRIMARY_PROFILE)
+    materialSlot || input?.supportsAutomaticQuantity(materialSlot = false) == true
 
+/** Do not paint the first FAB until verified, or flash on a temporary refresh. */
 internal fun quickShareFabVisible(ready: Boolean, pending: Boolean, previouslyReady: Boolean, unavailable: Boolean): Boolean =
     !unavailable && (ready || pending && previouslyReady)
 
@@ -667,6 +667,8 @@ private fun QuickItemEditor(
             }
             if (roleLabel != null) Text(roleLabel, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface)
+            val materialSlot = roleLabel != null
+            val supportsAutomaticQuantity = input?.supportsAutomaticQuantity(materialSlot) == true
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 OutlinedButton(onClick = onChoose, enabled = canChoose,
                     modifier = Modifier.weight(1f),
@@ -679,7 +681,7 @@ private fun QuickItemEditor(
                 }
                 if (input != null || emptyUnit.isNotEmpty()) {
                     val unit = input?.selected?.unit ?: emptyUnit
-                    val automaticValue = if (input != null && input.automatic && geometry != null)
+                    val automaticValue = if (input != null && supportsAutomaticQuantity && geometry != null)
                         capturedPricingQuantity(input.selected.quantityMode.workspaceQuantity(), geometry)?.let(::formatElementMilli)
                     else null
                     val quantityLabel = stringResource(Res.string.quick_quantity, unit)
@@ -693,9 +695,9 @@ private fun QuickItemEditor(
                         allowDecimalSeparator = fractionalBillableQuantity(unit))
                 }
                 // Permanent action slot prevents row movement when automatic quantity is restored.
-                if (quickQuantityResetVisible(input, materialSlot = roleLabel != null)) IconButton(
+                if (quickQuantityResetVisible(input, materialSlot)) IconButton(
                     onClick = { onQuantity(null) },
-                    enabled = input?.automatic == true && input.quantity != null,
+                    enabled = supportsAutomaticQuantity && input?.quantity != null,
                     modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.RestartAlt, stringResource(Res.string.quick_auto), modifier = Modifier.size(20.dp))
                 }
