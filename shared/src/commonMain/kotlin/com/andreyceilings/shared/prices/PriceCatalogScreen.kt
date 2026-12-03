@@ -1,6 +1,7 @@
 package com.andreyceilings.shared.prices
 
 import com.andreyceilings.shared.ui.CeilingsLoadingBar
+import com.andreyceilings.shared.ui.CeilingsCreateFabEndInset
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
 import com.andreyceilings.shared.ui.CeilingsScreenScaffold
 import com.andreyceilings.shared.objects.CardSwipeState
@@ -314,7 +315,7 @@ fun PriceCatalogScreen(
                     visible = canAdd,
                     actionLabel = stringResource(Res.string.p8a_price_add),
                     modifier = Modifier.align(Alignment.BottomEnd)
-                        .padding(end = contentPadding.calculateEndPadding(direction) + 6.dp, bottom = bottom + 4.dp),
+                        .padding(end = CeilingsCreateFabEndInset, bottom = bottom + 4.dp),
                     onClick = { openEditor(null, PriceEditorMode.FULL) }
                 )
             }

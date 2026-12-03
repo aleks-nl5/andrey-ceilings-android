@@ -92,4 +92,5 @@
     <string name="price_csv_renamed_group">Category renamed: %1$s → %2$s</string>
     <string name="price_csv_invalid_type">Enter a record type.</string>
     <string name="price_csv_database_unavailable">The secure database is unavailable. Price list changes are temporarily disabled.</string>
+    <string name="p10_release_066">Import and export price lists in a simplified CSV format with Ukrainian and English support.\nUpdate prices only or all parameters, create categories and items, preview and validate imports.\nCategory defaults and an in-app guide to editing CSV files.\nImproved list loading, screen retention on rotation and layout stability when sharing files.\nSaved estimates remain unchanged when the price list is updated.</string>
 </resources>
