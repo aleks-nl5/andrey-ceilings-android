@@ -103,7 +103,7 @@ internal class PriceCsvPolicy(
             val match = groupMatches[row.number]
             row.number to when {
                 match == null -> row.skip(PriceCsvReason.GROUP_IN_PRICE_ONLY)
-                match.error != null -> row.reject(match.error)
+                match.error != null -> row.rejectMatch(match)
                 groupTargets[match.value?.uuid].orEmpty().size > 1 -> row.reject(PriceCsvReason.DUPLICATE_TARGET)
                 else -> planGroup(row, match.value)
             }
@@ -114,10 +114,13 @@ internal class PriceCsvPolicy(
         for (source in groupRows) {
             checkpoint()
             val decision = groups.getValue(source.number)
+            // A rejected match may not have a single value. Still register all
+            // candidate names, including the old name reached by a conflicting UUID.
+            val candidates = groupsByUuid[source.groupUuid.lowercase()].orEmpty()
             val previous = (decision.change as? CsvChange.Group)?.before
                 ?: groupMatches[source.number]?.value
-            val names = listOfNotNull(nameKey(source.groupName), nameKey(previous?.name))
-                .distinct()
+            val names = (listOfNotNull(nameKey(source.groupName), nameKey(previous?.name)) +
+                candidates.mapNotNull { nameKey(it.name) }).distinct()
             for (name in names) aliases.getOrPut(name) { mutableListOf() }.add(decision)
         }
         val plannedGroups = groups.values.mapNotNull { (it.change as? CsvChange.Group)?.after }.associateBy { it.uuid }
@@ -127,7 +130,7 @@ internal class PriceCsvPolicy(
             checkpoint()
             val match = itemMatches.getValue(row.number)
             when {
-                match.error != null -> row.reject(match.error)
+                match.error != null -> row.rejectMatch(match)
                 itemTargets[match.value?.uuid].orEmpty().size > 1 -> row.reject(PriceCsvReason.DUPLICATE_TARGET)
                 else -> planItem(row, match.value, aliases, plannedGroups)
             }
@@ -148,20 +151,32 @@ internal class PriceCsvPolicy(
         } }
     }
 
-    private data class Match<T>(val value: T? = null, val error: PriceCsvReason? = null)
+    private data class Match<T>(val value: T? = null, val error: PriceCsvReason? = null,
+        val column: CsvColumn? = null)
+
+    private fun CsvRow.rejectMatch(match: Match<*>): CsvDecision {
+        val reason = checkNotNull(match.error)
+        return match.column?.let { reject(reason, it) } ?: reject(reason)
+    }
 
     private fun matchGroup(row: CsvRow): Match<CsvGroup> {
         val id = row.groupUuid.lowercase()
         val key = nameKey(row.groupName)
         if (row.groupUuid.isNotEmpty() && !uuidSyntax.matches(row.groupUuid))
             return Match(error = PriceCsvReason.INVALID_IDENTITY)
-        val duplicate = sourceGroupUuid[id].orEmpty().size > 1 || sourceGroupName[key].orEmpty().size > 1
+        val duplicateColumn = when {
+            sourceGroupUuid[id].orEmpty().size > 1 -> CsvColumn.UUID
+            sourceGroupName[key].orEmpty().size > 1 -> CsvColumn.GROUP
+            else -> null
+        }
+        val duplicate = duplicateColumn != null
         if (id in retiredGroups) return Match(error = PriceCsvReason.RETIRED_IDENTITY)
         val byId = groupsByUuid[id].orEmpty()
         val byName = groupsByName[key]
         if (byId.size > 1 || (byId.size == 1 && byName != null && byId.single() != byName))
-            return Match(error = if (duplicate) PriceCsvReason.DUPLICATE_SOURCE else PriceCsvReason.IDENTITY_CONFLICT)
-        return Match(byId.singleOrNull() ?: byName, PriceCsvReason.DUPLICATE_SOURCE.takeIf { duplicate })
+            return Match(error = if (duplicate) PriceCsvReason.DUPLICATE_SOURCE else PriceCsvReason.IDENTITY_CONFLICT,
+                column = duplicateColumn ?: CsvColumn.GROUP)
+        return Match(byId.singleOrNull() ?: byName, PriceCsvReason.DUPLICATE_SOURCE.takeIf { duplicate }, duplicateColumn)
     }
 
     private fun planGroup(row: CsvRow, before: CsvGroup?): CsvDecision {
@@ -194,20 +209,28 @@ internal class PriceCsvPolicy(
 
     private fun matchItem(row: CsvRow): Match<CsvItem> {
         val id = row.itemUuid.lowercase()
-        val code = row.code ?: return Match(error = PriceCsvReason.INVALID_IDENTITY)
-        if ((id.isNotEmpty() && !uuidSyntax.matches(row.itemUuid)) ||
-            (code.isNotEmpty() && code !in itemsByCode && code !in catalog.deletedCodes && !codeSyntax.matches(code)))
-            return Match(error = PriceCsvReason.INVALID_IDENTITY)
-        val duplicate = sourceItemUuid[id].orEmpty().size > 1 || sourceItemCode[code].orEmpty().size > 1 ||
-            (full && sourceItemTitle[nameKey(row.title)].orEmpty().size > 1)
+        val code = row.code ?: return Match(error = PriceCsvReason.INVALID_IDENTITY, column = CsvColumn.CODE)
+        if (id.isNotEmpty() && !uuidSyntax.matches(row.itemUuid))
+            return Match(error = PriceCsvReason.INVALID_IDENTITY, column = CsvColumn.UUID)
+        if (code.isNotEmpty() && code !in itemsByCode && code !in catalog.deletedCodes && !codeSyntax.matches(code))
+            return Match(error = PriceCsvReason.INVALID_IDENTITY, column = CsvColumn.CODE)
+        val duplicateColumn = when {
+            sourceItemUuid[id].orEmpty().size > 1 -> CsvColumn.UUID
+            sourceItemCode[code].orEmpty().size > 1 -> CsvColumn.CODE
+            full && sourceItemTitle[nameKey(row.title)].orEmpty().size > 1 -> CsvColumn.TITLE
+            else -> null
+        }
+        val duplicate = duplicateColumn != null
         if (id in retiredItems || code in catalog.deletedCodes)
-            return Match(error = PriceCsvReason.RETIRED_IDENTITY)
+            return Match(error = PriceCsvReason.RETIRED_IDENTITY,
+                column = if (id in retiredItems) CsvColumn.UUID else CsvColumn.CODE)
         val byId = itemsByUuid[id].orEmpty()
         val byCode = itemsByCode[code].orEmpty()
         if (byId.size > 1 || byCode.size > 1 ||
             (byId.size == 1 && byCode.size == 1 && byId.single() != byCode.single()))
-            return Match(error = if (duplicate) PriceCsvReason.DUPLICATE_SOURCE else PriceCsvReason.IDENTITY_CONFLICT)
-        return Match(byId.singleOrNull() ?: byCode.singleOrNull(), PriceCsvReason.DUPLICATE_SOURCE.takeIf { duplicate })
+            return Match(error = if (duplicate) PriceCsvReason.DUPLICATE_SOURCE else PriceCsvReason.IDENTITY_CONFLICT,
+                column = duplicateColumn ?: if (byId.size > 1) CsvColumn.UUID else CsvColumn.CODE)
+        return Match(byId.singleOrNull() ?: byCode.singleOrNull(), PriceCsvReason.DUPLICATE_SOURCE.takeIf { duplicate }, duplicateColumn)
     }
 
     private fun planItem(row: CsvRow, before: CsvItem?, aliases: Map<String, List<CsvDecision>>,
@@ -234,9 +257,13 @@ internal class PriceCsvPolicy(
         val titleOwner = itemsByName[normalizedNameKey(title)]
         if (titleOwner != null && titleOwner != before) return row.reject(PriceCsvReason.NAME_TAKEN, CsvColumn.TITLE)
         val suppliedCode = checkNotNull(row.code)
-        if (before == null && (row.itemUuid.isEmpty() != suppliedCode.isEmpty() ||
-                (row.itemUuid.isNotEmpty() && !csvNewUuid.matches(row.itemUuid))))
-            return row.reject(PriceCsvReason.INVALID_IDENTITY)
+        if (before == null) {
+            if (row.itemUuid.isEmpty() != suppliedCode.isEmpty())
+                return row.reject(PriceCsvReason.INVALID_IDENTITY,
+                    if (row.itemUuid.isEmpty()) CsvColumn.UUID else CsvColumn.CODE)
+            if (row.itemUuid.isNotEmpty() && !csvNewUuid.matches(row.itemUuid))
+                return row.reject(PriceCsvReason.INVALID_IDENTITY, CsvColumn.UUID)
+        }
         val code = before?.code ?: present(suppliedCode) ?: "custom.${uuid()}"
         val codeOwner = itemsByGroupCode[group.uuid to code]
         if (codeOwner != null && codeOwner != before) return row.reject(PriceCsvReason.CODE_TAKEN, CsvColumn.CODE)
@@ -247,8 +274,12 @@ internal class PriceCsvPolicy(
 
     private fun resolveGroup(row: CsvRow, before: CsvItem?, aliases: Map<String, List<CsvDecision>>,
         plannedGroups: Map<String, CsvGroup>): CsvGroup? {
-        if (row.cells[3].isBlank()) return before?.group?.let { plannedGroups[it] ?: groupsById[it] }
-        val key = nameKey(row.groupName) ?: return null
+        val key = if (row.cells[3].isBlank()) {
+            // An omitted category retains membership, but is still a dependency
+            // of any rejected GROUP row targeting that membership.
+            nameKey(before?.group?.let { groupsById[it]?.name })
+        } else nameKey(row.groupName)
+        if (key == null) return null
         val sources = aliases[key].orEmpty()
         if (sources.size > 1 || sources.any { it.status == PriceCsvStatus.REJECTED }) return null
         val fromSource = (sources.singleOrNull()?.change as? CsvChange.Group)?.after

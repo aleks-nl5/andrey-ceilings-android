@@ -10,6 +10,9 @@ import com.andreyceilings.shared.calculator.QuickCatalogState
 import com.andreyceilings.shared.prices.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
 import java.nio.file.Files
 import java.util.Properties
 import java.util.concurrent.CountDownLatch
@@ -17,6 +20,34 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.*
 
 class PriceCsvPersistenceTest {
+    @Test fun priceCatalogReadDistinguishesLoadingEmptyFailureRetryAndCancellation() = runBlocking {
+        val groups = flowOf(emptyList<PriceCatalogGroup>())
+        val empty = flowOf(emptyList<PriceCatalogItem>())
+        assertEquals(listOf(PriceCatalogRead.Loading, PriceCatalogRead.Ready(emptyList(), emptyList())),
+            observePriceCatalogRead(empty, groups).toList())
+        var fail = true
+        val items = flow<List<PriceCatalogItem>> {
+            if (fail) throw IllegalStateException("Injected read failure")
+            emit(emptyList())
+        }
+        assertEquals(listOf(PriceCatalogRead.Loading, PriceCatalogRead.Failed),
+            observePriceCatalogRead(items, groups).toList())
+        fail = false
+        assertEquals(listOf(PriceCatalogRead.Loading, PriceCatalogRead.Ready(emptyList(), emptyList())),
+            observePriceCatalogRead(items, groups).toList())
+        val brokenGroups = flow<List<PriceCatalogGroup>> { throw IllegalStateException("Injected group read failure") }
+        assertEquals(listOf(PriceCatalogRead.Loading, PriceCatalogRead.Failed),
+            observePriceCatalogRead(empty, brokenGroups).toList())
+        val observed = mutableListOf<PriceCatalogRead>()
+        val started = CompletableDeferred<Unit>()
+        val hanging = flow<List<PriceCatalogItem>> { started.complete(Unit); awaitCancellation() }
+        val job = launch { observePriceCatalogRead(hanging, groups).toList(observed) }
+        started.await()
+        job.cancelAndJoin()
+        assertTrue(job.isCancelled)
+        assertEquals(listOf(PriceCatalogRead.Loading), observed)
+    }
+
     @Test fun roundTripRollsBackAndKeepsFrozenContentAndSelections() = runBlocking {
         withCatalogs { first, second -> PriceCsvPersistenceProof.run(first, second) }
     }

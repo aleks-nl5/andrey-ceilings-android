@@ -108,6 +108,46 @@ class PriceCsvPolicyTest {
         assertEquals(PriceCsvReason.INVALID_TYPE, plan(existing, listOf(badKind)).single().reason)
     }
 
+    @Test fun rejectedRenameBlocksOldNewAndImplicitCategoryReferences() {
+        val other = localGroup.copy(uuid = remoteGroup.groupUuid, name = "Other group")
+        val own = localItem.copy(group = other.uuid)
+        val catalog = CsvCatalog(listOf(localGroup, other), listOf(own))
+        val conflicting = remoteGroup.with(2 to other.uuid, 3 to localGroup.name)
+        for (reference in listOf(other.name, localGroup.name, "")) {
+            val position = item.with(7 to own.uuid, 8 to own.code, 3 to reference)
+            for (rows in listOf(listOf(conflicting, position), listOf(position, conflicting))) {
+                val decisions = plan(catalog, rows).associateBy { it.row }
+                assertEquals(PriceCsvReason.IDENTITY_CONFLICT, decisions.getValue(conflicting.number).reason)
+                assertEquals(PriceCsvReason.GROUP_REFERENCE, decisions.getValue(position.number).reason)
+                assertTrue(decisions.values.all { it.change == null })
+            }
+            val prices = plan(catalog, listOf(conflicting, position), PriceCsvMode.PRICES_ONLY)
+            assertEquals(PriceCsvStatus.UPDATED, prices.last().status)
+        }
+        val badParameters = remoteGroup.with(2 to other.uuid, 3 to "New name", 5 to "bad")
+        assertEquals(PriceCsvReason.GROUP_REFERENCE,
+            plan(catalog, listOf(badParameters, item.with(7 to own.uuid, 8 to own.code, 3 to ""))).last().reason)
+        val unrelated = localItem.copy(uuid = "bbbb0000-0000-4000-8000-000000000099", code = "unrelated", title = "Unrelated")
+        val independent = item.with(7 to unrelated.uuid, 8 to unrelated.code, 9 to unrelated.title, 3 to localGroup.name)
+        val rejectedOther = remoteGroup.with(2 to other.uuid, 3 to "New name", 5 to "bad")
+        assertEquals(PriceCsvStatus.UPDATED,
+            plan(catalog.copy(items = listOf(own, unrelated)), listOf(rejectedOther, independent)).last().status)
+    }
+
+    @Test fun identityErrorsPointToActualInvalidOrDuplicateColumn() {
+        val base = CsvCatalog(listOf(localGroup), listOf(localItem))
+        val badCode = plan(base, listOf(item.with(7 to localItem.uuid, 8 to "bad code"))).single()
+        assertEquals(CsvIssue(CsvColumn.CODE, "bad code"), badCode.issue)
+        val badUuid = plan(base, listOf(item.with(7 to "bad uuid"))).single()
+        assertEquals(CsvIssue(CsvColumn.UUID, "bad uuid"), badUuid.issue)
+        val retired = plan(base.copy(deletedCodes = setOf(localItem.code)), listOf(item)).single()
+        assertEquals(CsvColumn.CODE, retired.issue?.column)
+        val twin = item.with(7 to "", 8 to "", 9 to checkNotNull(item.title)).copy(number = 20)
+        // Keep the escaped CSV spelling for the title in this fixture.
+        val duplicate = plan(base, listOf(item, twin.with(9 to item.cells[9])))
+        assertTrue(duplicate.all { it.reason == PriceCsvReason.DUPLICATE_SOURCE && it.issue?.column == CsvColumn.TITLE })
+    }
+
     @Test fun detailPagesExposeEveryRejectionAfterManyChanges() {
         val decisions = (2..206).map { CsvDecision(it, PriceCsvStatus.UPDATED) } +
             (207..311).map { CsvDecision(it, PriceCsvStatus.REJECTED, PriceCsvReason.INVALID_PRICE) } +
