@@ -141,6 +141,12 @@ class FullGateTest(unittest.TestCase):
         self.assertNotIn("p5a-android-workspace", android_workflow)
         self.assertIn("android-failure-diagnostics", android_workflow)
 
+    def test_quick_executes_p9_calculator_regressions(self):
+        root = Path(__file__).resolve().parents[2]
+        quick = (root / ".github/workflows/draft-impact-feedback.yml").read_text()
+        for cls in ("QuickCalculationTest", "QuickCalculatorStoreTest"):
+            self.assertIn(f"--tests '*{cls}'", quick)
+
     def test_quick_only_selects_current_schema_regressions(self):
         root = Path(__file__).resolve().parents[2]
         quick = (root / ".github/workflows/draft-impact-feedback.yml").read_text()

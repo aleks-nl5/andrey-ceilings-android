@@ -116,6 +116,7 @@ jobs:
           --tests '*CalendarMigrationTest.v27To28KeepsExistingCalendarRowsAndEnablesOvernight'
           --tests '*CalendarMigrationTest.v28PortableIntentMigrationPreservesLegacySettingsAndExplicitChoices'
           --tests '*CalendarMigrationTest.portableRuleSuspensionSurvivesReopenAndExplicitReactivation'
+          --tests '*QuickCalculationTest' --tests '*QuickCalculatorStoreTest'
           --tests '*ThemePaletteTest' --tests '*CeilingsThemeTest'
           --stacktrace --warning-mode all
       - name: Verify unsigned release candidate for trusted signing

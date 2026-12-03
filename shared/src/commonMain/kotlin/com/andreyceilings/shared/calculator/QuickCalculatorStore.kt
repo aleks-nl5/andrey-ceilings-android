@@ -116,7 +116,7 @@ class QuickCalculatorStore(private val database: PrototypeDatabase) {
     @OptIn(ExperimentalCoroutinesApi::class)
     internal fun observeCatalog(): Flow<QuickCatalogState> = retired.flatMapLatest { closed ->
         if (closed) flowOf<QuickCatalogState>(QuickCatalogState.Unavailable)
-        else database.livePricingQueries.selectPricingInvalidations().asFlow().transformLatest {
+        else database.livePricingQueries.selectQuickCatalogInvalidations().asFlow().transformLatest {
             emit(QuickCatalogState.Loading)
             val catalog = readCatalog()
             emit(if (catalog == null) QuickCatalogState.Unavailable else QuickCatalogState.Ready(catalog))

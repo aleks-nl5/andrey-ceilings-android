@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.calculator
 
+import app.cash.sqldelight.Query
 import app.cash.sqldelight.db.AfterVersion
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
@@ -12,6 +13,7 @@ import com.andreyceilings.shared.money.EstimateMoneyFormat
 import com.andreyceilings.shared.settings.DocumentPreferencesRepository
 import com.andreyceilings.shared.profile.IssuerFields
 import com.andreyceilings.shared.profile.IssuerProfile
+import com.andreyceilings.shared.profile.IssuerProfileRepository
 import com.andreyceilings.shared.settings.PdfDefaults
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
@@ -112,6 +114,47 @@ class QuickCalculatorStoreTest {
                 collector.cancelAndJoin()
                 store.retire()
                 events.cancel()
+            }
+        }
+    }
+
+    @Test fun catalogInvalidationsIgnoreBusinessAndIssuerRowsButObservePricesGroupsAndCurrency() {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            PriceCatalogSchema.create(driver)
+            val db = PrototypeDatabase(driver)
+            val query = db.livePricingQueries.selectQuickCatalogInvalidations()
+            var invalidations = 0
+            val listener = Query.Listener { invalidations++ }
+            query.addListener(listener)
+            try {
+                ProjectRepository(db).createReturningId(null, "Unrelated project", createdAt = 900)
+                db.transaction {
+                    IssuerProfileRepository(db).saveInTransaction(IssuerProfile(IssuerFields(givenName = "Installer")))
+                }
+                val prefs = QuickCalculatorPreferencesRepository(db)
+                val before = prefs.load()
+                assertTrue(prefs.save(before, before.copy(screenDrawing = false)))
+                assertEquals(0, invalidations)
+
+                val prices = PriceRepository(db)
+                val canvas = prices.all().single { it.code == "canvas.pvc_matte" }
+                prices.updateSalePrice(canvas, 100.01, canvas.updatedAt + 1)
+                assertTrue(invalidations > 0, "Price change must invalidate the calculator")
+
+                invalidations = 0
+                val groups = PriceGroupRepository(db)
+                val group = checkNotNull(groups.find(canvas.groupUuid))
+                groups.rename(group.uuid, group.updatedAt, "P9 renamed group", group.updatedAt + 1)
+                assertTrue(invalidations > 0, "Group change must invalidate the calculator")
+
+                invalidations = 0
+                val documents = DocumentPreferencesRepository(db)
+                val current = documents.load()
+                val currency = if (current.currency == "EUR") "USD" else "EUR"
+                assertTrue(documents.saveCurrency(current, currency, current.moneyFormat))
+                assertTrue(invalidations > 0, "Currency change must invalidate the calculator")
+            } finally {
+                query.removeListener(listener)
             }
         }
     }
