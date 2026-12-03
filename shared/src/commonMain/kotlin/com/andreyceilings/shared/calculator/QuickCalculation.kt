@@ -9,7 +9,12 @@ import com.andreyceilings.shared.prices.PriceCatalogRules
 import com.andreyceilings.shared.prices.PriceParameters
 
 internal data class QuickLineInput(val selected: ActiveCatalogItem, val quantity: String? = null) {
-    val automatic get() = selected.quantityMode.workspaceQuantity() != ElementQuantity.Unknown
+    /** Extra materials are entered manually even when the catalog mode is geometry-derived. */
+    fun supportsAutomaticQuantity(materialSlot: Boolean): Boolean =
+        selected.quantityMode.workspaceQuantity() != ElementQuantity.Unknown &&
+            (materialSlot || !selected.materialRole().let { it == BusinessRole.CANVAS || it == BusinessRole.PRIMARY_PROFILE })
+
+    val automatic get() = supportsAutomaticQuantity(materialSlot = true)
 
     /** Acknowledge only the observed price, never replace selection metadata or quantities. */
     fun acknowledgePrice(item: ActiveCatalogItem): QuickLineInput =
@@ -76,7 +81,7 @@ internal fun calculateQuick(draft: QuickDraft, precision: MeasurementPrecision, 
         when {
             item == null -> QuickLineResult(problem = QuickLineProblem.MISSING)
             requiredRole != null && item.materialRole() != requiredRole -> QuickLineResult(problem = QuickLineProblem.CHANGED)
-            else -> priceQuickLine(input, item, geometry)
+            else -> priceQuickLine(input, item, geometry, materialSlot = requiredRole != null)
         }
     }
     val lines = rows.mapNotNull { it.line }
@@ -94,7 +99,9 @@ internal fun calculateQuick(draft: QuickDraft, precision: MeasurementPrecision, 
         subtotal == null, subtotal?.takeIf { lines.isNotEmpty() }, complete)
 }
 
-private fun priceQuickLine(input: QuickLineInput, item: ActiveCatalogItem, geometry: FrozenPolygonGeometry?): QuickLineResult {
+private fun priceQuickLine(
+    input: QuickLineInput, item: ActiveCatalogItem, geometry: FrozenPolygonGeometry?, materialSlot: Boolean,
+): QuickLineResult {
     fun problem(reason: QuickLineProblem) = QuickLineResult(problem = reason)
     val selected = input.selected
     if (item.code != selected.code || item.unit != selected.unit || item.quantityMode != selected.quantityMode ||
@@ -102,7 +109,7 @@ private fun priceQuickLine(input: QuickLineInput, item: ActiveCatalogItem, geome
     if (item.unit !in PriceCatalogRules.standardUnits ||
         runCatching { PriceParameters.validate(item.unit, item.quantityMode) }.isFailure) return problem(QuickLineProblem.CHANGED)
     val price = PricingMath.salePriceCents(item.salePrice) ?: return problem(QuickLineProblem.INVALID_PRICE)
-    val quantity = if (input.automatic && input.quantity == null) {
+    val quantity = if (input.supportsAutomaticQuantity(materialSlot) && input.quantity == null) {
         geometry ?: return problem(QuickLineProblem.GEOMETRY)
         capturedPricingQuantity(item.quantityMode.workspaceQuantity(), geometry)
     } else {
