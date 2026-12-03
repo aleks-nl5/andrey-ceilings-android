@@ -92,7 +92,9 @@ class QuickCalculatorAndroidTest {
                     assertFalse(content.contains("Corners"))
                     val subtotal = "Subtotal " + options.moneyFormat.format(calculated.amounts.subtotalCents, calculated.currency)
                     val discountAmount = options.moneyFormat.format(calculated.amounts.discountCents, calculated.currency)
-                    val discount = if (input.discountMode == QuoteDiscountMode.PERCENT) "Discount 12,5% · $discountAmount"
+                    // moneyNumber omits only an entirely zero fraction; fractional
+                    // percentages retain two digits (12.5% input is rendered as 12,50%).
+                    val discount = if (input.discountMode == QuoteDiscountMode.PERCENT) "Discount 12,50% · $discountAmount"
                         else "Discount $discountAmount"
                     val total = "Total " + options.moneyFormat.format(calculated.amounts.finalCents, calculated.currency)
                     if (calculated.amounts.discountCents == 0L) {
