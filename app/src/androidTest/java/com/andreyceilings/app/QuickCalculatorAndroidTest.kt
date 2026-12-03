@@ -142,7 +142,7 @@ class QuickCalculatorAndroidTest {
                     val quick = calculated.toPdfDocument(quickIssuer, includeDrawing = true)
                     val individual = FrozenEstimateDocument.demo("Demo", "Room", "Canvas", "м²",
                         calculated.currency, documentIssuer, assertNotNull(quick.drawing), discountBasisPoints = 1250)
-                    val combined = QuoteDiscount.calculate(individual.amounts.finalCents, 1205)
+                    val combined = QuoteDiscount.calculate(individual.amounts.finalCents, 1250)
                     val consolidated = ConsolidatedEstimateDocument("Demo", null,
                         listOf(ConsolidatedEstimateDocument.Section(individual, null)),
                         combined.finalCents, publicNumber = "DEMO-1", version = 1L,
@@ -161,7 +161,7 @@ class QuickCalculatorAndroidTest {
                         assertTrue(bounds.width > 0 && bounds.height > 0)
                     }
                     val individualLine = "Discount 12,5 % · " + logoOptions.moneyFormat.format(individual.amounts.discountCents, individual.currency)
-                    val consolidatedLine = "Discount · −" + logoOptions.moneyFormat.format(combined.discountCents, individual.currency) + " · 12,05%"
+                    val consolidatedLine = "Discount · −" + logoOptions.moneyFormat.format(combined.discountCents, individual.currency) + " · 12,5%"
                     listOf(documents[1] to individualLine, documents[2] to consolidatedLine)
                 }
                 // Validate both other PDF types against independently specified labels.
