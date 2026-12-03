@@ -230,6 +230,27 @@ class QuickCalculationTest {
         assertContains(formatQuickText(fixed, false, EstimateMoneyFormat(), labels), "Discount 5 ₴")
     }
 
+    @Test fun fractionalPercentDiscountOmitsOnlyInsignificantZeros() {
+        val money = EstimateMoneyFormat(fixedFraction = true)
+        for ((input, expected) in listOf(
+            "0" to "0", "10" to "10", "12.5" to "12,5",
+            "12.50" to "12,5", "12.05" to "12,05", "12.55" to "12,55",
+            "0.01" to "0,01", "100" to "100",
+        )) {
+            val snapshot = assertNotNull(price(draft.copy(discount = input)).complete)
+            val expectedAmount = money.format(snapshot.amounts.discountCents, snapshot.currency)
+            val line = "Discount $expected% · $expectedAmount"
+            assertEquals(line, quickDiscountText(snapshot, money, labels))
+            if (snapshot.amounts.discountCents != 0L) {
+                for (detailed in listOf(false, true)) {
+                    assertContains(formatQuickText(snapshot, detailed, money, labels), line)
+                }
+            }
+        }
+        val fixed = assertNotNull(price(draft.copy(discountMode = QuoteDiscountMode.FIXED, discount = "12.50")).complete)
+        assertEquals("Discount 12,50 ₴", quickDiscountText(fixed, money, labels))
+    }
+
     @Test fun shortAndDetailedTextShareTheAmountsAndPdfProjection() {
         val snapshot = assertNotNull(price(draft.copy(discount = "10")).complete)
         val short = formatQuickText(snapshot, false, EstimateMoneyFormat(), labels)

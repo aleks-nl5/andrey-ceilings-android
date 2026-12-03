@@ -8,7 +8,7 @@ import com.andreyceilings.shared.measurement.formatElementMilli
 import com.andreyceilings.shared.measurement.formatMeasurementArea
 import com.andreyceilings.shared.measurement.formatMeasurementLength
 import com.andreyceilings.shared.money.EstimateMoneyFormat
-import com.andreyceilings.shared.money.moneyNumber
+import com.andreyceilings.shared.livepricing.formatDiscountPercent
 import com.andreyceilings.shared.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -44,7 +44,7 @@ internal fun quickDiscountText(snapshot: QuickCalculation, money: EstimateMoneyF
 internal fun quickDiscountText(amounts: QuoteAmounts, currency: String, money: EstimateMoneyFormat, labels: QuickTextLabels): String {
     val amount = money.format(amounts.discountCents, currency)
     val discount = if (amounts.discountMode == QuoteDiscountMode.PERCENT)
-        "${moneyNumber(amounts.discountBasisPoints.toLong(), fixedFraction = false)}% · $amount"
+        "${formatDiscountPercent(amounts.discountBasisPoints)}% · $amount"
     else amount
     return labels.discount.replace("%1\$s", discount)
 }

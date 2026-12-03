@@ -316,9 +316,7 @@ private fun DocumentPagination.roomSection(
     table(document.rows, document.measuredArea, fixedFraction = options.moneyFormat.fixedFraction)
 
     val amounts = document.amounts
-    val discount = amounts.discountBasisPoints
-    val discountText = (discount / 100).toString() +
-        (discount % 100).takeIf { it != 0 }?.let { "," + it.toString().padStart(2, '0').trimEnd('0') }.orEmpty()
+    val discountText = com.andreyceilings.shared.livepricing.formatDiscountPercent(amounts.discountBasisPoints)
     val subtotal = labels.subtotal.replace("%1\$s", money(amounts.subtotalCents))
     val discountLine = if (amounts.discountMode == com.andreyceilings.shared.livepricing.QuoteDiscountMode.FIXED) {
         val value = "−${money(amounts.discountCents)}"
