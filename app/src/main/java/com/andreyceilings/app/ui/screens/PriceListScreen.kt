@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
 import com.andreyceilings.app.data.db.CeilingsDatabase
@@ -33,12 +34,13 @@ internal fun PriceListScreen(database: CeilingsDatabase?, darkTheme: Boolean, on
             PriceCatalogStore(PriceRepository(it.database), nowMillis = System::currentTimeMillis)
         }
     }
+    val csvFiles = key(database) { rememberAndroidPriceCsvFiles(database?.priceCsv) }
     val priceFlow = remember(store) {
         store?.items ?: flowOf<List<PriceCatalogItem>>(emptyList())
     }
-    val catalog by priceFlow.collectAsState(initial = null as List<PriceCatalogItem>?)
+    val catalog by key(store) { priceFlow.collectAsState(initial = null as List<PriceCatalogItem>?) }
     val groupFlow = remember(store) { store?.groups ?: flowOf<List<PriceCatalogGroup>>(emptyList()) }
-    val groups by groupFlow.collectAsState(initial = null as List<PriceCatalogGroup>?)
+    val groups by key(store) { groupFlow.collectAsState(initial = null as List<PriceCatalogGroup>?) }
 
     PriceCatalogTheme(darkTheme) {
         PriceCatalogScreen(
@@ -46,6 +48,8 @@ internal fun PriceListScreen(database: CeilingsDatabase?, darkTheme: Boolean, on
             groups = groups.orEmpty(),
             rowsReady = catalog != null && groups != null,
             databaseAvailable = store != null,
+            csvStore = database?.priceCsv,
+            csvFiles = csvFiles,
             onBack = onBack,
             // The catalog owns its header and horizontal spacing, like Settings.
             contentPadding = PaddingValues(

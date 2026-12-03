@@ -4,9 +4,15 @@ import com.andreyceilings.shared.resources.Res
 import com.andreyceilings.shared.resources.app_name
 import com.andreyceilings.shared.resources.client_project_count
 import com.andreyceilings.shared.resources.navigate_action
+import com.andreyceilings.shared.resources.price_csv_import
+import com.andreyceilings.shared.resources.price_csv_count
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.compose.resources.DensityQualifier
 import org.jetbrains.compose.resources.InternalResourceApi
+import org.jetbrains.compose.resources.LanguageQualifier
+import org.jetbrains.compose.resources.RegionQualifier
+import org.jetbrains.compose.resources.ResourceEnvironment
+import org.jetbrains.compose.resources.ScriptQualifier
 import org.jetbrains.compose.resources.ThemeQualifier
 import org.jetbrains.compose.resources.getPluralString
 import org.jetbrains.compose.resources.getString
@@ -36,6 +42,18 @@ class AppLanguageResourcesTest {
             assertEquals(expected, getPluralString(env, Res.plurals.client_project_count, quantity, quantity))
         }
         assertEquals(processLocale, Locale.getDefault())
+    }
+
+    @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+    @OptIn(InternalResourceApi::class)
+    @Test
+    fun priceCsvResourcesLoadBothLanguageVariants() = runBlocking {
+        val uk = appLanguageResourceEnvironment(AppLanguage.UKRAINIAN, ThemeQualifier.LIGHT, DensityQualifier.MDPI)
+        val en = ResourceEnvironment(LanguageQualifier("en"), ScriptQualifier(""), RegionQualifier(""),
+            ThemeQualifier.DARK, DensityQualifier.MDPI)
+        assertEquals("Імпортувати CSV", getString(uk, Res.string.price_csv_import))
+        assertEquals("Import CSV", getString(en, Res.string.price_csv_import))
+        assertEquals("Updated · 5", getString(en, Res.string.price_csv_count, "Updated", 5))
     }
 
     @Test

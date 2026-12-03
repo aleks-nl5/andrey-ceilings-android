@@ -1,0 +1,97 @@
+package com.andreyceilings.shared.prices
+
+import kotlin.test.*
+
+class PriceCsvPolicyTest {
+    private val source = PriceCsvCodec.decode(PRICE_CSV_GOLDEN.encodeToByteArray())
+    private val item = source.last()
+    private val remoteGroup = source[1]
+    private val localGroup = CsvGroup("aaaa0000-0000-4000-8000-000000000003", checkNotNull(remoteGroup.groupName),
+        "м.п.", QuantityMode.ENTERED_LENGTH, PlacementKind.LINE)
+    private val localItem = CsvItem("bbbb0000-0000-4000-8000-000000000002", checkNotNull(item.code), localGroup.uuid,
+        checkNotNull(item.title), "м.п.", QuantityMode.ENTERED_LENGTH, PlacementKind.LINE, 10.0)
+
+    @Test fun independentIdentitiesMatchByGroupNameAndCode() {
+        val planned = plan(CsvCatalog(listOf(localGroup), listOf(localItem)), listOf(item, remoteGroup))
+        val row = assertIs<CsvChange.Item>(planned.first().change)
+        assertEquals(localItem.copy(price = 0.0), row.after)
+        assertEquals(PriceCsvStatus.UNCHANGED, planned[1].status)
+        assertEquals(PriceCsvStatus.UNCHANGED, plan(CsvCatalog(listOf(localGroup), listOf(row.after)),
+            listOf(item, remoteGroup)).first().status)
+    }
+
+    @Test fun codeUuidAndDeletedCandidatesCannotSilentlyPickATarget() {
+        val unrelated = localItem.copy(uuid = item.itemUuid, code = "different", title = "Other")
+        val ambiguous = unrelated.copy(code = localItem.code, group = remoteGroup.groupUuid)
+        val cases = listOf(
+            CsvCatalog(listOf(localGroup), listOf(localItem, unrelated)) to PriceCsvReason.IDENTITY_CONFLICT,
+            CsvCatalog(listOf(localGroup), listOf(localItem, ambiguous)) to PriceCsvReason.IDENTITY_CONFLICT,
+            CsvCatalog(listOf(localGroup), listOf(localItem), deletedCodes = setOf(localItem.code)) to PriceCsvReason.RETIRED_IDENTITY,
+            CsvCatalog(listOf(localGroup), listOf(localItem), deletedItems = setOf(item.itemUuid.uppercase())) to PriceCsvReason.RETIRED_IDENTITY
+        )
+        for ((catalog, reason) in cases) assertEquals(reason, plan(catalog, listOf(item)).single().reason)
+    }
+
+    @Test fun groupConflictsRejectDependenciesAndRetiredGroupsCannotReturn() {
+        val other = localGroup.copy(uuid = remoteGroup.groupUuid, name = "Other group")
+        val sameName = CsvCatalog(listOf(localGroup, other), emptyList())
+        val first = plan(sameName, listOf(remoteGroup, item))
+        assertEquals(listOf(PriceCsvReason.IDENTITY_CONFLICT, PriceCsvReason.GROUP_REFERENCE), first.map { it.reason })
+        val deleted = sameName.copy(groups = listOf(localGroup), deletedGroups = setOf(other.uuid))
+        assertEquals(listOf(PriceCsvReason.RETIRED_IDENTITY, PriceCsvReason.GROUP_REFERENCE),
+            plan(deleted, listOf(remoteGroup, item)).map { it.reason })
+        val duplicate = remoteGroup.with(2 to "", 3 to remoteGroup.groupName!!.uppercase()).copy(number = 20)
+        assertEquals(listOf(PriceCsvReason.DUPLICATE_SOURCE, PriceCsvReason.DUPLICATE_SOURCE, PriceCsvReason.GROUP_REFERENCE),
+            plan(sameName, listOf(remoteGroup, duplicate, item)).map { it.reason })
+    }
+
+    @Test fun blankIdentityCreatesOnceAndNamesNeverIdentifyItems() {
+        val blankGroup = remoteGroup.with(2 to "")
+        val blankItem = item.with(2 to "", 7 to "", 8 to "")
+        val empty = CsvCatalog(emptyList(), emptyList())
+        val decisions = plan(empty, listOf(blankGroup, blankItem))
+        assertEquals(listOf(PriceCsvStatus.NEW, PriceCsvStatus.NEW), decisions.map { it.status })
+        val group = assertIs<CsvChange.Group>(decisions[0].change).after
+        val after = assertIs<CsvChange.Item>(decisions[1].change).after
+        assertTrue(csvNewUuid.matches(after.uuid))
+        assertTrue(after.code.startsWith("custom."))
+        assertEquals(group.uuid, after.group)
+        assertEquals(PriceCsvReason.NAME_TAKEN, plan(CsvCatalog(listOf(group), listOf(after)),
+            listOf(blankGroup, blankItem)).last().reason)
+        assertEquals(PriceCsvReason.INVALID_IDENTITY,
+            plan(empty, listOf(remoteGroup, item.with(7 to ""))).last().reason)
+        assertEquals(PriceCsvReason.INVALID_IDENTITY,
+            plan(empty, listOf(remoteGroup, item.with(8 to "1234"))).last().reason)
+    }
+
+    @Test fun duplicateSourcesAndSeparateKeysForOneLocalTargetRejectBoth() {
+        val base = CsvCatalog(listOf(localGroup), listOf(localItem))
+        val rival = item.with(7 to "", 9 to "Different").copy(number = 9)
+        assertEquals(listOf(PriceCsvReason.DUPLICATE_SOURCE, PriceCsvReason.DUPLICATE_SOURCE),
+            plan(base, listOf(item, rival)).map { it.reason })
+        val byUuid = item.with(7 to localItem.uuid, 8 to "", 9 to "New title")
+        assertEquals(listOf(PriceCsvReason.DUPLICATE_TARGET, PriceCsvReason.DUPLICATE_TARGET),
+            plan(base, listOf(byUuid, rival)).map { it.reason })
+    }
+
+    @Test fun priceOnlyIgnoresOtherFieldsButFullRejectsIncompatibleUnits() {
+        val broken = item.with(2 to "wrong", 3 to "=unsafe", 9 to "Unrelated", 10 to "шт.", 11 to "wrong")
+        val fresh = item.with(7 to "", 8 to "", 9 to "Fresh").copy(number = 10)
+        val base = CsvCatalog(listOf(localGroup), listOf(localItem))
+        val decisions = plan(base, listOf(remoteGroup, broken, fresh), PriceCsvMode.PRICES_ONLY)
+        assertEquals(listOf(PriceCsvStatus.SKIPPED, PriceCsvStatus.UPDATED, PriceCsvStatus.SKIPPED), decisions.map { it.status })
+        assertEquals(localItem.copy(price = 0.0), assertIs<CsvChange.Item>(decisions[1].change).after)
+        assertEquals(PriceCsvReason.INVALID_FIELDS,
+            plan(base, listOf(remoteGroup, item.with(10 to "шт."))).last().reason)
+        assertEquals(PriceCsvReason.INVALID_PRICE, plan(base, listOf(item.with(13 to "")), PriceCsvMode.PRICES_ONLY).single().reason)
+    }
+
+    private fun plan(catalog: CsvCatalog, rows: List<CsvRow>, mode: PriceCsvMode = PriceCsvMode.ALL_PARAMETERS): List<CsvDecision> {
+        var next = 0
+        return PriceCsvPolicy(catalog, rows, mode) { "eeee0000-0000-4000-8000-${(++next).toString().padStart(12, '0')}" }.plan {}
+    }
+
+    private fun CsvRow.with(vararg fields: Pair<Int, String>) = copy(cells = cells.toMutableList().apply {
+        fields.forEach { (index, value) -> set(index, value) }
+    })
+}

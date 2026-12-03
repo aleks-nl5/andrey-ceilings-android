@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
                     // Non-blocking internal-storage preflight BEFORE opening
                     // SQLCipher. It is only advisory; normal reads stay usable.
                     runCatching { com.andreyceilings.app.ui.screens.pruneExpiredEstimatePdfCache(applicationContext) }
+                    runCatching { com.andreyceilings.app.ui.screens.pruneExpiredPriceCsvShareCache(applicationContext) }
                     val warning = StorageSpaceGuard.startupWarning(applicationContext)
                     val databaseOpenStartedAt = SystemClock.elapsedRealtime()
                     val database = CeilingsDatabase.get(applicationContext)

@@ -1,5 +1,7 @@
 # Libellaro — Project Handover
 
+**P10, 03.12.2026.** CSV-прайс [#40](https://github.com/aleks-nl5/andrey-ceilings-android/issues/40) реалізовано в [Draft PR #198](https://github.com/aleks-nl5/andrey-ceilings-android/pull/198) на `feat/p10-price-csv`. [Реалізація, результати та APK-чекліст](P10_IMPLEMENTATION.md) доповнюють попередній зріз P9 нижче. Для P10 потрібні незалежне рев’ю, приймання APK власником і окремо погоджений FULL.
+
 **Актуальний зріз: 03.12.2026, 16:17 CET. P9 об’єднано з main; pre-merge QUICK + Android/CMP FULL успішні, post-merge FULL ще не завершені. P10 сплановано.**
 
 ## 1. Поточний стан

@@ -17,9 +17,19 @@ class PriceGroupRepository(private val database: PrototypeDatabase) {
         name: String, now: Long, defaultUnit: String? = null,
         defaultQuantityMode: QuantityMode = QuantityMode.MANUAL,
         defaultPlacementKind: PlacementKind = PlacementKind.NONE
+    ): String = insert(newRecordUuid(), name.trim(), now, defaultUnit?.trim(), defaultQuantityMode, defaultPlacementKind)
+
+    internal fun insertImported(group: CsvGroup, now: Long) {
+        require(csvNewUuid.matches(group.uuid))
+        insert(group.uuid, group.name, now, group.unit, group.quantity, group.placement)
+    }
+
+    private fun insert(
+        uuid: String, name: String, now: Long, defaultUnit: String?,
+        defaultQuantityMode: QuantityMode, defaultPlacementKind: PlacementKind
     ): String {
         validate(name, defaultUnit, defaultQuantityMode)
-        return queries.insertGroup(newRecordUuid(), name.trim(), normalizedNameKey(name), defaultUnit?.trim(),
+        return queries.insertGroup(uuid, name, normalizedNameKey(name), defaultUnit,
             defaultQuantityMode.value, defaultPlacementKind.value, now, now).executeAsOneOrNull()
             ?: throw DuplicateGroupName()
     }
@@ -35,8 +45,16 @@ class PriceGroupRepository(private val database: PrototypeDatabase) {
         defaultUnit: String? = null, defaultQuantityMode: QuantityMode = QuantityMode.MANUAL,
         defaultPlacementKind: PlacementKind = PlacementKind.NONE
     ) = database.transaction {
+        updateInTransaction(uuid, expectedUpdatedAt, name.trim(), now, defaultUnit?.trim(),
+            defaultQuantityMode, defaultPlacementKind)
+    }
+
+    internal fun updateInTransaction(
+        uuid: String, expectedUpdatedAt: Long, name: String, now: Long, defaultUnit: String?,
+        defaultQuantityMode: QuantityMode, defaultPlacementKind: PlacementKind
+    ) {
         validate(name, defaultUnit, defaultQuantityMode)
-        val written = queries.updateGroupIfVersion(name.trim(), normalizedNameKey(name), defaultUnit?.trim(),
+        val written = queries.updateGroupIfVersion(name, normalizedNameKey(name), defaultUnit,
             defaultQuantityMode.value, defaultPlacementKind.value, now, uuid, expectedUpdatedAt).executeAsOneOrNull()
         if (written == null) {
             check(find(uuid)?.updatedAt == expectedUpdatedAt) { throw PriceCatalogConflict() }

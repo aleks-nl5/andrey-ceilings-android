@@ -28,12 +28,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -65,6 +67,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -104,9 +108,12 @@ fun PriceCatalogScreen(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     rowsReady: Boolean = true,
+    csvStore: PriceCsvStore? = null,
+    csvFiles: PriceCsvFiles? = null,
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val csvNotices = remember(csvStore) { SnackbarHostState() }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val swipeState = remember { CardSwipeState() }
@@ -143,6 +150,8 @@ fun PriceCatalogScreen(
 
     BoxWithConstraints(modifier.fillMaxSize().dismissCardSwipeOnInteraction(swipeState)) {
         val desktopLayout = maxWidth >= 760.dp
+        val compactCategories = csvStore != null && csvFiles != null &&
+            maxWidth < 350.dp * LocalDensity.current.fontScale
         val rowKeys = remember(databaseAvailable, rowsReady, items, visible, desktopLayout, selectedCategory, search) {
             if (!databaseAvailable || !rowsReady) null else buildList<String> {
                 if (desktopLayout && visible.isNotEmpty()) add("columns")
@@ -211,13 +220,30 @@ fun PriceCatalogScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Spacer(Modifier.width(8.dp))
-                            Button(
-                                enabled = databaseAvailable && !pending,
-                                onClick = {
-                                    swipeState.dismiss(); dismissSearch(); editorError = null; managingGroups = true
-                                },
-                                modifier = Modifier.semantics { contentDescription = manageLabel }
-                            ) { Text(stringResource(Res.string.p8a_price_categories)) }
+                            val manage: () -> Unit = {
+                                swipeState.dismiss(); dismissSearch(); editorError = null; managingGroups = true
+                            }
+                            if (compactCategories) {
+                                IconButton(enabled = databaseAvailable && !pending, onClick = manage) {
+                                    Icon(Icons.Default.Category, contentDescription = manageLabel)
+                                }
+                            } else {
+                                Button(enabled = databaseAvailable && !pending, onClick = manage,
+                                    modifier = Modifier.semantics { contentDescription = manageLabel }
+                                ) { Text(stringResource(Res.string.p8a_price_categories)) }
+                            }
+                            if (csvStore != null && csvFiles != null) key(csvStore, csvFiles) {
+                                PriceCsvActions(csvStore, csvFiles, categories,
+                                    enabled = databaseAvailable && rowsReady && !pending && !managingGroups &&
+                                        itemEditor == null && groupEditor == null && deleting == null && deletingGroup == null,
+                                    onOpenMenu = {
+                                        swipeState.dismiss()
+                                        dismissSearch()
+                                        filterMenu = false
+                                    },
+                                    notice = { message -> scope.launch { csvNotices.showSnackbar(message) } }
+                                )
+                            }
                         }
                     }
                 }
@@ -281,6 +307,7 @@ fun PriceCatalogScreen(
                 }
             },
             overlay = {
+                SnackbarHost(csvNotices, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 76.dp))
                 ObjectsClientsCreateFab(
                     visible = canAdd,
                     actionLabel = stringResource(Res.string.p8a_price_add),
