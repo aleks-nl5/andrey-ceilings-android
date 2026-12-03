@@ -1,5 +1,7 @@
 # P10 — CSV прайс Libellaro
 
+**Startup UX follow-up (03.12.2026):** owner rejected full-screen spinner/technical message. Keep normal themed dashboard; small indeterminate linear indicators in loading tiles/calendar and price catalog until database/rows ready. Other restored routes keep their route and show only a compact bar until database ready. Navigation/quick-create/search guarded during startup; actual open failures still reach diagnostic/recovery UI. No change to SQLCipher opening, security, database schema, CSV policy, or CI. Physical verification pending.
+
 [Issue #40](https://github.com/aleks-nl5/andrey-ceilings-android/issues/40) · [Draft PR #198](https://github.com/aleks-nl5/andrey-ceilings-android/pull/198) · [Продуктовий контракт](P10_PRICE_CSV_SPEC.md) · [Пакети A–F](P10_CODEX_HANDOFF.md)
 
 ## CSV v2 — 20 погоджених рішень (03.12.2026)

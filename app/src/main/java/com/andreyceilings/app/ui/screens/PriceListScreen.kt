@@ -28,7 +28,8 @@ import kotlinx.coroutines.withContext
  * price validation, identity logic or CRUD rules remain in this screen.
  */
 @Composable
-internal fun PriceListScreen(database: CeilingsDatabase?, darkTheme: Boolean, onBack: () -> Unit) {
+internal fun PriceListScreen(database: CeilingsDatabase?, darkTheme: Boolean, onBack: () -> Unit,
+    databaseOpening: Boolean = false) {
     val store = remember(database) {
         database?.let {
             PriceCatalogStore(PriceRepository(it.database), nowMillis = System::currentTimeMillis)
@@ -48,6 +49,7 @@ internal fun PriceListScreen(database: CeilingsDatabase?, darkTheme: Boolean, on
             groups = groups.orEmpty(),
             rowsReady = catalog != null && groups != null,
             databaseAvailable = store != null,
+            databaseOpening = databaseOpening,
             csvStore = database?.priceCsv,
             csvFiles = csvFiles,
             onBack = onBack,

@@ -11,13 +11,6 @@ import androidx.activity.compose.setContent
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.ViewModelProvider
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -155,18 +148,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             CeilingsTheme(mode = themeMode.value, palette = themePalette.value, onPaletteChange = ::saveThemePalette) {
                 AndroidEstimateDocumentExport {
-                    if (databaseOpening.value) {
-                        // Never mount database-dependent screens with a temporary null session.
-                        // A real open failure still reaches the existing diagnostic/recovery UI.
-                        Column(
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
-                        ) {
-                            CircularProgressIndicator()
-                            Text(databaseStatus.value)
-                        }
-                    } else CeilingsApp(
+                    CeilingsApp(
+                        databaseOpening = databaseOpening.value,
                         navigationState = navigationSession.state,
                         themeMode = themeMode.value,
                         onThemeModeChange = ::saveThemeMode,

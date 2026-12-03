@@ -1,5 +1,7 @@
 # Libellaro — Project Handover
 
+**Startup UX follow-up (03.12.2026):** owner rejected full-screen spinner/technical message. Keep normal themed dashboard; small indeterminate linear indicators in loading tiles/calendar and price catalog until database/rows ready. Other restored routes keep their route and show only a compact bar until database ready. Navigation/quick-create/search guarded during startup; actual open failures still reach diagnostic/recovery UI. No change to SQLCipher opening, security, database schema, CSV policy, or CI. Physical verification pending.
+
 **P10 CSV v2 (03.12.2026):** owner approved all 20 follow-up decisions and implementation in #198. Nine localized columns, flexible headers/delimiters, defaults, alias matching, help and row diagnostics; v1 wire compatibility removed. Existing catalog/schema/security unchanged. See P10_PRICE_CSV_SPEC.md; exact-head QUICK and physical/native acceptance pending. #199 separate; no FULL, merge, or issue closure.
 
 **P10 demo catalog follow-up:** all five fresh-seed categories now have explicit valid defaults; all 22 existing item definitions and prices unchanged. Existing installed catalog is never reseeded (marker unchanged). Shared persistence proof checks the five tuples; new exact-head QUICK and physical/native verification pending. Simplified localized CSV v2 approved and implemented in subsequent update above.

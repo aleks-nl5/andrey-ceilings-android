@@ -66,6 +66,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -110,6 +111,7 @@ fun PriceCatalogScreen(
     rowsReady: Boolean = true,
     csvStore: PriceCsvStore? = null,
     csvFiles: PriceCsvFiles? = null,
+    databaseOpening: Boolean = false,
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -323,9 +325,13 @@ fun PriceCatalogScreen(
             contentPadding = listPadding,
             verticalArrangement = Arrangement.spacedBy(if (desktopLayout) 6.dp else 7.dp)
         ) {
-            if (!databaseAvailable) {
+            if (databaseOpening || (databaseAvailable && !rowsReady)) {
+                item(key = "loading") {
+                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(3.dp))
+                }
+            } else if (!databaseAvailable) {
                 item(key = "unavailable") {
-                    Text("Захищена база ще відкривається або недоступна. Зміни прайсу тимчасово вимкнено.",
+                    Text("Захищена база недоступна. Зміни прайсу тимчасово вимкнено.",
                         color = MaterialTheme.colorScheme.error)
                 }
             } else {

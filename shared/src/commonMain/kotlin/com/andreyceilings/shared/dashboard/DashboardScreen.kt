@@ -50,6 +50,7 @@ fun DashboardScreen(
     calendar: CalendarStore? = null,
     onCalendarEdit: ((CalendarEditorRoute) -> Unit)? = null,
     calendarActivation: Int = 0,
+    databaseOpening: Boolean = false,
 ) {
     // Calendar time belongs to the dashboard, not to the currency rate refresh state.
     var liveCalendarMillis by remember(calendar, calendarActivation) { mutableLongStateOf(dashboardClockMillis()) }
@@ -104,7 +105,7 @@ fun DashboardScreen(
                     store != null && (calendar == null || workRead !is CalendarRead.Unavailable), onCalendar, onOpenProject,
                     onOpenWork = onCalendarEdit?.let { open -> { open(CalendarEditorRoute.Open(it)) } },
                     onAddWork = onCalendarEdit?.takeIf { calendar != null }?.let { open -> { open(CalendarEditorRoute.Create()) } },
-                    loading = workRead is CalendarRead.Loading)
+                    loading = databaseOpening || workRead is CalendarRead.Loading)
                 DashboardBlock.RATES -> if (currencyRates != null && formatCurrencyDate != null) {
                     CurrencyRatesCard(state = currencyRates, onRefresh = onCurrencyRefresh,
                         onMonobank = onMonobank, onMessageTimeout = onCurrencyMessageDismiss, formatDate = formatCurrencyDate)
@@ -131,7 +132,13 @@ fun DashboardScreen(
                             DashboardBlock.CLIENTS -> onClients
                             else -> null
                         }
-                        DashboardTile(block, value, Modifier.weight(1f).fillMaxHeight(), action)
+                        val loading = databaseOpening || when (block) {
+                            DashboardBlock.FINANCE -> finance is RegistryRead.Loading
+                            DashboardBlock.QUOTES -> count is RegistryRead.Loading
+                            else -> summary is RegistryRead.Loading
+                        }
+                        DashboardTile(block, value, Modifier.weight(1f).fillMaxHeight(),
+                            action.takeUnless { databaseOpening }, loading && value.isBlank())
                     }
                 }
             }
@@ -140,7 +147,7 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun DashboardTile(block: DashboardBlock, value: String, modifier: Modifier, action: (() -> Unit)?) {
+private fun DashboardTile(block: DashboardBlock, value: String, modifier: Modifier, action: (() -> Unit)?, loading: Boolean) {
     val isRegistry = block.columns == 2
     val shape = RoundedCornerShape(16.dp)
     val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -154,8 +161,12 @@ private fun DashboardTile(block: DashboardBlock, value: String, modifier: Modifi
                 modifier = Modifier.size(if (isRegistry) 32.dp else 20.dp))
             Text(stringResource(block.label()), style = if (isRegistry) MaterialTheme.typography.titleMedium
                 else MaterialTheme.typography.titleSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            Text(value, minLines = 1, style = if (isRegistry) MaterialTheme.typography.bodySmall else MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            // Reserve the same text line height so the card does not jump when data arrives.
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
+                Text(value, minLines = 1, style = if (isRegistry) MaterialTheme.typography.bodySmall else MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(.65f).height(3.dp))
+            }
         }
     }
     if (action == null) Card(modifier, shape = shape, colors = colors, content = content)
