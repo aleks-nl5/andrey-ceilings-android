@@ -11,6 +11,7 @@ import com.andreyceilings.shared.livepricing.*
 import com.andreyceilings.shared.measurement.MeasurementOutlineDraft
 import com.andreyceilings.shared.measurement.MeasurementCreateIntent
 import com.andreyceilings.shared.measurement.MeasurementEditStore
+import com.andreyceilings.shared.measurement.reduce
 import com.andreyceilings.shared.money.EstimateMoneyFormat
 import com.andreyceilings.shared.settings.DocumentPreferencesRepository
 import com.andreyceilings.shared.profile.IssuerFields
