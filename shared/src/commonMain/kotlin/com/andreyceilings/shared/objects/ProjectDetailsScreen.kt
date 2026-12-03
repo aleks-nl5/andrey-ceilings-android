@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.objects
 
+import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
 import com.andreyceilings.shared.calendar.*
 
@@ -538,7 +539,7 @@ internal fun ProjectDetailsScreen(
                 }
             }
             when (state) {
-                DetailsState.Loading -> item { Text("Завантаження…") }
+                DetailsState.Loading -> item { CeilingsLoadingBar() }
                 DetailsState.Unavailable -> item { Text("Захищена база недоступна або заблокована.") }
                 is DetailsState.Loaded -> {
                     val project = state.data.project
@@ -1007,7 +1008,9 @@ private fun ProjectDetailsSummary(ceilings: List<ProjectMeasurement>, finance: P
     val summaryIconSize = 18.dp
     CompactMetricsRow(metrics?.first, metrics?.second, textStyle = summaryStyle, iconSize = summaryIconSize) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            CompactMetric(Icons.Default.Payments, amount, label, summaryStyle, summaryIconSize)
+            if (finance == ProjectFinanceState.Loading) {
+                CeilingsLoadingBar(Modifier.width(64.dp), verticalPadding = 0.dp)
+            } else CompactMetric(Icons.Default.Payments, amount, label, summaryStyle, summaryIconSize)
             if (finance == ProjectFinanceState.Unavailable) {
                 IconButton(onClick = onRetry) {
                     Icon(Icons.Default.Refresh, stringResource(Res.string.p5d_retry), Modifier.size(16.dp))

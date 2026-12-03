@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.dashboard
 
+import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -30,7 +31,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -152,7 +152,7 @@ fun UpcomingEventsCard(
                         Icon(Icons.Default.Add, stringResource(Res.string.work_add))
                     }
                 }
-                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(3.dp))
+                if (loading) CeilingsLoadingBar(Modifier.padding(horizontal = 12.dp), verticalPadding = 0.dp)
             }
         } else upcoming.forEachIndexed { index, event ->
             val closest = index == 0

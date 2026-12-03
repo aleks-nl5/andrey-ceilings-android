@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.calendar
 
+import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -372,12 +373,12 @@ fun WorkCalendarScreen(
                     if (store != null) IconButton(onClick = { retry++ }) { Icon(Icons.Default.Refresh, stringResource(Res.string.work_reload)) }
                 }
             } else if (read is CalendarRead.Loading) item("calendar-loading") {
-                Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                CeilingsLoadingBar()
             } else if (fallbackNeeded || displayed.isEmpty() &&
                 (query.isNotBlank() || if (mode == CalendarDisplayMode.LIST) busyByDate.isEmpty() else busyByDate[date].isNullOrEmpty())) {
                 item("calendar-empty") { CalendarFeedback(Res.string.work_none, ContextFeedbackKind.INFO) }
                 if (fallbackNeeded && fallbackRead is CalendarRead.Loading) item("calendar-fallback-loading") {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    CeilingsLoadingBar()
                 }
                 if (fallbackNeeded && fallbackRead is CalendarRead.Unavailable) item("calendar-fallback-error") {
                     Row(verticalAlignment = Alignment.CenterVertically) {

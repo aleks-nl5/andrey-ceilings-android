@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.objects
 
+import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -198,6 +199,8 @@ fun ObjectsClientsScreen(
     onClientRequestConsumed: () -> Unit = {},
     onCalendarEdit: ((CalendarEditorRoute) -> Unit)? = null,
     onProjectCalendar: ((String) -> Unit)? = null,
+    rowsReadFailed: Boolean = false,
+    onRetryRows: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -460,7 +463,7 @@ fun ObjectsClientsScreen(
                             .zIndex(3f)
                     )
                 }
-                val showFab = databaseAvailable && !busy && fabVisible && editor == null && viewedClientId == null && !searchFocused
+                val showFab = databaseAvailable && rowsReady && !rowsReadFailed && !busy && fabVisible && editor == null && viewedClientId == null && !searchFocused
                 ObjectsClientsCreateFab(
                     visible = showFab,
                     actionLabel = if (selectedTab == ObjectsClientsTab.PROJECTS)
@@ -491,7 +494,14 @@ fun ObjectsClientsScreen(
                 contentPadding = listPadding,
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-            if (databaseAvailable && rowsReady) {
+            if (rowsReadFailed || !databaseAvailable) {
+                item(key = "rows-unavailable") {
+                    Text(stringResource(Res.string.p6c_unavailable), color = MaterialTheme.colorScheme.error)
+                    onRetryRows?.let { retry -> TextButton(onClick = retry) { Text(stringResource(Res.string.p6c_retry)) } }
+                }
+            } else if (!rowsReady) {
+                item(key = "rows-loading") { CeilingsLoadingBar() }
+            } else {
                 if (selectedTab == ObjectsClientsTab.PROJECTS) {
                     item(key = "filters") {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

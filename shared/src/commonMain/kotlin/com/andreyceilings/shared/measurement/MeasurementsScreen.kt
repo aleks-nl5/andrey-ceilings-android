@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.measurement
 
+import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -90,7 +91,7 @@ private fun MeasurementProjectPicker(
             }
         }
         when (result) {
-            RegistryRead.Loading -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            RegistryRead.Loading -> item { CeilingsLoadingBar() }
             RegistryRead.Unavailable -> item {
                 Text(failed, color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = { retry++ }) { Text(stringResource(Res.string.p6c_retry)) }

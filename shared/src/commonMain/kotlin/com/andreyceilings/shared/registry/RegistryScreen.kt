@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.registry
 
+import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
@@ -155,8 +156,8 @@ fun CeilingRegistryScreen(
     LazyColumn(Modifier.fillMaxSize().imePadding(), state = list, contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(7.dp)) {
         when {
-            base is RegistryRead.Unavailable && store != null -> item { ReadUnavailable { retry++ } }
-            visible == null -> Unit
+            base is RegistryRead.Unavailable -> item { ReadUnavailable { retry++ } }
+            visible == null -> item { CeilingsLoadingBar() }
             visible.orEmpty().isEmpty() -> item { Text(stringResource(Res.string.p6c_no_matches)) }
         }
         items(visible.orEmpty(), key = { it.uuid }) { row ->
@@ -290,8 +291,8 @@ fun QuoteRegistryScreen(store: ObjectsClientsStore?, contentPadding: PaddingValu
     LazyColumn(Modifier.fillMaxSize().imePadding(), state = list, contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(7.dp)) {
         when {
-            result is RegistryRead.Unavailable && store != null -> item { ReadUnavailable { retry++ } }
-            visible == null -> Unit
+            result is RegistryRead.Unavailable -> item { ReadUnavailable { retry++ } }
+            visible == null -> item { CeilingsLoadingBar() }
             visible.orEmpty().isEmpty() -> item { Text(stringResource(Res.string.p6c_no_matches)) }
         }
         items(visible.orEmpty(), key = { it.id }) { row ->

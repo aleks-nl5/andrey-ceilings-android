@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -25,8 +29,15 @@ import com.andreyceilings.shared.objects.ObjectsClientsScreen
 import com.andreyceilings.shared.objects.ObjectsClientsTab
 import com.andreyceilings.shared.objects.ObjectsClientsStore
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
+
+private sealed interface ObjectRowsRead {
+    data object Loading : ObjectRowsRead
+    data object Failed : ObjectRowsRead
+    data class Ready(val rows: ObjectsClientsRows) : ObjectRowsRead
+}
 
 /**
  * Thin Android-only boundary: real SQLCipher session + OS intents.
@@ -66,10 +77,23 @@ internal fun ObjectsClientsHost(
     val store = remember(database) {
         database?.objectsClientsStore
     }
-    val flow = remember(store) {
-        store?.rows ?: flowOf(ObjectsClientsRows(emptyList(), emptyList()))
+    var retry by remember(store) { mutableIntStateOf(0) }
+    val read = key(store, retry) {
+        produceState<ObjectRowsRead>(store?.cachedRows?.let { ObjectRowsRead.Ready(it) }
+            ?: if (store == null) ObjectRowsRead.Failed else ObjectRowsRead.Loading) {
+            if (store == null) value = ObjectRowsRead.Failed
+            else try {
+                store.observeRowsForUi().collect { result ->
+                    value = result?.let { ObjectRowsRead.Ready(it) } ?: ObjectRowsRead.Failed
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                value = ObjectRowsRead.Failed
+            }
+        }.value
     }
-    val loadedRows by flow.collectAsState(initial = store?.cachedRows)
+    val loadedRows = (read as? ObjectRowsRead.Ready)?.rows
     val rows = loadedRows ?: ObjectsClientsRows(emptyList(), emptyList())
 
     fun openIntents(uris: List<String>, dial: Boolean = false) {
@@ -84,6 +108,8 @@ internal fun ObjectsClientsHost(
     ObjectsClientsScreen(
         rows = rows,
         rowsReady = loadedRows != null,
+        rowsReadFailed = read == ObjectRowsRead.Failed,
+        onRetryRows = if (store != null) ({ retry++ }) else null,
         initialTab = if (initialClients) ObjectsClientsTab.CLIENTS else ObjectsClientsTab.PROJECTS,
         initialSearch = initialSearch,
         searchRequest = searchRequest,

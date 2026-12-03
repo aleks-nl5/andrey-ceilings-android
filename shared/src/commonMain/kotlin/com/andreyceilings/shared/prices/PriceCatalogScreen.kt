@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.prices
 
+import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
 import com.andreyceilings.shared.ui.CeilingsScreenScaffold
 import com.andreyceilings.shared.objects.CardSwipeState
@@ -66,7 +67,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -327,11 +327,11 @@ fun PriceCatalogScreen(
         ) {
             if (databaseOpening || (databaseAvailable && !rowsReady)) {
                 item(key = "loading") {
-                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(3.dp))
+                    CeilingsLoadingBar()
                 }
             } else if (!databaseAvailable) {
                 item(key = "unavailable") {
-                    Text("Захищена база недоступна. Зміни прайсу тимчасово вимкнено.",
+                    Text(stringResource(Res.string.price_csv_database_unavailable),
                         color = MaterialTheme.colorScheme.error)
                 }
             } else {

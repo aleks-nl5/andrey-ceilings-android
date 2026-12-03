@@ -91,4 +91,5 @@
     <string name="price_csv_allowed">Допустимі значення: %1$s</string>
     <string name="price_csv_renamed_group">Категорію перейменовано: %1$s → %2$s</string>
     <string name="price_csv_invalid_type">Вкажіть тип запису.</string>
+    <string name="price_csv_database_unavailable">Захищена база недоступна. Зміни прайсу тимчасово вимкнено.</string>
 </resources>

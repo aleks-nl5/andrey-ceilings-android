@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.dashboard
 
+import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -165,7 +166,7 @@ private fun DashboardTile(block: DashboardBlock, value: String, modifier: Modifi
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
                 Text(value, minLines = 1, style = if (isRegistry) MaterialTheme.typography.bodySmall else MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(.65f).height(3.dp))
+                if (loading) CeilingsLoadingBar(Modifier.fillMaxWidth(.65f), verticalPadding = 0.dp)
             }
         }
     }

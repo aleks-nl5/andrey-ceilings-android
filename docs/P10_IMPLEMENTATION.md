@@ -1,5 +1,7 @@
 # P10 — CSV прайс Libellaro
 
+**Shared loading indicators (03.12.2026):** owner extended startup/read loading UX to estimates, ceilings, calendar and objects/clients. Shared `CeilingsLoadingBar`: 3 dp, primary color, compact padding; used by dashboard, price list, registry lists, calendar, project details, and ceiling quote/finance placeholders. Keep cached real values and actual error/retry states; Android objects/clients now distinguishes loading, failed read and empty result via existing cache flow without changing legacy repository contracts. QUICK #436 failed localization gate on the newly introduced price DB unavailable literal; moved it to UK/EN resources, no CI/baseline change. New exact-head checks and APK acceptance pending.
+
 **Startup UX follow-up (03.12.2026):** owner rejected full-screen spinner/technical message. Keep normal themed dashboard; small indeterminate linear indicators in loading tiles/calendar and price catalog until database/rows ready. Other restored routes keep their route and show only a compact bar until database ready. Navigation/quick-create/search guarded during startup; actual open failures still reach diagnostic/recovery UI. No change to SQLCipher opening, security, database schema, CSV policy, or CI. Physical verification pending.
 
 [Issue #40](https://github.com/aleks-nl5/andrey-ceilings-android/issues/40) · [Draft PR #198](https://github.com/aleks-nl5/andrey-ceilings-android/pull/198) · [Продуктовий контракт](P10_PRICE_CSV_SPEC.md) · [Пакети A–F](P10_CODEX_HANDOFF.md)

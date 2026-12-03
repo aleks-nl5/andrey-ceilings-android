@@ -1,5 +1,6 @@
 package com.andreyceilings.app
 
+import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import com.andreyceilings.shared.calendar.*
 
 import android.app.Activity
@@ -655,8 +656,8 @@ private fun CeilingsAppContent(
         registryState.SaveableStateProvider(routeSlot) {
             if (databaseOpening && (navigation.quickMeasurement || tab !in setOf(AppTab.DASHBOARD, AppTab.PRICES))) {
                 // Restored routes keep their identity, but must not mount a null-session editor.
-                LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                    .padding(top = topContentPadding).height(3.dp))
+                CeilingsLoadingBar(Modifier.padding(horizontal = 16.dp)
+                    .padding(top = topContentPadding))
             } else if (navigation.quickMeasurement) {
                 MeasurementsHost(database, navigation, measurementPrecision, measurementCreateNavigationGuard, ::updateNavigation,
                     headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction)
