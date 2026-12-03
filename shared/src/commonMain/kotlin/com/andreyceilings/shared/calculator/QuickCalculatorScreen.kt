@@ -650,7 +650,8 @@ private fun QuickItemEditor(
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
         containerColor = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface)) {
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)) {
             val quantityRequester = remember { FocusRequester() }
             val keyboard = LocalSoftwareKeyboardController.current
             LaunchedEffect(requestQuantityFocus, input?.selected?.uuid) {
@@ -663,7 +664,7 @@ private fun QuickItemEditor(
             }
             if (roleLabel != null) Text(roleLabel, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 OutlinedButton(onClick = onChoose, enabled = canChoose,
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
@@ -680,10 +681,11 @@ private fun QuickItemEditor(
                     else null
                     val quantityLabel = stringResource(Res.string.quick_quantity, unit)
                     DecimalInputField(input?.quantity ?: automaticValue.orEmpty(), { onQuantity(it) },
-                        unit, modifier = Modifier.width(84.dp).then(measurementFieldFocusModifier())
+                        unit, modifier = Modifier.width(59.dp).then(measurementFieldFocusModifier())
                             .semantics { contentDescription = quantityLabel },
                         enabled = input != null, compact = true, dense = true,
                         centerValue = true, selectAllOnFocus = true, externalFocusRequester = quantityRequester,
+                        compactHorizontalPadding = 4.dp,
                         isError = result?.problem == QuickLineProblem.INVALID_QUANTITY,
                         allowDecimalSeparator = fractionalBillableQuantity(unit))
                 }
@@ -699,7 +701,12 @@ private fun QuickItemEditor(
                 }
             }
             result?.problem?.let { problem ->
-                if (input != null && (problem != QuickLineProblem.GEOMETRY || input.quantity != null))
+                // An empty required quantity is already identified by its red field.
+                // Keep explanations for other failures (including nonempty invalid quantities).
+                val emptyQuantity = problem == QuickLineProblem.INVALID_QUANTITY &&
+                    input?.quantity.isNullOrBlank()
+                if (input != null && !emptyQuantity &&
+                    (problem != QuickLineProblem.GEOMETRY || input.quantity != null))
                     WorkspaceFieldError(stringResource(problem.label()))
             }
             val changedItem = result?.line?.item

@@ -1,6 +1,7 @@
 package com.andreyceilings.shared.input
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.BasicTextField
@@ -25,6 +26,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import com.andreyceilings.shared.theme.CeilingsFieldDefaults
 
 /**
@@ -47,12 +49,19 @@ fun CompactOutlinedField(
     // Compact height must never imply a smaller value font: standard M3 input is bodyLarge.
     textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
     maxLines: Int = 1,
-    dense: Boolean = false
+    dense: Boolean = false,
+    horizontalContentPadding: Dp? = null
 ) {
     require(maxLines > 0)
     val singleLine = maxLines == 1
     val transformation = VisualTransformation.None
     val colors = OutlinedTextFieldDefaults.colors()
+    val defaultPadding = if (dense && singleLine) CeilingsFieldDefaults.DenseCompactContentPadding
+        else CeilingsFieldDefaults.CompactContentPadding
+    val contentPadding = horizontalContentPadding?.let { inset ->
+        PaddingValues(start = inset, end = inset, top = defaultPadding.calculateTopPadding(),
+            bottom = defaultPadding.calculateBottomPadding())
+    } ?: defaultPadding
     BasicTextField(
         value = value, onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth().heightIn(min = if (dense && singleLine)
@@ -71,8 +80,7 @@ fun CompactOutlinedField(
                 // Let Material3 animate its default expanded/floating label typography.
                 label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = leadingIcon, colors = colors,
-                contentPadding = if (dense && singleLine) CeilingsFieldDefaults.DenseCompactContentPadding
-                else CeilingsFieldDefaults.CompactContentPadding
+                contentPadding = contentPadding
             )
         }
     )

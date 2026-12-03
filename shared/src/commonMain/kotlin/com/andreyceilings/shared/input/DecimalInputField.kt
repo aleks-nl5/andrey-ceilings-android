@@ -18,6 +18,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Initial separators gain a display zero; domain validation never rewrites the editor state. */
@@ -32,7 +33,8 @@ fun DecimalInputField(
     selectAllOnFocus: Boolean = false,
     zeroWhenBlankOnBlur: Boolean = false,
     centerValue: Boolean = false,
-    externalFocusRequester: FocusRequester? = null
+    externalFocusRequester: FocusRequester? = null,
+    compactHorizontalPadding: Dp? = null
 ) {
     val internalRequester = remember { FocusRequester() }
     val requester = externalFocusRequester ?: internalRequester
@@ -80,7 +82,8 @@ fun DecimalInputField(
     if (compact || dense) {
         CompactOutlinedField(field, ::update, label, modifier = inputModifier,
             enabled = enabled, isError = isError, keyboardOptions = options,
-            keyboardActions = actions, leadingIcon = signIcon, dense = dense, textStyle = valueStyle)
+            keyboardActions = actions, leadingIcon = signIcon, dense = dense, textStyle = valueStyle,
+            horizontalContentPadding = compactHorizontalPadding)
     } else {
         OutlinedTextField(field, ::update, label = { Text(label) },
             modifier = inputModifier, enabled = enabled, singleLine = true,
