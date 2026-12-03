@@ -12,9 +12,7 @@ internal data class QuickLineInput(val selected: ActiveCatalogItem, val quantity
     /** Extra materials are entered manually even when the catalog mode is geometry-derived. */
     fun supportsAutomaticQuantity(materialSlot: Boolean): Boolean =
         selected.quantityMode.workspaceQuantity() != ElementQuantity.Unknown &&
-            (materialSlot || !selected.materialRole().let { it == BusinessRole.CANVAS || it == BusinessRole.PRIMARY_PROFILE })
-
-    val automatic get() = supportsAutomaticQuantity(materialSlot = true)
+            (materialSlot || selected.materialRole() == null)
 
     /** Acknowledge only the observed price, never replace selection metadata or quantities. */
     fun acknowledgePrice(item: ActiveCatalogItem): QuickLineInput =
