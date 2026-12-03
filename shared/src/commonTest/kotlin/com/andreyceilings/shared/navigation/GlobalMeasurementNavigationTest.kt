@@ -68,7 +68,7 @@ class GlobalMeasurementNavigationTest {
         assertEquals(project, AppNavigationState.restore(registry.snapshot()).back())
     }
 
-    @Test fun calculatorReturnsToExactCeilingAcrossRestore() {
+    @Test fun calculatorDoesNotRestoreAPreviouslyEditedCeiling() {
         val root = AppNavigationState()
         val origins = listOf(
             root.selectTab(AppRoute.MEASUREMENTS).openCeilingWorkspace(7, 12),
@@ -78,9 +78,10 @@ class GlobalMeasurementNavigationTest {
         for (origin in origins) {
             val calculator = origin.navigate(AppRoute.CALCULATOR)
             assertNull(calculator.measurementEdit)
-            assertEquals(origin, calculator.back())
+            assertEquals(origin.current, calculator.back().current)
+            assertNull(calculator.back().measurementEdit)
             assertEquals(calculator, AppNavigationState.restore(calculator.snapshot()))
-            assertEquals(origin, AppNavigationState.restore(calculator.snapshot()).back())
+            assertNull(AppNavigationState.restore(calculator.snapshot()).back().measurementEdit)
             assertNull(calculator.selectTab(AppRoute.PRICES).back().measurementEdit)
         }
     }

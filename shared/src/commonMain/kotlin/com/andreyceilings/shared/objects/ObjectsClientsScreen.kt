@@ -105,6 +105,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import com.andreyceilings.shared.ui.CeilingsScreenScaffold
+import com.andreyceilings.shared.ui.CeilingsCreateFabEndInset
 import com.andreyceilings.shared.ui.CeilingsFab
 import androidx.compose.foundation.layout.WindowInsets
 import com.andreyceilings.shared.theme.ceilingsStatusColors
@@ -464,10 +465,9 @@ fun ObjectsClientsScreen(
                     visible = showFab,
                     actionLabel = if (selectedTab == ObjectsClientsTab.PROJECTS)
                         "Створити об'єкт" else "Створити клієнта",
-                    // The 76dp drawing area reserves 10dp around the 56dp circle,
-                    // including its painted shadow. Preserve the original FAB center.
+                    // The list inset is independent of the full-screen FAB anchor.
                     modifier = Modifier.align(Alignment.BottomEnd)
-                        .padding(end = horizontalOverlayInset + 6.dp, bottom = ObjectsCreateFabBottom),
+                        .padding(end = CeilingsCreateFabEndInset, bottom = ObjectsCreateFabBottom),
                     onClick = {
                         dismissSearchFocus()
                         message = null

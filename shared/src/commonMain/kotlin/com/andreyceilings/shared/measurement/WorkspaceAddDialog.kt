@@ -357,10 +357,13 @@ internal fun WorkspaceCatalogSearch(
 }
 
 @Composable
-private fun WorkspaceCatalogRow(title: String, detail: String, modifier: Modifier, onClick: () -> Unit) {
+internal fun WorkspaceCatalogRow(title: String, detail: String, modifier: Modifier,
+    largeTitle: Boolean = false, onClick: () -> Unit) {
     Column(modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(vertical = 4.dp),
         verticalArrangement = Arrangement.Center) {
-        Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(title, style = if (largeTitle) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
+            color = if (largeTitle) MaterialTheme.colorScheme.onSurface else androidx.compose.ui.graphics.Color.Unspecified,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -392,7 +395,7 @@ internal fun workQuantityText(model: MeasurementEditModel, work: MeasurementElem
 private fun materialLabel(role: BusinessRole) =
     if (role == BusinessRole.CANVAS) Res.string.p5b_material_canvas else Res.string.p5b_material_profile
 
-private fun placementLabel(kind: PlacementKind) = when (kind) {
+internal fun placementLabel(kind: PlacementKind) = when (kind) {
     PlacementKind.POINT -> Res.string.p5b_point_type
     PlacementKind.LINE -> Res.string.p5b_line_type
     PlacementKind.AREA -> Res.string.p5b_area_type

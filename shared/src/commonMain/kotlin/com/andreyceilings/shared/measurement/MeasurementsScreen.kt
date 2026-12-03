@@ -35,7 +35,6 @@ fun MeasurementsScreen(
     onNavigate: (AppNavigationState) -> Unit,
     initialSearch: String = "",
     searchRequest: Int = 0,
-    onUseMeasurement: ((com.andreyceilings.shared.estimate.FrozenPolygonGeometry) -> Unit)? = null,
     headerVisibleFraction: Float = 1f
 ) {
     val back = { onNavigate(navigation.back()) }
@@ -49,8 +48,7 @@ fun MeasurementsScreen(
     }
     navigation.measurementEdit?.let { route ->
         MeasurementEditScreen(route.projectId, route.measurementId, editor, contentPadding, systemTopInset,
-            onBack = back, navigationGuard = navigationGuard, quoteStore = details?.elements,
-            onUseMeasurement = onUseMeasurement)
+            onBack = back, navigationGuard = navigationGuard, quoteStore = details?.elements)
         return
     }
     if (navigation.measurementProjectPicker) {

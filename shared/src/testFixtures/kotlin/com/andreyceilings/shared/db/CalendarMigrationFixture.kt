@@ -26,6 +26,7 @@ fun removeEmptyCalendarSchema(driver: SqlDriver) {
 
 /** Reconstructs the published v25 schema before testing the production v26 upgrade. */
 fun removeCalendarIntegrationsSchema(driver: SqlDriver) {
+    driver.execute(null, "DROP TABLE IF EXISTS calculator_preferences", 0)
     for (name in listOf("sync_rule_intent", "portable_intent", "work_reminders", "work_integrations", "type_reminders", "type_integrations", "integration_settings")) {
         driver.execute(null, "DROP TABLE IF EXISTS calendar_$name", 0)
     }

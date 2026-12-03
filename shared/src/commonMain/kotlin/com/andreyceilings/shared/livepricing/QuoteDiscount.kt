@@ -9,6 +9,15 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class QuoteDiscountMode { PERCENT, FIXED }
 
+/** Exact percentage display: preserve significant hundredths, omit trailing zeros. */
+internal fun formatDiscountPercent(basisPoints: Int): String =
+    (basisPoints / 100).toString() +
+        (basisPoints % 100).takeIf { it != 0 }?.let { "," + it.toString().padStart(2, '0').trimEnd('0') }.orEmpty()
+
+/** Presentation only: keep unfinished/invalid edits and the persisted source text unchanged. */
+internal fun displayDiscountPercentInput(text: String): String =
+    QuoteDiscount.parseBasisPoints(text)?.let(::formatDiscountPercent) ?: text
+
 sealed interface QuoteDiscountValue {
     data class Percentage(val basisPoints: Int) : QuoteDiscountValue
     data class Fixed(val cents: Long) : QuoteDiscountValue

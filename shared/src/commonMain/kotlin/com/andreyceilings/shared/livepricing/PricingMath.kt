@@ -1,5 +1,7 @@
 package com.andreyceilings.shared.livepricing
 
+import com.andreyceilings.shared.estimate.FrozenPolygonGeometry
+import com.andreyceilings.shared.measurement.ElementQuantity
 import kotlin.math.abs
 import kotlin.math.round
 
@@ -60,3 +62,14 @@ object PricingMath {
     }
 }
 internal class PricingOverflow : ArithmeticException()
+
+
+internal fun fractionalBillableQuantity(unit: String?): Boolean = unit != "шт." && unit != "компл."
+
+
+internal fun capturedPricingQuantity(quantity: ElementQuantity, geometry: FrozenPolygonGeometry): Long? =
+    when (quantity) {
+        ElementQuantity.CeilingArea -> PricingMath.capturedAreaMilli(geometry.areaSquareMeters)
+        ElementQuantity.CeilingPerimeter -> PricingMath.capturedMilli(geometry.perimeterMeters)
+        else -> null
+    }

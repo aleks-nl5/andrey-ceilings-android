@@ -117,7 +117,6 @@ fun MeasurementEditScreen(
     projectId: Long, measurementId: Long, store: MeasurementEditStore?,
     contentPadding: PaddingValues, systemTopInset: Dp, onBack: () -> Unit,
     navigationGuard: MeasurementCreateNavigationGuard?, quoteStore: MeasurementElementsStore? = null,
-    onUseMeasurement: ((FrozenPolygonGeometry) -> Unit)? = null
 ) {
     val editorPadding = measurementEditorPadding(contentPadding, systemTopInset)
     // Do not consume restored form state against Android's temporary null session
@@ -156,7 +155,7 @@ fun MeasurementEditScreen(
                 color = MaterialTheme.colorScheme.onSurface)
             TextButton(onClick = onBack) { Text(stringResource(Res.string.p5c_back)) }
         } else MeasurementEditScreen(checkNotNull(editor), contentPadding, systemTopInset, onBack, navigationGuard,
-            quoteStore = quoteStore, onUseMeasurement = onUseMeasurement)
+            quoteStore = quoteStore)
     }
 }
 
@@ -169,7 +168,6 @@ fun MeasurementEditScreen(
     onCreated: ((Long) -> Unit)? = null,
     creationParent: MeasurementCreateParent? = null,
     quoteStore: MeasurementElementsStore? = null,
-    onUseMeasurement: ((FrozenPolygonGeometry) -> Unit)? = null
 ) {
     val state by model.state.collectAsState()
     val validation = remember(state.draft) { validateMeasurementCreate(state.draft) }

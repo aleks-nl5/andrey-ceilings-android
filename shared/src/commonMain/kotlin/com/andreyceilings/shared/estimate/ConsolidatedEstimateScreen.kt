@@ -33,6 +33,8 @@ import com.andreyceilings.shared.input.DecimalInputField
 import com.andreyceilings.shared.livepricing.PricingOverflow
 import com.andreyceilings.shared.livepricing.QuoteAmounts
 import com.andreyceilings.shared.livepricing.QuoteDiscountMode
+import com.andreyceilings.shared.livepricing.displayDiscountPercentInput
+import com.andreyceilings.shared.livepricing.formatDiscountPercent
 import com.andreyceilings.shared.measurement.*
 import com.andreyceilings.shared.resources.*
 import com.andreyceilings.shared.ui.ContextFeedbackIcon
@@ -310,7 +312,9 @@ internal fun ConsolidatedEstimateScreen(
                             ConsolidatedFooter(opened.frozen.amounts, opened.frozen.currency, discountRow = {
                                 val frozenDiscount = opened.frozen.draft.discount
                                 Text(stringResource(Res.string.p5d_discount), style = MaterialTheme.typography.labelMedium)
-                                Text(decimalDiscountText(frozenDiscount.value), style = MaterialTheme.typography.labelLarge)
+                                Text(if (frozenDiscount.mode == QuoteDiscountMode.PERCENT)
+                                    formatDiscountPercent(frozenDiscount.value.toInt()) else decimalDiscountText(frozenDiscount.value),
+                                    style = MaterialTheme.typography.labelLarge)
                                 Text(stringResource(if (frozenDiscount.mode == QuoteDiscountMode.PERCENT)
                                     Res.string.p5d_discount_percent else Res.string.p5d_discount_money),
                                     style = MaterialTheme.typography.labelLarge)
@@ -364,7 +368,8 @@ internal fun ConsolidatedEstimateScreen(
                                     stringResource(Res.string.p5d_discount), Modifier.width(92.dp),
                                     enabled = !saving, isError = discount == null || (cents.isNotEmpty() &&
                                         cents.size == selected.size && amounts == null), compact = true, dense = true,
-                                    selectAllOnFocus = true, zeroWhenBlankOnBlur = true)
+                                    selectAllOnFocus = true, zeroWhenBlankOnBlur = true,
+                                    formatUnfocusedValue = if (discountMode == QuoteDiscountMode.PERCENT) ::displayDiscountPercentInput else null)
                                 QuoteDiscountModeButton(discountMode, !saving) { session.discountMode.value = it }
                                 Spacer(Modifier.weight(1f))
                                 amounts?.let { Text(displayMoney(it.discountCents, checkNotNull(currencies.singleOrNull())), style = MaterialTheme.typography.labelLarge) }

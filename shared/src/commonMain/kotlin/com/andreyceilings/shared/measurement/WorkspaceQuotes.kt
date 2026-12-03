@@ -321,7 +321,8 @@ internal fun ColumnScope.WorkspaceQuoteComposer(
                             stringResource(Res.string.p5d_discount), enabled = enabled,
                             compact = true, dense = true, selectAllOnFocus = true, zeroWhenBlankOnBlur = true,
                             isError = QuoteDiscount.parse(state.effectiveDiscountText, state.discountMode) == null ||
-                                (!state.discountConfirmed && state.discountText.isNotEmpty()))
+                                (!state.discountConfirmed && state.discountText.isNotEmpty()),
+                            formatUnfocusedValue = if (state.discountMode == QuoteDiscountMode.PERCENT) ::displayDiscountPercentInput else null)
                     }
                     if (!state.discountConfirmed) IconButton(enabled = enabled, onClick = presenter::confirmDiscount) {
                         Icon(Icons.Default.Check, stringResource(Res.string.p5d_apply_quantity))
@@ -571,7 +572,7 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
             if (frozen.amounts.discountCents > 0) {
                 val discount = displayMoney(frozen.amounts.discountCents, frozen.currency)
                 Text(if (frozen.amounts.discountMode == QuoteDiscountMode.PERCENT)
-                    stringResource(Res.string.p5d_discount_percent_value, discount, frozen.discountText)
+                    stringResource(Res.string.p5d_discount_percent_value, discount, formatDiscountPercent(frozen.amounts.discountBasisPoints))
                 else stringResource(Res.string.p5d_discount_value, discount), Modifier.padding(end = 8.dp))
             }
             Text(displayMoney(frozen.amounts.finalCents, frozen.currency), style = MaterialTheme.typography.titleLarge)

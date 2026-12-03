@@ -24,6 +24,13 @@ SELECT (SELECT count(*) FROM projects), (SELECT count(*) FROM room_measurements)
  (SELECT count(*) FROM price_groups), (SELECT currencyVersion FROM document_preferences WHERE singleton = 1),
  (SELECT snapshotDigest FROM issuer_profile WHERE singleton = 1);
 
+-- Standalone calculator needs only the catalog and its currency basis.
+-- SQLDelight observes tables, not individual columns. Other document preference
+-- edits may also invalidate this query; unrelated business and issuer rows do not.
+selectQuickCatalogInvalidations:
+SELECT (SELECT count(*) FROM price_items), (SELECT count(*) FROM price_groups),
+ (SELECT currencyVersion FROM document_preferences WHERE singleton = 1);
+
 -- The Windows JDBC facade reads REAL via SQLite's default 15-digit text.
 -- Explicit round-trip precision preserves strict geometry equality on every host.
 selectPricingGeometryScalars:

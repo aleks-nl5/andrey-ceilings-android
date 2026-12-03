@@ -3,6 +3,7 @@ package com.andreyceilings.shared.input
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -14,9 +15,14 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Initial separators gain a display zero; domain validation never rewrites the editor state. */
@@ -29,9 +35,14 @@ fun DecimalInputField(
     compact: Boolean = false,
     dense: Boolean = false,
     selectAllOnFocus: Boolean = false,
-    zeroWhenBlankOnBlur: Boolean = false
+    zeroWhenBlankOnBlur: Boolean = false,
+    centerValue: Boolean = false,
+    externalFocusRequester: FocusRequester? = null,
+    compactHorizontalPadding: Dp? = null,
+    formatUnfocusedValue: ((String) -> String)? = null
 ) {
-    val requester = remember { FocusRequester() }
+    val internalRequester = remember { FocusRequester() }
+    val requester = externalFocusRequester ?: internalRequester
     var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     LaunchedEffect(value) {
         if (field.text != value) field = TextFieldValue(value, TextRange(
@@ -67,20 +78,35 @@ fun DecimalInputField(
         }
         focused = it.isFocused
     }
+    // Only the presentation changes: no onValueChange, no draft/fingerprint
+    // rewrite and no cursor interference during active input.
+    val transformation = if (!focused && formatUnfocusedValue != null) VisualTransformation { original ->
+        val display = formatUnfocusedValue(original.text)
+        if (display == original.text) TransformedText(original, OffsetMapping.Identity)
+        else TransformedText(AnnotatedString(display), object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int =
+                if (offset == original.length) display.length else offset.coerceAtMost(display.length)
+            override fun transformedToOriginal(offset: Int): Int =
+                if (offset == display.length) original.length else offset.coerceAtMost(original.length)
+        })
+    } else VisualTransformation.None
     val options = KeyboardOptions(
         keyboardType = if (allowDecimalSeparator) KeyboardType.Decimal else KeyboardType.Number,
         imeAction = if (onNext == null) ImeAction.Default else ImeAction.Next
     )
     val actions = KeyboardActions(onNext = onNext?.let { next -> { next() } })
+    val valueStyle = MaterialTheme.typography.bodyLarge.let { if (centerValue) it.copy(textAlign = TextAlign.Center) else it }
     if (compact || dense) {
         CompactOutlinedField(field, ::update, label, modifier = inputModifier,
             enabled = enabled, isError = isError, keyboardOptions = options,
-            keyboardActions = actions, leadingIcon = signIcon, dense = dense)
+            keyboardActions = actions, leadingIcon = signIcon, dense = dense, textStyle = valueStyle,
+            horizontalContentPadding = compactHorizontalPadding, visualTransformation = transformation)
     } else {
         OutlinedTextField(field, ::update, label = { Text(label) },
             modifier = inputModifier, enabled = enabled, singleLine = true,
             isError = isError, keyboardOptions = options, keyboardActions = actions,
-            leadingIcon = signIcon)
+            leadingIcon = signIcon, textStyle = if (centerValue) valueStyle else LocalTextStyle.current,
+            visualTransformation = transformation)
     }
 }
 

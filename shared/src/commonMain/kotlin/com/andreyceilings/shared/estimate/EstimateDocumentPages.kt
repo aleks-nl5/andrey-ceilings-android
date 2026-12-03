@@ -38,7 +38,6 @@ import com.andreyceilings.shared.measurement.PointPositionMm
 import com.andreyceilings.shared.measurement.formatElementMilli
 import com.andreyceilings.shared.measurement.layoutMeasurementDrawingForProjectedPoints
 import com.andreyceilings.shared.measurement.optimalMeasurementDrawingProjection
-import com.andreyceilings.shared.measurement.formatMeasurementMoneyNumber
 import kotlin.math.roundToInt
 
 /** Resolved A4 pages. The platform draws the same vector content as the preview. */
@@ -59,6 +58,16 @@ class EstimateDocumentPages internal constructor(
     internal fun drawingLocations(): List<Pair<Int, Float>> = pages.flatMapIndexed { index, marks ->
         marks.filterIsInstance<DocumentMark.Drawing>().map { index to it.y }
     }
+
+    internal fun drawingPanelHeights(): List<Float> = pages.flatMap { marks ->
+        marks.filterIsInstance<DocumentMark.Drawing>().map { it.panelHeight }
+    }
+
+    /** Resolved image geometry for layout regression proofs, without raster sampling. */
+    internal fun pageImageBounds(index: Int): List<androidx.compose.ui.unit.IntRect> =
+        pages[index].filterIsInstance<DocumentMark.Image>().map {
+            androidx.compose.ui.unit.IntRect(it.x, it.y, it.x + it.width, it.y + it.height)
+        }
 
     internal fun pageText(index: Int): String =
         pages[index].filterIsInstance<DocumentMark.Text>().joinToString("\n") { it.layout.layoutInput.text.text }
@@ -155,6 +164,7 @@ internal sealed interface DocumentMark {
 
 private const val DrawingWidth = 515f
 private const val DrawingHeight = 195f
+private const val QuickDrawingHeight = 180f
 
 private val Ink = Color(0xFF172D36)
 internal data class DocumentDrawingPalette(val ink: Color, val guide: Color, val background: Color)
@@ -215,7 +225,7 @@ internal fun layoutConsolidatedEstimateDocument(
     val amounts = document.amounts
     val deductions = if (amounts != null && amounts.discountCents != 0L) {
         val percent = if (amounts.discountMode == com.andreyceilings.shared.livepricing.QuoteDiscountMode.PERCENT) {
-            " · ${formatMeasurementMoneyNumber(amounts.discountBasisPoints.toLong())}%"
+            " · ${com.andreyceilings.shared.livepricing.formatDiscountPercent(amounts.discountBasisPoints)}%"
         } else ""
         listOf(roomLabels.subtotal.replace("%1\$s", money(amounts.subtotalCents)),
             "${roomLabels.discount} · −${money(amounts.discountCents)}$percent")
@@ -236,6 +246,42 @@ internal fun layoutConsolidatedEstimateDocument(
         }
     }
 }.finish()
+
+internal fun layoutQuickPdf(
+    document: com.andreyceilings.shared.calculator.QuickPdfDocument,
+    options: DocumentPresentationOptions,
+    measurer: TextMeasurer,
+    text: com.andreyceilings.shared.calculator.QuickTextLabels,
+    title: String,
+    notice: String,
+): EstimateDocumentPages {
+    val labels = requireNotNull(options.documentLabels)
+    val defaults = options.pdf
+    val filename = sanitizeEstimateFileStem(title, "_") + ".pdf"
+    return DocumentPagination(filename, title, measurer, documentColumns(options, document.currency), defaults,
+        labels, exportable = true).apply {
+        val issuer = document.issuer
+        val details = buildList {
+            if (issuer.person.isNotBlank()) add(DocumentParagraph(issuer.person, 14, true))
+            if (issuer.company.isNotBlank()) add(DocumentParagraph(issuer.company, 13, true))
+            issuer.contacts.forEach { add(DocumentParagraph(it)) }
+        }
+        issuerHeader(details, issuer.logo, defaults, title, reference = null, date = null)
+        rightParagraph(com.andreyceilings.shared.calculator.quickGeometryText(document.geometry, text).joinToString("  ·  "))
+        document.drawing?.let { drawingSection(labels.sections.getValue(EstimateDocumentSection.DRAWING), it, compact = true) }
+        table(document.rows, "", fixedFraction = options.moneyFormat.fixedFraction)
+        val money = options.moneyFormat
+        val currency = document.currency
+        val amounts = document.amounts
+        val deductions = if (amounts.discountCents != 0L) listOf(
+            text.subtotal.replace("%1\$s", money.format(amounts.subtotalCents, currency)),
+            com.andreyceilings.shared.calculator.quickDiscountText(amounts, currency, money, text),
+        ) else emptyList()
+        financialTotal(deductions, text.total.replace("%1\$s", money.format(amounts.finalCents, currency)))
+        paragraph(notice)
+    }.finish()
+}
+
 
 private val FrozenEstimateDocument.revisionHeading get() = "$publicNumber · v$version"
 
@@ -269,9 +315,7 @@ private fun DocumentPagination.roomSection(
     table(document.rows, document.measuredArea, fixedFraction = options.moneyFormat.fixedFraction)
 
     val amounts = document.amounts
-    val discount = amounts.discountBasisPoints
-    val discountText = (discount / 100).toString() +
-        (discount % 100).takeIf { it != 0 }?.let { "," + it.toString().padStart(2, '0').trimEnd('0') }.orEmpty()
+    val discountText = com.andreyceilings.shared.livepricing.formatDiscountPercent(amounts.discountBasisPoints)
     val subtotal = labels.subtotal.replace("%1\$s", money(amounts.subtotalCents))
     val discountLine = if (amounts.discountMode == com.andreyceilings.shared.livepricing.QuoteDiscountMode.FIXED) {
         val value = "−${money(amounts.discountCents)}"
@@ -352,6 +396,13 @@ private fun DocumentPagination.issuerHeader(issuer: DocumentIssuer?, defaults: P
                 .filter(String::isNotBlank).forEach { add(DocumentParagraph(it)) }
         }
     }
+    issuerHeader(details, issuer?.logo?.takeIf { defaults.logo }, defaults, title, reference, date)
+}
+
+private fun DocumentPagination.issuerHeader(
+    details: List<DocumentParagraph>, logo: ImageBitmap?, defaults: PdfDefaults,
+    title: String, reference: String?, date: String?,
+) {
     val logoSize = when (defaults.logoSize) {
         PdfLogoSize.SMALL -> 100 to 48
         PdfLogoSize.MEDIUM -> 165 to 76
@@ -359,7 +410,7 @@ private fun DocumentPagination.issuerHeader(issuer: DocumentIssuer?, defaults: P
     }
     val heading = listOf(DocumentParagraph(title, 14, true)) +
         listOfNotNull(reference, date).filter(String::isNotBlank).map { DocumentParagraph(it) }
-    firstHeader(details, heading, issuer?.logo?.takeIf { defaults.logo }, logoSize, defaults.logoAlignment)
+    firstHeader(details, heading, logo, logoSize, defaults.logoAlignment)
 }
 
 private fun DocumentPagination.issuerFooter(issuer: DocumentIssuer?, defaults: PdfDefaults) {
@@ -464,7 +515,8 @@ private class DocumentPagination(
             right.forEach { place(it, 555f - it.size.width); gap(it.size.height + 3) }
             if (inline != null && inlineSize != null) {
                 val x = centeredHeaderImageX(inlineSize.width)
-                marks.add(DocumentMark.Image(inline, x, top.roundToInt(),
+                // Optical alignment with the first line of the two text columns.
+                marks.add(DocumentMark.Image(inline, x, (top - 8f).roundToInt(),
                     inlineSize.width, inlineSize.height, pdf.monochrome))
             }
             y = maxOf(y, leftBottom, top + height)
@@ -727,20 +779,27 @@ private class DocumentPagination(
         gap(2)
     }
 
-    fun drawingSection(title: String, drawing: FrozenEstimateDocument.Drawing) {
+    fun drawingSection(title: String, drawing: FrozenEstimateDocument.Drawing, compact: Boolean = false) {
         val legend = drawing.contour.namedSideLabels.joinToString("  ·  ")
-        val overhead = paragraphHeight(lines(title, 515, 14, true)) + 12 + paragraphHeight(lines(legend, 515, 10)) + 10
-        val minHeight = (DrawingHeight * 0.75f).roundToInt()
+        val headingGap = if (compact) 4 else 12
+        val drawingGap = if (compact) 3 else 10
+        val maxHeight = if (compact) QuickDrawingHeight else DrawingHeight
+        val overhead = paragraphHeight(lines(title, 515, 14, true)) + headingGap +
+            paragraphHeight(lines(legend, 515, 10)) + drawingGap
+        val minHeight = (maxHeight * 0.75f).roundToInt()
         keep(overhead + minHeight)
-        heading(title)
-        val available = (bottom - y - paragraphHeight(lines(legend, 515, 10)) - 10).toInt()
-        val height = available.coerceIn(minHeight, DrawingHeight.toInt()).toFloat()
-        drawing(drawing, height)
+        if (compact) {
+            gap(headingGap)
+            paragraph(title, 14, bold = true)
+        } else heading(title)
+        val available = (bottom - y - paragraphHeight(lines(legend, 515, 10)) - drawingGap).toInt()
+        val height = available.coerceIn(minHeight, maxHeight.toInt()).toFloat()
+        drawing(drawing, height, drawingGap)
         centeredParagraph(legend, 10)
     }
 
-    fun drawing(drawing: FrozenEstimateDocument.Drawing, panelHeight: Float = DrawingHeight) {
-        keep(panelHeight.toInt() + 10)
+    fun drawing(drawing: FrozenEstimateDocument.Drawing, panelHeight: Float = DrawingHeight, afterGap: Int = 10) {
+        keep(panelHeight.toInt() + afterGap)
         val contour = drawing.contour
         val textLayouts = contour.vertexNames.map { measure(it, 10, bold = true) }
         val sizes = textLayouts.map { DrawingLabelSize(it.size.width.toFloat(), it.size.height.toFloat()) }
@@ -755,7 +814,7 @@ private class DocumentPagination(
         )
         val labels = layout.vertexLabels.map { DocumentMark.VertexLabel(it, textLayouts[it.sideIndex]) }
         marks.add(DocumentMark.Drawing(drawing, projection, labels, y, accent, drawingPalette, panelHeight))
-        gap(panelHeight.toInt() + 10)
+        gap(panelHeight.toInt() + afterGap)
     }
 
     fun image(bitmap: ImageBitmap, maxHeight: Int, maxWidth: Int = 515,

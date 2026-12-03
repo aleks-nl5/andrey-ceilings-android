@@ -137,6 +137,7 @@ fun SettingsScreen(
                             SettingsLink(Res.string.p8a_prices, Res.string.p8a_prices_description, Icons.Default.PriceChange, onPriceList)
                             SettingsLink(SettingsPage.PROFILE, Res.string.p8b_profile_description, Icons.Default.Person, onOpen)
                             SettingsLink(SettingsPage.CALENDAR, Res.string.p8a_calendar_description, Icons.Default.CalendarMonth, onOpen)
+                            SettingsLink(SettingsPage.CALCULATOR, Res.string.quick_settings_description, Icons.Default.Calculate, onOpen)
                             SettingsLink(SettingsPage.CALCULATIONS, Res.string.p8a_calculations_description, Icons.Default.Calculate, onOpen)
                             SettingsLink(SettingsPage.APPEARANCE, Res.string.p8a_appearance_description, Icons.Default.Palette, onOpen)
                             SettingsLink(SettingsPage.DATA, Res.string.p8a_data_description, Icons.Default.Backup, onOpen)
@@ -170,6 +171,7 @@ fun SettingsScreen(
                             SettingsLink(SettingsPage.NUMBERING, Res.string.p8b_numbering_description, Icons.Default.Tag, onOpen)
                             SettingsLink(SettingsPage.PDF, Res.string.p8b_pdf_description, Icons.Default.PictureAsPdf, onOpen)
                         }
+                        SettingsPage.CALCULATOR -> QuickCalculatorSettings(documentSettings, onDocumentEdit)
                         SettingsPage.PRECISION -> SettingsCard { PrecisionSetting(precision, onPrecisionChange) }
                         SettingsPage.PROFILE -> ProfileSettings(documentSettings, issuerImagePicker, onDocumentEdit)
                         SettingsPage.CURRENCY -> CurrencySettings(documentSettings, onDocumentEdit)
@@ -231,6 +233,7 @@ private val SettingsPage.title: StringResource get() = when (this) {
     SettingsPage.CALENDAR_REMINDERS -> Res.string.p7b_reminders
     SettingsPage.CALENDAR_SYSTEM -> Res.string.p7b_system
     SettingsPage.CALCULATIONS -> Res.string.p8a_calculations
+    SettingsPage.CALCULATOR -> Res.string.quick_calculator
     SettingsPage.PROFILE -> Res.string.p8b_profile
     SettingsPage.PRECISION -> Res.string.p8b_precision
     SettingsPage.CURRENCY -> Res.string.p8b_currency
