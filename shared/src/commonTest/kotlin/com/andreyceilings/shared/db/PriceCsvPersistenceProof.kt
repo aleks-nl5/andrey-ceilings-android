@@ -127,6 +127,9 @@ object PriceCsvPersistenceProof {
 
     private fun editPrice(bytes: ByteArray, code: String, price: String): ByteArray =
         bytes.decodeToString().split("\r\n").joinToString("\r\n") { line ->
-            if (",$code," in line) line.substringBeforeLast(',') + ",\"$price\"" else line
+            if (line.endsWith(";$code")) {
+                // In this fixture all name cells are single-line and semicolon-free.
+                line.split(';').toMutableList().apply { set(3, price) }.joinToString(";")
+            } else line
         }.encodeToByteArray()
 }

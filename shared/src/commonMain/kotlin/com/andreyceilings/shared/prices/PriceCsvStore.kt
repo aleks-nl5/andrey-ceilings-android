@@ -40,6 +40,7 @@ class PriceCsvPreview internal constructor(
     internal var committed = false
     val counts = decisions.groupingBy { it.status }.eachCount().toMap()
     val hasWrites: Boolean get() = (counts[PriceCsvStatus.NEW] ?: 0) + (counts[PriceCsvStatus.UPDATED] ?: 0) > 0
+    internal val hasAliases = decisions.any { it.renamedGroup != null }
     val isPartial: Boolean get() = (counts[PriceCsvStatus.REJECTED] ?: 0) + (counts[PriceCsvStatus.SKIPPED] ?: 0) > 0
 
     // Delay projecting field values until the user opens a row. Bound presentation, not input.
@@ -53,7 +54,7 @@ class PriceCsvPreview internal constructor(
 
 /** Bound each detail page without hiding any rejected or changed record. */
 internal class CsvDetailPages(decisions: List<CsvDecision>) {
-    private val all by lazy { decisions.filter { it.status != PriceCsvStatus.UNCHANGED } }
+    private val all by lazy { decisions.filter { it.status != PriceCsvStatus.UNCHANGED || it.renamedGroup != null } }
     private val rejected by lazy { decisions.filter { it.status == PriceCsvStatus.REJECTED } }
     private fun rows(rejectedOnly: Boolean) = if (rejectedOnly) rejected else all
 
@@ -89,7 +90,7 @@ class PriceCsvStore(
 
     suspend fun preview(bytes: ByteArray, mode: PriceCsvMode): PriceCsvPreview {
         val scope = currentCoroutineContext()
-        val rows = withContext(Dispatchers.Default) { PriceCsvCodec.decode(bytes, scope::ensureActive) }
+        val rows = withContext(Dispatchers.Default) { PriceCsvCodec.decode(bytes, scope::ensureActive, requirePrice = mode == PriceCsvMode.PRICES_ONLY) }
         val basis = readSnapshot()
         return withContext(Dispatchers.Default) {
             PriceCsvPreview(this@PriceCsvStore, basis, mode,
@@ -97,7 +98,7 @@ class PriceCsvStore(
         }
     }
 
-    suspend fun export(groupUuids: Set<String>?): ByteArray {
+    suspend fun export(groupUuids: Set<String>?, language: PriceCsvLanguage = PriceCsvLanguage.UK): ByteArray {
         val basis = readSnapshot()
         return withContext(Dispatchers.Default) {
             val scope = currentCoroutineContext()
@@ -110,18 +111,18 @@ class PriceCsvStore(
                 .sortedWith(compareBy({ normalizedNameKey(it.title) }, { it.uuid }))
             val records = sequence {
                 for (group in groups) yield(listOf(
-                    "1", "GROUP", group.uuid, groupNames.getValue(group.uuid), csvEscape(group.unit.orEmpty()),
+                    "2", "GROUP", group.uuid, groupNames.getValue(group.uuid), csvEscape(group.unit.orEmpty()),
                     group.quantity.value, group.placement.value, "", "", "", "", "", "", ""
                 ))
                 for (item in items) {
-                    val price = PriceCatalogRules.formatSalePrice(item.price).replace(',', '.')
+                    val price = PriceCatalogRules.formatSalePrice(item.price)
                     if ('\u0000' in item.title || '\u0000' in item.unit || csvPrice(price) != item.price) throw PriceCsvFormatException(PriceCsvFormatError.CATALOG)
-                    yield(listOf("1", "ITEM", item.group, groupNames.getValue(item.group), "", "", "",
+                    yield(listOf("2", "ITEM", item.group, groupNames.getValue(item.group), "", "", "",
                         item.uuid, csvEscape(item.code), csvEscape(item.title), csvEscape(item.unit),
                         item.quantity.value, item.placement.value, price))
                 }
             }
-            PriceCsvCodec.encode(records, scope::ensureActive)
+            PriceCsvCodec.encode(records, scope::ensureActive, language)
         }
     }
 

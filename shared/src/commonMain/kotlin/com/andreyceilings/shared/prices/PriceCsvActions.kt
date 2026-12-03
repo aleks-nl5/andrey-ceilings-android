@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -56,7 +57,8 @@ private sealed interface CsvDialog {
     data class Preview(val bytes: ByteArray, val plan: PriceCsvPreview, val stale: Boolean = false) : CsvDialog
     data class Report(val plan: PriceCsvPreview) : CsvDialog
     data object Export : CsvDialog
-    data class Error(val label: StringResource) : CsvDialog
+    data object Help : CsvDialog
+    data class Error(val label: StringResource, val row: Int? = null) : CsvDialog
 }
 
 @Composable
@@ -72,6 +74,7 @@ internal fun PriceCsvActions(
     var dialog by remember(store, files) { mutableStateOf<CsvDialog?>(null) }
     val scope = rememberCoroutineScope()
     var activeJob by remember(store, files) { mutableStateOf<Job?>(null) }
+    val csvLanguage = if (stringResource(Res.string.price_csv_language) == "en") PriceCsvLanguage.EN else PriceCsvLanguage.UK
     val savedMessage = stringResource(Res.string.price_csv_saved)
     val appliedMessage = stringResource(Res.string.price_csv_applied)
 
@@ -95,8 +98,11 @@ internal fun PriceCsvActions(
                     CsvDialog.Error(when (invalid.reason) {
                         PriceCsvFormatError.SIZE, PriceCsvFormatError.CELL -> Res.string.price_csv_size_error
                         PriceCsvFormatError.CATALOG -> Res.string.price_csv_catalog_error
+                        PriceCsvFormatError.ENCODING -> Res.string.price_csv_encoding_error
+                        PriceCsvFormatError.QUOTING -> Res.string.price_csv_quoting_error
+                        PriceCsvFormatError.RECORD -> Res.string.price_csv_record_error
                         else -> Res.string.price_csv_format_error
-                    })
+                    }, invalid.row)
                 } catch (_: Exception) {
                     CsvDialog.Error(failure)
                 }
@@ -149,6 +155,11 @@ internal fun PriceCsvActions(
                     dialog = CsvDialog.Export
                 }
             )
+            DropdownMenuItem(
+                text = { Text(stringResource(Res.string.price_csv_help)) },
+                leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
+                onClick = { menu = false; dialog = CsvDialog.Help }
+            )
         }
     }
 
@@ -195,13 +206,20 @@ internal fun PriceCsvActions(
         is CsvDialog.Report -> CsvPlanDialog(state.plan, report = true, onClose = ::close) {}
         is CsvDialog.Error -> AlertDialog(
             onDismissRequest = ::close, title = { Text(stringResource(Res.string.price_csv_error)) },
-            text = { Text(stringResource(state.label)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(state.label))
+                    state.row?.let { Text(stringResource(Res.string.price_csv_error_line, it)) }
+                    TextButton(onClick = { dialog = CsvDialog.Help }) { Text(stringResource(Res.string.price_csv_help)) }
+                }
+            },
             confirmButton = { TextButton(onClick = ::close) { Text(stringResource(Res.string.price_csv_close)) } }
         )
+        CsvDialog.Help -> CsvHelpDialog(::close)
         CsvDialog.Export -> CsvExportDialog(groups, ::close) { selected, share ->
             val failure = if (share) Res.string.price_csv_share_error else Res.string.price_csv_write_error
             work(failure, mayLeaveFile = !share) {
-                val bytes = store.export(selected)
+                val bytes = store.export(selected, csvLanguage)
                 if (share) files.share(bytes) {
                     // Stage the file while progress is visible, then remove the
                     // Compose dialog window before handing off to Android's chooser.
@@ -219,6 +237,24 @@ internal fun PriceCsvActions(
             }
         }
     }
+}
+
+@Composable
+private fun CsvHelpDialog(onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(Res.string.price_csv_help)) },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(listOf(Res.string.price_csv_help_start, Res.string.price_csv_help_example,
+                    Res.string.price_csv_help_values, Res.string.price_csv_help_blanks,
+                    Res.string.price_csv_help_identity, Res.string.price_csv_help_save)) { label ->
+                    Text(stringResource(label))
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(Res.string.price_csv_close)) } }
+    )
 }
 
 @Composable
@@ -293,7 +329,7 @@ private fun CsvPlanDialog(
                     Text(stringResource(Res.string.price_csv_count, stringResource(status.label()), plan.counts[status] ?: 0))
                 }
                 if (summary != null) item { Text(stringResource(summary)) }
-                if (plan.isPartial || plan.hasWrites) item {
+                if (plan.isPartial || plan.hasWrites || plan.hasAliases) item {
                     TextButton(onClick = { expanded = !expanded }) {
                         Text(stringResource(if (expanded) Res.string.price_csv_hide_details else Res.string.price_csv_details))
                     }
@@ -345,13 +381,31 @@ private fun CsvDecisionRow(decision: CsvDecision, plan: PriceCsvPreview) {
         Column {
             Text(stringResource(Res.string.price_csv_row, decision.row, stringResource(decision.status.label())),
                 style = MaterialTheme.typography.labelLarge)
+            decision.name?.let { Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis) }
             Text(stringResource(decision.reason.label()))
+            decision.issue?.let { issue ->
+                val language = if (stringResource(Res.string.price_csv_language) == "en") PriceCsvLanguage.EN else PriceCsvLanguage.UK
+                Text(stringResource(Res.string.price_csv_error_cell, issue.column.label(language),
+                    issue.value.ifEmpty { stringResource(Res.string.price_csv_empty_cell) }))
+                val allowed = when (issue.column) {
+                    CsvColumn.TYPE -> listOf(CsvKind.GROUP, CsvKind.ITEM).joinToString(" / ") { it.wire(language) }
+                    CsvColumn.QUANTITY -> QuantityMode.entries.joinToString(" / ") { it.wire(language) }
+                    CsvColumn.PLACEMENT -> PlacementKind.entries.joinToString(" / ") { it.wire(language) }
+                    CsvColumn.UNIT -> PriceCatalogRules.standardUnits.joinToString(" / ")
+                    else -> null
+                }
+                allowed?.let { Text(stringResource(Res.string.price_csv_allowed, it)) }
+            }
         }
         return
     }
     Column {
         TextButton(onClick = { open = !open }) {
             Text(stringResource(Res.string.price_csv_row, decision.row, stringResource(decision.status.label())))
+        }
+        decision.renamedGroup?.let { old ->
+            val item = decision.change as? CsvChange.Item
+            Text(stringResource(Res.string.price_csv_renamed_group, old, item?.let { plan.afterGroupNames[it.after.group] }.orEmpty()))
         }
         if (open) when (val change = decision.change) {
             is CsvChange.Group -> {
@@ -416,6 +470,7 @@ private fun PriceCsvReason.label() = when (this) {
     PriceCsvReason.INVALID_PRICE -> Res.string.price_csv_invalid_price
     PriceCsvReason.NEW_IN_PRICE_ONLY -> Res.string.price_csv_new_in_price_only
     PriceCsvReason.GROUP_IN_PRICE_ONLY -> Res.string.price_csv_group_in_price_only
+    PriceCsvReason.INVALID_TYPE -> Res.string.price_csv_invalid_type
 }
 
 private fun QuantityMode.label() = when (this) {

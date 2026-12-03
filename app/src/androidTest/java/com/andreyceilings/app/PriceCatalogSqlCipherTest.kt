@@ -238,7 +238,9 @@ class PriceCatalogSqlCipherTest {
             try {
                 val item = PriceRepository(database).all().single { it.code == "canvas.pvc_matte" }
                 val bytes = store.export(setOf(item.groupUuid)).decodeToString().split("\r\n").joinToString("\r\n") { line ->
-                    if (",canvas.pvc_matte," in line) line.substringBeforeLast(',') + ",7.00" else line
+                    if (line.endsWith(";canvas.pvc_matte")) line.split(';').toMutableList().apply {
+                        set(3, "7,00")
+                    }.joinToString(";") else line
                 }.encodeToByteArray()
                 val preview = store.preview(bytes, PriceCsvMode.PRICES_ONLY)
                 val stale = store.preview(bytes, PriceCsvMode.PRICES_ONLY)

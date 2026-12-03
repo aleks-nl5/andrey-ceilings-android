@@ -50,7 +50,7 @@ class PriceCsvPersistenceTest {
 
             val repo = PriceRepository(db)
             val item = repo.all().single { it.code == "profile.demo" }
-            val change = PRICE_CSV_GOLDEN.replace(",0.00\r\n", ",17.00\r\n").encodeToByteArray()
+            val change = PRICE_CSV_GOLDEN.replace(";0,00;", ";17,00;").encodeToByteArray()
             val due = CountDownLatch(1)
             val start = CountDownLatch(1)
             val edited = CountDownLatch(1)

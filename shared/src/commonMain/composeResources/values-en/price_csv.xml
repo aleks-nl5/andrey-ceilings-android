@@ -53,9 +53,9 @@
     <string name="price_csv_share">Share</string>
     <string name="price_csv_saved">CSV saved.</string>
     <string name="price_csv_error">Operation failed</string>
-    <string name="price_csv_format_error">The file is damaged or uses an unsupported format. Choose a Libellaro price list CSV, version 1.</string>
+    <string name="price_csv_format_error">Unrecognized or duplicate headers. Export a Libellaro CSV v2 and keep Record type and UUID (v2); Prices only also requires Price.</string>
     <string name="price_csv_size_error">The CSV exceeds a size limit. Choose a smaller file or export fewer categories.</string>
-    <string name="price_csv_catalog_error">The selected catalog data changed or cannot be exported as CSV v1.</string>
+    <string name="price_csv_catalog_error">The selected catalog data changed or cannot be exported as CSV v2.</string>
     <string name="price_csv_read_error">Could not read the file. Check access and choose it again.</string>
     <string name="price_csv_write_error">Could not save the file. The selected folder may contain an incomplete CSV.</string>
     <string name="price_csv_share_error">Could not open the CSV share sheet.</string>
@@ -74,4 +74,21 @@
     <string name="price_csv_invalid_price">Enter a price from 0 to 999,999,999.99 with at most two decimal places.</string>
     <string name="price_csv_new_in_price_only">This mode skips new items.</string>
     <string name="price_csv_group_in_price_only">This mode skips categories.</string>
+    <string name="price_csv_language">en</string>
+    <string name="price_csv_help">How to edit CSV</string>
+    <string name="price_csv_help_start">Export your price list and open it in a spreadsheet editor. Keep Record type and UUID (v2). You may reorder columns and remove optional columns. Empty rows are ignored.</string>
+    <string name="price_csv_help_example">New category example: Record type — Category; Category — Lighting. New item example: Record type — Item; Category — Lighting; Item name — Chandelier; Price — 350,00. Leave UUID and Code empty.</string>
+    <string name="price_csv_help_values">Quantity method: Manual, Ceiling area, Ceiling perimeter, Entered length. Placement: None, Point, Line, Area. Ceiling area uses м²; perimeter and entered length use м.п.</string>
+    <string name="price_csv_help_blanks">New items inherit blank parameters from their category. New categories default to шт., Manual, None. Blank fields preserve existing records. Price is required for new items and Prices only. Create new categories in separate rows.</string>
+    <string name="price_csv_help_identity">Do not change existing UUID or Code. Leave both blank for new records. Prices only needs Record type, UUID (v2) and Price. Removing a CSV row never deletes a catalog record.</string>
+    <string name="price_csv_help_save">Save as UTF-8 CSV. Both semicolon and comma delimiters and decimal comma or dot are supported. Do not convert identifiers to numbers. Review changes before applying.</string>
+    <string name="price_csv_encoding_error">The file is not UTF-8. Save it as UTF-8 CSV.</string>
+    <string name="price_csv_quoting_error">Invalid quotes or line break. Check the file in a spreadsheet editor.</string>
+    <string name="price_csv_record_error">Too many cells in the row. Check the delimiter and quoting.</string>
+    <string name="price_csv_error_line">Line: %1$d</string>
+    <string name="price_csv_error_cell">Column %1$s · value: %2$s</string>
+    <string name="price_csv_empty_cell">(empty)</string>
+    <string name="price_csv_allowed">Allowed values: %1$s</string>
+    <string name="price_csv_renamed_group">Category renamed: %1$s → %2$s</string>
+    <string name="price_csv_invalid_type">Enter a record type.</string>
 </resources>

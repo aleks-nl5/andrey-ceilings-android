@@ -53,9 +53,9 @@
     <string name="price_csv_share">Поділитися</string>
     <string name="price_csv_saved">CSV збережено.</string>
     <string name="price_csv_error">Не вдалося виконати операцію</string>
-    <string name="price_csv_format_error">Файл пошкоджений або його формат не підтримується. Виберіть CSV прайсу Libellaro версії 1.</string>
+    <string name="price_csv_format_error">Не розпізнано заголовки або вони повторюються. Експортуйте CSV v2 Libellaro. Збережіть Тип запису та UUID (v2); для режиму Лише ціни також потрібна Ціна.</string>
     <string name="price_csv_size_error">Перевищено ліміт CSV. Виберіть менший файл або експортуйте менше категорій.</string>
-    <string name="price_csv_catalog_error">Дані вибраних категорій змінилися або їх неможливо експортувати у форматі CSV v1.</string>
+    <string name="price_csv_catalog_error">Дані вибраних категорій змінилися або їх неможливо експортувати у форматі CSV v2.</string>
     <string name="price_csv_read_error">Не вдалося прочитати файл. Перевірте доступ і виберіть його ще раз.</string>
     <string name="price_csv_write_error">Не вдалося зберегти файл. У вибраній папці міг залишитися неповний CSV.</string>
     <string name="price_csv_share_error">Не вдалося відкрити меню поширення CSV.</string>
@@ -74,4 +74,21 @@
     <string name="price_csv_invalid_price">Потрібна ціна від 0 до 999 999 999,99 з не більш ніж двома десятковими знаками.</string>
     <string name="price_csv_new_in_price_only">У цьому режимі нові позиції пропускаються.</string>
     <string name="price_csv_group_in_price_only">У цьому режимі категорії пропускаються.</string>
+    <string name="price_csv_language">uk</string>
+    <string name="price_csv_help">Як редагувати CSV</string>
+    <string name="price_csv_help_start">Експортуйте прайс та відкрийте його в табличному редакторі. Збережіть заголовки Тип запису та UUID (v2). Колонки можна переставляти, необов’язкові — видаляти. Порожні рядки ігноруються.</string>
+    <string name="price_csv_help_example">Приклад нової категорії: Тип запису — Категорія; Категорія — Освітлення. Приклад нової позиції: Тип запису — Позиція; Категорія — Освітлення; Назва позиції — Люстра; Ціна — 350,00. UUID та Код залиште порожніми.</string>
+    <string name="price_csv_help_values">Розрахунок кількості: Вручну, Площа стелі, Периметр стелі, Введена довжина. Розміщення: Без розміщення, Точка, Лінія, Площа. Для площі стелі — м², для периметра та довжини — м.п.</string>
+    <string name="price_csv_help_blanks">Порожні параметри нової позиції беруться з категорії. Нова категорія без параметрів: шт., Вручну, Без розміщення. Для наявних записів порожні параметри не змінюються. Ціна обов’язкова для нової позиції та режиму Лише ціни. Створюйте нові категорії окремими рядками.</string>
+    <string name="price_csv_help_identity">Не змінюйте UUID або Код наявних записів. Для нових залишайте їх порожніми. Для зміни лише цін достатньо колонок Тип запису, UUID (v2), Ціна. Видалення рядка з CSV не видаляє запис у прайсі.</string>
+    <string name="price_csv_help_save">Зберігайте CSV у UTF-8. Підтримуються крапка з комою або кома між колонками та кома або крапка в ціні. Не перетворюйте ідентифікатори на числа. Перед імпортом перегляньте зміни.</string>
+    <string name="price_csv_encoding_error">Файл не у UTF-8. Збережіть його як CSV UTF-8.</string>
+    <string name="price_csv_quoting_error">Некоректні лапки або перенесення рядка. Перевірте файл у табличному редакторі.</string>
+    <string name="price_csv_record_error">Забагато клітинок у рядку. Перевірте роздільник і лапки.</string>
+    <string name="price_csv_error_line">Рядок: %1$d</string>
+    <string name="price_csv_error_cell">Колонка %1$s · значення: %2$s</string>
+    <string name="price_csv_empty_cell">(порожньо)</string>
+    <string name="price_csv_allowed">Допустимі значення: %1$s</string>
+    <string name="price_csv_renamed_group">Категорію перейменовано: %1$s → %2$s</string>
+    <string name="price_csv_invalid_type">Вкажіть тип запису.</string>
 </resources>

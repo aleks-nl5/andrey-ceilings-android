@@ -2,6 +2,8 @@
 
 03.12.2026 — owner approved preparation of one Draft PR and task. Implement only when the owner delegates this task to Codex. Branch `feat/p10-price-csv`; base main `734d5f14b6b688f9408f3487f7ed793e4fec169a`. Issue #40. Read AGENTS.md, PROJECT_HANDOVER.md, PROJECT_ROADMAP.md and P10_PRICE_CSV_SPEC.md and issue #40 before coding. This document refines engineering details, not the 17 approved product decisions. No numeric codes/articles (owner explicitly deferred); keep existing demo codes and custom.UUID generation.
 
+**UPDATE:** формат v1 нижче історичний. Новий погоджений [CSV v2 contract](P10_PRICE_CSV_SPEC.md) замінює його. Без підтримки v1. Атомарність, безпека, native proof та CI gates збережено.
+
 ## Guardrails
 - ONE Draft PR, all packages A–F below, no other branches/PRs; no merge/Ready/issue closure or manual FULL. Keep 0.6.5, schema v31, installed/portable floor v27, SQLCipher/WAL, security and CI configuration unchanged. If a necessary CI change or migration is discovered, report and obtain owner approval before changing it. Never reduce existing test coverage or gates. No unrelated cleanup, Firebase, branding, XLSX, mapping wizard, currency field/conversion, history rewrites or native Windows/iOS product rollout. No production changes to P9; use existing catalog observers.
 - Main verified above; at handoff P9 post-merge Android #1416 and CMP #1153 both in progress on 235af50ce338c9cccec5c0789c8db3971ec75f5b; pre-merge QUICK #426 / Android #1415 / CMP #1152 green only on 99d39478. Recheck post-merge conclusions before production merge. Never represent docs head or P10 as tested by P9.

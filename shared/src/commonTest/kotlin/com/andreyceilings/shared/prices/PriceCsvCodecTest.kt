@@ -36,12 +36,11 @@ class PriceCsvCodecTest {
         assertEquals(PriceCsvFormatError.SIZE,
             assertFailsWith<PriceCsvFormatException> { PriceCsvCodec.decode(ByteArray(PRICE_CSV_MAX_BYTES + 1)) }.reason)
         for ((input, error) in listOf(
-            PRICE_CSV_GOLDEN.replace("schema_version", "Version") to PriceCsvFormatError.HEADER,
-            PRICE_CSV_GOLDEN.replace("1,ITEM", "2,ITEM") to PriceCsvFormatError.VERSION,
-            PRICE_CSV_GOLDEN.replace("1,ITEM", "1,OTHER") to PriceCsvFormatError.RECORD,
-            PRICE_CSV_GOLDEN.replace(",0.00\r\n", "\r\n") to PriceCsvFormatError.RECORD,
-            PRICE_CSV_GOLDEN.replace("0.00\r\n", "\"0.00") to PriceCsvFormatError.QUOTING,
-            PRICE_CSV_GOLDEN.replace("0.00\r\n", "\"0.00\"extra") to PriceCsvFormatError.QUOTING,
+            PRICE_CSV_GOLDEN.replace("UUID (v2)", "UUID (v1)") to PriceCsvFormatError.HEADER,
+            PRICE_CSV_GOLDEN.replace("Тип запису", "Version") to PriceCsvFormatError.HEADER,
+            PRICE_CSV_GOLDEN.replace("profile.demo\r\n", "profile.demo;extra\r\n") to PriceCsvFormatError.RECORD,
+            PRICE_CSV_GOLDEN.replace("profile.demo\r\n", "\"profile.demo") to PriceCsvFormatError.QUOTING,
+            PRICE_CSV_GOLDEN.replace("profile.demo\r\n", "\"profile.demo\"extra\r\n") to PriceCsvFormatError.QUOTING,
             PRICE_CSV_GOLDEN.replace("Порожня", "x".repeat(16 * 1024 + 1)) to PriceCsvFormatError.CELL
         )) assertEquals(error, assertFailsWith<PriceCsvFormatException> {
             PriceCsvCodec.decode(input.encodeToByteArray())
@@ -52,6 +51,27 @@ class PriceCsvCodecTest {
         val multibyte = short.toMutableList().apply { set(3, "ї".repeat(8193)) }
         assertEquals(PriceCsvFormatError.CELL,
             assertFailsWith<PriceCsvFormatException> { PriceCsvCodec.encode(sequenceOf(multibyte)) }.reason)
+    }
+
+    @Test fun recognizesReorderedBilingualColumnsBothDelimitersAndBlankLines() {
+        val rows = PriceCsvCodec.decode(
+            ("Price,UUID (v2),Тип запису,Ignored\r\n" +
+                "\r\n\"12,50\",bbbb0000-0000-4000-8000-000000000001,Item,whatever\r\n").encodeToByteArray(),
+            requirePrice = true)
+        val row = rows.single()
+        assertEquals(3, row.number)
+        assertEquals(CsvKind.ITEM, row.kind)
+        assertEquals(12.5, csvPrice(row.cells[13]))
+        val source = PriceCsvCodec.decode(PRICE_CSV_GOLDEN.encodeToByteArray())
+        val english = PriceCsvCodec.encode(source.asSequence().map { it.cells }, language = PriceCsvLanguage.EN)
+        assertEquals(source.map { it.cells }, PriceCsvCodec.decode(english).map { it.cells })
+        assertTrue(english.decodeToString().contains("Record type;Category;Item name;Price"))
+        assertFailsWith<PriceCsvFormatException> {
+            PriceCsvCodec.decode("Тип запису;UUID (v2);Price;Ціна\n".encodeToByteArray())
+        }
+        assertFailsWith<PriceCsvFormatException> {
+            PriceCsvCodec.decode("Тип запису;UUID (v2)\n".encodeToByteArray(), requirePrice = true)
+        }
     }
 
     @Test fun pricesUseExactEditorPrecisionWithoutGroupingOrRounding() {

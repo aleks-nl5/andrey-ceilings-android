@@ -1,6 +1,6 @@
 # P10 — CSV прайс Libellaro
 
-**03.12.2026 — 16 основних продуктових рішень та уточнення UUID/конфліктів погоджено власником. Планування, не дозвіл на production implementation.** Один етап / один Draft PR після завершення P9 (#139, PR #197), перед залишковим #138. Android-first, shared KMP/CMP. #37, #39, #41, #42 поза scope. Не змінювати завершений P9, фінансові інваріанти чи CI.
+**03.12.2026 — 16 основних продуктових рішень та уточнення UUID/конфліктів погоджено власником. Первинне планування v1; дозвіл на реалізацію v2 надано після приймання #502.** Один етап / один Draft PR після завершення P9 (#139, PR #197), перед залишковим #138. Android-first, shared KMP/CMP. #37, #39, #41, #42 поза scope. Не змінювати завершений P9, фінансові інваріанти чи CI.
 
 ## Погоджені рішення (канонічні)
 1. Merge/upsert, без видалення відсутніх у файлі.
@@ -22,6 +22,35 @@
 
 17. Новий ITEM без UUID і code: у full mode генерувати UUID і stable code як при ручному створенні; якщо назва вже зайнята — rejected/conflict, не match/update by title. Новий GROUP без UUID: match за normalizedNameKey або generate UUID. Ідентифікатори наявних рядків незмінні; користувач не генерує UUID вручну. ITEM може посилатися на нову категорію без UUID через однозначну нормалізовану назву GROUP. У price-only нові записи пропускаються. Повторний імпорт файлу без ідентифікаторів не дублює позиції: конфлікт назви, не автоматичне оновлення; повторний експорт видає згенеровані ID. Ізолювати політику matching від parser/UI/persistence для майбутньої зміни за відгуками.
 
+## CSV v2 — 20 погоджених рішень (03.12.2026)
+
+Цей контракт замінює wire-format v1 і суперечливі вимоги нижче/в історичному handoff. Власник погодив реалізацію в #198. Без підтримки CSV v1, без міграції БД.
+
+1. Дев’ять колонок, спільні параметри груп/позицій. Нові позиції успадковують порожні параметри групи; наявні зберігають їх.
+2. Один UUID на рядок, код окремо, належність позиції — за нормалізованою назвою категорії.
+3. Експорт за мовою UI, імпорт розпізнає UK/EN незалежно від UI.
+4. Експорт ;, імпорт ; або , через розбір заголовка.
+5. Нова категорія потребує окремого рядка; не створювати неявно.
+6. Довільний порядок, порожні рядки ігноруються.
+7. Вбудована інструкція «Як редагувати CSV», без коментарів у файлі.
+8. Колонки в будь-якому порядку; необов’язкові можна видалити.
+9. Помилки з рядком, назвою, колонкою, значенням, допустимими варіантами.
+10. Старий формат повністю замінено.
+11. Тип запису обов’язковий.
+12. Обов’язковий заголовок UUID (v2), клітинки можуть бути порожні.
+13. Десяткова кома на експорті, кома/крапка на імпорті.
+14. Перейменування групи: старе ім’я як однозначний alias, показати в preview, конфлікти відхиляти.
+15. Невідомі колонки ігнорувати без повідомлень.
+16. Нові групи без параметрів: шт., вручну, без розміщення.
+17. Для нового запису порожня одиниця автоматично узгоджується зі способом кількості; явно несумісні значення відхиляти.
+18. Prices only: тип, UUID (v2), ціна; код необов’язковий при однозначному UUID.
+19. Full: порожня ціна існуючої позиції зберігає ціну; нова позиція і price-only existing вимагають ціну.
+20. Очищення типової одиниці існуючої групи лише в UI.
+
+Канонічний UK header: `Тип запису;Категорія;Назва позиції;Ціна;Одиниця;Розрахунок кількості;Розміщення;UUID (v2);Код`.
+EN: `Record type;Category;Item name;Price;Unit;Quantity method;Placement;UUID (v2);Code`.
+UTF-8 BOM, CRLF, escaping і межі 10 MiB / 50 000 рядків / 16 KiB на клітинку збережено; додаткова межа 256 колонок, невідомі ігноруються. Дублікати розпізнаних заголовків — структурна помилка. Короткі рядки дозволені лише як відсутні кінцеві клітинки; надлишкові — структурна помилка. Номер рядка фізичний (з урахуванням багаторядкових quoted cells). Невідомий тип — відхилення рядка. Формульний escape, tombstones, stale preview, atomic write, frozen documents, currency exclusion без змін. Зміна формату не змінює seed version, SQLCipher, WAL, схему або CI. Підготовка англійських ресурсів не вмикає глобальний EN selector до P11.
+
 ## Початковий статичний аудит (main f4defb225476c17c1f09da273cb17ba5b6ffe31c)
 - `shared/.../db/BusinessRepositories.kt`: PriceRepository.createInGroup генерує newRecordUuid(), updateConfigured має CAS id/uuid/code/updatedAt, updateSalePrice змінює тільки price. Для імпорту потрібен вузький shared API створення з перевіреним зовнішнім UUID; не змінювати UUID наявних рядків і не ламати звичайний create.
 - `shared/.../db/PriceGroupRepository.kt`: create теж генерує UUID, update CAS; normalizedNameKey, defaults і active group ownership. `PriceGroups.sq` має insertConfiguredItem з UUID, insertGroup з UUID, claimCatalogWrite, унікальність активних назв, monotonic updatedAt. Спочатку writer gate, потім coherent read/revalidation і один write transaction. Перевірити всі unique indexes, tombstones, nested transactions і session lifecycle на актуальному main після P9.
@@ -29,7 +58,7 @@
 - Android `PriceListScreen.kt` і desktop Main.kt — hosts shared screen; Android file adapters thin, commonMain без Context/Uri/FileProvider. `EstimateDocumentExport.kt` є прикладом системного save/share, не розширювати PDF provider до довільних шляхів. #42 native product не входить.
 - `MeasurementElementProof.kt` має assertion, що catalog edits не перезаписують selection snapshot. P4A/P5D specs фіксують immutable documents / live calculation. Це статична перевірка, не нові результати тестів.
 
-## Технічний контракт v1 (інженерні рішення, не додаткові продуктові погодження)
+## Історичний технічний контракт v1 (wire-format замінено рішеннями v2 вище; інваріанти зберігаються)
 - Версіонований, однозначний CSV schema, machine-stable header/record_kind/schema_version, незалежні GROUP і ITEM рядки, явні group_uuid, group_name/default_unit/default_quantity_mode/default_placement_kind, item_uuid/code/title/unit/quantity_mode/placement_kind/sale_price. Не експортувати local IDs, timestamps, tombstones, currency, фінансові документи, клієнтів чи інші дані. Nullable group default unit зберігає відсутність; ціна обов'язкова, порожня не дорівнює нулю. Stable enum tokens, не localized labels. Остаточний точний header і golden fixtures зафіксувати до реалізації.
 - RFC 4180-подібне quoting, UTF-8 (optional BOM на читанні, BOM для сумісності експорту), comma delimiter, decimal dot canonical output; приймати десяткову кому у quoted cell за чинними правилами без неоднозначних grouping/scientific значень. Не locale-dependent parse. Не обрізати текст мовчки. Специфікувати reversible formula-safe escape для текстових клітинок (=,+,-,@,tab,CR/LF та початковий apostrophe), тестувати точний roundtrip і не дозволяти untrusted формули. Quoting саме по собі не захист.
 - Proposed bounded parser: max 10 MiB raw, 50k records, 16 KiB/cell; перевірити на фактичних обмеженнях UI/БД, bounded errors/preview, strict UTF-8, reject unsupported version/header/invalid quoting/truncation, не покладатися на filename/MIME. Semantic invalid row — rejected; структурний збій — весь файл rejected. Усі ліміти задокументувати, no partial write.

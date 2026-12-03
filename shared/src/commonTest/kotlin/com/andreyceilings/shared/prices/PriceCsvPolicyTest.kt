@@ -86,6 +86,28 @@ class PriceCsvPolicyTest {
         assertEquals(PriceCsvReason.INVALID_PRICE, plan(base, listOf(item.with(13 to "")), PriceCsvMode.PRICES_ONLY).single().reason)
     }
 
+    @Test fun defaultsPartialUpdatesRenameAliasesAndUsefulErrors() {
+        val empty = CsvCatalog(emptyList(), emptyList())
+        val group = remoteGroup.with(2 to "", 4 to "", 5 to "ceiling_area", 6 to "")
+        val fresh = item.with(7 to "", 8 to "", 10 to "", 11 to "", 12 to "")
+        val created = plan(empty, listOf(fresh, group))
+        val newItem = assertIs<CsvChange.Item>(created.first().change).after
+        assertEquals("м²", newItem.unit)
+        assertEquals(QuantityMode.CEILING_AREA, newItem.quantity)
+        assertEquals(PlacementKind.NONE, newItem.placement)
+        val existing = CsvCatalog(listOf(localGroup), listOf(localItem))
+        val rename = remoteGroup.with(2 to localGroup.uuid, 3 to "Renamed", 4 to "", 5 to "", 6 to "")
+        val unchanged = item.with(7 to localItem.uuid, 8 to "", 9 to "", 10 to "", 11 to "", 12 to "", 13 to "")
+        val changes = plan(existing, listOf(unchanged, rename))
+        assertEquals(localItem, assertIs<CsvChange.Item>(changes.first().change).after)
+        assertEquals(localGroup.name, changes.first().renamedGroup)
+        assertEquals(PriceCsvStatus.UPDATED, changes.last().status)
+        val failure = plan(existing, listOf(item.with(11 to "wrong"))).single()
+        assertEquals(CsvColumn.QUANTITY, failure.issue?.column)
+        val badKind = CsvRow(20, CsvKind.INVALID, item.cells)
+        assertEquals(PriceCsvReason.INVALID_TYPE, plan(existing, listOf(badKind)).single().reason)
+    }
+
     @Test fun detailPagesExposeEveryRejectionAfterManyChanges() {
         val decisions = (2..206).map { CsvDecision(it, PriceCsvStatus.UPDATED) } +
             (207..311).map { CsvDecision(it, PriceCsvStatus.REJECTED, PriceCsvReason.INVALID_PRICE) } +
@@ -106,7 +128,7 @@ class PriceCsvPolicyTest {
         return PriceCsvPolicy(catalog, rows, mode) { "eeee0000-0000-4000-8000-${(++next).toString().padStart(12, '0')}" }.plan {}
     }
 
-    private fun CsvRow.with(vararg fields: Pair<Int, String>) = copy(cells = cells.toMutableList().apply {
+    private fun CsvRow.with(vararg fields: Pair<Int, String>) = copy(source = null, cells = cells.toMutableList().apply {
         fields.forEach { (index, value) -> set(index, value) }
     })
 }

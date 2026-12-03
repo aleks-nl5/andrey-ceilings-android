@@ -1,6 +1,8 @@
 # Libellaro — Project Handover
 
-**P10 demo catalog follow-up:** all five fresh-seed categories now have explicit valid defaults; all 22 existing item definitions and prices unchanged. Existing installed catalog is never reseeded (marker unchanged). Shared persistence proof checks the five tuples; new exact-head QUICK and physical/native verification pending. Simplified localized CSV format not yet finalized.
+**P10 CSV v2 (03.12.2026):** owner approved all 20 follow-up decisions and implementation in #198. Nine localized columns, flexible headers/delimiters, defaults, alias matching, help and row diagnostics; v1 wire compatibility removed. Existing catalog/schema/security unchanged. See P10_PRICE_CSV_SPEC.md; exact-head QUICK and physical/native acceptance pending. #199 separate; no FULL, merge, or issue closure.
+
+**P10 demo catalog follow-up:** all five fresh-seed categories now have explicit valid defaults; all 22 existing item definitions and prices unchanged. Existing installed catalog is never reseeded (marker unchanged). Shared persistence proof checks the five tuples; new exact-head QUICK and physical/native verification pending. Simplified localized CSV v2 approved and implemented in subsequent update above.
 
 **P10 APK #502 / 6b5040f4 (03.12.2026):** Xiaomi 12X, 38/57 pass, H2 fail, 18 skipped. QUICK #432 SUCCESS on that SHA. Owner reported chooser jump, app-wide rotation reset and false cold-start database errors; targeted host/navigation/loading/chooser fixes added, new head not yet accepted. CSV editing UX requires separate decision; C5/D4/D5–D7 not proven codec defect, do not mark as passed. CSV format and schema unchanged. See [P10 implementation](P10_IMPLEMENTATION.md). FULL not dispatched; P11 planning #199 separate.
 
