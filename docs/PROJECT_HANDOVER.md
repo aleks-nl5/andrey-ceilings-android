@@ -1,6 +1,6 @@
 # Libellaro — Project Handover
 
-**Актуальний зріз: 03.12.2026. P8B завершено; P9 фізично прийнято в цільовому обсязі, фінальне статичне рев’ю виконано, виправлення опубліковані в Draft PR #197; нові CI докази очікуються.**
+**Актуальний зріз: 03.12.2026. P9 QUICK + Android/CMP FULL успішні на 99d39478; PR #197 відкритий, очікує рішення власника про merge. P10 сплановано.**
 
 ## 1. Поточний стан
 
@@ -10,7 +10,7 @@
 - `main` на момент підготовки: `f4defb225476c17c1f09da273cb17ba5b6ffe31c`; merge PR #195: `78bee4944c895eb599ebdbdfe599a0c4dc4208c8`.
 - Main: версія 0.6.5; БД SQLDelight + SQLCipher v30 (P9 branch — v31), `libellaro.db`, WAL. Мінімальна підтримувана версія встановленої БД та переносних копій — v27. Не видаляти дані автоматично; старіші й майбутні версії відхиляти без руйнування live DB.
 - [PR #195](https://github.com/aleks-nl5/andrey-ceilings-android/pull/195) merged. #177, #114, #137 закриті. #143A (issue #143) та #145 закриті раніше.
-- P9: [Draft PR #197](https://github.com/aleks-nl5/andrey-ceilings-android/pull/197), [#139](https://github.com/aleks-nl5/andrey-ceilings-android/issues/139) відкриті; branch `feat/p9-quick-calculator`, runtime/review-fix SHA `e9f569da`, 0.6.5/v31. Фізичне цільове приймання: APK #468 / `cad9579c`, 22/22 (A 5/5, B 5/5, C 6/6, D 6/6). Власник окремо підтвердив останнє уточнення: додаткові полотно та профіль у «Елементах» тільки з ручною кількістю, без автопідстановки та скидання; APK/SHA повторної перевірки не зазначено. Не зараховувати непідтверджені сценарії ширшого чекліста, зокрема фізичне відновлення БД. Останній підтверджений перед виправленнями [QUICK #419](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47082094748) — SUCCESS на `2f76e994`, п’ять jobs. Нові класи P9 тоді лише компілювалися. Після виправлень необхідно перевірити exact-head QUICK та фактичне виконання нових тестів. P9 FULL ще не запускали; Android/CMP FULL тільки за дозволом власника.
+- P9: [Draft PR #197](https://github.com/aleks-nl5/andrey-ceilings-android/pull/197), [#139](https://github.com/aleks-nl5/andrey-ceilings-android/issues/139) відкриті; branch `feat/p9-quick-calculator`, exact tested SHA `99d39478d83c85507efb6b5c7f30bcd6a4335b6d`, 0.6.5/v31. APK #468 / cad9579c: 22/22; останнє уточнення ручних додаткових полотен/профілів та загальну працездатність APK власник підтвердив окремо (точний SHA не зазначено). Не зараховувати фізичні неперевірені сценарії. Документаційний коміт за дозволом власника до merge; не вважати його SHA автоматично протестованим. P10 планування завершено, реалізацію не почато.
 
 ## 2. Завершений P8B
 
@@ -57,18 +57,29 @@ AlarmManager `setExactAndAllowWhileIdle` + BroadcastReceiver забезпечу�
 - `QuickCalculatorSession` утримує каталог і розрахунок за межами вкладки після першого входу. Результат тільки для точного збігу draft/precision/catalog; без дискового кешу, застарілих сум чи ослаблення транзакційної перевірки експорту. Чернетка in-memory, очищення при reset/кінці процесу/заміні сесії. Поворот зберігає чернетку, але не гарантувати відсутність короткого перезавантаження host.
 - Три зашифровані переносні параметри: креслення екрана/PDF, деталізований текст; усі типово увімкнені. Попередній PDF A4 — дозволені реквізити/логотип, праворуч площа+периметр без кутів, креслення до 180 pt, компактні відступи, таблиця, підсумок, примітка. Нульова знижка не друкується також у copy/share. Спільний PDF BETWEEN logo піднято на 8 pt. Без клієнта/об'єкта/номера/підпису/банківських та юридичних даних/умов.
 - Фінальне статичне рев’ю 03.12.2026: 0 P0, 0 P1, 1 P2, 2 P3. Власник погодив усі виправлення. Коміт коду `e9f569da`: QUICK виконує `QuickCalculationTest` і `QuickCalculatorStoreTest`, додано guard їх включення; `selectQuickCatalogInvalidations` спостерігає тільки price_items, price_groups, document_preferences. SQLDelight працює на рівні таблиць, тому інші зміни document_preferences теж можуть викликати оновлення. Регресія перевіряє відсутність інвалідацій від об’єкта, профілю майстра та окремих налаштувань калькулятора; зміни ціни, групи та валюти інвалідують. Утримання сесії, точна відповідність snapshot, повторна транзакційна перевірка експорту, схема v31 і версія 0.6.5 незмінні. FULL і решта чинних тестів/гейтів не послаблені.
-- Наступний крок: перевірити exact-head QUICK і виконання двох класів P9; за потреби точково перевірити оновлення прайсу/групи/валюти після нового APK. Далі погоджені власником Android/CMP FULL та підготовка до merge. Не зараховувати неперевірене.
+- Наступний крок: рішення власника щодо PR #197; після merge перевірити фактичний main SHA/automatic CI, потім окремий P10 Draft PR після дозволу на реалізацію. Не зараховувати неперевірене.
 
 ### Аудит FULL — рішення власника
 
 Власник: P2.1 (додаткові фізичні міграції Windows/iOS) відкласти до окремого платформного аудиту #138, не блокувати Android-first P9; підтримувані Android v27–v31 та наявні JVM/SQLCipher перевірки залишити. P2.2 (цільовий restore-тест активної підписки калькулятора) не включати без окремого погодження: чернетка не персистується, питання лише про життєвий цикл читання/відмову від старого snapshot. Чинні загальні restore/quiescence/recovery тести та окремі retire/export тести калькулятора залишаються обов'язковими; окремий інтеграційний доказ не заявляти.
 
-Виконано погоджені P2.3/P3.1/P3.2 у `9f2e0923` + `15d25c8f`: Android PDF instrumentation зберігає обидва zero-discount сценарії, додає percent 12.5% і fixed 123.45, перевіряє subtotal/discount/total в layout і у фактичному PDF через PdfRenderer textContents на API 35 (FULL runner API 35); A4, pagination, confidentiality та drawing-height assertions залишено. Для трьох layout entry points (individual/consolidated/preliminary) перевіряються реальні image bounds BETWEEN: y=27pt (35−8), горизонтальний центр A4. Додано тільки внутрішній read-only accessor для bounds; верстка не змінена. JVM regression: реальні зміни геометрії/елемента/розміщення точки не інвалідують каталог; перейменування групи й зміна валюти доходять до observer, чернетка та суми зберігаються, застарілий export basis відхиляється. Наявні тести/гейти, версія 0.6.5, v31, UI та бізнес-логіка без змін. Новий exact-head QUICK і Android/CMP FULL ще не підтверджені; FULL не запускати без дозволу.
+Виконано погоджені P2.3/P3.1/P3.2 у `9f2e0923` + `15d25c8f`: Android PDF instrumentation зберігає обидва zero-discount сценарії, додає percent 12.5% і fixed 123.45, перевіряє subtotal/discount/total в layout і у фактичному PDF через PdfRenderer textContents на API 35 (FULL runner API 35); A4, pagination, confidentiality та drawing-height assertions залишено. Для трьох layout entry points (individual/consolidated/preliminary) перевіряються реальні image bounds BETWEEN: y=27pt (35−8), горизонтальний центр A4. Додано тільки внутрішній read-only accessor для bounds; верстка не змінена. JVM regression: реальні зміни геометрії/елемента/розміщення точки не інвалідують каталог; перейменування групи й зміна валюти доходять до observer, чернетка та суми зберігаються, застарілий export basis відхиляється. Наявні тести/гейти, версія 0.6.5, v31, UI та бізнес-логіка без змін. Нові exact-head QUICK і Android/CMP FULL підтверджено нижче; FULL не запускати без дозволу.
+
+### Фінальні CI P9
+
+| Перевірка (точний SHA 99d39478d83c85507efb6b5c7f30bcd6a4335b6d) | Результат |
+|---|---|
+| [QUICK #426](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47111926697) | SUCCESS, 5 jobs |
+| [Android FULL #1415](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47112161625) | SUCCESS, instrumentation first AVD, production signed release open/recovery |
+| [CMP FULL #1152](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47116762809) | SUCCESS, Windows/macOS/iOS, receipt |
+
+FULL #1413: PDF 12,5% vs 12,50%; виправлено спільним форматером відсотків для всього застосунку (10%, 12,5%, 12,05%, 12,55%; гроші незмінні). FULL #1414: timeout у QuickCalculatorStoreTest; тестова file-backed WAL БД, точні predicates і diagnostics, timeout не збільшено. Причина гонки не доведена. Фінальні jobs/receipts успішні; новий документаційний SHA ще не має цих exact-head доказів. Новий FULL вручну не запускати.
 
 ## 6. Дорожня карта після P9
 
 | Задача | Напрям |
 |---|---|
+| [#40 — P10](https://github.com/aleks-nl5/andrey-ceilings-android/issues/40) | Імпорт/експорт CSV прайсу, 16 рішень + UUID/conflict clarification; [специфікація](P10_PRICE_CSV_SPEC.md). Наступний етап перед #138, після merge P9 та дозволу на реалізацію. |
 | [#138](https://github.com/aleks-nl5/andrey-ceilings-android/issues/138) | Аудит залишкових Android-only екранів, завершення Android-first CMP/KMP, end-to-end та стабілізація |
 | [#193](https://github.com/aleks-nl5/andrey-ceilings-android/issues/193) | Performance & CPU Optimization: вимірювання, потоки/ядра, RAM, кеш, IO, backup/restore, енергія |
 | [#191](https://github.com/aleks-nl5/andrey-ceilings-android/issues/191) | Security, Quality & Release Readiness Audit (після #193 і погодженого функціонального scope) |
@@ -82,4 +93,4 @@ AlarmManager `setExactAndAllowWhileIdle` + BroadcastReceiver забезпечу�
 - Спочатку актуальні `AGENTS.md`, `docs/PROJECT_ROADMAP.md`, канонічний issue і реальний GitHub state; попередні CURRENT-позначки в документації можуть бути історичними. Підтверджувати SHA та CI фактично, не припускати.
 - Погодження UX/продукту → технічний аудит → bounded draft PR/CodeX handoff → незалежний review → власник тестує підписаний APK → QUICK та FULL за погодженням → власник merge. Зберігати локалізацію спільних ресурсів, узгоджені стилі та навігаційні практики; не дублювати бізнес-логіку.
 - Не змінювати шифрування/restore/схему/версію без необхідності й погодження, не вводити silent destructive fallback, не створювати fake compatibility. Не переписувати незмінні ревізії. Не запускати FULL самовільно, не зливати й не закривати задачі без погодження.
-- Для нового чату: продовжувати з існуючого Draft PR #197, не переплановувати і не створювати новий PR. Останній runtime SHA та CI перевірити через GitHub; до приймання не переходити до нових етапів.
+- Для нового чату: перевірити стан PR #197 (merge виконує власник), main SHA і CI; після merge та дозволу продовжити P10 за #40 і P10_PRICE_CSV_SPEC.md, не повторювати продуктові питання. Окремий Draft PR. Не змішувати реалізацію P10 з P9.
