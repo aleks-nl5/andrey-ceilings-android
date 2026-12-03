@@ -1,5 +1,7 @@
 # Libellaro — Project Handover
 
+**P10 review follow-up, 03.12.2026:** owner approved P2.1/P2.2/P3.1/P3.2. Added targeted CSV QUICK classes and policy guard, cancellable non-commit operations with stale-result suppression and best-effort SAF interruption, bounded detail pages with rejected-only filter, monochrome menu icons. Historical QUICK #430 passed on f0825bf3, not evidence for the new head. P9 post-merge Android #1416 / CMP #1153 SUCCESS. Exact-head QUICK, owner APK, re-review and authorized FULL pending. Version/schema/security and FULL gates unchanged; no manual FULL, Ready, merge or issue closure. P11 planning in #199 remains separate and must be preserved during reconciliation.
+
 **P10, 03.12.2026.** CSV-прайс [#40](https://github.com/aleks-nl5/andrey-ceilings-android/issues/40) реалізовано в [Draft PR #198](https://github.com/aleks-nl5/andrey-ceilings-android/pull/198) на `feat/p10-price-csv`. [Реалізація, результати та APK-чекліст](P10_IMPLEMENTATION.md) доповнюють попередній зріз P9 нижче. Для P10 потрібні незалежне рев’ю, приймання APK власником і окремо погоджений FULL.
 
 **Актуальний зріз: 03.12.2026, 16:17 CET. P9 об’єднано з main; pre-merge QUICK + Android/CMP FULL успішні, post-merge FULL ще не завершені. P10 сплановано.**

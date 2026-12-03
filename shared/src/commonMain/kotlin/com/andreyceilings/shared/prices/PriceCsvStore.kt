@@ -48,7 +48,25 @@ class PriceCsvPreview internal constructor(
         beforeGroupNames + decisions.mapNotNull { (it.change as? CsvChange.Group)?.after }
             .associate { it.uuid to it.name }
     }
-    internal val details by lazy { decisions.asSequence().filter { it.status != PriceCsvStatus.UNCHANGED }.take(100).toList() }
+    internal val detailPages by lazy { CsvDetailPages(decisions) }
+}
+
+/** Bound each detail page without hiding any rejected or changed record. */
+internal class CsvDetailPages(decisions: List<CsvDecision>) {
+    private val all by lazy { decisions.filter { it.status != PriceCsvStatus.UNCHANGED } }
+    private val rejected by lazy { decisions.filter { it.status == PriceCsvStatus.REJECTED } }
+    private fun rows(rejectedOnly: Boolean) = if (rejectedOnly) rejected else all
+
+    fun pageCount(rejectedOnly: Boolean): Int = (rows(rejectedOnly).size + PAGE_SIZE - 1) / PAGE_SIZE
+
+    fun page(rejectedOnly: Boolean, index: Int): List<CsvDecision> {
+        val records = rows(rejectedOnly)
+        if (index !in 0 until pageCount(rejectedOnly)) return emptyList()
+        val start = index * PAGE_SIZE
+        return records.subList(start, minOf(start + PAGE_SIZE, records.size))
+    }
+
+    private companion object { const val PAGE_SIZE = 100 }
 }
 
 enum class PriceCsvApplyResult { APPLIED, STALE, ALREADY_APPLIED }

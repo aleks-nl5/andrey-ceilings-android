@@ -6,8 +6,14 @@ import com.andreyceilings.shared.prices.PriceCsvFormatException
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -38,6 +44,29 @@ class PriceCsvFileIoTest {
         val next = async(start = CoroutineStart.UNDISPATCHED) { request.await {} }
         request.complete(null)
         assertNull(next.await())
+    }
+
+    @Test fun interruptibleFileIoStopsAnInterruptibleBlockingProvider() = runBlocking {
+        val started = CountDownLatch(1)
+        val interrupted = AtomicBoolean(false)
+        val task = launch {
+            priceCsvIo {
+                started.countDown()
+                try {
+                    Thread.sleep(30_000)
+                } catch (failure: InterruptedException) {
+                    interrupted.set(true)
+                    throw failure
+                }
+            }
+        }
+        try {
+            withContext(Dispatchers.IO) { assertTrue(started.await(5, TimeUnit.SECONDS)) }
+            withTimeout(5_000) { task.cancelAndJoin() }
+            assertTrue(interrupted.get())
+        } finally {
+            task.cancelAndJoin()
+        }
     }
 
     @Test fun deniedReadBrokenStreamCancellationAndWriteErrorPropagate() {

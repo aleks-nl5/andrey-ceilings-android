@@ -11,6 +11,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -34,6 +36,9 @@ import androidx.compose.ui.unit.dp
 import com.andreyceilings.shared.resources.*
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -45,7 +50,7 @@ interface PriceCsvFiles {
 }
 
 private sealed interface CsvDialog {
-    data object Busy : CsvDialog
+    data class Busy(val cancellable: Boolean, val mayLeaveFile: Boolean) : CsvDialog
     data class Mode(val bytes: ByteArray) : CsvDialog
     data class Preview(val bytes: ByteArray, val plan: PriceCsvPreview, val stale: Boolean = false) : CsvDialog
     data class Report(val plan: PriceCsvPreview) : CsvDialog
@@ -65,26 +70,56 @@ internal fun PriceCsvActions(
     var menu by remember(store, files) { mutableStateOf(false) }
     var dialog by remember(store, files) { mutableStateOf<CsvDialog?>(null) }
     val scope = rememberCoroutineScope()
+    var activeJob by remember(store, files) { mutableStateOf<Job?>(null) }
     val savedMessage = stringResource(Res.string.price_csv_saved)
     val appliedMessage = stringResource(Res.string.price_csv_applied)
 
-    fun work(failure: StringResource, block: suspend () -> CsvDialog?) {
-        dialog = CsvDialog.Busy
-        scope.launch {
-            dialog = try {
-                block()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (invalid: PriceCsvFormatException) {
-                CsvDialog.Error(when (invalid.reason) {
-                    PriceCsvFormatError.SIZE, PriceCsvFormatError.CELL -> Res.string.price_csv_size_error
-                    PriceCsvFormatError.CATALOG -> Res.string.price_csv_catalog_error
-                    else -> Res.string.price_csv_format_error
-                })
-            } catch (_: Exception) {
-                CsvDialog.Error(failure)
+    val cancelledSaveMessage = stringResource(Res.string.price_csv_cancelled_save)
+
+    fun work(
+        failure: StringResource,
+        cancellable: Boolean = true,
+        mayLeaveFile: Boolean = false,
+        block: suspend () -> CsvDialog?
+    ) {
+        if (dialog is CsvDialog.Busy) return
+        dialog = CsvDialog.Busy(cancellable, mayLeaveFile)
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val next = try {
+                    block()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (invalid: PriceCsvFormatException) {
+                    CsvDialog.Error(when (invalid.reason) {
+                        PriceCsvFormatError.SIZE, PriceCsvFormatError.CELL -> Res.string.price_csv_size_error
+                        PriceCsvFormatError.CATALOG -> Res.string.price_csv_catalog_error
+                        else -> Res.string.price_csv_format_error
+                    })
+                } catch (_: Exception) {
+                    CsvDialog.Error(failure)
+                }
+                ensureActive()
+                dialog = next
+            } finally {
+                // A cancelled, slow provider must never clear a newer operation.
+                if (activeJob === coroutineContext[Job]) {
+                    activeJob = null
+                    if (dialog is CsvDialog.Busy) dialog = null
+                }
             }
         }
+        activeJob = job
+        job.start()
+    }
+
+    fun cancelWork(state: CsvDialog.Busy) {
+        if (!state.cancellable || dialog !== state) return
+        val job = activeJob
+        activeJob = null
+        dialog = null
+        job?.cancel()
+        if (state.mayLeaveFile) notice(cancelledSaveMessage)
     }
 
     fun preview(bytes: ByteArray, mode: PriceCsvMode) {
@@ -97,23 +132,37 @@ internal fun PriceCsvActions(
             menu = true
         }) { Icon(Icons.Default.MoreVert, contentDescription = stringResource(Res.string.price_csv_actions)) }
         CeilingsPopupMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text(stringResource(Res.string.price_csv_import)) }, onClick = {
-                menu = false
-                work(Res.string.price_csv_read_error) { files.open()?.let(CsvDialog::Mode) }
-            })
-            DropdownMenuItem(text = { Text(stringResource(Res.string.price_csv_export)) }, onClick = {
-                menu = false
-                dialog = CsvDialog.Export
-            })
+            DropdownMenuItem(
+                text = { Text(stringResource(Res.string.price_csv_import)) },
+                leadingIcon = { Icon(Icons.Default.FileDownload, contentDescription = null) },
+                onClick = {
+                    menu = false
+                    work(Res.string.price_csv_read_error) { files.open()?.let(CsvDialog::Mode) }
+                }
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(Res.string.price_csv_export)) },
+                leadingIcon = { Icon(Icons.Default.FileUpload, contentDescription = null) },
+                onClick = {
+                    menu = false
+                    dialog = CsvDialog.Export
+                }
+            )
         }
     }
 
     fun close() { dialog = null }
     when (val state = dialog) {
         null -> Unit
-        CsvDialog.Busy -> AlertDialog(
-            onDismissRequest = {}, title = { Text(stringResource(Res.string.price_csv_busy)) },
-            text = { CircularProgressIndicator() }, confirmButton = {}
+        is CsvDialog.Busy -> AlertDialog(
+            onDismissRequest = { cancelWork(state) },
+            title = { Text(stringResource(Res.string.price_csv_busy)) },
+            text = { CircularProgressIndicator() },
+            confirmButton = {
+                if (state.cancellable) TextButton(onClick = { cancelWork(state) }) {
+                    Text(stringResource(Res.string.price_csv_cancel))
+                }
+            }
         )
         is CsvDialog.Mode -> AlertDialog(
             onDismissRequest = ::close, title = { Text(stringResource(Res.string.price_csv_mode)) },
@@ -131,7 +180,7 @@ internal fun PriceCsvActions(
         )
         is CsvDialog.Preview -> CsvPlanDialog(state.plan, report = false, stale = state.stale, onClose = ::close) {
             if (state.stale) preview(state.bytes, state.plan.mode)
-            else work(Res.string.price_csv_db_error) {
+            else work(Res.string.price_csv_db_error, cancellable = false) {
                 when (store.apply(state.plan)) {
                     PriceCsvApplyResult.STALE -> state.copy(stale = true)
                     PriceCsvApplyResult.ALREADY_APPLIED -> null
@@ -150,10 +199,14 @@ internal fun PriceCsvActions(
         )
         CsvDialog.Export -> CsvExportDialog(groups, ::close) { selected, share ->
             val failure = if (share) Res.string.price_csv_share_error else Res.string.price_csv_write_error
-            work(failure) {
+            work(failure, mayLeaveFile = !share) {
                 val bytes = store.export(selected)
                 if (share) files.share(bytes)
-                else if (files.save(bytes)) notice(savedMessage)
+                else if (files.save(bytes)) {
+                    // The file adapter may return after cancellation; suppress a stale success.
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    notice(savedMessage)
+                }
                 null
             }
         }
@@ -213,6 +266,8 @@ private fun CsvPlanDialog(
     plan: PriceCsvPreview, report: Boolean, stale: Boolean = false, onClose: () -> Unit, onApply: () -> Unit
 ) {
     var expanded by remember(plan) { mutableStateOf(false) }
+    var rejectedOnly by remember(plan) { mutableStateOf(false) }
+    var page by remember(plan) { mutableStateOf(0) }
     val showApply = !report && (plan.hasWrites || stale)
     val summary = when {
         stale -> Res.string.price_csv_stale
@@ -236,9 +291,28 @@ private fun CsvPlanDialog(
                     }
                 }
                 if (expanded) {
-                    items(plan.details, key = { it.row }) { decision -> CsvDecisionRow(decision, plan) }
-                    if (plan.details.size < (plan.decisions.size - (plan.counts[PriceCsvStatus.UNCHANGED] ?: 0))) {
-                        item { Text(stringResource(Res.string.price_csv_first_rows)) }
+                    if ((plan.counts[PriceCsvStatus.REJECTED] ?: 0) > 0) item {
+                        TextButton(onClick = { rejectedOnly = !rejectedOnly; page = 0 }) {
+                            Text(stringResource(if (rejectedOnly) Res.string.price_csv_show_all_details
+                                else Res.string.price_csv_show_rejected))
+                        }
+                    }
+                    val pageCount = plan.detailPages.pageCount(rejectedOnly)
+                    if (pageCount > 1) {
+                        item {
+                            Text(stringResource(Res.string.price_csv_page, page + 1, pageCount))
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(enabled = page > 0, onClick = { page-- }) {
+                                    Text(stringResource(Res.string.price_csv_previous))
+                                }
+                                TextButton(enabled = page + 1 < pageCount, onClick = { page++ }) {
+                                    Text(stringResource(Res.string.price_csv_next))
+                                }
+                            }
+                        }
+                    }
+                    items(plan.detailPages.page(rejectedOnly, page), key = { it.row }) { decision ->
+                        CsvDecisionRow(decision, plan)
                     }
                 }
             }

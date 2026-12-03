@@ -29,6 +29,8 @@ import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
@@ -75,21 +77,25 @@ internal fun rememberAndroidPriceCsvFiles(session: PriceCsvStore?): PriceCsvFile
             override suspend fun open(): ByteArray? {
                 // Some document providers label CSV as octet-stream or text/plain.
                 val uri = openRequest.await { open.launch(arrayOf("*/*")) } ?: return null
-                return withContext(Dispatchers.IO) {
-                    checkNotNull(session).requireActiveSession()
+                checkNotNull(session).requireActiveSession()
+                val caller = currentCoroutineContext()
+                return priceCsvIo {
+                    caller.ensureActive()
                     val input = context.contentResolver.openInputStream(uri) ?: throw IOException()
-                    input.use { readPriceCsv(it, coroutineContext::ensureActive) }
+                    input.use { readPriceCsv(it, caller::ensureActive) }
                 }
             }
 
             override suspend fun save(bytes: ByteArray): Boolean {
                 val uri = saveRequest.await { save.launch(priceCsvFilename()) } ?: return false
-                return withContext(Dispatchers.IO) {
-                    checkNotNull(session).requireActiveSession()
-                    coroutineContext.ensureActive()
+                checkNotNull(session).requireActiveSession()
+                val caller = currentCoroutineContext()
+                return priceCsvIo {
+                    caller.ensureActive()
                     val descriptor = context.contentResolver.openFileDescriptor(uri, "wt") ?: throw IOException()
                     ParcelFileDescriptor.AutoCloseOutputStream(descriptor).use { output ->
-                        bytes.writeInChunks(coroutineContext::ensureActive, output::write)
+                        bytes.writeInChunks(caller::ensureActive, output::write)
+                        caller.ensureActive()
                         output.flush()
                         val size = descriptor.statSize
                         if (size >= 0L && size != bytes.size.toLong()) throw IOException()
@@ -133,6 +139,10 @@ internal fun rememberAndroidPriceCsvFiles(session: PriceCsvStore?): PriceCsvFile
 }
 
 private fun priceCsvFilename() = "Libellaro_prices_${LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)}.csv"
+
+// Interruption is best-effort: a remote SAF provider may ignore it. The caller
+// still suppresses cancelled results, checks between chunks and closes its stream.
+internal suspend fun <T> priceCsvIo(block: () -> T): T = runInterruptible(Dispatchers.IO, block)
 
 internal fun readPriceCsv(input: InputStream, checkpoint: () -> Unit): ByteArray {
     val output = ByteArrayOutputStream()

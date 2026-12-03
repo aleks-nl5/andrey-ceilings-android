@@ -86,6 +86,21 @@ class PriceCsvPolicyTest {
         assertEquals(PriceCsvReason.INVALID_PRICE, plan(base, listOf(item.with(13 to "")), PriceCsvMode.PRICES_ONLY).single().reason)
     }
 
+    @Test fun detailPagesExposeEveryRejectionAfterManyChanges() {
+        val decisions = (2..206).map { CsvDecision(it, PriceCsvStatus.UPDATED) } +
+            (207..311).map { CsvDecision(it, PriceCsvStatus.REJECTED, PriceCsvReason.INVALID_PRICE) } +
+            CsvDecision(312, PriceCsvStatus.UNCHANGED)
+        val pages = CsvDetailPages(decisions)
+        assertEquals(4, pages.pageCount(false))
+        assertEquals((2..311).toList(), (0 until pages.pageCount(false)).flatMap { pages.page(false, it) }.map { it.row })
+        assertEquals(2, pages.pageCount(true))
+        assertEquals((207..306).toList(), pages.page(true, 0).map { it.row })
+        assertEquals((307..311).toList(), pages.page(true, 1).map { it.row })
+        assertTrue(pages.page(true, 2).isEmpty())
+        assertTrue(pages.page(false, -1).isEmpty())
+        assertEquals(0, CsvDetailPages(emptyList()).pageCount(false))
+    }
+
     private fun plan(catalog: CsvCatalog, rows: List<CsvRow>, mode: PriceCsvMode = PriceCsvMode.ALL_PARAMETERS): List<CsvDecision> {
         var next = 0
         return PriceCsvPolicy(catalog, rows, mode) { "eeee0000-0000-4000-8000-${(++next).toString().padStart(12, '0')}" }.plan {}
