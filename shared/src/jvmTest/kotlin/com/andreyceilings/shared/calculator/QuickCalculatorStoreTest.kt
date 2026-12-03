@@ -23,8 +23,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.nio.file.Files
+import java.util.Properties
 import kotlin.test.*
 
 class QuickCalculatorStoreTest {
@@ -63,81 +64,113 @@ class QuickCalculatorStoreTest {
     }
 
     @Test fun priceObservationAndExportValidationRejectAnOldSnapshot() = runBlocking {
-        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
-            PriceCatalogSchema.create(driver)
-            val db = PrototypeDatabase(driver)
-            val store = QuickCalculatorStore(db)
-            store.edit { it.copy(outline = rectangle, discount = "12") }
-            val events = Channel<QuickCatalogState>(Channel.UNLIMITED)
-            val collector = launch { store.observeCatalog().collect { events.send(it) } }
-            suspend fun awaitCatalog(matches: (QuickCatalog) -> Boolean = { true }): QuickCatalog = withTimeout(5_000) {
-                var state = events.receive()
-                while (state !is QuickCatalogState.Ready || !matches(state.catalog)) state = events.receive()
-                state.catalog
-            }
-            try {
-                val older = awaitCatalog()
-                assertNull(store.draft.value.canvas)
-                assertNull(store.draft.value.profile)
-                assertNull(calculateQuick(store.draft.value, MeasurementPrecision.ONE_CENTIMETER, older.prices).complete)
-                store.edit { it.copy(
-                    canvas = QuickLineInput(older.prices.items.single { item -> item.code == "canvas.pvc_matte" }),
-                    profile = QuickLineInput(older.prices.items.single { item -> item.code == "profile.standard_alu" }),
-                ) }
-                val draft = store.draft.value
-                val result = assertNotNull(calculateQuick(draft, MeasurementPrecision.ONE_CENTIMETER, older.prices).complete)
-                val repo = PriceRepository(db)
-                val canvas = repo.all().single { it.code == "canvas.pvc_matte" }
-                repo.updateSalePrice(canvas, 100.01, canvas.updatedAt + 1)
-                val latest = awaitCatalog()
-                assertNotEquals(older.prices, latest.prices)
-                val fresh = assertNotNull(calculateQuick(draft, MeasurementPrecision.ONE_CENTIMETER, latest.prices).complete)
-                assertEquals(10001L, fresh.lines.first().priceCents)
-                assertEquals(draft, store.draft.value)
-                assertNull(store.preparePdf(result, older.prices, QuickCalculatorPreferences(), EstimateMoneyFormat()))
-                val prefs = QuickCalculatorPreferencesRepository(db)
-                val oldPrefs = prefs.load()
-                val money = DocumentPreferencesRepository(db).load().moneyFormat
-                assertTrue(store.canExportText(latest.prices, oldPrefs, money))
-                assertFalse(store.canExportText(older.prices, oldPrefs, money))
-                val changedPrefs = oldPrefs.copy(pdfDrawing = false, detailedText = false)
-                assertTrue(prefs.save(oldPrefs, changedPrefs))
-                assertFalse(store.canExportText(latest.prices, oldPrefs, money))
-                assertNull(store.preparePdf(fresh, latest.prices, oldPrefs, money))
-                assertTrue(store.canExportText(latest.prices, changedPrefs, money))
-                assertNull(assertNotNull(store.preparePdf(fresh, latest.prices, changedPrefs, money)).document.drawing)
-                val documents = DocumentPreferencesRepository(db)
-                val current = documents.load()
-                val changedFormat = current.moneyFormat.copy(fixedFraction = !current.moneyFormat.fixedFraction)
-                assertTrue(documents.saveCurrency(current, current.currency, changedFormat))
-                assertFalse(store.canExportText(latest.prices, changedPrefs, money))
-                assertNull(store.preparePdf(fresh, latest.prices, changedPrefs, money))
-                assertTrue(store.canExportText(latest.prices, changedPrefs, changedFormat))
+        // The observer reads transactions on Dispatchers.Default while this test writes
+        // from the caller. A JDBC :memory: database shares one connection, unlike
+        // file-backed production databases; use separate connections and real WAL.
+        val directory = Files.createTempDirectory("p9-catalog-observer").toFile()
+        val file = directory.resolve("catalog.db")
+        val properties = Properties().apply {
+            setProperty("busy_timeout", "5000")
+            setProperty("foreign_keys", "true")
+        }
+        try {
+            JdbcSqliteDriver("jdbc:sqlite:${file.absolutePath}", properties).use { driver ->
+                val journal = driver.executeQuery(null, "PRAGMA journal_mode=WAL", { cursor ->
+                    check(cursor.next().value)
+                    QueryResult.Value(checkNotNull(cursor.getString(0)))
+                }, 0).value
+                assertEquals("wal", journal.lowercase())
+                PriceCatalogSchema.create(driver)
+                val db = PrototypeDatabase(driver)
+                val store = QuickCalculatorStore(db)
+                store.edit { it.copy(outline = rectangle, discount = "12") }
+                val events = Channel<QuickCatalogState>(Channel.UNLIMITED)
+                val collector = launch { store.observeCatalog().collect { events.send(it) } }
+                suspend fun awaitCatalog(expected: String, matches: (QuickCatalog) -> Boolean = { true }): QuickCatalog {
+                    val seen = mutableListOf<String>()
+                    val catalog = withTimeoutOrNull(5_000) {
+                        var state = events.receive()
+                        while (state !is QuickCatalogState.Ready || !matches(state.catalog)) {
+                            seen += when (state) {
+                                is QuickCatalogState.Ready -> "Ready(currency=${state.catalog.prices.currency}, groups=${state.catalog.groups.values.sorted()})"
+                                QuickCatalogState.Loading -> "Loading"
+                                QuickCatalogState.Unavailable -> "Unavailable"
+                            }
+                            state = events.receive()
+                        }
+                        state.catalog
+                    }
+                    return assertNotNull(catalog, "Catalog did not publish $expected; preceding states: $seen")
+                }
+                try {
+                    val older = awaitCatalog("initial catalog")
+                    assertNull(store.draft.value.canvas)
+                    assertNull(store.draft.value.profile)
+                    assertNull(calculateQuick(store.draft.value, MeasurementPrecision.ONE_CENTIMETER, older.prices).complete)
+                    store.edit { it.copy(
+                        canvas = QuickLineInput(older.prices.items.single { item -> item.code == "canvas.pvc_matte" }),
+                        profile = QuickLineInput(older.prices.items.single { item -> item.code == "profile.standard_alu" }),
+                    ) }
+                    val draft = store.draft.value
+                    val result = assertNotNull(calculateQuick(draft, MeasurementPrecision.ONE_CENTIMETER, older.prices).complete)
+                    val repo = PriceRepository(db)
+                    val canvas = repo.all().single { it.code == "canvas.pvc_matte" }
+                    repo.updateSalePrice(canvas, 100.01, canvas.updatedAt + 1)
+                    val latest = awaitCatalog("updated canvas price") { catalog ->
+                        catalog.prices.items.single { it.uuid == canvas.uuid }.salePrice == 100.01
+                    }
+                    assertNotEquals(older.prices, latest.prices)
+                    val fresh = assertNotNull(calculateQuick(draft, MeasurementPrecision.ONE_CENTIMETER, latest.prices).complete)
+                    assertEquals(10001L, fresh.lines.first().priceCents)
+                    assertEquals(draft, store.draft.value)
+                    assertNull(store.preparePdf(result, older.prices, QuickCalculatorPreferences(), EstimateMoneyFormat()))
+                    val prefs = QuickCalculatorPreferencesRepository(db)
+                    val oldPrefs = prefs.load()
+                    val money = DocumentPreferencesRepository(db).load().moneyFormat
+                    assertTrue(store.canExportText(latest.prices, oldPrefs, money))
+                    assertFalse(store.canExportText(older.prices, oldPrefs, money))
+                    val changedPrefs = oldPrefs.copy(pdfDrawing = false, detailedText = false)
+                    assertTrue(prefs.save(oldPrefs, changedPrefs))
+                    assertFalse(store.canExportText(latest.prices, oldPrefs, money))
+                    assertNull(store.preparePdf(fresh, latest.prices, oldPrefs, money))
+                    assertTrue(store.canExportText(latest.prices, changedPrefs, money))
+                    assertNull(assertNotNull(store.preparePdf(fresh, latest.prices, changedPrefs, money)).document.drawing)
+                    val documents = DocumentPreferencesRepository(db)
+                    val current = documents.load()
+                    val changedFormat = current.moneyFormat.copy(fixedFraction = !current.moneyFormat.fixedFraction)
+                    assertTrue(documents.saveCurrency(current, current.currency, changedFormat))
+                    assertFalse(store.canExportText(latest.prices, changedPrefs, money))
+                    assertNull(store.preparePdf(fresh, latest.prices, changedPrefs, money))
+                    assertTrue(store.canExportText(latest.prices, changedPrefs, changedFormat))
 
-                val groups = PriceGroupRepository(db)
-                val group = assertNotNull(groups.find(canvas.groupUuid))
-                val renamed = "P9 observed group"
-                groups.rename(group.uuid, group.updatedAt, renamed, group.updatedAt + 1)
-                val renamedCatalog = awaitCatalog { it.groups[group.uuid] == renamed }
-                assertEquals(renamed, renamedCatalog.groups[group.uuid])
-                assertFalse(store.canExportText(latest.prices, changedPrefs, changedFormat))
+                    val groups = PriceGroupRepository(db)
+                    val group = assertNotNull(groups.find(canvas.groupUuid))
+                    val renamed = "P9 observed group"
+                    groups.rename(group.uuid, group.updatedAt, renamed, group.updatedAt + 1)
+                    assertEquals(renamed, groups.find(group.uuid)?.name)
+                    val renamedCatalog = awaitCatalog("renamed group") { it.groups[group.uuid] == renamed }
+                    assertEquals(renamed, renamedCatalog.groups[group.uuid])
+                    assertFalse(store.canExportText(latest.prices, changedPrefs, changedFormat))
 
-                val currentCurrency = documents.load()
-                val currency = if (currentCurrency.currency == "EUR") "USD" else "EUR"
-                assertTrue(documents.saveCurrency(currentCurrency, currency, changedFormat))
-                val convertedCatalog = awaitCatalog { it.prices.currency == currency }
-                assertEquals(currentCurrency.currencyVersion + 1, convertedCatalog.prices.currencyVersion)
-                val converted = assertNotNull(calculateQuick(draft, MeasurementPrecision.ONE_CENTIMETER, convertedCatalog.prices).complete)
-                assertEquals(currency, converted.currency)
-                assertEquals(fresh.amounts, converted.amounts)
-                assertEquals(draft, store.draft.value)
-                assertFalse(store.canExportText(renamedCatalog.prices, changedPrefs, changedFormat))
-                assertTrue(store.canExportText(convertedCatalog.prices, changedPrefs, changedFormat))
-            } finally {
-                collector.cancelAndJoin()
-                store.retire()
-                events.cancel()
+                    val currentCurrency = documents.load()
+                    val currency = if (currentCurrency.currency == "EUR") "USD" else "EUR"
+                    assertTrue(documents.saveCurrency(currentCurrency, currency, changedFormat))
+                    val convertedCatalog = awaitCatalog("updated currency") { it.prices.currency == currency }
+                    assertEquals(currentCurrency.currencyVersion + 1, convertedCatalog.prices.currencyVersion)
+                    val converted = assertNotNull(calculateQuick(draft, MeasurementPrecision.ONE_CENTIMETER, convertedCatalog.prices).complete)
+                    assertEquals(currency, converted.currency)
+                    assertEquals(fresh.amounts, converted.amounts)
+                    assertEquals(draft, store.draft.value)
+                    assertFalse(store.canExportText(renamedCatalog.prices, changedPrefs, changedFormat))
+                    assertTrue(store.canExportText(convertedCatalog.prices, changedPrefs, changedFormat))
+                } finally {
+                    collector.cancelAndJoin()
+                    store.retire()
+                    events.cancel()
+                }
             }
+        } finally {
+            assertTrue(directory.deleteRecursively(), "Temporary observer database cleanup failed")
         }
     }
 
