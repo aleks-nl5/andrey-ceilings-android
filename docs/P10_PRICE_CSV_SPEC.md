@@ -1,6 +1,6 @@
 # P10 — CSV прайс Libellaro
 
-**03.12.2026 — 16 основних продуктових рішень та уточнення UUID/конфліктів погоджено власником. Планування, не дозвіл на production implementation.** Один етап / один Draft PR після завершення P9 (#139, PR #197), перед залишковим #138. Android-first, shared KMP/CMP. #37, #39, #41, #42 поза scope. Не змінювати P9, його SHA чи CI.
+**03.12.2026 — 16 основних продуктових рішень та уточнення UUID/конфліктів погоджено власником. Планування, не дозвіл на production implementation.** Один етап / один Draft PR після завершення P9 (#139, PR #197), перед залишковим #138. Android-first, shared KMP/CMP. #37, #39, #41, #42 поза scope. Не змінювати завершений P9, фінансові інваріанти чи CI.
 
 ## Погоджені рішення (канонічні)
 1. Merge/upsert, без видалення відсутніх у файлі.
@@ -40,4 +40,4 @@
 - Acceptance: import/export full and subset incl empty category, edit price externally and reimport, new/matched categories across devices, no duplicate repeated import, price-only no structural changes, mixed valid/invalid with confirmation, malformed rejected, frozen history identical, save/share and cancellation, both themes/UK/EN and narrow screens. Do not mark checks passed until evidence.
 
 ## Order / handover
-P9 remains isolated until owner merge; P10 implementation not started. This planning specification is stored as documentation-only in PR #197 at the owner's request before merge. After P9 merge, sync main, re-audit exact base, reconcile handover and create a separate P10 Draft PR only with implementation authorization. Then P10 → #138 → separate #171/#174 as approved → #193 → #191 → Android release gate. No change to tests, runtime, or P9 while planning.
+P9 PR #197 merged at 235af50ce338c9cccec5c0789c8db3971ec75f5b; P10 implementation not started. This planning specification was included as documentation-only in PR #197 at owner's request. Re-audit current main, check post-merge CI, create a separate P10 Draft PR only with implementation authorization. Then P10 → #138 → separate #171/#174 as approved → #193 → #191 → Android release gate. No change to tests, runtime, or P9 while planning.

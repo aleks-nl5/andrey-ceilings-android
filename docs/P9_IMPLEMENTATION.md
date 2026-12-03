@@ -1,6 +1,8 @@
 # P9 — незалежний калькулятор Libellaro
 
-[Задача #139](https://github.com/aleks-nl5/andrey-ceilings-android/issues/139) · [Draft PR #197](https://github.com/aleks-nl5/andrey-ceilings-android/pull/197) · [Погоджена специфікація](P9_CALCULATOR_SPEC.md)
+[Задача #139](https://github.com/aleks-nl5/andrey-ceilings-android/issues/139) · [PR #197](https://github.com/aleks-nl5/andrey-ceilings-android/pull/197) · [Погоджена специфікація](P9_CALCULATOR_SPEC.md)
+
+**Статус 03.12.2026: PR #197 merged у main на `235af50ce338c9cccec5c0789c8db3971ec75f5b`; 0.6.5/v31. Pre-merge QUICK #426 / Android FULL #1415 / CMP FULL #1152 SUCCESS на 99d39478. Post-merge #1416 виконується, #1153 у черзі на момент перевірки. #139 формально відкрито. Нижче — історія реалізації, попередні pending/ Draft статуси історичні.**
 
 ## Реалізація
 
