@@ -76,6 +76,9 @@ internal fun quickTotalDockProgress(anchorTop: Float?, visibleBottom: Float, row
     else ((visibleBottom - anchorTop) / rowHeight).coerceIn(0f, 1f)
 
 /** Do not paint the first FAB until verified, or flash on a temporary refresh. */
+internal fun quickQuantityResetVisible(input: QuickLineInput?, materialSlot: Boolean): Boolean =
+    materialSlot || (input?.automatic == true && input.selected.materialRole() != BusinessRole.PRIMARY_PROFILE)
+
 internal fun quickShareFabVisible(ready: Boolean, pending: Boolean, previouslyReady: Boolean, unavailable: Boolean): Boolean =
     !unavailable && (ready || pending && previouslyReady)
 
@@ -690,7 +693,7 @@ private fun QuickItemEditor(
                         allowDecimalSeparator = fractionalBillableQuantity(unit))
                 }
                 // Permanent action slot prevents row movement when automatic quantity is restored.
-                if (roleLabel != null || input?.automatic == true) IconButton(
+                if (quickQuantityResetVisible(input, materialSlot = roleLabel != null)) IconButton(
                     onClick = { onQuantity(null) },
                     enabled = input?.automatic == true && input.quantity != null,
                     modifier = Modifier.size(48.dp)) {
