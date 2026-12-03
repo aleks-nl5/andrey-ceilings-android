@@ -107,6 +107,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import com.andreyceilings.shared.ui.CeilingsScreenScaffold
 import com.andreyceilings.shared.ui.CeilingsCreateFabEndInset
+import com.andreyceilings.shared.ui.CeilingsCreateFabBottomInset
 import com.andreyceilings.shared.ui.CeilingsFab
 import androidx.compose.foundation.layout.WindowInsets
 import com.andreyceilings.shared.theme.ceilingsStatusColors
@@ -135,7 +136,6 @@ import org.jetbrains.compose.resources.pluralStringResource
 enum class ObjectsClientsTab { PROJECTS, CLIENTS }
 enum class ContactAction { GOOGLE_MAPS, WAZE, WHATSAPP, TELEGRAM, VIBER }
 
-private val ObjectsCreateFabBottom = 142.dp
 private val ObjectsCreateFabExtent = 76.dp
 
 internal enum class SwipeSide { LEFT, RIGHT }
@@ -379,7 +379,7 @@ fun ObjectsClientsScreen(
     val baseListPadding = PaddingValues(
         start = contentPadding.calculateLeftPadding(layoutDirection),
         end = contentPadding.calculateRightPadding(layoutDirection),
-        bottom = maxOf(contentPadding.calculateBottomPadding(), ObjectsCreateFabBottom + ObjectsCreateFabExtent + 8.dp)
+        bottom = maxOf(contentPadding.calculateBottomPadding(), CeilingsCreateFabBottomInset + ObjectsCreateFabExtent + 8.dp)
     )
 
     Box(modifier.fillMaxSize().then(if (swipeState == null) Modifier.dismissCardSwipeOnInteraction(cardSwipes) else Modifier)) {
@@ -470,7 +470,7 @@ fun ObjectsClientsScreen(
                         "Створити об'єкт" else "Створити клієнта",
                     // The list inset is independent of the full-screen FAB anchor.
                     modifier = Modifier.align(Alignment.BottomEnd)
-                        .padding(end = CeilingsCreateFabEndInset, bottom = ObjectsCreateFabBottom),
+                        .padding(end = CeilingsCreateFabEndInset, bottom = CeilingsCreateFabBottomInset),
                     onClick = {
                         dismissSearchFocus()
                         message = null

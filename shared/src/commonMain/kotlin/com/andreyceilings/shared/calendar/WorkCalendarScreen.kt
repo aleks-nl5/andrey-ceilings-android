@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.andreyceilings.shared.resources.*
 import com.andreyceilings.shared.ui.CeilingsScreenScaffold
 import com.andreyceilings.shared.ui.CeilingsCreateFabEndInset
+import com.andreyceilings.shared.ui.CeilingsCreateFabBottomInset
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
@@ -202,7 +203,7 @@ fun WorkCalendarScreen(
     val grouped = if (query.isBlank() && mode == CalendarDisplayMode.LIST)
         days.filterKeys { it in range } else emptyMap()
     val read = if (query.isBlank()) period else search
-    val fabBottom = if (onClose == null) maxOf(142.dp, contentPadding.calculateBottomPadding() + 8.dp) else 8.dp
+    val fabBottom = if (onClose == null) maxOf(CeilingsCreateFabBottomInset, contentPadding.calculateBottomPadding() + 8.dp) else 8.dp
     val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
     CeilingsScreenScaffold(
         modifier = Modifier.dismissCardSwipeOnInteraction(swipes),

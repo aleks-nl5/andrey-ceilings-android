@@ -2,6 +2,8 @@ package com.andreyceilings.shared.prices
 
 import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import com.andreyceilings.shared.ui.CeilingsCreateFabEndInset
+import com.andreyceilings.shared.ui.CeilingsCreateFabBottomInset
+import com.andreyceilings.shared.ui.CeilingsFabProfile
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
 import com.andreyceilings.shared.ui.CeilingsScreenScaffold
 import com.andreyceilings.shared.objects.CardSwipeState
@@ -197,7 +199,7 @@ fun PriceCatalogScreen(
             contentPadding = PaddingValues(
                 start = contentPadding.calculateStartPadding(direction),
                 end = contentPadding.calculateEndPadding(direction),
-                bottom = bottom + 88.dp
+                bottom = maxOf(bottom + 88.dp, CeilingsCreateFabBottomInset + CeilingsFabProfile.CREATE.drawSize + 8.dp)
             ),
             bottomGradient = false,
             header = {
@@ -310,12 +312,12 @@ fun PriceCatalogScreen(
                 }
             },
             overlay = {
-                SnackbarHost(csvNotices, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 76.dp))
+                SnackbarHost(csvNotices, Modifier.align(Alignment.BottomCenter).padding(bottom = maxOf(bottom, CeilingsCreateFabBottomInset) + CeilingsFabProfile.CREATE.drawSize))
                 ObjectsClientsCreateFab(
                     visible = canAdd,
                     actionLabel = stringResource(Res.string.p8a_price_add),
                     modifier = Modifier.align(Alignment.BottomEnd)
-                        .padding(end = CeilingsCreateFabEndInset, bottom = bottom + 4.dp),
+                        .padding(end = CeilingsCreateFabEndInset, bottom = CeilingsCreateFabBottomInset),
                     onClick = { openEditor(null, PriceEditorMode.FULL) }
                 )
             }
