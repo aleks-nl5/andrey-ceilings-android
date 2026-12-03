@@ -115,10 +115,10 @@ internal class FrozenEstimateDocument private constructor(
 
     companion object {
         fun demo(title: String, room: String, material: String, unit: String, currency: String,
-            issuer: DocumentIssuer?, drawing: Drawing): FrozenEstimateDocument {
+            issuer: DocumentIssuer?, drawing: Drawing, discountBasisPoints: Int = 0): FrozenEstimateDocument {
             val item = Row(material, unit, 14200L, 12500L, 177500L, null, FrozenPriceCategory("demo", material))
             return FrozenEstimateDocument("", 1, "2026-12-01", title, title, null, room, "14,2", "15,2",
-                listOf(item), requireNotNull(com.andreyceilings.shared.livepricing.QuoteDiscount.calculate(item.totalCents, 0)),
+                listOf(item), com.andreyceilings.shared.livepricing.QuoteDiscount.calculate(item.totalCents, discountBasisPoints),
                 emptyList(), drawing, currency, issuer)
         }
 

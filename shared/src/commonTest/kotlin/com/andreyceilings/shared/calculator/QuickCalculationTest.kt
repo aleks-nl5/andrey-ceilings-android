@@ -240,12 +240,16 @@ class QuickCalculationTest {
             val snapshot = assertNotNull(price(draft.copy(discount = input)).complete)
             val expectedAmount = money.format(snapshot.amounts.discountCents, snapshot.currency)
             val line = "Discount $expected% · $expectedAmount"
+            assertEquals(expected, displayDiscountPercentInput(input))
             assertEquals(line, quickDiscountText(snapshot, money, labels))
             if (snapshot.amounts.discountCents != 0L) {
                 for (detailed in listOf(false, true)) {
                     assertContains(formatQuickText(snapshot, detailed, money, labels), line)
                 }
             }
+        }
+        for (partial in listOf("", "12,", "12.", "101", "12.555", "-1")) {
+            assertEquals(partial, displayDiscountPercentInput(partial))
         }
         val fixed = assertNotNull(price(draft.copy(discountMode = QuoteDiscountMode.FIXED, discount = "12.50")).complete)
         assertEquals("Discount 12,50 ₴", quickDiscountText(fixed, money, labels))

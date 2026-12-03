@@ -18,6 +18,7 @@ import com.andreyceilings.shared.db.createEncryptedPrototypeDriver
 import com.andreyceilings.shared.estimate.*
 import com.andreyceilings.shared.measurement.MeasurementOutlineDraft
 import com.andreyceilings.shared.livepricing.QuoteDiscountMode
+import com.andreyceilings.shared.livepricing.QuoteDiscount
 import com.andreyceilings.shared.profile.IssuerFields
 import com.andreyceilings.shared.profile.IssuerProfile
 import com.andreyceilings.shared.settings.PdfDefaults
@@ -131,7 +132,7 @@ class QuickCalculatorAndroidTest {
 
                 // All three public layout entry points share firstHeader. Verify
                 // their actual emitted marks, not only the coordinate formula.
-                withContext(Dispatchers.Main.immediate) {
+                val discountedDocuments = withContext(Dispatchers.Main.immediate) {
                     val logo = ImageBitmap(100, 50)
                     val fields = IssuerFields(givenName = "Installer", email = "issuer@example.test")
                     val documentIssuer = DocumentIssuer(fields, logo, null)
@@ -140,10 +141,12 @@ class QuickCalculatorAndroidTest {
                     val measurer = TextMeasurer(createFontFamilyResolver(context), Density(1f), LayoutDirection.Ltr)
                     val quick = calculated.toPdfDocument(quickIssuer, includeDrawing = true)
                     val individual = FrozenEstimateDocument.demo("Demo", "Room", "Canvas", "м²",
-                        calculated.currency, documentIssuer, assertNotNull(quick.drawing))
+                        calculated.currency, documentIssuer, assertNotNull(quick.drawing), discountBasisPoints = 1250)
+                    val combined = QuoteDiscount.calculate(individual.amounts.finalCents, 1205)
                     val consolidated = ConsolidatedEstimateDocument("Demo", null,
                         listOf(ConsolidatedEstimateDocument.Section(individual, null)),
-                        individual.amounts.finalCents, publicNumber = "DEMO-1", version = 1L, issuer = documentIssuer)
+                        combined.finalCents, publicNumber = "DEMO-1", version = 1L,
+                        amounts = combined, issuer = documentIssuer)
                     val documents = listOf(
                         layoutQuickPdf(quick, logoOptions, measurer, labels, "Preliminary estimate", "Preliminary"),
                         layoutEstimateDocument(individual, logoOptions, measurer),
@@ -156,6 +159,25 @@ class QuickCalculatorAndroidTest {
                         assertEquals(27, bounds.top)
                         assertTrue(kotlin.math.abs((bounds.left + bounds.right) / 2f - EstimateDocumentPages.WIDTH / 2f) <= 0.5f)
                         assertTrue(bounds.width > 0 && bounds.height > 0)
+                    }
+                    val individualLine = "Discount 12,5 % · " + logoOptions.moneyFormat.format(individual.amounts.discountCents, individual.currency)
+                    val consolidatedLine = "Discount · −" + logoOptions.moneyFormat.format(combined.discountCents, individual.currency) + " · 12,05%"
+                    listOf(documents[1] to individualLine, documents[2] to consolidatedLine)
+                }
+                // Validate both other PDF types against independently specified labels.
+                for ((pages, discountLine) in discountedDocuments) {
+                    val content = (0 until pages.count).joinToString("\n") { pages.pageText(it) }
+                    assertContains(content, discountLine)
+                    writeEstimateDocumentPdf(pages, 0 until pages.count) { file.outputStream() }
+                    PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { renderer ->
+                        assertEquals(pages.count, renderer.pageCount)
+                        if (Build.VERSION.SDK_INT >= 35) {
+                            fun normalize(value: String) = value.replace(Regex("""[\s\u00a0\u202f]+"""), " ").trim()
+                            val rendered = normalize((0 until renderer.pageCount).joinToString(" ") { index ->
+                                renderer.openPage(index).use { page -> page.textContents.joinToString(" ") { it.text } }
+                            })
+                            assertContains(rendered, normalize(discountLine))
+                        }
                     }
                 }
             }
