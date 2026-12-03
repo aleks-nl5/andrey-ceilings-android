@@ -55,10 +55,12 @@ object StarterPriceCatalog {
         val groups = PriceGroupRepository(database)
         val ids = groupNames.associateWith { name ->
             when (name) {
-                "Полотна" -> groups.create(name, 1L, "м²", QuantityMode.CEILING_AREA)
-                // Tracks and perimeter profiles share this group: conservative defaults.
-                "Профілі" -> groups.create(name, 1L, "м.п.")
-                else -> groups.create(name, 1L)
+                "Полотна" -> groups.create(name, 1L, "м²", QuantityMode.CEILING_AREA, PlacementKind.NONE)
+                "Профілі" -> groups.create(name, 1L, "м.п.", QuantityMode.CEILING_PERIMETER, PlacementKind.NONE)
+                "Освітлення" -> groups.create(name, 1L, "шт.", QuantityMode.MANUAL, PlacementKind.POINT)
+                "Роботи" -> groups.create(name, 1L, "м.п.", QuantityMode.ENTERED_LENGTH, PlacementKind.NONE)
+                "Додаткові роботи" -> groups.create(name, 1L, "м.п.", QuantityMode.ENTERED_LENGTH, PlacementKind.NONE)
+                else -> error("Unknown starter group")
             }
         }
         items.forEach { item ->
