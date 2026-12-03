@@ -9,6 +9,8 @@ import com.andreyceilings.shared.calculation.MeasurementPrecision
 import com.andreyceilings.shared.db.*
 import com.andreyceilings.shared.livepricing.*
 import com.andreyceilings.shared.measurement.MeasurementOutlineDraft
+import com.andreyceilings.shared.measurement.MeasurementCreateIntent
+import com.andreyceilings.shared.measurement.MeasurementEditStore
 import com.andreyceilings.shared.money.EstimateMoneyFormat
 import com.andreyceilings.shared.settings.DocumentPreferencesRepository
 import com.andreyceilings.shared.profile.IssuerFields
@@ -67,9 +69,9 @@ class QuickCalculatorStoreTest {
             store.edit { it.copy(outline = rectangle, discount = "12") }
             val events = Channel<QuickCatalogState>(Channel.UNLIMITED)
             val collector = launch { store.observeCatalog().collect { events.send(it) } }
-            suspend fun awaitCatalog(): QuickCatalog = withTimeout(5_000) {
+            suspend fun awaitCatalog(matches: (QuickCatalog) -> Boolean = { true }): QuickCatalog = withTimeout(5_000) {
                 var state = events.receive()
-                while (state !is QuickCatalogState.Ready) state = events.receive()
+                while (state !is QuickCatalogState.Ready || !matches(state.catalog)) state = events.receive()
                 state.catalog
             }
             try {
@@ -110,6 +112,26 @@ class QuickCalculatorStoreTest {
                 assertFalse(store.canExportText(latest.prices, changedPrefs, money))
                 assertNull(store.preparePdf(fresh, latest.prices, changedPrefs, money))
                 assertTrue(store.canExportText(latest.prices, changedPrefs, changedFormat))
+
+                val groups = PriceGroupRepository(db)
+                val group = assertNotNull(groups.find(canvas.groupUuid))
+                val renamed = "P9 observed group"
+                groups.rename(group.uuid, group.updatedAt, renamed, group.updatedAt + 1)
+                val renamedCatalog = awaitCatalog { it.groups[group.uuid] == renamed }
+                assertEquals(renamed, renamedCatalog.groups[group.uuid])
+                assertFalse(store.canExportText(latest.prices, changedPrefs, changedFormat))
+
+                val currentCurrency = documents.load()
+                val currency = if (currentCurrency.currency == "EUR") "USD" else "EUR"
+                assertTrue(documents.saveCurrency(currentCurrency, currency, changedFormat))
+                val convertedCatalog = awaitCatalog { it.prices.currency == currency }
+                assertEquals(currentCurrency.currencyVersion + 1, convertedCatalog.prices.currencyVersion)
+                val converted = assertNotNull(calculateQuick(draft, MeasurementPrecision.ONE_CENTIMETER, convertedCatalog.prices).complete)
+                assertEquals(currency, converted.currency)
+                assertEquals(fresh.amounts, converted.amounts)
+                assertEquals(draft, store.draft.value)
+                assertFalse(store.canExportText(renamedCatalog.prices, changedPrefs, changedFormat))
+                assertTrue(store.canExportText(convertedCatalog.prices, changedPrefs, changedFormat))
             } finally {
                 collector.cancelAndJoin()
                 store.retire()
@@ -122,12 +144,29 @@ class QuickCalculatorStoreTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             PriceCatalogSchema.create(driver)
             val db = PrototypeDatabase(driver)
+            // Build the fixture before attaching the listener: creating a catalog
+            // item itself is a relevant change, unlike its later placement.
+            val fixture = PointPlacementProof.fixture(db)
             val query = db.livePricingQueries.selectQuickCatalogInvalidations()
             var invalidations = 0
             val listener = Query.Listener { invalidations++ }
             query.addListener(listener)
             try {
                 ProjectRepository(db).createReturningId(null, "Unrelated project", createdAt = 900)
+                assertEquals(0, invalidations, "Project creation must not invalidate the catalog")
+                val edit = MeasurementEditStore(db) { 100 }
+                val original = edit.load(fixture.project, fixture.id)
+                edit.update(original, original.draft.reduce(MeasurementCreateIntent.Dimension("length", "5.2")))
+                val measurement = assertNotNull(MeasurementRepository(db).find(fixture.id))
+                assertTrue(measurement.updatedAt > fixture.contourVersion)
+                assertEquals(0, invalidations, "Geometry change must not invalidate the catalog")
+                val elements = MeasurementElementRepository(db)
+                elements.createWish(fixture.element.measurementUuid, "Unrelated wish", 101)
+                assertEquals(0, invalidations, "Element change must not invalidate the catalog")
+                val element = assertNotNull(elements.find(fixture.element.uuid))
+                val point = PointPlacementRepository(db).addPoint(element.version, measurement.updatedAt, 1000, 1000, 102)
+                assertEquals(point, PointPlacementRepository(db).find(point.uuid))
+                assertEquals(0, invalidations, "Point placement must not invalidate the catalog")
                 db.transaction {
                     IssuerProfileRepository(db).saveInTransaction(IssuerProfile(IssuerFields(givenName = "Installer")))
                 }

@@ -3,6 +3,8 @@ package com.andreyceilings.app
 import android.content.Context
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import android.os.Build
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Density
@@ -15,9 +17,11 @@ import com.andreyceilings.shared.db.PrototypeDatabase
 import com.andreyceilings.shared.db.createEncryptedPrototypeDriver
 import com.andreyceilings.shared.estimate.*
 import com.andreyceilings.shared.measurement.MeasurementOutlineDraft
+import com.andreyceilings.shared.livepricing.QuoteDiscountMode
 import com.andreyceilings.shared.profile.IssuerFields
 import com.andreyceilings.shared.profile.IssuerProfile
 import com.andreyceilings.shared.settings.PdfDefaults
+import com.andreyceilings.shared.settings.PdfLogoAlignment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -60,7 +64,16 @@ class QuickCalculatorAndroidTest {
                     ))
                 val labels = QuickTextLabels("Preliminary calculation", "Area %1\$s", "Perimeter %1\$s",
                     "Subtotal %1\$s", "Discount %1\$s", "Total %1\$s", "%1\$s × %2\$s = %3\$s")
-                for (withDrawing in listOf(true, false)) {
+                // Retain both zero-discount drawing cases. Add both discount
+                // modes without multiplying all independent layout combinations.
+                val cases = listOf(
+                    draft to true,
+                    draft to false,
+                    draft.copy(discount = "12.5", discountMode = QuoteDiscountMode.PERCENT) to true,
+                    draft.copy(discount = "123.45", discountMode = QuoteDiscountMode.FIXED) to false,
+                )
+                for ((input, withDrawing) in cases) {
+                    val calculated = assertNotNull(calculateQuick(input, MeasurementPrecision.ONE_CENTIMETER, prices).complete)
                     val pages = withContext(Dispatchers.Main.immediate) {
                         val measurer = TextMeasurer(createFontFamilyResolver(context), Density(1f), LayoutDirection.Ltr)
                         layoutQuickPdf(calculated.toPdfDocument(issuer, withDrawing), options, measurer, labels,
@@ -77,7 +90,19 @@ class QuickCalculatorAndroidTest {
                     assertContains(content, "Total " + options.moneyFormat.format(calculated.amounts.finalCents, calculated.currency))
                     assertFalse(content.contains("PRIVATE_"))
                     assertFalse(content.contains("Corners"))
-                    assertFalse(content.contains("Discount"))
+                    val subtotal = "Subtotal " + options.moneyFormat.format(calculated.amounts.subtotalCents, calculated.currency)
+                    val discountAmount = options.moneyFormat.format(calculated.amounts.discountCents, calculated.currency)
+                    val discount = if (input.discountMode == QuoteDiscountMode.PERCENT) "Discount 12,5% · $discountAmount"
+                        else "Discount $discountAmount"
+                    val total = "Total " + options.moneyFormat.format(calculated.amounts.finalCents, calculated.currency)
+                    if (calculated.amounts.discountCents == 0L) {
+                        assertFalse(content.contains("Discount"))
+                        assertFalse(content.contains("Subtotal"))
+                    } else {
+                        assertContains(content, subtotal)
+                        assertContains(content, discount)
+                        assertContains(content, total)
+                    }
                     assertTrue(content.lineSequence().any { "Area " in it && "Perimeter " in it })
                     writeEstimateDocumentPdf(pages, 0 until pages.count) { file.outputStream() }
                     PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { renderer ->
@@ -86,6 +111,51 @@ class QuickCalculatorAndroidTest {
                             assertEquals(595, page.width)
                             assertEquals(842, page.height)
                         }
+                        if (Build.VERSION.SDK_INT >= 35) {
+                            fun normalize(value: String) = value.replace(Regex("[\\\\s\\\\u00a0\\\\u202f]+"), " ").trim()
+                            val rendered = normalize((0 until renderer.pageCount).joinToString(" ") { index ->
+                                renderer.openPage(index).use { page -> page.textContents.joinToString(" ") { it.text } }
+                            })
+                            assertContains(rendered, normalize(total))
+                            if (calculated.amounts.discountCents == 0L) {
+                                assertFalse(rendered.contains("Discount"))
+                                assertFalse(rendered.contains("Subtotal"))
+                            } else {
+                                assertContains(rendered, normalize(subtotal))
+                                assertContains(rendered, normalize(discount))
+                            }
+                            assertFalse(rendered.contains("PRIVATE_"))
+                        }
+                    }
+                }
+
+                // All three public layout entry points share firstHeader. Verify
+                // their actual emitted marks, not only the coordinate formula.
+                withContext(Dispatchers.Main.immediate) {
+                    val logo = ImageBitmap(100, 50)
+                    val fields = IssuerFields(givenName = "Installer", email = "issuer@example.test")
+                    val documentIssuer = DocumentIssuer(fields, logo, null)
+                    val quickIssuer = QuickPdfIssuer("Installer", "", listOf("issuer@example.test"), logo)
+                    val logoOptions = options.copy(pdf = PdfDefaults(logo = true, logoAlignment = PdfLogoAlignment.BETWEEN))
+                    val measurer = TextMeasurer(createFontFamilyResolver(context), Density(1f), LayoutDirection.Ltr)
+                    val quick = calculated.toPdfDocument(quickIssuer, includeDrawing = true)
+                    val individual = FrozenEstimateDocument.demo("Demo", "Room", "Canvas", "м²",
+                        calculated.currency, documentIssuer, assertNotNull(quick.drawing))
+                    val consolidated = ConsolidatedEstimateDocument("Demo", null,
+                        listOf(ConsolidatedEstimateDocument.Section(individual, null)),
+                        individual.amounts.finalCents, publicNumber = "DEMO-1", version = 1L, issuer = documentIssuer)
+                    val documents = listOf(
+                        layoutQuickPdf(quick, logoOptions, measurer, labels, "Preliminary estimate", "Preliminary"),
+                        layoutEstimateDocument(individual, logoOptions, measurer),
+                        layoutConsolidatedEstimateDocument(consolidated, logoOptions, measurer,
+                            ConsolidatedPdfLabels("Consolidated", "%1\$s v%2\$d", "Project", "Address", "Subtotal", "Total", "Discount")),
+                    )
+                    for (pages in documents) {
+                        val bounds = pages.pageImageBounds(0).single()
+                        // Header text starts at 35pt. BETWEEN is optically raised 8pt.
+                        assertEquals(27, bounds.top)
+                        assertTrue(kotlin.math.abs((bounds.left + bounds.right) / 2f - EstimateDocumentPages.WIDTH / 2f) <= 0.5f)
+                        assertTrue(bounds.width > 0 && bounds.height > 0)
                     }
                 }
             }

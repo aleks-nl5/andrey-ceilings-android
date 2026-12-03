@@ -64,6 +64,12 @@ class EstimateDocumentPages internal constructor(
         marks.filterIsInstance<DocumentMark.Drawing>().map { it.panelHeight }
     }
 
+    /** Resolved image geometry for layout regression proofs, without raster sampling. */
+    internal fun pageImageBounds(index: Int): List<androidx.compose.ui.unit.IntRect> =
+        pages[index].filterIsInstance<DocumentMark.Image>().map {
+            androidx.compose.ui.unit.IntRect(it.x, it.y, it.x + it.width, it.y + it.height)
+        }
+
     internal fun pageText(index: Int): String =
         pages[index].filterIsInstance<DocumentMark.Text>().joinToString("\n") { it.layout.layoutInput.text.text }
 
