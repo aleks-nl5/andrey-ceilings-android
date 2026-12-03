@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.andreyceilings.shared.resources.*
 import com.andreyceilings.shared.ui.CeilingsScreenScaffold
+import com.andreyceilings.shared.ui.CeilingsCreateFabEndInset
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
@@ -211,7 +212,7 @@ fun WorkCalendarScreen(
         bottomGradient = false,
         overlay = {
             ObjectsClientsCreateFab(fabVisible && store != null, stringResource(Res.string.work_add),
-                Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = fabBottom)) {
+                Modifier.align(Alignment.BottomEnd).padding(end = CeilingsCreateFabEndInset, bottom = fabBottom)) {
                 swipes.dismiss()
                 onEdit(CalendarEditorRoute.Create(date, projectFilter))
             }

@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.andreyceilings.shared.calculation.MeasurementPrecision
 import com.andreyceilings.shared.calculator.QuickCalculatorScreen
 import com.andreyceilings.shared.calculator.QuickCalculatorStore
+import com.andreyceilings.shared.calculator.QuickCalculatorSession
 
 @Composable
 internal fun QuickCalculatorHost(
@@ -21,11 +22,13 @@ internal fun QuickCalculatorHost(
     modifier: Modifier = Modifier,
     headerVisibleFraction: Float = 0f,
     onResetScroll: () -> Unit = {},
+    session: QuickCalculatorSession? = null,
 ) {
     val context = LocalContext.current
     QuickCalculatorScreen(store, precision, padding, darkTheme, modifier,
         headerVisibleFraction = headerVisibleFraction,
         onResetScroll = onResetScroll,
+        session = session,
         backHandler = { enabled, close -> BackHandler(enabled, close) },
         shareText = { text ->
             val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)

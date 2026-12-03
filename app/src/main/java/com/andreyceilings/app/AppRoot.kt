@@ -88,6 +88,7 @@ import com.andreyceilings.app.ui.settings.androidSettingsPlatform
 import com.andreyceilings.app.ui.settings.rememberIssuerImagePicker
 import com.andreyceilings.shared.settings.DocumentSettingsStore
 import com.andreyceilings.shared.settings.ProvideDocumentMoneySettings
+import com.andreyceilings.shared.calculator.rememberQuickCalculatorSession
 import com.andreyceilings.shared.settings.DiscardDocumentSettingsDialog
 import com.andreyceilings.shared.navigation.AppPredictiveBackSurface
 import com.andreyceilings.shared.navigation.AppQuickCreate
@@ -588,6 +589,14 @@ private fun CeilingsAppContent(
             } ?: MeasurementPrecision.ONE_CENTIMETER
         )
     }
+    // Start the observer at first use, then retain it for the unlocked session
+    // instead of rebuilding it on every calculator tab entry.
+    var calculatorVisited by remember(database) { mutableStateOf(false) }
+    SideEffect { if (tab == AppTab.CALCULATOR) calculatorVisited = true }
+    val calculatorSession = rememberQuickCalculatorSession(
+        database?.quickCalculator?.takeIf { calculatorVisited || tab == AppTab.CALCULATOR },
+        measurementPrecision,
+    )
     val topContentPadding = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding() + 56.dp + 16.dp
     val bottomContentPadding = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + 64.dp + 16.dp
 
@@ -676,7 +685,7 @@ private fun CeilingsAppContent(
             } else if (tab == AppTab.OBJECTS || tab == AppTab.MEASUREMENTS || tab == AppTab.ESTIMATES || tab == AppTab.PRICES || tab == AppTab.CALENDAR) {
                 Box(
                     Modifier.fillMaxSize().nestedScroll(screenScrollConnection)
-                        .padding(horizontal = if (tab == AppTab.OBJECTS || tab == AppTab.MEASUREMENTS || tab == AppTab.PRICES) 0.dp else 16.dp)
+                        .padding(horizontal = if (tab == AppTab.OBJECTS || tab == AppTab.MEASUREMENTS || tab == AppTab.PRICES || tab == AppTab.CALENDAR) 0.dp else 16.dp)
                 ) {
                     when (tab) {
                         AppTab.OBJECTS -> ObjectsClientsHost(
@@ -732,7 +741,8 @@ private fun CeilingsAppContent(
                         AppTab.PRICES -> PriceListScreen(database, darkTheme = useDarkTheme,
                             onBack = { updateNavigation(navigation.back()) })
                         AppTab.CALENDAR -> WorkCalendarScreen(calendarStore, calendarMode, ::setCalendarMode,
-                            onEdit = { calendarEditor = it }, contentPadding = PaddingValues(top = topContentPadding, bottom = bottomContentPadding),
+                            onEdit = { calendarEditor = it }, contentPadding = PaddingValues(start = 16.dp, end = 16.dp,
+                                top = topContentPadding, bottom = bottomContentPadding),
                             systemFirstDay = firstWeekday, showWeekNumbers = showWeekNumbers)
                         else -> Unit
                     }
@@ -741,6 +751,7 @@ private fun CeilingsAppContent(
                 QuickCalculatorHost(database?.quickCalculator, measurementPrecision,
                     PaddingValues(top = topContentPadding, bottom = bottomContentPadding),
                     useDarkTheme, Modifier.nestedScroll(screenScrollConnection),
+                    session = calculatorSession,
                     headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
                     onResetScroll = {
                         topAppBarScrollBehavior.state.heightOffset = 0f

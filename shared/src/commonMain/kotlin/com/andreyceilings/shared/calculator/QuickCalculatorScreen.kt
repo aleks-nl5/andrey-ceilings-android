@@ -62,9 +62,7 @@ import com.andreyceilings.shared.money.*
 import com.andreyceilings.shared.prices.normalizedNameKey
 import com.andreyceilings.shared.resources.*
 import com.andreyceilings.shared.ui.*
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -97,24 +95,21 @@ fun QuickCalculatorScreen(
     copyText: (String) -> Boolean = { false },
     headerVisibleFraction: Float = 0f,
     onResetScroll: () -> Unit = {},
+    session: QuickCalculatorSession? = null,
 ) {
     if (store == null) {
         Text(stringResource(Res.string.p5b_catalog_unavailable), Modifier.padding(padding))
         return
     }
-    val draft = key(store) { store.draft.collectAsState().value }
-    val catalogState = key(store) {
-        val flow = remember { store.observeCatalog() }
-        flow.collectAsState(QuickCatalogState.Loading).value
-    }
+    val activeSession = session?.takeIf { it.store === store && it.precision == precision }
+        ?: rememberQuickCalculatorSession(store, precision) ?: return
+    val draft = activeSession.draft.value
+    val catalogState = activeSession.catalog.value
     val catalog = (catalogState as? QuickCatalogState.Ready)?.catalog
-    // Never use a previous result for export or monetary display during recalculation.
-    val result = if (catalogState == QuickCatalogState.Loading) null else key(store, draft, precision, catalog) {
-        val calculated by produceState<QuickResult?>(null) {
-            value = withContext(Dispatchers.Default) { calculateQuick(draft, precision, catalog?.prices) }
-        }
-        calculated
-    }
+    // A session result is usable only for these exact inputs, even while the
+    // persistent collector is processing an invalidation on another dispatcher.
+    val result = activeSession.calculation.value
+        ?.takeIf { it.matches(draft, precision, catalogState) }?.result
     val complete = result?.complete
     // Geometry is still current when only a price, quantity or discount changes.
     // Key by the actual geometry inputs so we never retain an outdated outline.
@@ -267,7 +262,7 @@ fun QuickCalculatorScreen(
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 QuickShareFab(fabVisible && !keyboardVisible, hasMenu && !keyboardVisible, exportReady && !exporting && !keyboardVisible, darkTheme,
                     availableMenuHeight = (maxHeight - insets.calculateTopPadding() - bottom - 76.dp).coerceAtLeast(0.dp),
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = bottom),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = CeilingsCreateFabEndInset, bottom = bottom),
                     onToggle = {
                         if (!hasMenu) {
                             focus.clearFocus()
@@ -673,12 +668,9 @@ private fun QuickItemEditor(
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                     contentPadding = PaddingValues(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)) {
-                    // Symmetric icon reservation keeps the name visually centered,
-                    // while the extra inset prevents contact with the rounded outline.
-                    Spacer(Modifier.width(18.dp))
                     Text(result?.line?.item?.title ?: input?.selected?.title ?: stringResource(Res.string.quick_choose),
-                        Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 4,
-                        textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+                        Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                        textAlign = TextAlign.Start, overflow = TextOverflow.Ellipsis)
                     Icon(Icons.Default.ArrowDropDown, null, modifier = Modifier.size(18.dp))
                 }
                 if (input != null || emptyUnit.isNotEmpty()) {

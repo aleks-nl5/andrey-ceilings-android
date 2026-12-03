@@ -80,6 +80,21 @@ class QuickCalculationTest {
         assertFalse(quickHeaderShowsData(complete = false, pending = true, previouslyComplete = false))
     }
 
+    @Test fun retainedSessionResultIsOnlyUsableForItsExactInputs() {
+        val precision = MeasurementPrecision.ONE_CENTIMETER
+        val prices = QuickCatalogState.Ready(QuickCatalog(catalog, emptyMap()))
+        val saved = QuickComputed(draft, precision, prices, price())
+        assertTrue(saved.matches(draft, precision, prices))
+        assertTrue(saved.matches(draft.copy(), precision, prices.copy()))
+        assertFalse(saved.matches(draft.copy(discount = "5"), precision, prices))
+        assertFalse(saved.matches(draft, MeasurementPrecision.entries.first { it != precision }, prices))
+        assertFalse(saved.matches(draft, precision, QuickCatalogState.Loading))
+        assertFalse(saved.matches(draft, precision, QuickCatalogState.Unavailable))
+        val changed = prices.copy(catalog = prices.catalog.copy(prices =
+            catalog.copy(items = listOf(canvas.copy(salePrice = 201.0), profile))))
+        assertFalse(saved.matches(draft, precision, changed))
+    }
+
     @Test fun shareFabAppearsOnlyAfterInitialValidationAndRemainsStableDuringRefresh() {
         assertFalse(quickShareFabVisible(ready = false, pending = true, previouslyReady = false, unavailable = false))
         assertFalse(quickShareFabVisible(ready = false, pending = false, previouslyReady = false, unavailable = false))
