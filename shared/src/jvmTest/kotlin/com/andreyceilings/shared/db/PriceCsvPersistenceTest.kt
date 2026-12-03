@@ -45,7 +45,7 @@ class PriceCsvPersistenceTest {
         started.await()
         job.cancelAndJoin()
         assertTrue(job.isCancelled)
-        assertEquals(listOf(PriceCatalogRead.Loading), observed)
+        assertEquals(listOf<PriceCatalogRead>(PriceCatalogRead.Loading), observed)
     }
 
     @Test fun roundTripRollsBackAndKeepsFrozenContentAndSelections() = runBlocking {
