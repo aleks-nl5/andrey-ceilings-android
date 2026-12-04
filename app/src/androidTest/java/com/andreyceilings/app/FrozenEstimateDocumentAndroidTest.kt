@@ -22,6 +22,8 @@ import com.andreyceilings.shared.livepricing.BusinessRole
 import com.andreyceilings.shared.livepricing.QuoteDiscountMode
 import com.andreyceilings.shared.measurement.*
 import com.andreyceilings.shared.theme.CeilingsTheme
+import com.andreyceilings.shared.theme.PaletteEnvironment
+import com.andreyceilings.shared.settings.PdfLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -99,9 +101,12 @@ class FrozenEstimateDocumentAndroidTest {
                     val defaults = DocumentPresentationOptions(sections).withDefaultTerms()
                     val ukOptions = runBlocking { PdfStrings(AppLanguage.UKRAINIAN).presentation(defaults) }
                     val enOptions = runBlocking {
-                        PdfStrings(AppLanguage.ENGLISH).presentation(defaults.copy(
-                            language = AppLanguage.ENGLISH,
-                            moneyFormat = EstimateMoneyFormat(fixedFraction = true, region = RegionalFormat.forTag("en-US"))))
+                        val edited = defaults.copy(pdf = defaults.pdf.copy(language = PdfLanguage.ENGLISH))
+                        val resolved = edited.resolvePreviewPresentation(
+                            AppLanguage.UKRAINIAN, PaletteEnvironment(),
+                            EstimateMoneyFormat(fixedFraction = true, region = RegionalFormat.forTag("en-US")),
+                        )
+                        PdfStrings(resolved.language).presentation(resolved)
                     }
                     val mounted = mutableStateOf(true)
                     var disposed = false

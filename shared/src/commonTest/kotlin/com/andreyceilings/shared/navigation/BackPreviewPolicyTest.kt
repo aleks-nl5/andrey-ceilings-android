@@ -78,4 +78,15 @@ class BackPreviewPolicyTest {
         assertTrue(complete.finish(child to source, true))
         assertFalse(complete.finish(child to source, true))
     }
+    @Test fun cancellingAGestureCannotCommitAndDoesNotAffectTheNextGesture() {
+        var commits = 0
+        val route = child to source
+        val cancelled = GuardedBackGesture(route)
+        assertTrue(cancelled.check(route, true))
+        cancelled.cancel()
+        if (cancelled.finish(route, true)) commits++
+        assertEquals(0, commits)
+        if (GuardedBackGesture(route).finish(route, true)) commits++
+        assertEquals(1, commits)
+    }
 }

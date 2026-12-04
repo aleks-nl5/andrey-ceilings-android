@@ -65,5 +65,9 @@ class GuardedBackGesture<T>(private val initial: T) {
     }
 
     fun finish(current: T, allowed: Boolean): Boolean =
-        check(current, allowed).also { active = false }
+        check(current, allowed).also { cancel() }
+
+    fun cancel() {
+        active = false
+    }
 }
