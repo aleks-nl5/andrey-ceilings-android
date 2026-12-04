@@ -1,5 +1,8 @@
 package com.andreyceilings.shared.calculator
 
+import com.andreyceilings.shared.localization.displayUnitLabel
+import com.andreyceilings.shared.input.MeasurementInputFocus
+import com.andreyceilings.shared.input.LocalMeasurementInputFocus
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -146,6 +149,7 @@ fun QuickCalculatorScreen(
     val preferencesState = LocalQuickCalculatorPreferences.current
     val prefs = (preferencesState as? QuickCalculatorPreferencesState.Ready)?.value
     val textLabels = quickTextLabels()
+    val savedMoneyFormat = LocalEstimateMoneyFormat.current
     val moneyFormat = regionalMoneyFormat()
     val currentPrecision by rememberUpdatedState(precision)
     val currentPrefs by rememberUpdatedState(prefs)
@@ -177,9 +181,9 @@ fun QuickCalculatorScreen(
         scope.launch {
             try {
                 val preparedPdf = if (action == QuickAction.PDF)
-                    store.preparePdf(snapshot, prices, exportPrefs, moneyFormat) else null
+                    store.preparePdf(snapshot, prices, exportPrefs, savedMoneyFormat) else null
                 val fresh = if (action == QuickAction.PDF) preparedPdf != null
-                    else store.canExportText(prices, exportPrefs, moneyFormat)
+                    else store.canExportText(prices, exportPrefs, savedMoneyFormat)
                 if (!fresh || store.isRetired || currentStore !== store || store.draft.value != input ||
                     precision != currentPrecision || exportPrefs != currentPrefs || moneyFormat != currentMoneyFormat) {
                     notices.showSnackbar(changed)
@@ -685,9 +689,9 @@ private fun QuickItemEditor(
                     val automaticValue = if (input != null && supportsAutomaticQuantity && geometry != null)
                         capturedPricingQuantity(input.selected.quantityMode.workspaceQuantity(), geometry)?.let(::formatElementMilli)
                     else null
-                    val quantityLabel = stringResource(Res.string.quick_quantity, unit)
+                    val quantityLabel = stringResource(Res.string.quick_quantity, displayUnitLabel(unit))
                     DecimalInputField(input?.quantity ?: automaticValue.orEmpty(), { onQuantity(it) },
-                        unit, modifier = Modifier.width(59.dp)
+                        displayUnitLabel(unit), modifier = Modifier.width(59.dp)
                             .semantics { contentDescription = quantityLabel },
                         enabled = input != null, compact = true, dense = true,
                         centerValue = true, selectAllOnFocus = true, externalFocusRequester = quantityRequester,
@@ -774,7 +778,7 @@ private fun QuickTotals(
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 if (line != null && currency != null && EstimateCurrency.supports(currency)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(formatElementMilli(line.quantityMilli) + " " + line.item.unit + " × " +
+                        Text(formatElementMilli(line.quantityMilli) + " " + displayUnitLabel(line.item.unit) + " × " +
                             money.format(line.priceCents, currency), Modifier.weight(1f),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(money.format(line.totalCents, currency), style = MaterialTheme.typography.bodyMedium,
@@ -867,7 +871,7 @@ private fun QuickCatalogPicker(
                     textAlign = TextAlign.Center) }
                 items(entries, key = { it.uuid }) { item ->
                     WorkspaceCatalogRow(item.title,
-                        stringResource(Res.string.p5b_catalog_metadata, stringResource(placementLabel(item.placementKind)), item.unit),
+                        stringResource(Res.string.p5b_catalog_metadata, stringResource(placementLabel(item.placementKind)), displayUnitLabel(item.unit)),
                         Modifier, largeTitle = true) { onSelect(item) }
                 }
             }

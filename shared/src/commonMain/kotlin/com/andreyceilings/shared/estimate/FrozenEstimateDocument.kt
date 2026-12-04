@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.estimate
 
+import com.andreyceilings.shared.localization.AppLanguage
 import androidx.compose.ui.graphics.ImageBitmap
 import com.andreyceilings.shared.resources.*
 import org.jetbrains.compose.resources.StringResource
@@ -50,6 +51,8 @@ internal data class DocumentPresentationOptions(
     val fixedDiscountLabel: String? = null,
     val moneyColumnLabels: DocumentMoneyColumnLabels? = null,
     val pdf: PdfDefaults = PdfDefaults(),
+    val language: AppLanguage = AppLanguage.UKRAINIAN,
+    val unitLabels: Map<String, String> = emptyMap(),
     val moneyFormat: EstimateMoneyFormat = EstimateMoneyFormat(fixedFraction = true),
     val documentLabels: IndividualPdfLabels? = null,
     val previewOnly: Boolean = false,

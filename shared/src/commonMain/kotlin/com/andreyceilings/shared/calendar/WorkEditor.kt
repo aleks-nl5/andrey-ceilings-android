@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.calendar
 
+import com.andreyceilings.shared.localization.LocalRegionalFormat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -935,7 +936,8 @@ private fun CalendarLinkMenu(label: StringResource, selected: String?, entries: 
 internal fun DiskDateField(value: String, label: StringResource = Res.string.work_date, error: Boolean = false, neutral: Boolean = false, prominent: Boolean = false, onChange: (String) -> Unit) {
     var picker by remember { mutableStateOf(false) }
     TextButton(onClick = { picker = true }, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)) {
-        val formatted = runCatching { LocalDate.parse(value).displayDate() }.getOrDefault(value)
+        val region = LocalRegionalFormat.current
+        val formatted = runCatching { region.date(LocalDate.parse(value)) }.getOrDefault(value)
         Text(formatted.ifBlank { stringResource(label) }, color = if (error) MaterialTheme.colorScheme.error else if (neutral) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
             style = if (prominent) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge, maxLines = 1)
     }

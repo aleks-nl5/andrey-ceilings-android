@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.measurement
 
+import com.andreyceilings.shared.localization.displayUnitLabel
 import com.andreyceilings.shared.money.displayMoney
 import com.andreyceilings.shared.money.LocalBaseEstimateCurrency
 
@@ -158,7 +159,7 @@ internal fun WorkspaceFinancialRow(line: LiveEstimateLine, showRate: Boolean = f
                 }
             }
             if (showRate) Text(stringResource(Res.string.p5d_line_rate, formatElementMilli(line.effectiveBillableQuantityMilli),
-                line.unit, displayMoney(line.unitPriceCents, currency)), style = MaterialTheme.typography.labelSmall,
+                displayUnitLabel(line.unit), displayMoney(line.unitPriceCents, currency)), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             else if (line.quantityOrigin == QuantityOrigin.EXPLICIT_BILLABLE_OVERRIDE) {
                 Text(stringResource(Res.string.p5d_override_quantity, formatElementMilli(line.effectiveBillableQuantityMilli), line.unit),

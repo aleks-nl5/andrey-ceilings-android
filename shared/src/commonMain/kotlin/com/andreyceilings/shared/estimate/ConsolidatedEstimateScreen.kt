@@ -190,10 +190,6 @@ internal fun ConsolidatedEstimateScreen(
 
     if (previewing && (revisionUuid != null || ready)) {
         val target = revisionUuid
-        val labels = ConsolidatedPdfLabels(defaultTitle, stringResource(Res.string.p5d_revision_heading),
-            stringResource(Res.string.p6b_project),
-            stringResource(Res.string.p6b_address), stringResource(Res.string.p6b_subtotal),
-            stringResource(Res.string.p6b_payable), stringResource(Res.string.p6b_discount))
         EstimateDocumentPreviewDialog(
             load = {
                 if (target != null) store.consolidatedSavedDocument(target)
@@ -204,6 +200,7 @@ internal fun ConsolidatedEstimateScreen(
                 }
             },
             layout = { document, presentation, measurer ->
+                val labels = PdfStrings(presentation.language).consolidatedLabels()
                 layoutConsolidatedEstimateDocument(document, presentation, measurer, labels)
             },
             onClose = { session.previewing.value = false },

@@ -1,10 +1,11 @@
 package com.andreyceilings.shared.measurement
 
+import com.andreyceilings.shared.localization.LocalEffectiveAppLanguage
+import com.andreyceilings.shared.estimate.PdfStrings
 import com.andreyceilings.shared.money.displayMoney
 import com.andreyceilings.shared.money.regionalMoneyFormat
 import com.andreyceilings.shared.settings.LocalPdfDefaults
 import com.andreyceilings.shared.theme.LocalPaletteEnvironment
-import com.andreyceilings.shared.settings.individualPdfLabels
 
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
 import androidx.compose.foundation.clickable
@@ -37,6 +38,8 @@ import com.andreyceilings.shared.ui.ContextFeedbackIcon
 import com.andreyceilings.shared.ui.ContextFeedbackKind
 import com.andreyceilings.shared.ui.QuoteDiscountModeButton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -509,10 +512,8 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
     var drift by remember(quote.revisionUuid, quote.status) { mutableStateOf<Boolean?>(false) }
     val exporter = LocalEstimateDocumentExporter.current
     val textMeasurer = rememberTextMeasurer()
-    val fixedDiscountLabel = stringResource(Res.string.p5d_pdf_fixed_discount_label)
-    val moneyColumns = documentMoneyColumnLabels()
     val pdfDefaults = LocalPdfDefaults.current.resolvedPalette(LocalPaletteEnvironment.current)
-    val pdfLabels = individualPdfLabels()
+    val language = pdfDefaults.language.resolve(LocalEffectiveAppLanguage.current)
     val moneyFormat = regionalMoneyFormat()
     val scope = rememberCoroutineScope()
     LaunchedEffect(store, quote.revisionUuid, quote.status) {
@@ -532,10 +533,11 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
         scope.launch {
             try {
                 val document = checkNotNull(store.estimateDocument(quote.seriesUuid, quote.revisionUuid))
-                val pages = layoutEstimateDocument(document, DocumentPresentationOptions(EstimateDocumentSection.entries.filter {
+                val options = DocumentPresentationOptions(EstimateDocumentSection.entries.filter {
                     it != EstimateDocumentSection.ISSUER && it != EstimateDocumentSection.PHOTOS
-                }, fixedDiscountLabel = fixedDiscountLabel, moneyColumnLabels = moneyColumns, pdf = pdfDefaults,
-                    moneyFormat = moneyFormat, documentLabels = pdfLabels).withDefaultTerms(), textMeasurer)
+                }, pdf = pdfDefaults, moneyFormat = moneyFormat, language = language).withDefaultTerms()
+                val presentation = PdfStrings(language).presentation(options)
+                val pages = withContext(Dispatchers.Default) { layoutEstimateDocument(document, presentation, textMeasurer) }
                 exporter.exportWithShareConfirmation(pages, action, onComplete = {
                     failed = it != null
                     exporting = false

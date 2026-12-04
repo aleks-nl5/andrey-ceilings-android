@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.prices
 
+import com.andreyceilings.shared.localization.displayUnitLabel
 import com.andreyceilings.shared.resources.p8b_sale_price
 
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
@@ -247,7 +248,7 @@ private fun CatalogUnitField(
             singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth().then(formFieldFocusModifier()).then(modifier),
             trailingIcon = { IconButton(enabled = enabled, onClick = { expanded = true }) { Icon(Icons.Default.ArrowDropDown, label) } })
         CeilingsPopupMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
-            options.forEach { option -> DropdownMenuItem(text = { Text(option) },
+            options.forEach { option -> DropdownMenuItem(text = { Text(displayUnitLabel(option)) },
                 onClick = { expanded = false; onChange(option) }) }
         }
     }

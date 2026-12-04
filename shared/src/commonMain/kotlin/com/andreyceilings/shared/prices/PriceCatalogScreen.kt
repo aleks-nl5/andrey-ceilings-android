@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.prices
 
+import com.andreyceilings.shared.localization.displayUnitLabel
 import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import com.andreyceilings.shared.ui.CeilingsCreateFabEndInset
 import com.andreyceilings.shared.ui.CeilingsCreateFabBottomInset
@@ -397,7 +398,7 @@ fun PriceCatalogScreen(
                                         Text(item.category, style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    Text(item.unit, modifier = Modifier.width(76.dp))
+                                    Text(displayUnitLabel(item.unit), modifier = Modifier.width(76.dp))
                                     TextButton(
                                         onClick = { openEditor(item, PriceEditorMode.QUICK) },
                                         modifier = Modifier.width(126.dp)
@@ -425,7 +426,7 @@ fun PriceCatalogScreen(
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            "${item.category} · ${item.unit}",
+                                            "${item.category} · ${displayUnitLabel(item.unit)}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1

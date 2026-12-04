@@ -7,11 +7,37 @@ import com.andreyceilings.shared.money.*
 import com.andreyceilings.shared.profile.*
 import com.andreyceilings.shared.settings.DocumentPreferencesRepository
 import com.andreyceilings.shared.settings.PdfDefaults
+import com.andreyceilings.shared.settings.PdfLanguage
+import com.andreyceilings.shared.localization.AppLanguage
+import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import java.util.Base64
 import kotlin.test.*
 
 class DocumentSettingsTest {
+    @Test fun pdfLanguageUsesTheExistingJsonFieldAndRejectsUnknownValues() = database { _, db ->
+        val repository = DocumentPreferencesRepository(db)
+        assertEquals(PdfLanguage.UKRAINIAN, frozenEstimateJson.decodeFromString<PdfDefaults>("{}").language)
+        assertEquals(PdfLanguage.UKRAINIAN,
+            frozenEstimateJson.decodeFromString<PdfDefaults>("""{"language":"uk"}""").language)
+        assertFailsWith<kotlinx.serialization.SerializationException> {
+            frozenEstimateJson.decodeFromString<PdfDefaults>("""{"language":"fr"}""")
+        }
+        for (language in PdfLanguage.entries) {
+            val current = repository.load().pdf
+            assertTrue(repository.savePdf(current, current.copy(language = language)))
+            assertEquals(language, DocumentPreferencesRepository(db).load().pdf.language)
+        }
+    }
+
+    @Test fun pdfLabelsResolveIndependentlyOfInterfaceLanguage() = runBlocking {
+        val english = PdfLanguage.ENGLISH.resolve(AppLanguage.UKRAINIAN)
+        val ukrainian = PdfLanguage.UKRAINIAN.resolve(AppLanguage.ENGLISH)
+        assertEquals(AppLanguage.ENGLISH, PdfLanguage.INTERFACE.resolve(AppLanguage.ENGLISH))
+        assertEquals("Work estimate", PdfStrings(english).individualLabels().heading)
+        assertEquals("Кошторис робіт", PdfStrings(ukrainian).individualLabels().heading)
+    }
+
     @Test fun inlineLogoUsesAbsolutePageCentreAndIndependentTextLanes() {
         for (width in 1..125) {
             val x = centeredHeaderImageX(width)

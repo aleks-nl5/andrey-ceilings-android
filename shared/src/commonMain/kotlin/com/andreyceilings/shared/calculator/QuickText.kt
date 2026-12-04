@@ -34,6 +34,16 @@ internal fun quickTextLabels() = QuickTextLabels(
     stringResource(Res.string.quick_line_amount),
 )
 
+internal suspend fun com.andreyceilings.shared.estimate.PdfStrings.quickLabels() = QuickTextLabels(
+    text(Res.string.quick_result),
+    text(Res.string.quick_export_area),
+    text(Res.string.quick_export_perimeter),
+    text(Res.string.p5d_subtotal),
+    text(Res.string.quick_discount_amount),
+    text(Res.string.quick_total),
+    text(Res.string.quick_line_amount),
+)
+
 internal fun quickGeometryText(geometry: FrozenPolygonGeometry, labels: QuickTextLabels, region: RegionalFormat = RegionalFormat()): List<String> = listOf(
     labels.area.replace("%1\$s", region.decimal(formatMeasurementArea(geometry.areaSquareMeters))),
     labels.perimeter.replace("%1\$s", region.decimal(formatMeasurementLength(geometry.perimeterMeters))),

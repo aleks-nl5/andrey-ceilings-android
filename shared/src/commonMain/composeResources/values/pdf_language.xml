@@ -1,0 +1,8 @@
+<resources>
+    <string name="pdf_language_interface">Мова інтерфейсу</string>
+    <string name="unit_square_meter">м²</string>
+    <string name="unit_linear_meter">м.п.</string>
+    <string name="unit_pieces">шт.</string>
+    <string name="unit_set">компл.</string>
+    <string name="unit_service">послуга</string>
+</resources>

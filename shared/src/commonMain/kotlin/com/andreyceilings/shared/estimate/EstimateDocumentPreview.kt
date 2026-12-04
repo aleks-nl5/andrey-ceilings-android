@@ -1,11 +1,11 @@
 package com.andreyceilings.shared.estimate
 
+import com.andreyceilings.shared.localization.LocalEffectiveAppLanguage
 import com.andreyceilings.shared.money.regionalMoneyFormat
 import com.andreyceilings.shared.settings.LocalPdfDefaults
 import com.andreyceilings.shared.settings.PdfAppearanceEditor
 import com.andreyceilings.shared.settings.PdfDefaults
 import com.andreyceilings.shared.settings.accentHex
-import com.andreyceilings.shared.settings.individualPdfLabels
 import com.andreyceilings.shared.settings.EditorToggle
 import com.andreyceilings.shared.theme.LocalPaletteEnvironment
 import com.andreyceilings.shared.input.LocalMeasurementInputFocus
@@ -87,12 +87,6 @@ internal fun EstimateDocumentPreview(
     )
 }
 
-@Composable
-internal fun documentMoneyColumnLabels(): DocumentMoneyColumnLabels = DocumentMoneyColumnLabels(
-    stringResource(Res.string.document_money_unit_price),
-    stringResource(Res.string.document_money_total)
-)
-
 internal class EstimatePreviewLoadFailure(message: String) : IllegalStateException(message)
 
 internal typealias EstimateShareDispatch = ((Boolean) -> Unit) -> Unit
@@ -101,7 +95,7 @@ internal typealias EstimateShareDispatch = ((Boolean) -> Unit) -> Unit
 @Composable
 internal fun <T : Any> EstimateDocumentPreviewDialog(
     load: suspend () -> T,
-    layout: (T, DocumentPresentationOptions, TextMeasurer) -> EstimateDocumentPages,
+    layout: suspend (T, DocumentPresentationOptions, TextMeasurer) -> EstimateDocumentPages,
     onClose: () -> Unit,
     prepareExport: (suspend (EstimateDocumentAction) -> EstimateShareDispatch?)? = null,
     editRoomSections: Boolean = true,
@@ -116,10 +110,7 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
     val shareConflict = stringResource(Res.string.p5d_share_status_conflict)
     val readFailed = stringResource(Res.string.p8b_pdf_error_read)
     val exportFailed = stringResource(Res.string.p8b_pdf_error_export)
-    val fixedDiscountLabel = stringResource(Res.string.p5d_pdf_fixed_discount_label)
-    val moneyColumns = documentMoneyColumnLabels()
     val moneyFormat = regionalMoneyFormat()
-    val labels = individualPdfLabels()
     val scope = rememberCoroutineScope()
     var document by remember { mutableStateOf<T?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -149,13 +140,14 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
     }
     // Key the result to the exact presentation so a previous layout cannot be exported.
     // Pagination and image/text preparation must not block the UI thread.
-    val resolvedOptions = options.copy(pdf = options.pdf.resolvedPalette(LocalPaletteEnvironment.current))
+    val language = presentationDefaults.language.resolve(LocalEffectiveAppLanguage.current)
+    val resolvedOptions = options.copy(pdf = options.pdf.resolvedPalette(LocalPaletteEnvironment.current),
+        language = language, moneyFormat = moneyFormat)
     val rendered = if (editor) null else document?.let { current ->
-        key(current, resolvedOptions, measurer, fixedDiscountLabel, moneyColumns, moneyFormat, labels) {
+        key(current, resolvedOptions, measurer) {
             val result by produceState<Result<EstimateDocumentPages>?>(null) {
                 try {
-                    val presentation = resolvedOptions.copy(fixedDiscountLabel = fixedDiscountLabel, moneyColumnLabels = moneyColumns,
-                        moneyFormat = moneyFormat, documentLabels = labels)
+                    val presentation = PdfStrings(language).presentation(resolvedOptions)
                     value = Result.success(renderMutex.withLock {
                         withContext(Dispatchers.Default) { layout(current, presentation, measurer) }
                     })
