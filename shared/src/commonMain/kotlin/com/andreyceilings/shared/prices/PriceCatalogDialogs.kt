@@ -302,7 +302,9 @@ private fun CatalogConfirmation(
 }
 
 @Composable
-private fun CatalogValidation.label(): String = stringResource(when (this) {
+private fun CatalogValidation.label(): String = stringResource(catalogValidationResource(this))
+
+internal fun catalogValidationResource(problem: CatalogValidation) = when (problem) {
     CatalogValidation.GROUP_NAME -> Res.string.price_missing_group_name
     CatalogValidation.ITEM_TITLE -> Res.string.price_missing_item_title
     CatalogValidation.GROUP -> Res.string.price_missing_group
@@ -311,7 +313,7 @@ private fun CatalogValidation.label(): String = stringResource(when (this) {
     CatalogValidation.AREA_UNIT -> Res.string.price_expected_area_unit
     CatalogValidation.LENGTH_UNIT -> Res.string.price_expected_length_unit
     CatalogValidation.AMOUNT -> Res.string.price_invalid_amount
-})
+}
 
 private val QuantityMode.resource get() = when (this) {
     QuantityMode.MANUAL -> Res.string.price_mode_manual

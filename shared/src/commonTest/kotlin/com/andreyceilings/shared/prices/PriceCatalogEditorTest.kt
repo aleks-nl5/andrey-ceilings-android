@@ -20,8 +20,8 @@ class PriceCatalogEditorTest {
         assertEquals(custom.title, reset.title)
         assertEquals(custom.salePriceText, reset.salePriceText)
         assertEquals(QuantityMode.ENTERED_LENGTH, reset.quantityMode)
-        assertEquals("Вкажіть одиницю вимірювання.", reset.validationError(listOf(empty)))
-        assertNull(reset.copy(unit = "м.п.").validationError(listOf(empty)))
+        assertEquals(CatalogValidation.UNIT, reset.validationProblem(listOf(empty)))
+        assertNull(reset.copy(unit = "м.п.").validationProblem(listOf(empty)))
         val editedBeforeSelection = ConfiguredPriceDraft(unit = "год.", parametersEdited = true).selectGroup(area)
         assertEquals("год.", editedBeforeSelection.unit)
         assertEquals(QuantityMode.MANUAL, editedBeforeSelection.quantityMode)
@@ -54,7 +54,7 @@ class PriceCatalogEditorTest {
         assertNull(activePriceFilter(area.uuid, listOf(empty)))
         assertTrue(visiblePriceItems(listOf(item), listOf(empty), "", null).isEmpty())
         val draft = ConfiguredPriceDraft.from(item)
-        assertEquals("Категорію видалено. Оберіть активну категорію.", draft.validationError(listOf(empty)))
+        assertEquals(CatalogValidation.GROUP_DELETED, draft.validationProblem(listOf(empty)))
     }
 
     @Test fun unitChangeRequiresExplicitCompatibleModeAndAllParametersAreUnsavedChanges() {
@@ -63,8 +63,8 @@ class PriceCatalogEditorTest {
         val initial = ConfiguredPriceDraft.from(item)
         val invalid = initial.copy(unit = "шт.")
         assertEquals(QuantityMode.CEILING_AREA, invalid.quantityMode)
-        assertTrue(invalid.validationError(listOf(area))!!.contains("м²"))
-        assertNull(invalid.copy(quantityMode = QuantityMode.MANUAL).validationError(listOf(area)))
+        assertEquals(CatalogValidation.AREA_UNIT, invalid.validationProblem(listOf(area)))
+        assertNull(invalid.copy(quantityMode = QuantityMode.MANUAL).validationProblem(listOf(area)))
         assertTrue(invalid.hasChanges(initial, false))
         assertTrue(initial.copy(placementKind = PlacementKind.LINE).hasChanges(initial, false))
         assertTrue(initial.copy(groupUuid = empty.uuid).hasChanges(initial, false))
@@ -74,10 +74,10 @@ class PriceCatalogEditorTest {
 
     @Test fun nullGroupUnitAndNonManualModeAreAllowedWithoutInventingDefaults() {
         val draft = PriceGroupDraft(name = "Нова", defaultQuantityMode = QuantityMode.CEILING_AREA)
-        assertNull(draft.validationError())
-        assertNull(draft.copy(defaultUnit = "  ").validationError())
-        assertNotNull(draft.copy(defaultUnit = "шт.").validationError())
-        assertNull(draft.copy(defaultUnit = "м²").validationError())
+        assertNull(draft.validationProblem())
+        assertNull(draft.copy(defaultUnit = "  ").validationProblem())
+        assertEquals(CatalogValidation.AREA_UNIT, draft.copy(defaultUnit = "шт.").validationProblem())
+        assertNull(draft.copy(defaultUnit = "м²").validationProblem())
         assertEquals(PriceGroupDraft(), PriceGroupDraft(name = ""))
     }
 }

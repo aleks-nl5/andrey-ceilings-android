@@ -593,6 +593,7 @@ fun PriceCatalogScreen(
 }
 
 internal fun catalogErrorResource(error: Exception) = when (error) {
+    is CatalogValidationFailure -> catalogValidationResource(error.problem)
     is DuplicateGroupName -> Res.string.price_duplicate_group
     is DuplicateItemTitle -> Res.string.price_duplicate_title
     is PriceCatalogConflict -> Res.string.price_conflict
