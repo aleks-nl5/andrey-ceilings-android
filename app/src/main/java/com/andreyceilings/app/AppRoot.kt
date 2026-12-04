@@ -38,7 +38,6 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.platform.testTag
@@ -94,7 +93,15 @@ import com.andreyceilings.shared.settings.DiscardDocumentSettingsDialog
 import com.andreyceilings.shared.navigation.AppPredictiveBackSurface
 import com.andreyceilings.shared.navigation.AppQuickCreate
 import com.andreyceilings.shared.navigation.AppRoute
-import com.andreyceilings.shared.navigation.predictiveBackScene
+import com.andreyceilings.shared.navigation.GuardedBackGesture
+import com.andreyceilings.shared.localization.LocalEffectiveAppLanguage
+import com.andreyceilings.shared.theme.LocalPaletteEnvironment
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.andreyceilings.shared.navigation.rememberAppBackPreview
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -212,9 +219,8 @@ private fun CeilingsAppContent(
     val scope = rememberCoroutineScope()
     var tabChangedAt by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var lastBackPressTime by remember { mutableStateOf(0L) }
-    val predictiveBackProgress = remember { Animatable(0f) }
+    val predictiveBackProgress = remember { mutableFloatStateOf(0f) }
     val predictiveBackFromLeft = remember { mutableStateOf(true) }
-    val currentBackScene = navigation.predictiveBackScene(objectsStartInClients)
     val backToObjectsList = tab == AppTab.OBJECTS && navigation.projectDetails == null &&
         !navigation.quickMeasurement && clientsBackToObjects
     val context = LocalContext.current
@@ -260,7 +266,14 @@ private fun CeilingsAppContent(
     val systemDarkTheme = isSystemInDarkTheme()
     val useDarkTheme = themeMode.usesDarkColors(systemDarkTheme)
     val formatting = com.andreyceilings.shared.localization.LocalRegionalFormat.current
-    val previewSession = remember(database, sessionGeneration, useDarkTheme, appLanguage.preference, formatting) { Any() }
+    val palette = LocalPaletteEnvironment.current
+    val colorScheme = MaterialTheme.colorScheme
+    val configuration = LocalConfiguration.current
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val language = LocalEffectiveAppLanguage.current
+    val previewSession = remember(database, sessionGeneration, useDarkTheme, palette, colorScheme,
+        configuration, density, layoutDirection, language, formatting) { Any() }
     val backPreview = rememberAppBackPreview(previewSession)
 
     // Each tab opens with the app header visible. Previously the same TopAppBar
@@ -332,8 +345,11 @@ private fun CeilingsAppContent(
     }
 
     fun applyNavigation(next: AppNavigationState) {
-        if (currentBackScene != next.predictiveBackScene(objectsStartInClients)) {
-            backPreview.capture(currentBackScene)
+        if (navigation != next) {
+            val visibleSettings = navigation.takeIf { settingsVisible && !databaseOpening &&
+                !settingsPlatform.restore.blocksNavigation && calendarEditor == null &&
+                projectCalendar == null && calendarReturnOverlay == null }
+            backPreview.depart(visibleSettings, next)
         }
         if (next.current != navigation.current || next.settingsPage != navigation.settingsPage || next.quickMeasurement != navigation.quickMeasurement) {
             documentSettings?.discardDrafts()
@@ -551,50 +567,58 @@ private fun CeilingsAppContent(
         }
     }
 
-    val latestPreview by rememberUpdatedState(backPreview)
-    val navigationBlocked by rememberUpdatedState(databaseOpening || settingsPlatform.restore.blocksNavigation || documentEditsBusy)
-    val clientBackPending by rememberUpdatedState(backToObjectsList)
-    // Android only provides gesture progress. KMP owns the destination and CMP the preview.
-    // Keep the callback composed unconditionally; dialogs may take Back precedence.
-    PredictiveBackHandler(enabled = tab != AppTab.DASHBOARD || navigation.quickMeasurement) { events ->
-        if (navigationBlocked || measurementCreateNavigationGuard.blocksExit(navigation)) {
-            // Consume the gesture without preview or navigation while Save owns the screen.
-            events.collect { }
-            return@PredictiveBackHandler
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var backLifecycleGeneration by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycle, backPreview) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                backLifecycleGeneration++
+                backPreview.clear()
+                predictiveBackProgress.floatValue = 0f
+            }
         }
-        val origin = navigation
-        val originSubtab = clientBackPending
-        val originPreview = latestPreview
-        fun stillCurrent() = origin == navigation && originSubtab == clientBackPending && originPreview === latestPreview &&
-            !navigationBlocked && !measurementCreateNavigationGuard.blocksExit(navigation)
-        var completed = false
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+
+    val backOverlay = openSearch || calendarEditor != null || projectCalendar != null ||
+        pendingSettingsNavigation != null || completionProject != null || detachedCalendarWorks > 0
+    val latestBackOverlay by rememberUpdatedState(backOverlay)
+    val navigationBlocked by rememberUpdatedState(databaseOpening || settingsPlatform.restore.blocksNavigation || documentEditsBusy)
+    val latestPreview by rememberUpdatedState(backPreview)
+    val latestSubtab by rememberUpdatedState(backToObjectsList)
+    val latestDirty by rememberUpdatedState(documentEditsDirty)
+    val latestReturnOverlay by rememberUpdatedState(calendarReturnOverlay)
+    LaunchedEffect(backOverlay, navigationBlocked, backPreview) {
+        if (backOverlay || navigationBlocked) backPreview.clear()
+    }
+
+    fun backRequest() = BackRequest(navigation, navigation.back(), latestSubtab, latestDirty,
+        latestReturnOverlay, latestPreview, backLifecycleGeneration)
+    fun canGoBack() = !navigationBlocked && !latestBackOverlay &&
+        !measurementCreateNavigationGuard.blocksExit(navigation)
+    PredictiveBackHandler(enabled = tab != AppTab.DASHBOARD || navigation.quickMeasurement) { events ->
+        val origin = backRequest()
+        val gesture = GuardedBackGesture(origin)
+        gesture.check(origin, canGoBack())
         try {
             events.collect { event ->
                 predictiveBackFromLeft.value = event.swipeEdge == BackEventCompat.EDGE_LEFT
-                predictiveBackProgress.snapTo(
-                    if (stillCurrent() && !documentEditsDirty) event.progress.coerceIn(0f, 1f) else 0f
-                )
+                predictiveBackProgress.floatValue =
+                    if (gesture.check(backRequest(), canGoBack()) && !origin.dirty)
+                        event.progress.coerceIn(0f, 1f) else 0f
             }
-            // Commit only after a fully completed gesture (never during a swipe).
-            completed = true
-            predictiveBackProgress.snapTo(0f)
-            if (!stillCurrent()) return@PredictiveBackHandler
-            if (originSubtab) {
-                backPreview.capture(currentBackScene)
-                clientsBackToObjects = false
-                objectsStartInClients = false
-                returnToProjectsRequest++
-            } else updateNavigation(navigation.back())
-            lastBackPressTime = 0L
-        } catch (cancelled: CancellationException) {
-            throw cancelled
+            if (gesture.finish(backRequest(), canGoBack())) {
+                if (origin.clientsTab) {
+                    backPreview.clear()
+                    clientsBackToObjects = false
+                    objectsStartInClients = false
+                    returnToProjectsRequest++
+                } else updateNavigation(origin.destination)
+                lastBackPressTime = 0L
+            }
         } finally {
-            if (!completed) {
-                // Cancelled swipes never mutate navigation. Smoothly return to full size.
-                withContext(NonCancellable) {
-                    predictiveBackProgress.animateTo(0f, tween(durationMillis = 160))
-                }
-            }
+            predictiveBackProgress.floatValue = 0f
         }
     }
     // Dashboard retains its familiar two-step Back-to-exit behavior.
@@ -653,14 +677,14 @@ private fun CeilingsAppContent(
             updateNavigation(destination)
         }, onContinue = { pendingSettingsNavigation = null })
     }
-    val backDestination = if (backToObjectsList) navigation.predictiveBackScene()
-        else navigation.back().predictiveBackScene(objectsStartInClients)
+    val previewScene = navigation.takeUnless { backOverlay || databaseOpening ||
+        settingsPlatform.restore.blocksNavigation || calendarReturnOverlay != null }
     AppPredictiveBackSurface(
-        progress = predictiveBackProgress.asState(),
+        progress = predictiveBackProgress,
         fromLeftEdge = predictiveBackFromLeft,
         preview = backPreview,
-        scene = currentBackScene,
-        destination = backDestination,
+        scene = previewScene,
+        destination = previewScene?.back()?.takeUnless { backToObjectsList || documentEditsDirty },
         modifier = Modifier.fillMaxSize()
     ) {
         Box(
@@ -750,7 +774,7 @@ private fun CeilingsAppContent(
                             onCalendarEdit = { calendarEditor = it },
                             onProjectCalendar = { projectCalendarStates.removeState(it); projectCalendar = it },
                             onListTabChanged = { selected ->
-                                backPreview.capture(currentBackScene)
+                                backPreview.clear()
                                 clientsBackToObjects = selected == com.andreyceilings.shared.objects.ObjectsClientsTab.CLIENTS
                                 objectsStartInClients = clientsBackToObjects
                                 // The CMP list resets on tab change; reset the parent
@@ -996,6 +1020,16 @@ private fun CeilingsAppContent(
     }
     }
 }
+
+private data class BackRequest(
+    val origin: AppNavigationState,
+    val destination: AppNavigationState,
+    val clientsTab: Boolean,
+    val dirty: Boolean,
+    val calendarOverlay: Triple<List<String>, CalendarEditorRoute, String?>?,
+    val preview: com.andreyceilings.shared.navigation.AppBackPreview,
+    val lifecycleGeneration: Int,
+)
 
 /** Keep the shared navigation guard attached to an in-flight save across Activity recreation. */
 internal class MeasurementEditorSession : androidx.lifecycle.ViewModel() {
