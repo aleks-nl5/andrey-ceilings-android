@@ -35,6 +35,7 @@ import com.andreyceilings.shared.input.CompactOutlinedStringField
 import com.andreyceilings.shared.resources.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -47,11 +48,11 @@ internal fun ClientReadCard(
     onDial: (String) -> Unit,
     onExternalAction: (ContactAction, String) -> Unit
 ) {
-    var error by remember(item.id) { mutableStateOf<String?>(null) }
-    val callError = stringResource(Res.string.p6a_call_unavailable)
-    val mailError = stringResource(Res.string.p6a_email_unavailable)
-    val messengerError = stringResource(Res.string.oc_messenger_unavailable)
-    val internationalError = stringResource(Res.string.oc_messenger_international_number)
+    var error by remember(item.id) { mutableStateOf<StringResource?>(null) }
+    val callError = Res.string.p6a_call_unavailable
+    val mailError = Res.string.p6a_email_unavailable
+    val messengerError = Res.string.oc_messenger_unavailable
+    val internationalError = Res.string.oc_messenger_international_number
     val uri = LocalUriHandler.current
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -142,7 +143,7 @@ internal fun ClientReadCard(
                             color = MaterialTheme.colorScheme.onSurface) }
                     }
                 }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {

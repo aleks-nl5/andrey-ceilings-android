@@ -378,7 +378,7 @@ internal object CalendarReminderRuntime {
             region.timeRange(start, end)
         }
         val dateTime = listOfNotNull(region.date(day.first.date), times).joinToString(" · ")
-        val type = localized.reminderTypeLabel(types, work.draft.typeCode)
+        val type = localized.localizedCalendarTypeLabel(types, work.draft.typeCode)
         val key = work.key.deviceKey()
         val public = builder(context, type, dateTime).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).build()
         val notification = builder(context, work.draft.title.ifBlank { type }, dateTime)
@@ -405,14 +405,6 @@ internal object CalendarReminderRuntime {
         manager.notify(key, 1, notification.build())
     }
 
-    private fun Context.reminderTypeLabel(types: List<CalendarWorkType>, code: String): String =
-        types.firstOrNull { it.code == code }?.label ?: getString(when (code) {
-            "MEASURE" -> R.string.p7b_measure
-            "INSTALL" -> R.string.p7b_install
-            "DELIVER" -> R.string.p7b_deliver
-            else -> R.string.p7b_other
-        })
-
     private fun overflowToken(ids: Set<String>) = "$OVERFLOW/${fingerprint(ids.sorted().joinToString("|"))}"
 
     private fun overflowPayload(entries: List<Pair<String, CalendarWork>>, types: List<CalendarWorkType>): String =
@@ -434,7 +426,7 @@ internal object CalendarReminderRuntime {
         val lines = entries.sortedBy { decode(it.first)?.whenAt }.take(3).map { (id, work) ->
             val day = work.days.getOrNull(work.draft.schedule.days.indexOfFirst { it.offset == decode(id)?.offset })
                 ?: work.days.first()
-            val type = localized.reminderTypeLabel(types, work.draft.typeCode)
+            val type = localized.localizedCalendarTypeLabel(types, work.draft.typeCode)
             val time = day.interval?.takeIf { work.draft.schedule.mode == WorkTimeMode.TIMED }
                 ?.start?.toLocalDateTime(work.draft.schedule.zone)?.time?.let(region::time)
             listOfNotNull(type, region.date(day.date), time).joinToString(" · ")

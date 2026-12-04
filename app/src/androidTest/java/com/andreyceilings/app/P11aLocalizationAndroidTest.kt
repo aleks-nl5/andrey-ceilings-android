@@ -5,6 +5,8 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import com.andreyceilings.app.calendar.localizedCalendarTypeLabel
+import com.andreyceilings.shared.calendar.CalendarWorkType
 import com.andreyceilings.app.data.db.DatabaseStartupDiagnostics
 import com.andreyceilings.app.data.security.StorageSpaceGuard
 import com.andreyceilings.app.ui.settings.SettingsMessage
@@ -35,6 +37,7 @@ class P11aLocalizationAndroidTest {
             SettingsMessage(R.string.p8a_native_restore_failed, report.code),
             SettingsMessage(R.string.p8a_native_checkpoint_short, 1, 23, 12),
         ), "\n")
+        val custom = CalendarWorkType("custom", "Власна робота", 0, "", 60, false)
         var observed: List<String> = emptyList()
         var remembered: Any? = null
 
@@ -47,6 +50,11 @@ class P11aLocalizationAndroidTest {
                     report.localizedStatus(strings),
                     warning.localizedText(strings),
                     restore.text(strings),
+                    strings.localizedCalendarTypeLabel(emptyList(), "MEASURE"),
+                    strings.localizedCalendarTypeLabel(emptyList(), "INSTALL"),
+                    strings.localizedCalendarTypeLabel(emptyList(), "DELIVER"),
+                    strings.localizedCalendarTypeLabel(emptyList(), "OTHER"),
+                    strings.localizedCalendarTypeLabel(listOf(custom), custom.code),
                 )
                 Text(feedback.joinToString("\n"))
                 SideEffect {
@@ -61,7 +69,11 @@ class P11aLocalizationAndroidTest {
         val english = compose.runOnIdle { observed }
         compose.onNodeWithText(english.joinToString("\n")).assertExists()
         assertSame(visit, compose.runOnIdle { remembered })
-        for ((before, after) in ukrainian.zip(english)) assertNotEquals(before, after)
+        for ((before, after) in ukrainian.dropLast(1).zip(english.dropLast(1))) assertNotEquals(before, after)
+        assertEquals(listOf("Замір", "Монтаж", "Доставка", "Інша робота"), ukrainian.subList(4, 8))
+        assertEquals(listOf("Measurement", "Installation", "Delivery", "Other work"), english.subList(4, 8))
+        assertEquals(custom.label, ukrainian.last())
+        assertEquals(custom.label, english.last())
         assertFalse(english.any { "private client data" in it })
         assertEquals(true, english[1].contains(report.code) && english[3].contains(report.code))
         assertEquals(true, english[2].contains("19") && english[2].contains("512"))
