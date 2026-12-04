@@ -544,7 +544,10 @@ private fun ConsolidatedIndividualDetails(document: FrozenEstimateDocument, sour
                 }
             }
             items(document.omissions) { omission ->
-                Text(omission, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                val reasons = if (omission.reason == com.andreyceilings.shared.livepricing.ExclusionReason.USER_EXCLUDED)
+                    stringResource(Res.string.pdf_excluded_at_save)
+                else omission.problems.map { com.andreyceilings.shared.measurement.workspacePricingProblem(it) }.joinToString()
+                Text("${omission.title} · $reasons", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
         }
         HorizontalDivider(color = colors.outlineVariant)

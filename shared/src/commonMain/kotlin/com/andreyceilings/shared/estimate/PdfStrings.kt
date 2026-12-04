@@ -4,6 +4,8 @@ import com.andreyceilings.shared.localization.AppLanguage
 import com.andreyceilings.shared.localization.appLanguageResourceEnvironment
 import com.andreyceilings.shared.localization.standardUnitLabel
 import com.andreyceilings.shared.prices.PriceCatalogRules
+import com.andreyceilings.shared.livepricing.PricingProblemCode
+import com.andreyceilings.shared.measurement.pricingProblemLabel
 import com.andreyceilings.shared.resources.*
 import org.jetbrains.compose.resources.DensityQualifier
 import org.jetbrains.compose.resources.InternalResourceApi
@@ -19,7 +21,10 @@ internal class PdfStrings(language: AppLanguage) {
     suspend fun text(resource: StringResource): String = getString(environment, resource)
 
     suspend fun presentation(options: DocumentPresentationOptions): DocumentPresentationOptions = options.copy(
-        unitLabels = PriceCatalogRules.standardUnits.associateWith { text(checkNotNull(standardUnitLabel(it))) },
+        unitLabels = PriceCatalogRules.standardUnits.associateWith { text(checkNotNull(standardUnitLabel(it))) } +
+            ("м" to text(Res.string.unit_meter)),
+        pricingProblemLabels = PricingProblemCode.entries.associateWith { text(pricingProblemLabel(it)) },
+        excludedAtSaveLabel = text(Res.string.pdf_excluded_at_save),
         fixedDiscountLabel = text(Res.string.p5d_pdf_fixed_discount_label),
         moneyColumnLabels = DocumentMoneyColumnLabels(text(Res.string.document_money_unit_price),
             text(Res.string.document_money_total)),

@@ -20,7 +20,7 @@ import com.andreyceilings.shared.measurement.MeasurementGeometryCodec
 import com.andreyceilings.shared.measurement.MeasurementGeometryView
 import com.andreyceilings.shared.measurement.PointPositionMm
 import com.andreyceilings.shared.measurement.measurementDrawingContour
-import com.andreyceilings.shared.measurement.pricingProblemText
+import com.andreyceilings.shared.livepricing.PricingProblemCode
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
@@ -53,6 +53,8 @@ internal data class DocumentPresentationOptions(
     val pdf: PdfDefaults = PdfDefaults(),
     val language: AppLanguage = AppLanguage.UKRAINIAN,
     val unitLabels: Map<String, String> = emptyMap(),
+    val pricingProblemLabels: Map<PricingProblemCode, String> = emptyMap(),
+    val excludedAtSaveLabel: String = "",
     val moneyFormat: EstimateMoneyFormat = EstimateMoneyFormat(fixedFraction = true),
     val documentLabels: IndividualPdfLabels? = null,
     val previewOnly: Boolean = false,
@@ -92,11 +94,13 @@ internal class FrozenEstimateDocument private constructor(
     val perimeter: String,
     val rows: List<Row>,
     val amounts: QuoteAmounts,
-    val omissions: List<String>,
+    val omissions: List<Omission>,
     val drawing: Drawing,
     val currency: String,
     val issuer: DocumentIssuer?,
 ) {
+    data class Omission(val title: String, val reason: ExclusionReason, val problems: List<PricingProblemCode>)
+
     data class Row(
         val title: String,
         val unit: String,
@@ -154,14 +158,8 @@ internal class FrozenEstimateDocument private constructor(
                     val element = checkNotNull(elements[omitted.sourceKey])
                     require(element.approval == ElementApproval.APPROVED &&
                         element.businessRole !in listOf(BusinessRole.CANVAS, BusinessRole.PRIMARY_PROFILE))
-                    val reason = when (omitted.reason) {
-                        ExclusionReason.USER_EXCLUDED -> "Виключено під час збереження"
-                        ExclusionReason.UNRESOLVED -> {
-                            require(omitted.problems.isNotEmpty())
-                            omitted.problems.joinToString(transform = ::pricingProblemText)
-                        }
-                    }
-                    "${element.label} · $reason"
+                    if (omitted.reason == ExclusionReason.UNRESOLVED) require(omitted.problems.isNotEmpty())
+                    Omission(element.label, omitted.reason, omitted.problems.toList())
                 },
                 drawing = Drawing(
                     contour,

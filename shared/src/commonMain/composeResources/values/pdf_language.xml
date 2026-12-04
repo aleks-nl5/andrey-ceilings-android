@@ -5,4 +5,6 @@
     <string name="unit_pieces">шт.</string>
     <string name="unit_set">компл.</string>
     <string name="unit_service">послуга</string>
+    <string name="pdf_excluded_at_save">Виключено під час збереження</string>
+    <string name="unit_meter">м</string>
 </resources>

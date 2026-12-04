@@ -60,7 +60,10 @@ class FrozenEstimateDocumentTest {
                 assertEquals("2026__КШ_00001-v1.pdf", document.fileName)
                 assertFalse(document.fileName.contains('/'))
                 assertFalse(document.fileName.contains(saved.initialRevisionUuid))
-                assertTrue(document.omissions.single().startsWith("Необов’язкове освітлення · "))
+                val omission = document.omissions.single()
+                assertEquals("Необов’язкове освітлення", omission.title)
+                assertTrue(omission.problems.isNotEmpty() ||
+                    omission.reason == com.andreyceilings.shared.livepricing.ExclusionReason.USER_EXCLUDED)
             } finally {
                 store.closeAndAwaitWrites()
             }

@@ -330,7 +330,11 @@ private fun DocumentPagination.roomSection(
 
     if (document.omissions.isNotEmpty()) {
         heading(labels.omissions)
-        document.omissions.forEach { paragraph(it) }
+        document.omissions.forEach { item ->
+            val reasons = if (item.reason == com.andreyceilings.shared.livepricing.ExclusionReason.USER_EXCLUDED)
+                options.excludedAtSaveLabel else item.problems.mapNotNull(options.pricingProblemLabels::get).joinToString()
+            paragraph(listOf(item.title, reasons).filter(String::isNotBlank).joinToString(" · "))
+        }
     }
     options.order.filterNot { it in options.hidden }.forEach { section ->
         when (section) {
@@ -786,7 +790,11 @@ private class DocumentPagination(
     }
 
     fun drawingSection(title: String, drawing: FrozenEstimateDocument.Drawing, compact: Boolean = false) {
-        val legend = drawing.contour.namedSideLabels.joinToString("  ·  ")
+        val names = com.andreyceilings.shared.measurement.measurementSideLabels(drawing.contour.points.size)
+        val metre = unitLabels["м"] ?: "м"
+        val legend = drawing.contour.sideLabels.mapIndexed { index, side ->
+            "${names[index]}: ${region.decimal(side.removeSuffix(" м"))} $metre"
+        }.joinToString("  ·  ")
         val headingGap = if (compact) 4 else 12
         val drawingGap = if (compact) 3 else 10
         val maxHeight = if (compact) QuickDrawingHeight else DrawingHeight

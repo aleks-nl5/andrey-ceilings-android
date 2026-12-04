@@ -183,7 +183,9 @@ internal fun WorkspaceFieldError(message: String, modifier: Modifier = Modifier)
 }
 
 @Composable
-internal fun workspacePricingProblem(code: PricingProblemCode): String = stringResource(when (code) {
+internal fun workspacePricingProblem(code: PricingProblemCode): String = stringResource(pricingProblemLabel(code))
+
+internal fun pricingProblemLabel(code: PricingProblemCode) = when (code) {
     PricingProblemCode.PARENT_UNAVAILABLE -> Res.string.p5d_pricing_parent_unavailable
     PricingProblemCode.INVALID_GEOMETRY -> Res.string.p5d_pricing_invalid_geometry
     PricingProblemCode.INVALID_SOURCE -> Res.string.p5d_pricing_invalid_source
@@ -216,4 +218,4 @@ internal fun workspacePricingProblem(code: PricingProblemCode): String = stringR
     PricingProblemCode.EMPTY_DOCUMENT -> Res.string.p5d_pricing_empty_document
     PricingProblemCode.REVISION_UNAVAILABLE -> Res.string.p5d_pricing_revision_unavailable
     PricingProblemCode.CROSS_PROJECT -> Res.string.p5d_pricing_cross_project
-})
+}
