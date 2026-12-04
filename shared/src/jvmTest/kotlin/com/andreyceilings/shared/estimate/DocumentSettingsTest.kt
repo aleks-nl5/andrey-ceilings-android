@@ -30,6 +30,21 @@ class DocumentSettingsTest {
         }
     }
 
+    @Test fun previewSettingsResolveTheEditedLanguageAndRegionalFormat() = runBlocking {
+        val original = DocumentPresentationOptions(emptyList(), pdf = PdfDefaults(language = PdfLanguage.UKRAINIAN))
+        val edited = original.copy(pdf = original.pdf.copy(language = PdfLanguage.ENGLISH))
+        val format = EstimateMoneyFormat(region = com.andreyceilings.shared.localization.RegionalFormat.forTag("sv-SE"))
+        val palette = com.andreyceilings.shared.theme.PaletteEnvironment()
+        val resolved = edited.resolvePreviewPresentation(AppLanguage.UKRAINIAN, palette, format)
+        assertEquals(AppLanguage.ENGLISH, resolved.language)
+        assertEquals("Work estimate", PdfStrings(resolved.language).individualLabels().heading)
+        assertEquals(format, resolved.moneyFormat)
+        assertEquals(PdfLanguage.UKRAINIAN, original.pdf.language)
+        val followsUi = edited.copy(pdf = edited.pdf.copy(language = PdfLanguage.INTERFACE))
+        assertEquals(AppLanguage.UKRAINIAN, followsUi.resolvePreviewPresentation(AppLanguage.UKRAINIAN, palette, format).language)
+        assertNotEquals(resolved, edited.resolvePreviewPresentation(AppLanguage.UKRAINIAN, palette, EstimateMoneyFormat()))
+    }
+
     @Test fun pdfLabelsResolveIndependentlyOfInterfaceLanguage() = runBlocking {
         val english = PdfLanguage.ENGLISH.resolve(AppLanguage.UKRAINIAN)
         val ukrainian = PdfLanguage.UKRAINIAN.resolve(AppLanguage.ENGLISH)

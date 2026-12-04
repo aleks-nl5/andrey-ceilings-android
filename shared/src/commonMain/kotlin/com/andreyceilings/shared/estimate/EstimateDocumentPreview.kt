@@ -89,6 +89,16 @@ internal fun EstimateDocumentPreview(
 
 internal class EstimatePreviewLoadFailure(message: String) : IllegalStateException(message)
 
+internal fun DocumentPresentationOptions.resolvePreviewPresentation(
+    appLanguage: com.andreyceilings.shared.localization.AppLanguage,
+    palette: com.andreyceilings.shared.theme.PaletteEnvironment,
+    moneyFormat: com.andreyceilings.shared.money.EstimateMoneyFormat,
+): DocumentPresentationOptions = copy(
+    pdf = pdf.resolvedPalette(palette),
+    language = pdf.language.resolve(appLanguage),
+    moneyFormat = moneyFormat,
+)
+
 internal typealias EstimateShareDispatch = ((Boolean) -> Unit) -> Unit
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -140,14 +150,14 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
     }
     // Key the result to the exact presentation so a previous layout cannot be exported.
     // Pagination and image/text preparation must not block the UI thread.
-    val language = presentationDefaults.language.resolve(LocalEffectiveAppLanguage.current)
-    val resolvedOptions = options.copy(pdf = options.pdf.resolvedPalette(LocalPaletteEnvironment.current),
-        language = language, moneyFormat = moneyFormat)
+    val resolvedOptions = options.resolvePreviewPresentation(
+        LocalEffectiveAppLanguage.current, LocalPaletteEnvironment.current, moneyFormat
+    )
     val rendered = if (editor) null else document?.let { current ->
         key(current, resolvedOptions, measurer) {
             val result by produceState<Result<EstimateDocumentPages>?>(null) {
                 try {
-                    val presentation = PdfStrings(language).presentation(resolvedOptions)
+                    val presentation = PdfStrings(resolvedOptions.language).presentation(resolvedOptions)
                     value = Result.success(renderMutex.withLock {
                         withContext(Dispatchers.Default) { layout(current, presentation, measurer) }
                     })
@@ -162,6 +172,7 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
     }
     val pages = rendered?.getOrNull()
     val rendering = document != null && !editor && rendered == null
+    val currentPages by rememberUpdatedState(pages)
     Dialog(
         onDismissRequest = { if (!exporting) { if (editor) editor = false else onClose() } },
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)
@@ -204,8 +215,10 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
                                 message = null
                                 scope.launch {
                                     try {
-                                        check(pages.exportable)
+                                        check(pages === currentPages && pages.exportable)
                                         val dispatch = if (prepareExport != null) prepareExport(action) else shareDispatched
+                                        // Verification can suspend while locale or presentation changes.
+                                        check(pages === currentPages)
                                         exporter.exportWithShareConfirmation(pages, action, onComplete = { result ->
                                             if (result != null || message == null) message = result
                                             exporting = false
