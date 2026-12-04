@@ -1,3 +1,10 @@
+## CURRENT — P11A review corrections and pre-release navigation plan (04.12.2026)
+
+- Draft PR #200, branch `feat/p11a-kmp-ux-localization`; reviewed code at `99d6e978ef9344dcd4f95f30883202152a67b388`. [QUICK #449](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47307387574) SUCCESS 5/5 jobs on that exact head; not FULL/physical acceptance. [Independent review](https://github.com/aleks-nl5/andrey-ceilings-android/pull/200#issuecomment-7408808180): P2.1–P2.4 and P3.1–P3.2. Owner authorized all corrections in existing PR. See [review correction handoff](P11A_REVIEW_FIXES.md). None of the corrections is accepted as implemented by this documentation commit.
+- Owner accepts bounded interim Predictive Back policy for P11A: real previously rendered frame only when identity/freshness are trustworthy; ordinary guarded Back when no safe frame exists (including recreation/direct entry/eviction). No mock, no stale sensitive data, no second active writer/subscriber. Full live previous-screen navigation remains #56 follow-up, not completed by accepting fallback. Preserve gesture/cancel, exact routes and guards.
+- Updated sequence: P11A corrections/review/APK/authorized FULL/owner merge → isolated Navigation 3 feasibility PoC (N0) → N1–N3 migration only if successful and separately approved → Adaptive UI product planning and separately approved implementation → P11B stabilization → separately approved branding #171/Firebase #174 → #193 optimization → historical DB cleanup before #191 → RC audit and final API/16 KiB matrix/release. [Navigation 3 and adaptive UI plan](NAV3_ADAPTIVE_UI_PLAN.md). No Nav3 dependencies, migration, tablet redesign or P11B implementation in PR #200. Owner reported poor tablet presentation; specific UX designs not yet approved.
+- Keep 0.6.6 / schema v31 / floor v27 / SQLCipher+WAL, existing CI gates and native bridges. No autonomous version/schema/security/CI changes, manual FULL, Ready/merge/closure. Historical sections below are superseded only where sequencing or interim #56 policy conflicts.
+
 ## CURRENT — P11A у Draft PR #200
 
 - KMP/CMP cleanup, Predictive Back, IME, UK/EN, регіональні формати та

@@ -1,5 +1,9 @@
 # P11A — Codex implementation handoff
 
+## CURRENT — review follow-up
+
+Initial A1–A6 delivered for review at `99d6e978ef9344dcd4f95f30883202152a67b388`, QUICK #449 SUCCESS; owner authorized all six corrections. Use [P11A_REVIEW_FIXES.md](P11A_REVIEW_FIXES.md) as current task. Interim safe-frame fallback policy supersedes earlier mandatory-live-preview wording for this PR. No new PR, Nav3/adaptive implementation or P11B. [Future plan](NAV3_ADAPTIVE_UI_PLAN.md). Earlier initial implementation status below is historical.
+
 04.12.2026. **Owner authorized P11A only** after targeted post-P10 audit. One Draft PR, six reviewable packages. Do not start P11B. Work exclusively in `feat/p11a-kmp-ux-localization`; base `198c24a5183ae521a375a1ef1feff5e83b316159`; 0.6.6/v31/floor v27. Initial PR contains documentation only; implementation not yet started.
 
 ## Required reading and source of truth
