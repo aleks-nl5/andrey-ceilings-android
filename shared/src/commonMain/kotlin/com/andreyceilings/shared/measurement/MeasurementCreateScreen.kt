@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.measurement
 
+import com.andreyceilings.shared.input.formFieldFocusModifier
 import com.andreyceilings.shared.input.filterNumericEdit
 import com.andreyceilings.shared.input.CompactOutlinedField
 
@@ -102,7 +103,7 @@ internal fun MeasurementLengthField(value: String, label: String, error: String?
             }
         }
     }
-    val fieldModifier = modifier.then(measurementFieldFocusModifier()).fillMaxWidth()
+    val fieldModifier = modifier.then(formFieldFocusModifier()).fillMaxWidth()
         .onFocusChanged {
             if (selectAllOnFocus && it.isFocused && !hasRealFocus) {
                 field = field.copy(selection = TextRange(0, field.text.length))

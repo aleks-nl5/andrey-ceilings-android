@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.measurement
 
+import com.andreyceilings.shared.input.formFieldFocusModifier
 import com.andreyceilings.shared.input.DecimalInputField
 
 import androidx.compose.foundation.layout.*
@@ -30,7 +31,7 @@ fun AreaFeatureControls(model: MeasurementEditModel, enabled: Boolean, inWorkspa
                 AreaTool.RECTANGLE -> "Прямокутник";AreaTool.POLYGON -> "Багатокутник";AreaTool.CIRCLE -> "Коло"
             })})}}
             Text(when(a.tool) {AreaTool.RECTANGLE -> "Позначте два протилежні кути.";AreaTool.POLYGON -> "Позначте 3–16 вершин, потім завершіть фігуру.";else -> "Позначте центр і введіть виміряний діаметр."})
-            if(a.tool==AreaTool.CIRCLE)DecimalInputField(a.diameter, model::setAreaDiameter, "Діаметр, м (парні мм)", modifier = measurementFieldFocusModifier(), enabled = enabled)
+            if(a.tool==AreaTool.CIRCLE)DecimalInputField(a.diameter, model::setAreaDiameter, "Діаметр, м (парні мм)", enabled = enabled)
             Text("Точок: ${a.vertices.size}. Положення від тапів приблизне.")
             FlowRow {
                 TextButton(enabled=enabled && model.areaCreationShape()!=null,onClick=model::acceptAreaCreation) {Text("Завершити фігуру в чернетці")}
@@ -107,11 +108,11 @@ fun AreaFeatureControls(model: MeasurementEditModel, enabled: Boolean, inWorkspa
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                 AreaRole.entries.forEach {role ->FilterChip(properties.role==role,onClick={model.changeAreaProperties {it.copy(role=role)}},label={Text(areaRoleLabel(role))})}
                 OutlinedTextField(properties.note, { text -> model.changeAreaProperties { it.copy(note = text) } },
-                    label = { Text("Примітка фігури") }, modifier = measurementFieldFocusModifier(), maxLines = 3,
+                    label = { Text("Примітка фігури") }, modifier = formFieldFocusModifier(), maxLines = 3,
                     keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences, imeAction = if (circle) ImeAction.Next else ImeAction.Default),
                     keyboardActions = KeyboardActions(onNext = if (circle) ({ diameterFocus.requestFocus() }) else null))
                 if(circle)Row {Checkbox(properties.diameterMeasured,onCheckedChange={checked ->model.changeAreaProperties {it.copy(diameterMeasured=checked)}});Text("Діаметр повторно виміряно")}
-                if(circle)DecimalInputField(properties.diameter, { text -> model.changeAreaProperties { it.copy(diameter=text,diameterMeasured=true) } }, "Виміряний діаметр, м (парні мм)", modifier = measurementFieldFocusModifier().focusRequester(diameterFocus), isError = !validDiameter)
+                if(circle)DecimalInputField(properties.diameter, { text -> model.changeAreaProperties { it.copy(diameter=text,diameterMeasured=true) } }, "Виміряний діаметр, м (парні мм)", modifier = Modifier.focusRequester(diameterFocus), isError = !validDiameter)
                 if (!validDiameter) Text("Введіть додатний діаметр до 2000 м: цілий радіус у мм, до 3 знаків після коми/крапки.", color = MaterialTheme.colorScheme.error)
             }
         },confirmButton={TextButton(enabled=validDiameter,onClick=model::applyAreaProperties){Text("Застосувати властивості")}},dismissButton={TextButton(onClick=model::dismissAreaProperties){Text("Скасувати")}})

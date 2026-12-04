@@ -1,6 +1,6 @@
 package com.andreyceilings.shared.settings
 
-import com.andreyceilings.shared.measurement.measurementFieldFocusModifier
+import com.andreyceilings.shared.input.formFieldFocusModifier
 import com.andreyceilings.shared.theme.LocalPaletteEnvironment
 import com.andreyceilings.shared.ui.ContextFeedbackIcon
 import com.andreyceilings.shared.ui.ContextFeedbackKind
@@ -82,7 +82,7 @@ private fun PdfForm(store: DocumentSettingsStore, initial: PdfDefaults, issuer: 
                 }
                 OutlinedTextField(term.text, { value ->
                     if (value.length <= PDF_TERM_MAX_LENGTH) draft = draft.withTerm(section, term.copy(text = value))
-                }, Modifier.fillMaxWidth().then(measurementFieldFocusModifier()), enabled = !busy && term.enabled,
+                }, Modifier.fillMaxWidth().then(formFieldFocusModifier()), enabled = !busy && term.enabled,
                     label = { Text(stringResource(section.label)) }, minLines = 2,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
             }
@@ -166,7 +166,7 @@ internal fun PdfAppearanceEditor(pdf: PdfDefaults, accent: String, enabled: Bool
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(accent, { input ->
             if (input.length <= 6 && input.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }) onAccent(input)
-        }, Modifier.weight(1f).then(measurementFieldFocusModifier()), enabled = enabled, singleLine = true, isError = invalid,
+        }, Modifier.weight(1f).then(formFieldFocusModifier()), enabled = enabled, singleLine = true, isError = invalid,
             label = { Text(stringResource(Res.string.p8b_pdf_accent)) })
         val message = stringResource(Res.string.p8b_pdf_accent_invalid)
         ContextFeedbackIcon(message, message, if (invalid) ContextFeedbackKind.ERROR else ContextFeedbackKind.HELP)

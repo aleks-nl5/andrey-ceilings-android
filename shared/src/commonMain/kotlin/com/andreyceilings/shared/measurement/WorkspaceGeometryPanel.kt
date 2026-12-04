@@ -108,7 +108,7 @@ internal fun WorkspacePlacementTools(
         }
         if (state.area.tool == AreaTool.CIRCLE) {
             DecimalInputField(state.area.diameter, model::setAreaDiameter, stringResource(Res.string.p5b_numeric_diameter),
-                modifier = measurementFieldFocusModifier(), enabled = enabled, compact = true)
+                enabled = enabled, compact = true)
         }
     }
 }
@@ -345,12 +345,12 @@ internal fun WorkspaceGeometryPanel(
                     DecimalInputField(input.length.orEmpty(),
                         { model.changeLineProperties(length = it) },
                         stringResource(Res.string.p5b_line_length),
-                        modifier = measurementFieldFocusModifier().weight(1f).testTag("p5b-line-declared-length"),
+                        modifier = Modifier.weight(1f).testTag("p5b-line-declared-length"),
                         isError = !valid && input.valid, compact = true)
                     Spacer(Modifier.width(6.dp))
                     DecimalInputField(input.width, { model.changeLineProperties(width = it) },
                         stringResource(Res.string.p5b_line_size),
-                        modifier = measurementFieldFocusModifier().weight(1f),
+                        modifier = Modifier.weight(1f),
                         allowDecimalSeparator = false, isError = !input.valid, compact = true)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -379,16 +379,16 @@ internal fun WorkspaceGeometryPanel(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         DecimalInputField(input.width, { value -> model.changeAreaProperties { it.copy(width = value) } },
                             stringResource(Res.string.p5b_rectangle_width),
-                            modifier = measurementFieldFocusModifier().weight(1f), isError = !valid, compact = true)
+                            modifier = Modifier.weight(1f), isError = !valid, compact = true)
                         Spacer(Modifier.width(6.dp))
                         DecimalInputField(input.height, { value -> model.changeAreaProperties { it.copy(height = value) } },
                             stringResource(Res.string.p5b_rectangle_height),
-                            modifier = measurementFieldFocusModifier().weight(1f), isError = !valid, compact = true)
+                            modifier = Modifier.weight(1f), isError = !valid, compact = true)
                     }
                 }
                 if (area.shape is AreaShape.Circle) DecimalInputField(input.diameter,
                     { value -> model.changeAreaProperties { it.copy(diameter = value, diameterMeasured = true) } },
-                    stringResource(Res.string.p5b_numeric_diameter), modifier = measurementFieldFocusModifier(), isError = !valid, compact = true)
+                    stringResource(Res.string.p5b_numeric_diameter), isError = !valid, compact = true)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CompactOutlinedStringField(input.note, { value -> model.changeAreaProperties { it.copy(note = value) } },
                         label = stringResource(Res.string.p5b_placement_note),
@@ -769,7 +769,7 @@ internal fun WorkspaceWorkList(
                     DecimalInputField(quantity, { quantity = it; invalidQuantity = false },
                         if (work.supportsLinePlacement()) stringResource(Res.string.p5b_line_length)
                         else stringResource(Res.string.p5b_declared_quantity, work.unit.orEmpty()),
-                        modifier = measurementFieldFocusModifier().fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth()
                             .testTag("p5b-work-quantity-${work.uuid}"),
                         compact = true, isError = invalidQuantity, allowDecimalSeparator = work.unit != "шт.")
                 }

@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,10 +66,12 @@ fun CompactOutlinedField(
     } ?: defaultPadding
     BasicTextField(
         value = value, onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth().heightIn(min = if (dense && singleLine)
+        modifier = modifier.then(formFieldFocusModifier()).fillMaxWidth().heightIn(min = if (dense && singleLine)
             CeilingsFieldDefaults.DenseCompactHeight else CeilingsFieldDefaults.CompactHeight),
         enabled = enabled, singleLine = singleLine, maxLines = maxLines,
-        keyboardOptions = keyboardOptions, keyboardActions = keyboardActions,
+        keyboardOptions = if (singleLine && keyboardOptions.imeAction == ImeAction.Default)
+            keyboardOptions.copy(imeAction = ImeAction.Done) else keyboardOptions,
+        keyboardActions = keyboardActions,
         visualTransformation = transformation,
         textStyle = textStyle.copy(color = if (enabled) MaterialTheme.colorScheme.onSurface
             else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)),

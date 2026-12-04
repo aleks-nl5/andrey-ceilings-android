@@ -92,7 +92,7 @@ fun DecimalInputField(
     } else VisualTransformation.None
     val options = KeyboardOptions(
         keyboardType = if (allowDecimalSeparator) KeyboardType.Decimal else KeyboardType.Number,
-        imeAction = if (onNext == null) ImeAction.Default else ImeAction.Next
+        imeAction = if (onNext == null) ImeAction.Done else ImeAction.Next
     )
     val actions = KeyboardActions(onNext = onNext?.let { next -> { next() } })
     val valueStyle = MaterialTheme.typography.bodyLarge.let { if (centerValue) it.copy(textAlign = TextAlign.Center) else it }
@@ -103,7 +103,7 @@ fun DecimalInputField(
             horizontalContentPadding = compactHorizontalPadding, visualTransformation = transformation)
     } else {
         OutlinedTextField(field, ::update, label = { Text(label) },
-            modifier = inputModifier, enabled = enabled, singleLine = true,
+            modifier = inputModifier.then(formFieldFocusModifier()), enabled = enabled, singleLine = true,
             isError = isError, keyboardOptions = options, keyboardActions = actions,
             leadingIcon = signIcon, textStyle = if (centerValue) valueStyle else LocalTextStyle.current,
             visualTransformation = transformation)

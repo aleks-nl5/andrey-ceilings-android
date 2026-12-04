@@ -332,7 +332,7 @@ fun QuickCalculatorScreen(
                 val label = stringResource(Res.string.p5d_discount)
                 Spacer(Modifier.weight(1f))
                 DecimalInputField(draft.discount, { value -> store.edit { it.copy(discount = value) } },
-                    label, modifier = Modifier.width(96.dp).then(measurementFieldFocusModifier()), compact = true, dense = true,
+                    label, modifier = Modifier.width(96.dp), compact = true, dense = true,
                     centerValue = true, selectAllOnFocus = true,
                     isError = result?.discountInvalid == true,
                     formatUnfocusedValue = if (draft.discountMode == QuoteDiscountMode.PERCENT) ::displayDiscountPercentInput else null)
@@ -687,7 +687,7 @@ private fun QuickItemEditor(
                     else null
                     val quantityLabel = stringResource(Res.string.quick_quantity, unit)
                     DecimalInputField(input?.quantity ?: automaticValue.orEmpty(), { onQuantity(it) },
-                        unit, modifier = Modifier.width(59.dp).then(measurementFieldFocusModifier())
+                        unit, modifier = Modifier.width(59.dp)
                             .semantics { contentDescription = quantityLabel },
                         enabled = input != null, compact = true, dense = true,
                         centerValue = true, selectAllOnFocus = true, externalFocusRequester = quantityRequester,

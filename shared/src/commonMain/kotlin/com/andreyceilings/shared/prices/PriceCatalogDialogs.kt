@@ -22,7 +22,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import com.andreyceilings.shared.input.formFieldFocusModifier
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -102,9 +104,9 @@ internal fun PriceEditorDialog(
                         groups, { it.name }, { change(draft.selectGroup(it)) }, enabled, fieldFocus("category"))
                     TextButton(enabled = enabled, onClick = onNewCategory) { Text("Нова категорія…") }
                     OutlinedTextField(value = draft.title, onValueChange = { change(draft.copy(title = it)) },
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences), label = { Text("Назва *") }, singleLine = true, enabled = enabled,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences, imeAction = ImeAction.Next), label = { Text("Назва *") }, singleLine = true, enabled = enabled,
                         isError = error == "Позиція з такою назвою вже існує" || draft.title.isBlank(),
-                        modifier = Modifier.fillMaxWidth().then(fieldFocus("title")))
+                        modifier = Modifier.fillMaxWidth().then(formFieldFocusModifier()).then(fieldFocus("title")))
                     CatalogUnitField(draft.unit, unitOptions, enabled, fieldFocus("unit")) {
                         change(draft.copy(unit = it, parametersEdited = true))
                     }
@@ -127,8 +129,8 @@ internal fun PriceEditorDialog(
                     label = { Text(org.jetbrains.compose.resources.stringResource(com.andreyceilings.shared.resources.Res.string.p8b_sale_price,
                         com.andreyceilings.shared.money.displayCurrencyUnit())) }, singleLine = true, enabled = enabled,
                     isError = PriceCatalogRules.parseSalePrice(draft.salePriceText) == null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth().then(fieldFocus("price")))
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    modifier = Modifier.fillMaxWidth().then(formFieldFocusModifier()).then(fieldFocus("price")))
                 Text("Зміни прайсу не змінюють історичні кошториси.", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (!databaseAvailable) Text("Захищена база недоступна. Збереження тимчасово вимкнено.",
@@ -212,9 +214,9 @@ internal fun PriceGroupEditorDialog(
         title = { Text(if (editor.original == null) "Нова категорія" else "Редагувати категорію") },
         text = { Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(value = draft.name, onValueChange = { change(draft.copy(name = it)) },
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences), label = { Text("Назва *") }, singleLine = true, enabled = enabled,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences, imeAction = ImeAction.Next), label = { Text("Назва *") }, singleLine = true, enabled = enabled,
                 isError = error == "Категорія з такою назвою вже існує" || draft.name.isBlank(),
-                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester))
+                modifier = Modifier.fillMaxWidth().then(formFieldFocusModifier()).focusRequester(focusRequester))
             CatalogUnitField(draft.defaultUnit, PriceCatalogRules.standardUnits, enabled,
                 label = "Типова одиниця (необов’язково)") { change(draft.copy(defaultUnit = it)) }
             CatalogChoice("Типова кількість", draft.defaultQuantityMode.label, QuantityMode.entries, { it.label },
@@ -242,7 +244,7 @@ private fun CatalogUnitField(
     var expanded by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
         OutlinedTextField(value = value, onValueChange = onChange, label = { Text(label) },
-            singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth().then(modifier),
+            singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth().then(formFieldFocusModifier()).then(modifier),
             trailingIcon = { IconButton(enabled = enabled, onClick = { expanded = true }) { Icon(Icons.Default.ArrowDropDown, label) } })
         CeilingsPopupMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
             options.forEach { option -> DropdownMenuItem(text = { Text(option) },

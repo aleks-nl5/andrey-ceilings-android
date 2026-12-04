@@ -1,5 +1,7 @@
 package com.andreyceilings.shared.measurement
 
+import com.andreyceilings.shared.input.MeasurementInputFocus
+import com.andreyceilings.shared.input.LocalMeasurementInputFocus
 import com.andreyceilings.shared.input.DecimalInputField
 import com.andreyceilings.shared.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -112,7 +114,7 @@ fun WallAnchorEditor(model: MeasurementEditModel, inline: Boolean = false) {
                         DecimalInputField(input.secondText,
                             { value -> model.updateMounting { it.copy(secondText = value) } },
                             stringResource(Res.string.p5b_anchor_inward_distance_short),
-                            modifier = measurementFieldFocusModifier().testTag("p5b-second-wall-distance")
+                            modifier = Modifier.testTag("p5b-second-wall-distance")
                                 .focusRequester(secondField).weight(1f),
                             compact = true, isError = invalid)
                     }
@@ -136,11 +138,11 @@ fun WallAnchorEditor(model: MeasurementEditModel, inline: Boolean = false) {
                 }
                 DecimalInputField(input.firstText, { value -> model.updateMounting { it.copy(firstText = value) } },
                     if (input.kind == WallAnchor.Kind.TWO_WALLS) "Від першої стіни, м" else "Від початку вздовж стіни, м",
-                    modifier = measurementFieldFocusModifier(), compact = true,
+                    compact = true,
                     onNext = if (editorFocus) ({ secondField.requestFocus() }) else null)
                 DecimalInputField(input.secondText, { value -> model.updateMounting { it.copy(secondText = value) } },
                     if (input.kind == WallAnchor.Kind.TWO_WALLS) "Від другої стіни, м" else "Відступ усередину, м",
-                    modifier = measurementFieldFocusModifier().focusRequester(secondField), compact = true)
+                    modifier = Modifier.focusRequester(secondField), compact = true)
             }
             // Do not show a large red geometry error before the user has typed both dimensions.
             if (invalid && !inline)
@@ -204,7 +206,7 @@ private fun WallAnchorCompactWallRow(
             }
         }
         DecimalInputField(distance, onDistance, fieldLabel,
-            modifier = measurementFieldFocusModifier().testTag(fieldTag).then(
+            modifier = Modifier.testTag(fieldTag).then(
                 if (focus != null) Modifier.focusRequester(focus) else Modifier).weight(1f),
             compact = true, onNext = onNext, isError = invalid)
     }

@@ -20,6 +20,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalUriHandler
@@ -178,12 +179,13 @@ internal fun ClientEditor(
             // inside the scroll viewport rather than clipping the first label.
             Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                CompactOutlinedStringField(name, { name = it }, stringResource(Res.string.oc_name_required), enabled = !busy)
+                CompactOutlinedStringField(name, { name = it }, stringResource(Res.string.oc_name_required), enabled = !busy,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next))
                 CompactOutlinedStringField(phone, { phone = it },
                     stringResource(if (creating) Res.string.oc_phone_required else Res.string.oc_phone),
-                    enabled = !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+                    enabled = !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next))
                 CompactOutlinedStringField(email, { email = it }, stringResource(Res.string.oc_email),
-                    enabled = !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+                    enabled = !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next))
                 CompactOutlinedStringField(notes, { notes = it }, stringResource(Res.string.oc_notes), enabled = !busy, maxLines = 4)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }

@@ -35,8 +35,8 @@ import com.andreyceilings.shared.ui.CeilingsScreenScaffold
 import com.andreyceilings.shared.ui.CeilingsHeaderBackAction
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalLayoutDirection
-import com.andreyceilings.shared.measurement.LocalMeasurementInputFocus
-import com.andreyceilings.shared.measurement.MeasurementInputFocus
+import com.andreyceilings.shared.input.LocalMeasurementInputFocus
+import com.andreyceilings.shared.input.MeasurementInputFocus
 import com.andreyceilings.shared.ui.ContextFeedbackIcon
 import com.andreyceilings.shared.ui.ContextFeedbackKind
 import org.jetbrains.compose.resources.StringResource

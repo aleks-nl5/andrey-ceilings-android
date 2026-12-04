@@ -1,5 +1,7 @@
 package com.andreyceilings.shared.measurement
 
+import com.andreyceilings.shared.input.MeasurementInputFocus
+import com.andreyceilings.shared.input.LocalMeasurementInputFocus
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
@@ -804,7 +806,7 @@ fun MeasurementEditScreen(
                                         { model.accept(MeasurementCreateIntent.Name(it), grouped = true) },
                                         label = stringResource(Res.string.p5b_measurement_name),
                                         enabled = enabled,
-                                        modifier = measurementFieldFocusModifier().fillMaxWidth()
+                                        modifier = Modifier.fillMaxWidth()
                                             .testTag("measurement-edit-contour-name").focusRequester(nameFocus)
                                             .onFocusChanged { if (it.isFocused) model.beginInput() else model.commitInput() },
                                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
@@ -814,7 +816,7 @@ fun MeasurementEditScreen(
                                         { model.accept(MeasurementCreateIntent.Notes(it), grouped = true) },
                                         label = stringResource(Res.string.p5b_measurement_notes),
                                         enabled = enabled, maxLines = 3,
-                                        modifier = measurementFieldFocusModifier().fillMaxWidth()
+                                        modifier = Modifier.fillMaxWidth()
                                             .testTag("measurement-edit-contour-notes").focusRequester(notesFocus)
                                             .onFocusChanged { if (it.isFocused) model.beginInput() else model.commitInput() })
                                 }

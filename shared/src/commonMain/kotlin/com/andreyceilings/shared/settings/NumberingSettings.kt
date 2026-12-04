@@ -1,6 +1,6 @@
 package com.andreyceilings.shared.settings
 
-import com.andreyceilings.shared.measurement.measurementFieldFocusModifier
+import com.andreyceilings.shared.input.formFieldFocusModifier
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -216,7 +216,7 @@ private fun PrefixEditor(label: StringResource, prefix: String, source: PrefixSo
         OutlinedTextField(if (source.useInitials) source.extra else prefix, { value ->
             if (source.useInitials && value.length <= 18) changeSource(source.copy(extra = value))
             else if (!source.useInitials && value.length <= 20) changePrefix(value)
-        }, Modifier.weight(1f).then(measurementFieldFocusModifier()), label = { Text(stringResource(label)) },
+        }, Modifier.weight(1f).then(formFieldFocusModifier()), label = { Text(stringResource(label)) },
             enabled = !busy, singleLine = true, isError = error != null,
             placeholder = if (source.useInitials) {{ Text(stringResource(Res.string.p8b_prefix_extra)) }} else null)
         NumberHelp(help, error != null)
@@ -235,7 +235,7 @@ private fun NumberingDigits(value: String, label: StringResource, enabled: Boole
         }).joinToString("\n")
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(value, { if (it.length <= limit && it.all { char -> char in '0'..'9' }) onChange(it) },
-            Modifier.weight(1f).then(measurementFieldFocusModifier()), enabled = enabled, singleLine = true, isError = invalid,
+            Modifier.weight(1f).then(formFieldFocusModifier()), enabled = enabled, singleLine = true, isError = invalid,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), label = { Text(stringResource(label)) })
         NumberHelp(help, invalid)
     }
@@ -245,7 +245,7 @@ private fun NumberingDigits(value: String, label: StringResource, enabled: Boole
 @Composable
 private fun TemplateEditor(label: StringResource, value: TextFieldValue, busy: Boolean, invalid: Boolean, update: (TextFieldValue) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(value, { if (it.text.length <= 96) update(it) }, Modifier.weight(1f).then(measurementFieldFocusModifier()),
+        OutlinedTextField(value, { if (it.text.length <= 96) update(it) }, Modifier.weight(1f).then(formFieldFocusModifier()),
             enabled = !busy, singleLine = true, isError = invalid, label = { Text(stringResource(label)) })
         NumberHelp(stringResource(if (invalid) Res.string.p8b_number_template_invalid else Res.string.p8b_number_template_help), invalid)
     }

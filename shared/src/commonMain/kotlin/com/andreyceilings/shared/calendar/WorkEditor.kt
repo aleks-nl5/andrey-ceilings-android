@@ -19,9 +19,8 @@ import com.andreyceilings.shared.objects.ContactAction
 import com.andreyceilings.shared.objects.ExternalBrandArtwork
 import com.andreyceilings.shared.objects.messengerLinks
 import com.andreyceilings.shared.objects.tryOpenContactLinks
-import com.andreyceilings.shared.measurement.LocalMeasurementInputFocus
-import com.andreyceilings.shared.measurement.MeasurementInputFocus
-import com.andreyceilings.shared.measurement.measurementFieldFocusModifier
+import com.andreyceilings.shared.input.LocalMeasurementInputFocus
+import com.andreyceilings.shared.input.MeasurementInputFocus
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -962,7 +961,7 @@ internal fun WorkField(value: String, label: StringResource, error: Boolean = fa
     onChange: (String) -> Unit) {
     val caption = stringResource(label)
     CompactOutlinedStringField(value, onChange, if (placeholder.isNullOrBlank()) caption else "$caption · $placeholder",
-        modifier = modifier.then(measurementFieldFocusModifier()), isError = error, maxLines = if (singleLine) 1 else 4,
+        modifier = modifier, isError = error, maxLines = if (singleLine) 1 else 4,
         keyboardOptions = KeyboardOptions(keyboardType = keyboard), dense = singleLine)
 }
 

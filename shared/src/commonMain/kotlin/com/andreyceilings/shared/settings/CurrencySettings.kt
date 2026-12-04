@@ -1,6 +1,6 @@
 package com.andreyceilings.shared.settings
 
-import com.andreyceilings.shared.measurement.measurementFieldFocusModifier
+import com.andreyceilings.shared.input.formFieldFocusModifier
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -95,7 +95,7 @@ private fun CurrencyPicker(onClose: () -> Unit, onSelect: (String) -> Unit) {
     AlertDialog(onDismissRequest = onClose, title = { Text(stringResource(Res.string.p8b_currency)) },
         text = {
             Column {
-                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().then(measurementFieldFocusModifier()), singleLine = true,
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().then(formFieldFocusModifier()), singleLine = true,
                     label = { Text(stringResource(Res.string.p8b_currency_search)) })
                 LazyColumn(Modifier.heightIn(max = 350.dp)) {
                     items(EstimateCurrency.supported.filter {

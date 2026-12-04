@@ -8,9 +8,9 @@ import com.andreyceilings.shared.settings.accentHex
 import com.andreyceilings.shared.settings.individualPdfLabels
 import com.andreyceilings.shared.settings.EditorToggle
 import com.andreyceilings.shared.theme.LocalPaletteEnvironment
-import com.andreyceilings.shared.measurement.LocalMeasurementInputFocus
-import com.andreyceilings.shared.measurement.MeasurementInputFocus
-import com.andreyceilings.shared.measurement.measurementFieldFocusModifier
+import com.andreyceilings.shared.input.LocalMeasurementInputFocus
+import com.andreyceilings.shared.input.MeasurementInputFocus
+import com.andreyceilings.shared.input.formFieldFocusModifier
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.verticalScroll
@@ -341,7 +341,7 @@ private fun EstimateDocumentEditor(
                         if (section.editable && section !in options.hidden) {
                             OutlinedTextField(options.text[section].orEmpty(),
                                 onValueChange = { onChange(options.copy(text = options.text + (section to it))) },
-                                modifier = Modifier.fillMaxWidth().then(measurementFieldFocusModifier()), label = { Text(stringResource(section.label)) }, minLines = 2,
+                                modifier = Modifier.fillMaxWidth().then(formFieldFocusModifier()), label = { Text(stringResource(section.label)) }, minLines = 2,
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
                         }
                     }
