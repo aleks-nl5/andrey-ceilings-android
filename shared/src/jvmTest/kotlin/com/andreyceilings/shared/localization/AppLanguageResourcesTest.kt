@@ -2,6 +2,8 @@ package com.andreyceilings.shared.localization
 
 import com.andreyceilings.shared.calculation.MeasurementPrecision
 import com.andreyceilings.shared.measurement.MeasurementEditProblem
+import com.andreyceilings.shared.measurement.quoteSaveFailureResource
+import com.andreyceilings.shared.estimate.IndividualEstimateSaveFailure.Reason
 import com.andreyceilings.shared.measurement.ElementQuantity
 import com.andreyceilings.shared.measurement.quantityDescriptionResource
 import com.andreyceilings.shared.measurement.measurementWallRelationResource
@@ -29,6 +31,37 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class AppLanguageResourcesTest {
+    @OptIn(InternalResourceApi::class)
+    @Test
+    fun quoteSaveFailureDetailsFollowSelectedLanguage() = runBlocking {
+        val uk = appLanguageResourceEnvironment(AppLanguage.UKRAINIAN, ThemeQualifier.LIGHT, DensityQualifier.MDPI)
+        val en = appLanguageResourceEnvironment(AppLanguage.ENGLISH, ThemeQualifier.LIGHT, DensityQualifier.MDPI)
+        val cases = listOf(
+            Triple(Reason.STALE_SOURCE, "Замір або прайс змінився. Перевірте оновлений розрахунок.",
+                "The measurement or price list has changed. Check the updated calculation."),
+            Triple(Reason.STALE_CATALOG, "Замір або прайс змінився. Перевірте оновлений розрахунок.",
+                "The measurement or price list has changed. Check the updated calculation."),
+            Triple(Reason.STALE_REVISION, "Версію або статус уже змінено. Відкрийте новий розрахунок із поточної версії.",
+                "The revision or status has changed. Open a new calculation from the current revision."),
+            Triple(Reason.STALE_STATUS, "Версію або статус уже змінено. Відкрийте новий розрахунок із поточної версії.",
+                "The revision or status has changed. Open a new calculation from the current revision."),
+            Triple(Reason.VERSION_EXHAUSTED, "Ліміт версій вичерпано.", "The revision limit has been reached."),
+            Triple(Reason.NUMBER_POLICY, "Не вдалося застосувати формат номера кошторису.",
+                "Could not apply the estimate numbering format."),
+            Triple(Reason.NUMBER_COLLISION, "Не вдалося зарезервувати унікальний номер кошторису.",
+                "Could not reserve a unique estimate number."),
+            Triple(Reason.SEQUENCE_EXHAUSTED, "Вичерпано річний лічильник номерів кошторисів.",
+                "The annual estimate number counter is exhausted.")
+        )
+        for ((reason, ukrainian, english) in cases) {
+            val label = requireNotNull(quoteSaveFailureResource(reason))
+            assertEquals(ukrainian, getString(uk, label))
+            assertEquals(english, getString(en, label))
+        }
+        assertEquals(null, quoteSaveFailureResource(null))
+        assertEquals(null, quoteSaveFailureResource(Reason.UNAVAILABLE))
+    }
+
     @OptIn(InternalResourceApi::class)
     @Test
     fun generatedAccessorsLoadDefaultAndUseUkrainianPluralRules() = runBlocking {

@@ -237,6 +237,9 @@
     <string name="p5d_cancel">Скасувати</string>
     <string name="p5d_measurement_required">Для кошторису потрібен актуальний збережений замір.</string>
     <string name="p5d_quote_failed">Не вдалося виконати дію з кошторисом. Перевірте актуальну версію й повторіть.</string>
+    <string name="p5d_quote_stale_source">Замір або прайс змінився. Перевірте оновлений розрахунок.</string>
+    <string name="p5d_quote_stale_revision">Версію або статус уже змінено. Відкрийте новий розрахунок із поточної версії.</string>
+    <string name="p5d_quote_version_exhausted">Ліміт версій вичерпано.</string>
     <string name="p5d_save_quote">Зберегти кошторис</string>
     <string name="p5d_title">Назва кошторису</string>
     <string name="p5d_expand">Розгорнути кошторис</string>

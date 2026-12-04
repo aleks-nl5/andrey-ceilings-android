@@ -69,6 +69,14 @@ internal class WorkspaceQuoteSession {
 internal fun quoteSaveFailureResource(reason: IndividualEstimateSaveFailure.Reason?) = when (reason) {
     IndividualEstimateSaveFailure.Reason.DUPLICATE_CONTENT -> Res.string.p5d_duplicate_quote
     IndividualEstimateSaveFailure.Reason.SERIES_EXISTS -> Res.string.p5d_series_blocked
+    IndividualEstimateSaveFailure.Reason.STALE_SOURCE,
+    IndividualEstimateSaveFailure.Reason.STALE_CATALOG -> Res.string.p5d_quote_stale_source
+    IndividualEstimateSaveFailure.Reason.STALE_REVISION,
+    IndividualEstimateSaveFailure.Reason.STALE_STATUS -> Res.string.p5d_quote_stale_revision
+    IndividualEstimateSaveFailure.Reason.VERSION_EXHAUSTED -> Res.string.p5d_quote_version_exhausted
+    IndividualEstimateSaveFailure.Reason.NUMBER_POLICY -> Res.string.estimate_number_policy_error
+    IndividualEstimateSaveFailure.Reason.NUMBER_COLLISION -> Res.string.estimate_number_collision_error
+    IndividualEstimateSaveFailure.Reason.SEQUENCE_EXHAUSTED -> Res.string.estimate_number_exhausted_error
     else -> null
 }
 
