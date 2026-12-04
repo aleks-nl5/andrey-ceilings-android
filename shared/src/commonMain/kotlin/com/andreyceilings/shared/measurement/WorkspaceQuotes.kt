@@ -77,7 +77,13 @@ internal fun quoteSaveFailureResource(reason: IndividualEstimateSaveFailure.Reas
     IndividualEstimateSaveFailure.Reason.NUMBER_POLICY -> Res.string.estimate_number_policy_error
     IndividualEstimateSaveFailure.Reason.NUMBER_COLLISION -> Res.string.estimate_number_collision_error
     IndividualEstimateSaveFailure.Reason.SEQUENCE_EXHAUSTED -> Res.string.estimate_number_exhausted_error
+    IndividualEstimateSaveFailure.Reason.UNAVAILABLE -> Res.string.p5d_quote_database_unavailable
     else -> null
+}
+
+internal fun quoteSaveProblemResource(problem: QuoteSaveProblem) = when (problem) {
+    is QuoteSaveProblem.Rejected -> quoteSaveFailureResource(problem.reason) ?: Res.string.p5d_quote_failed
+    QuoteSaveProblem.Uncertain -> Res.string.p5d_quote_save_uncertain
 }
 
 @Composable
@@ -302,8 +308,8 @@ internal fun ColumnScope.WorkspaceQuoteComposer(
         }) { Icon(Icons.Default.Save, stringResource(Res.string.p5d_save_quote)) }
     }
     }
-    save.error?.let {
-        Text(stringResource(quoteSaveFailureResource(save.failureReason) ?: Res.string.p5d_quote_failed),
+    save.problem?.let {
+        Text(stringResource(quoteSaveProblemResource(it)),
             color = MaterialTheme.colorScheme.error)
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

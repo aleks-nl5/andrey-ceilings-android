@@ -8,7 +8,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-data class QuoteSaveState(val title: String? = null, val saving: Boolean = false, val resultSeriesUuid: String? = null, val error: String? = null, val resultRevisionUuid: String? = null, val failureReason: IndividualEstimateSaveFailure.Reason? = null)
+sealed interface QuoteSaveProblem {
+    data class Rejected(val reason: IndividualEstimateSaveFailure.Reason) : QuoteSaveProblem
+    data object Uncertain : QuoteSaveProblem
+}
+
+data class QuoteSaveState(val title: String? = null, val saving: Boolean = false, val resultSeriesUuid: String? = null,
+    val resultRevisionUuid: String? = null, val problem: QuoteSaveProblem? = null)
 
 data class QuoteQuantityEdit(val text: String, val confirmed: Boolean = false)
 data class UnavailableSelectedWork(val sourceKey: String, val label: String,
@@ -64,12 +70,12 @@ class TransientQuotePresenter(val measurementUuid: String, val sessionId: String
         val previous = pendingSave
         val command = if (previous != null && current.copy(operationUuid = previous.operationUuid) == previous) previous else current
         pendingSave = command
-        saveMutable.value = saveMutable.value.copy(saving = true, error = null, failureReason = null)
+        saveMutable.value = saveMutable.value.copy(saving = true, problem = null)
         return command
     }
-    fun saved(seriesUuid: String, revisionUuid: String? = null) { saveMutable.value = saveMutable.value.copy(saving = false, resultSeriesUuid = seriesUuid, resultRevisionUuid = revisionUuid, error = null) }
-    fun saveFailed(error: String, reason: IndividualEstimateSaveFailure.Reason? = null) {
-        saveMutable.value = saveMutable.value.copy(saving = false, error = error, failureReason = reason)
+    fun saved(seriesUuid: String, revisionUuid: String? = null) { saveMutable.value = saveMutable.value.copy(saving = false, resultSeriesUuid = seriesUuid, resultRevisionUuid = revisionUuid, problem = null) }
+    fun saveFailed(problem: QuoteSaveProblem) {
+        saveMutable.value = saveMutable.value.copy(saving = false, problem = problem)
         releaseDeferredRead()
     }
     fun consumeSaved() {

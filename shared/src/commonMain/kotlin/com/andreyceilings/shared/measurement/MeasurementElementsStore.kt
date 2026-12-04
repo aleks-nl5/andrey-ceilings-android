@@ -7,11 +7,6 @@ import app.cash.sqldelight.coroutines.asFlow
 import com.andreyceilings.shared.prices.*
 import kotlinx.coroutines.*
 import kotlinx.datetime.TimeZone
-import com.andreyceilings.shared.resources.Res
-import com.andreyceilings.shared.resources.estimate_number_collision_error
-import com.andreyceilings.shared.resources.estimate_number_exhausted_error
-import com.andreyceilings.shared.resources.estimate_number_policy_error
-import org.jetbrains.compose.resources.getString
 import kotlinx.coroutines.flow.*
 import kotlin.coroutines.CoroutineContext
 
@@ -425,7 +420,10 @@ class MeasurementElementsStore(private val database: PrototypeDatabase, private 
     fun submitQuote(presenter: TransientQuotePresenter, projectId: Long) {
         val command = presenter.beginSave(projectId) ?: return
         val completion = beginWrite()
-        if (completion == null) { presenter.saveFailed("Захищена база недоступна."); return }
+        if (completion == null) {
+            presenter.saveFailed(QuoteSaveProblem.Rejected(IndividualEstimateSaveFailure.Reason.UNAVAILABLE))
+            return
+        }
         CoroutineScope(SupervisorJob() + modelDispatcher).launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 val result = withContext(NonCancellable + Dispatchers.Default) {
@@ -440,16 +438,10 @@ class MeasurementElementsStore(private val database: PrototypeDatabase, private 
                 }
                 presenter.saved(result.seriesUuid, result.initialRevisionUuid)
             } catch (failure: IndividualEstimateSaveFailure) {
-                presenter.saveFailed(when (failure.reason) {
-                    IndividualEstimateSaveFailure.Reason.STALE_SOURCE, IndividualEstimateSaveFailure.Reason.STALE_CATALOG -> "Замір або прайс змінився. Перевірте оновлений розрахунок."
-                    IndividualEstimateSaveFailure.Reason.STALE_REVISION, IndividualEstimateSaveFailure.Reason.STALE_STATUS -> "Версію або статус уже змінено. Відкрийте новий розрахунок із поточної версії."
-                    IndividualEstimateSaveFailure.Reason.VERSION_EXHAUSTED -> "Ліміт версій вичерпано."
-                    IndividualEstimateSaveFailure.Reason.NUMBER_POLICY -> getString(Res.string.estimate_number_policy_error)
-                    IndividualEstimateSaveFailure.Reason.NUMBER_COLLISION -> getString(Res.string.estimate_number_collision_error)
-                    IndividualEstimateSaveFailure.Reason.SEQUENCE_EXHAUSTED -> getString(Res.string.estimate_number_exhausted_error)
-                    else -> "Кошторис не збережено. Перевірте склад і доступність бази."
-                }, failure.reason)
-            } catch (_: Exception) { presenter.saveFailed("Не вдалося підтвердити збереження. Повторіть ту саму дію або перевірте список кошторисів.") }
+                presenter.saveFailed(QuoteSaveProblem.Rejected(failure.reason))
+            } catch (_: Exception) {
+                presenter.saveFailed(QuoteSaveProblem.Uncertain)
+            }
         }
     }
 

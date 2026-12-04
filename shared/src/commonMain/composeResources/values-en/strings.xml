@@ -244,6 +244,8 @@
     <string name="p5d_cancel">Cancel</string>
     <string name="p5d_measurement_required">Save the current measurement before creating an estimate.</string>
     <string name="p5d_quote_failed">Could not complete the estimate action. Check the current revision and try again.</string>
+    <string name="p5d_quote_database_unavailable">The protected database is unavailable. The estimate was not saved.</string>
+    <string name="p5d_quote_save_uncertain">Could not confirm the save. Retry the same action or check the estimate list.</string>
     <string name="p5d_quote_stale_source">The measurement or price list has changed. Check the updated calculation.</string>
     <string name="p5d_quote_stale_revision">The revision or status has changed. Open a new calculation from the current revision.</string>
     <string name="p5d_quote_version_exhausted">The revision limit has been reached.</string>

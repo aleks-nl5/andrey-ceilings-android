@@ -3,6 +3,8 @@ package com.andreyceilings.shared.localization
 import com.andreyceilings.shared.calculation.MeasurementPrecision
 import com.andreyceilings.shared.measurement.MeasurementEditProblem
 import com.andreyceilings.shared.measurement.quoteSaveFailureResource
+import com.andreyceilings.shared.measurement.quoteSaveProblemResource
+import com.andreyceilings.shared.livepricing.QuoteSaveProblem
 import com.andreyceilings.shared.estimate.IndividualEstimateSaveFailure.Reason
 import com.andreyceilings.shared.measurement.ElementQuantity
 import com.andreyceilings.shared.measurement.quantityDescriptionResource
@@ -59,7 +61,12 @@ class AppLanguageResourcesTest {
             assertEquals(english, getString(en, label))
         }
         assertEquals(null, quoteSaveFailureResource(null))
-        assertEquals(null, quoteSaveFailureResource(Reason.UNAVAILABLE))
+        val unavailable = quoteSaveProblemResource(QuoteSaveProblem.Rejected(Reason.UNAVAILABLE))
+        val uncertain = quoteSaveProblemResource(QuoteSaveProblem.Uncertain)
+        assertEquals("Захищена база недоступна. Кошторис не збережено.", getString(uk, unavailable))
+        assertEquals("The protected database is unavailable. The estimate was not saved.", getString(en, unavailable))
+        assertEquals("Не вдалося підтвердити збереження. Повторіть ту саму дію або перевірте список кошторисів.", getString(uk, uncertain))
+        assertEquals("Could not confirm the save. Retry the same action or check the estimate list.", getString(en, uncertain))
     }
 
     @OptIn(InternalResourceApi::class)
