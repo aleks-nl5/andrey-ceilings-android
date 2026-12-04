@@ -214,7 +214,12 @@ fun CurrencyRatesCard(
             }
             state.message?.let {
                 Text(
-                    it, style = MaterialTheme.typography.bodySmall,
+                    stringResource(when (it) {
+                        CurrencyRatesMessage.FETCH_FAILED -> Res.string.rate_message_fetch_failed
+                        CurrencyRatesMessage.CACHE_FAILED -> Res.string.rate_message_cache_failed
+                        CurrencyRatesMessage.UPDATED -> Res.string.rate_message_updated
+                        CurrencyRatesMessage.UNCHANGED -> Res.string.rate_message_unchanged
+                    }), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
             }

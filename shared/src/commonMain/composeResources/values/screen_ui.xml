@@ -73,4 +73,8 @@
     <string name="rate_unavailable">Курси недоступні. Перевірте інтернет.</string>
     <string name="rate_set_at">Встановлено: %1$s</string>
     <string name="rate_updated_at">Оновлено: %1$s</string>
+    <string name="rate_message_fetch_failed">Не вдалося отримати курси. Показано збережені дані.</string>
+    <string name="rate_message_cache_failed">Курси отримано, але кеш не вдалося зберегти.</string>
+    <string name="rate_message_updated">Курси оновлено.</string>
+    <string name="rate_message_unchanged">Банк не змінив встановлені курси.</string>
 </resources>

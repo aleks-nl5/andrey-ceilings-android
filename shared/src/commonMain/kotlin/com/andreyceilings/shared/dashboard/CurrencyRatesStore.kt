@@ -21,11 +21,13 @@ data class CurrencyRate(
 
 data class CurrencySnapshot(val rows: List<CurrencyRate>, val fetchedAtMillis: Long)
 
+enum class CurrencyRatesMessage { FETCH_FAILED, CACHE_FAILED, UPDATED, UNCHANGED }
+
 data class CurrencyRatesUiState(
     val snapshot: CurrencySnapshot? = null,
     val nowMillis: Long = 0L,
     val loading: Boolean = false,
-    val message: String? = null,
+    val message: CurrencyRatesMessage? = null,
     /** Incremented for every notification, including repeated identical text. */
     val messageVersion: Long = 0L
 ) {
@@ -186,7 +188,7 @@ class CurrencyRatesStore(
                 val result = parseMonobankRates(gateway.fetchRatesJson(), current.snapshot, nowMillis())
                 if (result == null) {
                     mutableState.value = mutableState.value.copy(
-                        message = "Не вдалося отримати курси. Показано збережені дані.",
+                        message = CurrencyRatesMessage.FETCH_FAILED,
                         messageVersion = current.messageVersion + 1L
                     )
                 } else {
@@ -195,10 +197,10 @@ class CurrencyRatesStore(
                     mutableState.value = mutableState.value.copy(
                         snapshot = result,
                         message = when {
-                            !saved -> "Курси отримано, але кеш не вдалося зберегти."
+                            !saved -> CurrencyRatesMessage.CACHE_FAILED
                             automatic -> null
-                            changed -> "Курси оновлено."
-                            else -> "Банк не змінив встановлені курси."
+                            changed -> CurrencyRatesMessage.UPDATED
+                            else -> CurrencyRatesMessage.UNCHANGED
                         },
                         messageVersion = current.messageVersion + 1L
                     )
@@ -207,7 +209,7 @@ class CurrencyRatesStore(
                 throw cancelled
             } catch (_: Exception) {
                 mutableState.value = mutableState.value.copy(
-                    message = "Не вдалося отримати курси. Показано збережені дані.",
+                    message = CurrencyRatesMessage.FETCH_FAILED,
                         messageVersion = current.messageVersion + 1L
                 )
             } finally {

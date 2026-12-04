@@ -17,11 +17,9 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.*
 
-private const val AreaCapacityMessage = "Площа/кількість разом із нерозв'язаними об'єктами перевищує заявлену."
-
 data class MeasurementEditState(
     val original: MeasurementEditDocument, val draft: MeasurementCreateDraft = original.draft,
-    val saving: Boolean = false, val checking: Boolean = false, val saved: Boolean = false, val error: String? = null,
+    val saving: Boolean = false, val checking: Boolean = false, val saved: Boolean = false, val problem: MeasurementEditProblem? = null,
     val conflict: Boolean = false, val exitRequested: Boolean = false, val exitReady: Boolean = false,
     val canUndo: Boolean = false, val canRedo: Boolean = false,
     val area: AreaEditorState = AreaEditorState(),
@@ -43,6 +41,7 @@ data class MeasurementEditState(
     val saveFailed: Boolean = false,
     val contourAnchorReference: ContourAnchorReference? = null
 ) {
+    val error: String? get() = problem?.diagnosticText
     val creating: Boolean get() = original.measurementId == 0L
     val dirty: Boolean get() = if (createdId != null) false else if (!additions.isEmpty || coordinates?.dirty == true || area.dirty || lineProperties?.dirty==true || lineEdits.isNotEmpty() || declaredLengths.isNotEmpty() || lineStart!=null || linePreview!=null || pointEdits.isNotEmpty() || mountingInput?.dirty==true) true else if (draft == original.draft) false else {
         val current = validateMeasurementCreate(draft)
@@ -88,7 +87,7 @@ class MeasurementEditModel(
 
     private fun publish(draft: MeasurementCreateDraft = state.value.draft) {
         mutableState.value = state.value.copy(draft = draft, canUndo = inputStart?.let { it != form(draft) } == true || undo.isNotEmpty(),
-            canRedo = redo.isNotEmpty(), error = null, saveFailed = false)
+            canRedo = redo.isNotEmpty(), problem = null, saveFailed = false)
     }
     fun beginInput() { if (!state.value.saving && !state.value.checking && !state.value.saved && !state.value.exitReady && inputStart == null) inputStart = form() }
     fun commitInput() {
@@ -188,12 +187,12 @@ class MeasurementEditModel(
             if (loaded == null) {
                 // No row exists: retain the draft and allow an explicit new Save.
                 mutableState.value = current.copy(checking = false, conflict = false,
-                    uncertain = false, saveFailed = false, error = null, exitRequested = false)
+                    uncertain = false, saveFailed = false, problem = null, exitRequested = false)
             } else {
                 // The user chose the actual database record, not receipt confirmation.
                 undo.clear(); redo.clear(); inputStart = null
                 mutableState.value = current.copy(checking = false, conflict = false,
-                    uncertain = false, saveFailed = false, error = null, exitRequested = false,
+                    uncertain = false, saveFailed = false, problem = null, exitRequested = false,
                     saved = true, createdId = loaded.measurementId)
             }
         } catch (cancelled: CancellationException) {
@@ -201,7 +200,7 @@ class MeasurementEditModel(
             throw cancelled
         } catch (_: Exception) {
             mutableState.value = current.copy(checking = false, conflict = true,
-                error = MeasurementEditConflict().message)
+                problem = MeasurementEditProblem.CONFLICT)
         }
     }
     internal suspend fun reloadDrawing() {reloadDocument(keepSelection=true)}
@@ -222,7 +221,7 @@ class MeasurementEditModel(
                 lineMoveTarget=if(keepSelection)before.lineMoveTarget else 0,
                 area=AreaEditorState(selected=area?.uuid,moveVertex=before.area.moveVertex?.takeIf {area?.shape is AreaShape.Polygon && it in area.shape.positions.indices}))
         } catch (_: Exception) {
-            mutableState.value = state.value.copy(checking = false, error = "Запис недоступний. Чернетку залишено на екрані.")
+            mutableState.value = state.value.copy(checking = false, problem = MeasurementEditProblem.RELOAD_UNAVAILABLE)
         }
     }
     suspend fun save(keepEditing: Boolean = false) {saveAttempt(keepEditing,preserveExitAction=false)}
@@ -254,7 +253,7 @@ class MeasurementEditModel(
             val completion=store?.beginWrite() ?: return false
             val command=attempt ?: CeilingWriteAttempt(newRecordUuid(),null).also { attempt=it }
             if(!preserveExitAction)exitAction=null
-            mutableState.value=before.copy(saving=true,exitRequested=false,error=null,drag=null,workspaceSaveConfirmed=false,saveFailed=false)
+            mutableState.value=before.copy(saving=true,exitRequested=false,problem=null,drag=null,workspaceSaveConfirmed=false,saveFailed=false)
             store?.retain(token,this)
             return withContext(NonCancellable+Dispatchers.Default) {
                 try {
@@ -264,7 +263,7 @@ class MeasurementEditModel(
                         undo.clear()
                         redo.clear()
                         mutableState.value = before.copy(
-                            saving = false, error = null, uncertain = false, exitRequested = false,
+                            saving = false, problem = null, uncertain = false, exitRequested = false,
                             saved = !preserveExitAction, exitReady = preserveExitAction && exitAction != null,
                             createdId = result.measurementId
                         )
@@ -283,17 +282,22 @@ class MeasurementEditModel(
                     if (workspace) store.release(token)
                     true
                 } catch (conflict: MeasurementEditConflict) {
-                    attempt=null;mutableState.value=before.copy(error=conflict.message,conflict=true);store?.release(token);false
+                    attempt=null;mutableState.value=before.copy(problem=MeasurementEditProblem.CONFLICT,conflict=true);store?.release(token);false
                 } catch (failure: PointPlacementFailure.RetryConflict) {
-                    attempt=null;mutableState.value=before.copy(error=pointFailureMessage(failure),conflict=true);store?.release(token);false
-                } catch (failure: MeasurementEditRejected) {
-                    attempt=null;mutableState.value=before.copy(uncertain=false, saveFailed=true, error=failure.message);store?.release(token);false
+                    attempt=null;mutableState.value=before.copy(problem=MeasurementEditProblem.POINT_RETRY_CONFLICT,conflict=true);store?.release(token);false
+                } catch (_: MeasurementEditRejected) {
+                    attempt=null;mutableState.value=before.copy(uncertain=false, saveFailed=true, problem=MeasurementEditProblem.REJECTED);store?.release(token);false
                 } catch (failure: LinePlacementFailure) {
-                    attempt=null;mutableState.value=before.copy(uncertain=false, saveFailed=true, error=failure.message);store?.release(token);false
+                    attempt=null;mutableState.value=before.copy(uncertain=false, saveFailed=true, problem=when (failure) {
+                        is LinePlacementFailure.UnsupportedElement -> MeasurementEditProblem.LINE_UNSUPPORTED
+                        is LinePlacementFailure.InvalidSegment -> MeasurementEditProblem.LINE_INVALID
+                        is LinePlacementFailure.CapacityReached -> MeasurementEditProblem.LINE_CAPACITY
+                        is LinePlacementFailure.RequiresMeasuredAnchors -> MeasurementEditProblem.LINE_ANCHORS
+                    });store?.release(token);false
                 } catch (_: IllegalArgumentException) {
-                    attempt=null;mutableState.value=before.copy(uncertain=false, saveFailed=true, error="Перевірте контур, стінні опори й відступи. Чернетку збережено; недопустимі дані не записано.");store?.release(token);false
+                    attempt=null;mutableState.value=before.copy(uncertain=false, saveFailed=true, problem=MeasurementEditProblem.INVALID_FOR_SAVE);store?.release(token);false
                 } catch (_: Exception) {
-                    mutableState.value=before.copy(uncertain=true,error="Результат збереження не підтверджено. Повторіть ту саму спробу або перезавантажте запис; чернетку збережено.")
+                    mutableState.value=before.copy(uncertain=true,problem=MeasurementEditProblem.SAVE_UNCERTAIN)
                     false
                 } finally { store?.endWrite(completion) }
             }
@@ -330,7 +334,7 @@ class MeasurementEditModel(
         publish()
     }
     fun markPointsChanged() {
-        if(!state.value.saving && !state.value.saved) mutableState.value=state.value.copy(conflict=true,error="Позначки змінено іншим редактором. Чернетку збережено; перезавантажте актуальні дані.",drag=null)
+        if(!state.value.saving && !state.value.saved) mutableState.value=state.value.copy(conflict=true,problem=MeasurementEditProblem.PLACEMENTS_CHANGED,drag=null)
     }
     fun draftWalls() = ceilingDraftWalls(state.value.original,state.value.draft,state.value.wallGeneration)
     // Active placement tools are transient UI modes. A partially filled POINT quantity and an
@@ -403,16 +407,16 @@ class MeasurementEditModel(
         val geometry=validateMeasurementCreate(state.value.draft).geometry ?: return
         if (!drag.xMm.isFinite() || !drag.yMm.isFinite() || drag.xMm !in -1_000_000.0..1_000_000.0 || drag.yMm !in -1_000_000.0..1_000_000.0 ||
             !pointStrictlyInside(geometry,drag.xMm.roundToLong(),drag.yMm.roundToLong())) {
-            mutableState.value=state.value.copy(error="Позначка має бути строго всередині контуру. Чернетка положення не змінена.");return
+            mutableState.value=state.value.copy(problem=MeasurementEditProblem.POINT_OUTSIDE);return
         }
         stagePoint(drag.point.uuid,PointMountingEdit(freeX=drag.xMm.roundToLong(),freeY=drag.yMm.roundToLong()))
     }
     fun stagePoint(uuid: String,edit: PointMountingEdit) {
         if (state.value.saving || state.value.checking || state.value.uncertain || state.value.saved || state.value.exitReady) return
         commitInput();undo.add(form());redo.clear()
-        mutableState.value=state.value.copy(pointEdits=state.value.pointEdits+(uuid to edit),mountingInput=null,drag=null,error=null)
+        mutableState.value=state.value.copy(pointEdits=state.value.pointEdits+(uuid to edit),mountingInput=null,drag=null,problem=null)
         publish()
-        if(!canSaveMountingDraft()) mutableState.value=state.value.copy(error="Це лише попередня позиція. Задайте коректні виміряні відступи, щоб уточнити нерозв'язану позначку й зберегти всю чернетку.")
+        if(!canSaveMountingDraft()) mutableState.value=state.value.copy(problem=MeasurementEditProblem.ANCHORS_REQUIRED)
     }
     fun openMounting() {
         if (state.value.saving || state.value.checking || state.value.uncertain || validateMeasurementCreate(state.value.draft).geometry==null) return
@@ -422,7 +426,7 @@ class MeasurementEditModel(
             mountingInput=WallAnchorInput.from(point,draftWalls()),mountingLineStart=null)
     }
     fun updateMounting(change: (WallAnchorInput)->WallAnchorInput) {
-        mutableState.value=state.value.copy(mountingInput=state.value.mountingInput?.let(change),error=null)
+        mutableState.value=state.value.copy(mountingInput=state.value.mountingInput?.let(change),problem=null)
     }
     fun applyMounting() {
         val input=state.value.mountingInput ?: return
@@ -437,7 +441,7 @@ class MeasurementEditModel(
             val mounts=a.mountings.toMutableList().also {it[areaIndex]=PointMounting(anchor=anchor)}
             val shape=a.shape.withPositions(points)
             if(!a.unresolved && !areaStrictlyInside(geometry,shape)) {
-                mutableState.value=state.value.copy(error="Виміряна вершина утворює недопустиму фігуру. Увесь контур фігури має бути всередині стелі без самоперетинів.")
+                mutableState.value=state.value.copy(problem=MeasurementEditProblem.VERTEX_INVALID)
                 return
             }
             stageArea(a.copy(shape=shape,mountings=mounts),remeasured=state.value.area.edits[a.uuid]?.remeasured.orEmpty()+areaIndex)
@@ -737,7 +741,7 @@ class MeasurementEditModel(
         val input = state.value.coordinates ?: return
         if (!editable() || index !in input.values.indices) return
         val values = input.values.toMutableList().apply { this[index] = value }
-        mutableState.value = state.value.copy(coordinates = input.copy(values = values, invalidGeometry = false), error = null)
+        mutableState.value = state.value.copy(coordinates = input.copy(values = values, invalidGeometry = false), problem = null)
     }
 
     internal fun closeWorkspaceCoordinates() {
@@ -806,7 +810,7 @@ class MeasurementEditModel(
         if (!editable() || !pointCanBePlaced(uuid)) return false
         val geometry = validateMeasurementCreate(state.value.draft).geometry ?: return false
         if (!pointStrictlyInside(geometry, x, y)) {
-            mutableState.value = state.value.copy(error = pointFailureMessage(PointPlacementFailure.OutsideContour()))
+            mutableState.value = state.value.copy(problem = MeasurementEditProblem.POINT_TAP_OUTSIDE)
             return false
         }
         val id = newRecordUuid()
@@ -839,14 +843,16 @@ class MeasurementEditModel(
             if(edit?.value?.deletedAt!=null || line.elementUuid in state.additions.removedWorks) null else previewLine(line,geometry,walls,changed,edit,correspondence)
         }
     }
-    fun lineCapacityError(): String? {
+    fun lineCapacityError(): String? = lineCapacityProblem()?.diagnosticText
+
+    internal fun lineCapacityProblem(): MeasurementEditProblem? {
         val lines=displayLines()
         if(state.value.declaredLengths.any { (id,length) -> lines.filter {it.elementUuid==id && !it.unresolved}.sumOf {it.lengthMm}!=length })
-            return "Довжина креслення змінилася. Повторіть явну дію «Взяти довжину з креслення» або скасуйте її через Undo."
+            return MeasurementEditProblem.LINE_TRANSFER_STALE
         return lineElements().firstOrNull {element ->
             val capacity=state.value.declaredLengths[element.uuid] ?: element.lineCapacityMm()
             capacity!=null && lines.filter {it.elementUuid==element.uuid}.sumOf {it.lengthMm}>capacity
-        }?.let {LinePlacementFailure.CapacityReached().message}
+        }?.let {MeasurementEditProblem.LINE_CAPACITY}
     }
     internal fun lineHasCapacity(uuid: String, candidate: LinePlacement? = null): Boolean {
         val work = lineElements().find { it.uuid == uuid } ?: return false
@@ -863,11 +869,11 @@ class MeasurementEditModel(
         if(!editable() || state.value.linePreview!=null)return
         val element=state.value.lineElementUuid ?: return
         val geometry=validateMeasurementCreate(state.value.draft).geometry ?: return
-        if(!pointStrictlyInside(geometry,x,y)) {mutableState.value=state.value.copy(error=LinePlacementFailure.InvalidSegment().message);return}
+        if(!pointStrictlyInside(geometry,x,y)) {mutableState.value=state.value.copy(problem=MeasurementEditProblem.LINE_INVALID);return}
         val start=state.value.lineStart
         if(start==null) mutableState.value=state.value.copy(lineStart=PointPositionMm(x,y)) else {
             val end=PointPositionMm(x,y)
-            if(!lineStrictlyInside(geometry,start,end)) {mutableState.value=state.value.copy(error=LinePlacementFailure.InvalidSegment().message);return}
+            if(!lineStrictlyInside(geometry,start,end)) {mutableState.value=state.value.copy(problem=MeasurementEditProblem.LINE_INVALID);return}
             mutableState.value=state.value.copy(linePreview=LinePlacement(newRecordUuid(),element,start,end,state.value.original.updatedAt,0,0))
         }
     }
@@ -876,13 +882,13 @@ class MeasurementEditModel(
         if (!editable()) return false
         val geometry = validateMeasurementCreate(state.value.draft).geometry ?: return false
         if (!lineStrictlyInside(geometry, start, end)) {
-            mutableState.value = state.value.copy(error = LinePlacementFailure.InvalidSegment().message)
+            mutableState.value = state.value.copy(problem = MeasurementEditProblem.LINE_INVALID)
             return false
         }
         val id = newRecordUuid()
         val line = LinePlacement(id, element, start, end, state.value.original.updatedAt, 0, 0)
         if (!lineHasCapacity(element, line)) {
-            mutableState.value = state.value.copy(error = LinePlacementFailure.CapacityReached().message)
+            mutableState.value = state.value.copy(problem = MeasurementEditProblem.LINE_CAPACITY)
             return false
         }
         stageLine(line)
@@ -896,7 +902,7 @@ class MeasurementEditModel(
         if(!editable())return
         val line=state.value.linePreview ?: return
         if (!lineHasCapacity(line.elementUuid, line)) {
-            mutableState.value = state.value.copy(linePreview = null, error = LinePlacementFailure.CapacityReached().message)
+            mutableState.value = state.value.copy(linePreview = null, problem = MeasurementEditProblem.LINE_CAPACITY)
             return
         }
         stageLine(line)
@@ -909,9 +915,9 @@ class MeasurementEditModel(
     fun stageLine(line:LinePlacement,confirm:Boolean=false,defer:Boolean=false,remeasuredStart:Boolean?=null,remeasuredEnd:Boolean?=null) {
         if(!editable())return
         commitInput();undo.add(form());redo.clear()
-        mutableState.value=state.value.copy(lineEdits=state.value.lineEdits+(line.uuid to LinePlacementEdit(line,confirm,defer,remeasuredStart ?: state.value.lineEdits[line.uuid]?.remeasuredStart ?: false,remeasuredEnd ?: state.value.lineEdits[line.uuid]?.remeasuredEnd ?: false)),mountingInput=null,lineDrag=null,error=null)
+        mutableState.value=state.value.copy(lineEdits=state.value.lineEdits+(line.uuid to LinePlacementEdit(line,confirm,defer,remeasuredStart ?: state.value.lineEdits[line.uuid]?.remeasuredStart ?: false,remeasuredEnd ?: state.value.lineEdits[line.uuid]?.remeasuredEnd ?: false)),mountingInput=null,lineDrag=null,problem=null)
         publish()
-        lineCapacityError()?.let {mutableState.value=state.value.copy(error=it)}
+        lineCapacityProblem()?.let {mutableState.value=state.value.copy(problem=it)}
     }
     fun clearDrawingSelection() {
         // Never remove the selection while an unapplied editor still owns it.
@@ -946,7 +952,7 @@ class MeasurementEditModel(
         val source=displayLines().find {it.uuid==line.uuid} ?: return
         if(line.start==source.start && line.end==source.end)return
         val geometry=validateMeasurementCreate(state.value.draft).geometry ?: return
-        if(!lineStrictlyInside(geometry,line.start,line.end)){mutableState.value=state.value.copy(error=LinePlacementFailure.InvalidSegment().message);return}
+        if(!lineStrictlyInside(geometry,line.start,line.end)){mutableState.value=state.value.copy(problem=MeasurementEditProblem.LINE_INVALID);return}
         val staged = state.value.original.placements.lines.none { it.uuid == line.uuid }
         val candidate = if (staged) line.copy(unresolved = false) else line
         stageLine(candidate,remeasuredStart=if(state.value.lineMoveTarget!=2)false else null,remeasuredEnd=if(state.value.lineMoveTarget!=1)false else null)
@@ -964,7 +970,7 @@ class MeasurementEditModel(
         val geometry=validateMeasurementCreate(state.value.draft).geometry ?: return
         val a=line.startMounting.anchor?.let {solveWallAnchor(geometry,draftWalls(),it)}
         val b=line.endMounting.anchor?.let {solveWallAnchor(geometry,draftWalls(),it)}
-        if(state.value.original.placements.lines.find {it.uuid==id}?.unresolved==true && (a==null || b==null || state.value.lineEdits[id]?.remeasuredStart!=true || state.value.lineEdits[id]?.remeasuredEnd!=true)) {mutableState.value=state.value.copy(error=LinePlacementFailure.RequiresMeasuredAnchors().message);return}
+        if(state.value.original.placements.lines.find {it.uuid==id}?.unresolved==true && (a==null || b==null || state.value.lineEdits[id]?.remeasuredStart!=true || state.value.lineEdits[id]?.remeasuredEnd!=true)) {mutableState.value=state.value.copy(problem=MeasurementEditProblem.LINE_ANCHORS);return}
         stageLine(line.copy(start=a?.position ?: line.start,end=b?.position ?: line.end,
             startMounting=line.startMounting.copy(unresolved=false),endMounting=line.endMounting.copy(unresolved=false),
             unresolved=false,needsReview=false),confirm=true)
@@ -1042,7 +1048,7 @@ class MeasurementEditModel(
             linePropertiesDismiss = false
         )
         publish()
-        lineCapacityError()?.let { mutableState.value = state.value.copy(error = it) }
+        lineCapacityProblem()?.let { mutableState.value = state.value.copy(problem = it) }
     }
 
     internal fun linePropertiesCandidate(line: LinePlacement, input: LinePropertiesInput): LinePlacement? {
@@ -1104,16 +1110,18 @@ class MeasurementEditModel(
     private fun updateArea(change:(AreaEditorState)->AreaEditorState) {
         mutableState.value=state.value.copy(area=change(state.value.area))
     }
-    fun areaCapacityError(): String? {
+    fun areaCapacityError(): String? = areaCapacityProblem()?.diagnosticText
+
+    internal fun areaCapacityProblem(): MeasurementEditProblem? {
         val areas=displayAreas()
         val stale=state.value.area.quantities.any { (id,qty) -> areaElements().find {it.uuid==id}?.let {
             areaQuantityMilli(areas.filter {a -> a.elementUuid==id},it.unit!!)!=qty
         }!=false }
-        if(stale)return "Креслення змінилося. Повторіть «Взяти кількість з креслення» або скасуйте через Undo."
+        if(stale)return MeasurementEditProblem.AREA_TRANSFER_STALE
         return areaElements().firstOrNull {e ->
             val cap=state.value.area.quantities[e.uuid] ?: e.lineCapacityMm()
             cap!=null && areaQuantityMilli(areas.filter {it.elementUuid==e.uuid},e.unit!!,true)>cap
-        }?.let { AreaCapacityMessage }
+        }?.let { MeasurementEditProblem.AREA_CAPACITY }
     }
     internal fun areaHasCapacity(uuid: String, candidate: AreaFeature? = null): Boolean {
         val work = areaElements().find { it.uuid == uuid } ?: return false
@@ -1140,7 +1148,7 @@ class MeasurementEditModel(
         val a=state.value.area; val tool=a.tool ?: return
         if(a.vertices.size>=if(tool==AreaTool.POLYGON)16 else if(tool==AreaTool.CIRCLE)1 else 2)return
         val g=validateMeasurementCreate(state.value.draft).geometry ?: return
-        if(!pointStrictlyInside(g,x,y)){mutableState.value=state.value.copy(error="Точка має лежати всередині стелі.");return}
+        if(!pointStrictlyInside(g,x,y)){mutableState.value=state.value.copy(problem=MeasurementEditProblem.AREA_POINT_OUTSIDE);return}
         updateArea {it.copy(vertices=it.vertices+PointPositionMm(x,y))}
     }
     fun areaCreationShape(): AreaShape? = runCatching {
@@ -1156,12 +1164,12 @@ class MeasurementEditModel(
         if(!editable())return
         val shape=areaCreationShape() ?: return
         val g=validateMeasurementCreate(state.value.draft).geometry ?: return
-        if(!areaStrictlyInside(g,shape)){mutableState.value=state.value.copy(error="Уся фігура має лежати всередині стелі, без самоперетинів і дотику до стін.");return}
+        if(!areaStrictlyInside(g,shape)){mutableState.value=state.value.copy(problem=MeasurementEditProblem.AREA_INVALID);return}
         val a=state.value.area
         val feature=AreaFeature(newRecordUuid(),state.value.draft.recordUuid,shape,state.value.original.updatedAt,0,0,
             elementUuid=a.element,role=a.role,radiusMeasured=shape is AreaShape.Circle)
         if (a.element != null && !areaHasCapacity(a.element, feature)) {
-            mutableState.value = state.value.copy(error = AreaCapacityMessage)
+            mutableState.value = state.value.copy(problem = MeasurementEditProblem.AREA_CAPACITY)
             return
         }
         stageArea(feature)
@@ -1178,8 +1186,8 @@ class MeasurementEditModel(
         commitInput();undo.add(form());if(undo.size>100)undo.removeAt(0);redo.clear()
         updateArea {it.copy(edits=it.edits+(value.uuid to AreaFeatureEdit(value,confirm,defer,
             remeasured ?: it.edits[value.uuid]?.remeasured.orEmpty(),remeasuredRadius ?: (it.edits[value.uuid]?.remeasuredRadius==true))),drag=null,mountingIndex=null)}
-        mutableState.value=state.value.copy(mountingInput=null,error=null);publish()
-        areaCapacityError()?.let {mutableState.value=state.value.copy(error=it)}
+        mutableState.value=state.value.copy(mountingInput=null,problem=null);publish()
+        areaCapacityProblem()?.let {mutableState.value=state.value.copy(problem=it)}
     }
     fun setAreaMoveVertex(index:Int?) {if(editable())updateArea {it.copy(moveVertex=index)}}
     fun beginAreaDrag(uuid:String) {
@@ -1219,11 +1227,11 @@ class MeasurementEditModel(
         if(source.shape==moved.shape)return
         val staged = state.value.original.placements.areas.none { it.uuid == moved.uuid }
         if(source.unresolved && !staged) {
-            mutableState.value=state.value.copy(error="Нерозв’язану фігуру потрібно повторно виміряти за стінними опорами. Перетягування не змінює збережене положення.")
+            mutableState.value=state.value.copy(problem=MeasurementEditProblem.AREA_REMEASURE)
             return
         }
         val g=validateMeasurementCreate(state.value.draft).geometry ?: return
-        if(!areaStrictlyInside(g,moved.shape)){mutableState.value=state.value.copy(error="Фігура перетинає стіну або себе. Положення не змінено.");return}
+        if(!areaStrictlyInside(g,moved.shape)){mutableState.value=state.value.copy(problem=MeasurementEditProblem.AREA_MOVE_INVALID);return}
         val measured=a.edits[moved.uuid]?.remeasured.orEmpty().filter { source.shape.positions[it] == moved.shape.positions[it] }.toSet()
         stageArea(if (staged) moved.copy(unresolved = false) else moved, remeasured=measured)
     }
@@ -1241,7 +1249,7 @@ class MeasurementEditModel(
         val old=state.value.original.placements.areas.find {it.uuid==value.uuid} ?: value
         val candidate=previewArea(old,g,draftWalls(),false,AreaFeatureEdit(value,confirm=true,
             remeasured=a.edits[value.uuid]?.remeasured.orEmpty(),remeasuredRadius=a.edits[value.uuid]?.remeasuredRadius==true))
-        if(candidate.unresolved){mutableState.value=state.value.copy(error="Повторно виміряйте всі вершини/центр і радіус, потім підтвердьте.");return}
+        if(candidate.unresolved){mutableState.value=state.value.copy(problem=MeasurementEditProblem.AREA_CONFIRM_REMEASURE);return}
         stageArea(candidate,confirm=true)
     }
     fun openAreaProperties() {
@@ -1449,7 +1457,7 @@ class MeasurementEditModel(
                 it.needsReadAfterRestore = measurementId != 0L || it.reconcileAfterRestore
                 val creationConflict = measurementId == 0L && json["creationConflict"]?.jsonPrimitive?.booleanOrNull == true
                 it.mutableState.value = it.state.value.copy(checking = store != null && it.needsReadAfterRestore,
-                    conflict = creationConflict, error = if (creationConflict) MeasurementEditConflict().message else null)
+                    conflict = creationConflict, problem = if (creationConflict) MeasurementEditProblem.CONFLICT else null)
             }
         }.getOrNull()
     }
@@ -1470,7 +1478,7 @@ class MeasurementEditModel(
                     if (loaded?.measurementId != approvedId) throw MeasurementEditConflict()
                     approvedReloadId = null
                     mutableState.value = before.copy(checking = false, conflict = false, uncertain = false,
-                        error = null, saved = true, createdId = loaded.measurementId)
+                        problem = null, saved = true, createdId = loaded.measurementId)
                     return
                 }
                 val pending = checkNotNull(reconcileAttempt)
@@ -1478,10 +1486,10 @@ class MeasurementEditModel(
                 reconcileAttempt = null
                 if (created == null) {
                     attempt = pending
-                    mutableState.value = before.copy(checking = false, conflict = false, uncertain = false, error = null)
+                    mutableState.value = before.copy(checking = false, conflict = false, uncertain = false, problem = null)
                 } else {
                     attempt = pending
-                    mutableState.value = before.copy(checking = false, conflict = false, uncertain = false, error = null,
+                    mutableState.value = before.copy(checking = false, conflict = false, uncertain = false, problem = null,
                         saved = true, createdId = created.measurementId)
                 }
                 return
@@ -1501,8 +1509,8 @@ class MeasurementEditModel(
                 } else if (keepEditing && loaded == before.original) {
                     attempt = pending
                     mutableState.value = before.copy(original = loaded, checking = false, uncertain = true,
-                        error = "Результат збереження не підтверджено. Повторіть ту саму спробу або перезавантажте запис.")
-                } else mutableState.value=before.copy(checking=false,conflict=true,error="Спробу не підтверджено. Чернетку збережено; перезавантажте актуальний запис перед новим Save.")
+                        problem = MeasurementEditProblem.RECOVERY_UNCERTAIN)
+                } else mutableState.value=before.copy(checking=false,conflict=true,problem=MeasurementEditProblem.RECOVERY_CONFLICT)
                 return
             }
             val actual = validateMeasurementCreate(loaded.draft).geometry
@@ -1514,10 +1522,10 @@ class MeasurementEditModel(
                 mutableState.value = if (keepEditing) workspaceSaved(loaded, before, false)
                     else MeasurementEditState(loaded, saved = true)
             } else if (loaded.updatedAt != before.original.updatedAt || loaded.draft.recordUuid != before.original.draft.recordUuid || loaded.placements!=before.original.placements) {
-                mutableState.value = before.copy(checking = false, conflict = true, error = MeasurementEditConflict().message)
+                mutableState.value = before.copy(checking = false, conflict = true, problem = MeasurementEditProblem.CONFLICT)
             } else mutableState.value = before.copy(original=loaded,checking = false)
         } catch (_: Exception) {
-            mutableState.value = state.value.copy(checking = false, conflict = true, error = "Перевірте результат збереження: запис зараз недоступний. Перезавантажте його перед новим записом.")
+            mutableState.value = state.value.copy(checking = false, conflict = true, problem = MeasurementEditProblem.RECOVERY_UNAVAILABLE)
         }
     }
 }

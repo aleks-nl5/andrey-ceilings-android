@@ -73,4 +73,8 @@
     <string name="rate_unavailable">Rates are unavailable. Check your internet connection.</string>
     <string name="rate_set_at">Set: %1$s</string>
     <string name="rate_updated_at">Updated: %1$s</string>
+    <string name="rate_message_fetch_failed">Could not fetch rates. Showing saved data.</string>
+    <string name="rate_message_cache_failed">Rates were fetched, but the cache could not be saved.</string>
+    <string name="rate_message_updated">Rates updated.</string>
+    <string name="rate_message_unchanged">The bank has not changed its exchange rates.</string>
 </resources>

@@ -394,8 +394,8 @@ fun MeasurementEditScreen(
             (state.area.tool != null && (state.area.vertices.isNotEmpty() || state.area.diameter.isNotBlank())) ->
                 stringResource(Res.string.p5b_save_finish_placement)
         overlay !is PointOverlayState.Loaded -> stringResource(Res.string.p5b_save_wait_points)
-        !model.canSaveMountingDraft() -> model.lineCapacityError()
-            ?: model.areaCapacityError()
+        !model.canSaveMountingDraft() -> model.lineCapacityProblem()?.displayText()
+            ?: model.areaCapacityProblem()?.displayText()
             ?: stringResource(Res.string.p5b_save_check_elements)
         else -> null
     }
@@ -522,7 +522,7 @@ fun MeasurementEditScreen(
         if (contourError) Res.string.p5c_contour_invalid else Res.string.p5c_contour_incomplete)
     val status = when {
         state.checking -> stringResource(Res.string.measurement_checking)
-        state.error != null -> state.error
+        state.problem != null -> state.problem.displayText()
         state.uncertain -> stringResource(Res.string.measurement_save_uncertain)
         state.conflict -> stringResource(Res.string.measurement_conflict)
         overlay is PointOverlayState.Missing -> stringResource(Res.string.measurement_missing)
@@ -650,13 +650,18 @@ fun MeasurementEditScreen(
                     )
                 }
                 val live = (draftPricing as? DraftPricingResult.Loaded)?.preview
+                val catalogCurrency = when (val basis = pricingBasis) {
+                    is DraftPricingBasis.Created -> basis.catalog.currency
+                    is DraftPricingBasis.Saved -> basis.read.catalog.currency
+                    else -> com.andreyceilings.shared.money.LocalBaseEstimateCurrency.current
+                }
                 MeasurementGeometrySummary(frozenGeometry ?: validation.geometry,
                     if (visibleQuote != null) visibleQuote.frozen.amounts.finalCents else live?.bucketAmount(PricingBucket.CONFIRMED),
                     visibleQuote == null && live?.let {
                         it.mandatoryProblems.isNotEmpty() || it.unresolvedItems.any { row -> row.bucket == PricingBucket.CONFIRMED }
                     } == true,
                     historical = visibleQuote != null,
-                    currency = visibleQuote?.frozen?.currency ?: com.andreyceilings.shared.money.LocalBaseEstimateCurrency.current)
+                    currency = visibleQuote?.frozen?.currency ?: catalogCurrency)
 
             }
         },
