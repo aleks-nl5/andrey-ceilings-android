@@ -1,6 +1,7 @@
 package com.andreyceilings.shared.estimate
 
 import com.andreyceilings.shared.localization.RegionalFormat
+import com.andreyceilings.shared.localization.METRE
 import kotlinx.datetime.LocalDate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -791,9 +792,9 @@ private class DocumentPagination(
 
     fun drawingSection(title: String, drawing: FrozenEstimateDocument.Drawing, compact: Boolean = false) {
         val names = com.andreyceilings.shared.measurement.measurementSideLabels(drawing.contour.points.size)
-        val metre = unitLabels["м"] ?: "м"
+        val metre = unitLabels[METRE] ?: METRE
         val legend = drawing.contour.sideLabels.mapIndexed { index, side ->
-            "${names[index]}: ${region.decimal(side.removeSuffix(" м"))} $metre"
+            "${names[index]}: ${region.decimal(side.removeSuffix(" $METRE"))} $metre"
         }.joinToString("  ·  ")
         val headingGap = if (compact) 4 else 12
         val drawingGap = if (compact) 3 else 10

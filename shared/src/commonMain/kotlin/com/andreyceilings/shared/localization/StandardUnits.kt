@@ -5,6 +5,8 @@ import com.andreyceilings.shared.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
+internal const val METRE = "м"
+
 /** Match only exact standard units. User-authored and historical custom labels remain verbatim. */
 internal fun standardUnitLabel(unit: String): StringResource? = when (unit) {
     "м²" -> Res.string.unit_square_meter

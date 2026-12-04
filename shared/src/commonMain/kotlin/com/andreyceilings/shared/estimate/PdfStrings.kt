@@ -3,6 +3,7 @@ package com.andreyceilings.shared.estimate
 import com.andreyceilings.shared.localization.AppLanguage
 import com.andreyceilings.shared.localization.appLanguageResourceEnvironment
 import com.andreyceilings.shared.localization.standardUnitLabel
+import com.andreyceilings.shared.localization.METRE
 import com.andreyceilings.shared.prices.PriceCatalogRules
 import com.andreyceilings.shared.livepricing.PricingProblemCode
 import com.andreyceilings.shared.measurement.pricingProblemLabel
@@ -22,7 +23,7 @@ internal class PdfStrings(language: AppLanguage) {
 
     suspend fun presentation(options: DocumentPresentationOptions): DocumentPresentationOptions = options.copy(
         unitLabels = PriceCatalogRules.standardUnits.associateWith { text(checkNotNull(standardUnitLabel(it))) } +
-            ("м" to text(Res.string.unit_meter)),
+            (METRE to text(Res.string.unit_meter)),
         pricingProblemLabels = PricingProblemCode.entries.associateWith { text(pricingProblemLabel(it)) },
         excludedAtSaveLabel = text(Res.string.pdf_excluded_at_save),
         fixedDiscountLabel = text(Res.string.p5d_pdf_fixed_discount_label),
