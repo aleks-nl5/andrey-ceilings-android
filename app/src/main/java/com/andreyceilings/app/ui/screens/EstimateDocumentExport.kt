@@ -132,7 +132,10 @@ internal fun AndroidEstimateDocumentExport(content: @Composable () -> Unit) {
                     when (action) {
                         EstimateDocumentAction.PRINT -> {
                             val manager = context.getSystemService(PrintManager::class.java)
-                            checkNotNull(manager).print(pages.fileName, EstimatePrintAdapter(pages, context.appLanguageContext().getString(R.string.pdf_export_failed)),
+                            val adapter = EstimatePrintAdapter(pages) {
+                                context.appLanguageContext().getString(R.string.pdf_export_failed)
+                            }
+                            checkNotNull(manager).print(pages.fileName, adapter,
                                 PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4)
                                     .setMinMargins(PrintAttributes.Margins.NO_MARGINS).build())
                             complete(null)
@@ -296,7 +299,7 @@ private class CheckedPdfOutput(private val destination: OutputStream) : OutputSt
 
 internal class EstimatePrintAdapter(
     private val pages: EstimateDocumentPages,
-    private val failureMessage: String,
+    private val failureMessage: () -> String,
 ) : PrintDocumentAdapter() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -330,7 +333,7 @@ internal class EstimatePrintAdapter(
             when (result) {
                 is PrintWriteResult.Finished -> callback.onWriteFinished(result.pages.toTypedArray())
                 PrintWriteResult.Cancelled -> callback.onWriteCancelled()
-                PrintWriteResult.Failed -> callback.onWriteFailed(failureMessage)
+                PrintWriteResult.Failed -> callback.onWriteFailed(failureMessage())
             }
         }
     }

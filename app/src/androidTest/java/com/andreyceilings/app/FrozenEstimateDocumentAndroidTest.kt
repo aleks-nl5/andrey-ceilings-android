@@ -187,7 +187,8 @@ class FrozenEstimateDocumentAndroidTest {
                     assertFalse("2752.20" in englishText, englishText)
 
                     val adapter = compose.runOnIdle {
-                        EstimatePrintAdapter(pages, context.getString(R.string.pdf_export_failed)).also { mounted.value = false }
+                        EstimatePrintAdapter(pages) { context.getString(R.string.pdf_export_failed) }
+                            .also { mounted.value = false }
                     }
                     compose.runOnIdle { assertTrue(disposed) }
                     assertPrintLifecycle(adapter, output)
