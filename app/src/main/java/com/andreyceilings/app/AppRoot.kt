@@ -473,7 +473,7 @@ private fun CeilingsAppContent(
 
     // Track nested scroll activity separately from screen-opening work on every tab.
     val lastScrollAtNs = remember { AtomicLong(0L) }
-    val measurementRouteVisible = rememberUpdatedState(isMeasurementDetailsOpen)
+    val measurementRouteVisible = rememberUpdatedState(isMeasurementDetailsOpen || navigation.measurementProjectPicker)
     val screenScrollConnection = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -700,7 +700,8 @@ private fun CeilingsAppContent(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .then(if (tab == AppTab.OBJECTS) Modifier.dismissCardSwipeOnInteraction(cardSwipes) else Modifier)
-                .nestedScroll(if (settingsVisible || tab == AppTab.PRICES || isProjectDetailsOpen || isMeasurementDetailsOpen) passiveDetailsScroll
+                .nestedScroll(if (settingsVisible || tab == AppTab.PRICES || isProjectDetailsOpen || isMeasurementDetailsOpen ||
+                    navigation.measurementProjectPicker) passiveDetailsScroll
                     else contentOnlyHeaderScroll)
         ) {
         val routeSlot = when {
@@ -860,18 +861,18 @@ private fun CeilingsAppContent(
         // As the original address moves into the top safe area, it takes the
         // place of СтеляПро. On a true return to the top, the chrome reappears.
         if (!settingsVisible && tab != AppTab.PRICES && !isMeasurementDetailsOpen && (!isProjectDetailsOpen || projectTitleProgress < 0.95f)) AppHeader(
-            collapsedFraction = if (isProjectDetailsOpen) 0f
+            collapsedFraction = if (isProjectDetailsOpen || navigation.measurementProjectPicker) 0f
                 else topAppBarScrollBehavior.state.collapsedFraction,
             // The objects/clients sticky glass reaches the screen's top edge.
             // Keep the Android system-bar fade at the same 50% translucency,
             // rather than covering it with the 93% collapsed-header shade.
-            shadeOpacity = if (tab == AppTab.OBJECTS && !isProjectDetailsOpen)
+            shadeOpacity = if (navigation.measurementProjectPicker || tab == AppTab.OBJECTS && !isProjectDetailsOpen)
                 0.50f else headerShadeOpacity,
-            drawGradient = (tab != AppTab.OBJECTS || isProjectDetailsOpen) &&
-                !(tab == AppTab.CALCULATOR || tab == AppTab.ESTIMATES || tab == AppTab.MEASUREMENTS && !navigation.measurementProjectPicker),
+            drawGradient = !navigation.measurementProjectPicker && (tab != AppTab.OBJECTS || isProjectDetailsOpen) &&
+                !(tab == AppTab.CALCULATOR || tab == AppTab.ESTIMATES || tab == AppTab.MEASUREMENTS),
             statusBarHeight = statusBarInset,
             windowInsets = WindowInsets.statusBarsIgnoringVisibility,
-            scrollBehavior = if (isProjectDetailsOpen) null else topAppBarScrollBehavior,
+            scrollBehavior = if (isProjectDetailsOpen || navigation.measurementProjectPicker) null else topAppBarScrollBehavior,
             onSettings = { openNested(AppTab.SETTINGS) },
             extraActions = {
                 if (showGlobalSearch) RegistrySearchAction { openSearch = true }
