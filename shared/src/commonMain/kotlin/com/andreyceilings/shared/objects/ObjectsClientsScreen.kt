@@ -251,11 +251,12 @@ fun ObjectsClientsScreen(
         }
     }
 
-    val results = remember(rows, search) {
-        ObjectsClientsSearch.suggestions(rows.projects, rows.clients, search)
+    val searchLabels = localizedProjectSearchLabels()
+    val results = remember(rows, search, searchLabels) {
+        ObjectsClientsSearch.suggestions(rows.projects, rows.clients, search, labels = searchLabels)
     }
-    val projects = remember(rows.projects, search, selectedWork, selectedPayment) {
-        ObjectsClientsSearch.projects(rows.projects, search, selectedWork, selectedPayment)
+    val projects = remember(rows.projects, search, selectedWork, selectedPayment, searchLabels) {
+        ObjectsClientsSearch.projects(rows.projects, search, selectedWork, selectedPayment, searchLabels)
     }
     val clients = remember(rows.clients, search) {
         ObjectsClientsSearch.clients(rows.clients, search)
@@ -514,7 +515,7 @@ fun ObjectsClientsScreen(
                                     }
                                 }
                                 items(ProjectWorkStage.entries, key = { it.wireId }) { stage ->
-                                    CompactObjectsChip(stage.label, selectedWork == stage.wireId) {
+                                    CompactObjectsChip(localizedWorkStage(stage.wireId), selectedWork == stage.wireId) {
                                         dismissSearchFocus()
                                         selectedWork = stage.wireId.takeIf { selectedWork != it }
                                         openSwipe = null
@@ -523,7 +524,7 @@ fun ObjectsClientsScreen(
                             }
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 items(ProjectPaymentStatus.entries, key = { it.wireId }) { payment ->
-                                    CompactObjectsChip(payment.label, selectedPayment == payment.wireId) {
+                                    CompactObjectsChip(localizedPayment(payment.wireId), selectedPayment == payment.wireId) {
                                         dismissSearchFocus()
                                         selectedPayment = payment.wireId.takeIf { selectedPayment != it }
                                         openSwipe = null

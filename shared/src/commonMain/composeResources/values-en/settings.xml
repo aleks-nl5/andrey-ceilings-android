@@ -150,4 +150,8 @@
     <string name="p8a_phase_reopening">Opening and checking database</string>
     <string name="p8a_phase_finalizing">Finishing operation</string>
     <string name="p8a_phase_recovering">Recovering original database</string>
+    <string name="precision_ten_centimeters">10 cm</string>
+    <string name="precision_one_centimeter">1 cm</string>
+    <string name="precision_five_millimeters">5 mm</string>
+    <string name="precision_one_millimeter">1 mm</string>
 </resources>

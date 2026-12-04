@@ -38,6 +38,21 @@ class ObjectsClientsSearchTest {
     }
 
     @Test
+    fun activeLanguageStatusLabelsPreservePaymentPrefixSemantics() {
+        val rows = projects + ProjectListEntry(12, "Офіс", "Одеса", null, "", "approved", "unpaid", "")
+        val labels = ProjectSearchLabels(
+            work = mapOf("in_progress" to "Installation", "approved" to "Approved"),
+            payment = mapOf("paid" to "Paid", "partial" to "Partially paid", "unpaid" to "Unpaid")
+        )
+        assertEquals(listOf(10L), ObjectsClientsSearch.projects(rows, "paid", labels = labels).map { it.id })
+        assertEquals(listOf(11L), ObjectsClientsSearch.projects(rows, "partially paid", labels = labels).map { it.id })
+        assertEquals(listOf(12L), ObjectsClientsSearch.projects(rows, "unpaid", labels = labels).map { it.id })
+        assertEquals(listOf(10L), ObjectsClientsSearch.projects(rows, "Installation", labels = labels).map { it.id })
+        assertEquals(listOf(10L), ObjectsClientsSearch.suggestions(rows, clients, "paid", labels = labels).projects.map { it.id })
+        assertTrue(ObjectsClientsSearch.projects(rows, "оплачено", labels = labels).isEmpty())
+    }
+
+    @Test
     fun phoneSearchIgnoresNumberFormattingAndPunctuation() {
         assertEquals(listOf(1L), ObjectsClientsSearch.clients(clients, "06712345").map { it.id })
         assertEquals(listOf(2L), ObjectsClientsSearch.clients(clients, "700 80").map { it.id })

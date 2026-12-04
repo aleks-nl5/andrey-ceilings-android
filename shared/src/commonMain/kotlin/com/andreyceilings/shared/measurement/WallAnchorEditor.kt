@@ -151,7 +151,7 @@ fun WallAnchorEditor(model: MeasurementEditModel, inline: Boolean = false) {
                 Text(stringResource(Res.string.p5b_wall_anchor_verified,
                     formatPointMetres(solution.firstActualMm.roundToLong()),
                     formatPointMetres(solution.secondActualMm.roundToLong())))
-            state.error?.let {Text(it,color=MaterialTheme.colorScheme.error)}
+            state.problem?.let {Text(it.displayText(),color=MaterialTheme.colorScheme.error)}
             if (!inline) Text(stringResource(Res.string.measurement_anchor_draft_help))
         } }
     val apply: @Composable () -> Unit = {

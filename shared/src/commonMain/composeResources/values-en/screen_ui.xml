@@ -77,4 +77,7 @@
     <string name="rate_message_cache_failed">Rates were fetched, but the cache could not be saved.</string>
     <string name="rate_message_updated">Rates updated.</string>
     <string name="rate_message_unchanged">The bank has not changed its exchange rates.</string>
+    <string name="measurement_relation_cd">CD = A − C. Change the total length A or side EF (C).</string>
+    <string name="measurement_relation_de">DE = B − D. Change the total width B or side BC (D).</string>
+    <string name="measurement_relation_fa">FA = B. Change the total width B (BC + DE).</string>
 </resources>

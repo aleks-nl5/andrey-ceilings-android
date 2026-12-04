@@ -1,5 +1,9 @@
 package com.andreyceilings.shared.localization
 
+import com.andreyceilings.shared.calculation.MeasurementPrecision
+import com.andreyceilings.shared.measurement.MeasurementEditProblem
+import com.andreyceilings.shared.measurement.measurementWallRelationResource
+import com.andreyceilings.shared.settings.precisionLabelResource
 import com.andreyceilings.shared.resources.Res
 import com.andreyceilings.shared.resources.app_name
 import com.andreyceilings.shared.resources.client_project_count
@@ -54,6 +58,27 @@ class AppLanguageResourcesTest {
         assertEquals("Імпортувати CSV", getString(uk, Res.string.price_csv_import))
         assertEquals("Import CSV", getString(en, Res.string.price_csv_import))
         assertEquals("Updated · 5", getString(en, Res.string.price_csv_count, "Updated", 5))
+    }
+
+    @OptIn(InternalResourceApi::class)
+    @Test
+    fun measurementFeedbackPrecisionAndFormulaResourcesFollowLanguage() = runBlocking {
+        val uk = appLanguageResourceEnvironment(AppLanguage.UKRAINIAN, ThemeQualifier.LIGHT, DensityQualifier.MDPI)
+        val en = appLanguageResourceEnvironment(AppLanguage.ENGLISH, ThemeQualifier.LIGHT, DensityQualifier.MDPI)
+        val ukPrecision = listOf("10 см", "1 см", "5 мм", "1 мм")
+        val enPrecision = listOf("10 cm", "1 cm", "5 mm", "1 mm")
+        for ((index, precision) in MeasurementPrecision.entries.withIndex()) {
+            assertEquals(ukPrecision[index], getString(uk, precisionLabelResource(precision)))
+            assertEquals(enPrecision[index], getString(en, precisionLabelResource(precision)))
+        }
+        for ((side, formula) in mapOf(2 to "CD = A − C.", 3 to "DE = B − D.", 5 to "FA = B.")) {
+            val resource = requireNotNull(measurementWallRelationResource(side))
+            assertEquals(true, getString(uk, resource).startsWith(formula + " Змініть"))
+            assertEquals(true, getString(en, resource).startsWith(formula + " Change"))
+        }
+        assertEquals(null, measurementWallRelationResource(0))
+        assertEquals("The record is unavailable. Your draft is still open.",
+            getString(en, MeasurementEditProblem.RELOAD_UNAVAILABLE.label))
     }
 
     @Test

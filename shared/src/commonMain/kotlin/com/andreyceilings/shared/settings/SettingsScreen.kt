@@ -313,6 +313,13 @@ internal fun SettingsCard(title: StringResource? = null, content: @Composable Co
     }
 }
 
+internal fun precisionLabelResource(precision: MeasurementPrecision): StringResource = when (precision) {
+    MeasurementPrecision.TEN_CENTIMETERS -> Res.string.precision_ten_centimeters
+    MeasurementPrecision.ONE_CENTIMETER -> Res.string.precision_one_centimeter
+    MeasurementPrecision.FIVE_MILLIMETERS -> Res.string.precision_five_millimeters
+    MeasurementPrecision.ONE_MILLIMETER -> Res.string.precision_one_millimeter
+}
+
 @Composable
 private fun PrecisionSetting(precision: MeasurementPrecision, onChange: (MeasurementPrecision) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -324,7 +331,7 @@ private fun PrecisionSetting(precision: MeasurementPrecision, onChange: (Measure
         selected = precision,
         options = MeasurementPrecision.entries,
         title = Res.string.p8a_precision_step,
-        label = { it.label },
+        label = { stringResource(precisionLabelResource(it)) },
         onChange = onChange,
     )
 }

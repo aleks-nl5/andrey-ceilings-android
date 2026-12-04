@@ -212,7 +212,9 @@ internal fun WorkspaceGeometryPanel(
         line != null -> displayMillimetres(line.lengthMm)
         area?.shape is AreaShape.Circle -> stringResource(Res.string.p5b_diameter_value,
             displayMillimetres((area.shape as AreaShape.Circle).radiusMm * 2))
-        area != null -> formatMeasurementAreaCompact(area.twiceAreaMm2 / 2_000_000.0) + " м²"
+        area != null -> LocalRegionalFormat.current.decimal(
+            formatMeasurementAreaCompact(area.twiceAreaMm2 / 2_000_000.0)) + " " +
+            stringResource(Res.string.unit_square_meter)
         else -> null
     }
     Row(verticalAlignment = Alignment.CenterVertically) {

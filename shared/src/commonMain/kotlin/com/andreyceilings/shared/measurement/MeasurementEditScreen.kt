@@ -1251,7 +1251,7 @@ fun MeasurementEditScreen(
         title = { Text(stringResource(Res.string.p5b_exit_title), style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(state.error ?: stringResource(if (canSave) Res.string.p5b_exit_question
+                Text(state.problem?.displayText() ?: stringResource(if (canSave) Res.string.p5b_exit_question
                     else Res.string.p5b_exit_blocked), style = MaterialTheme.typography.bodyMedium)
                 if (!canSave && saveBlockedReason != null)
                     Text(saveBlockedReason, style = MaterialTheme.typography.bodySmall,
@@ -1412,7 +1412,7 @@ private fun MeasurementSelectedFields(
         if (dependent) {
             if (showRelation) AlertDialog(onDismissRequest = { showRelation = false },
                 title = { Text(stringResource(Res.string.measurement_dependent_sides)) },
-                text = { Text(measurementWallRelation(side)) },
+                text = { Text(measurementWallRelationResource(side)?.let { stringResource(it) }.orEmpty()) },
                 confirmButton = { TextButton(onClick = { showRelation = false }) { Text(stringResource(Res.string.oc_close)) } })
         }
     }

@@ -77,4 +77,7 @@
     <string name="rate_message_cache_failed">Курси отримано, але кеш не вдалося зберегти.</string>
     <string name="rate_message_updated">Курси оновлено.</string>
     <string name="rate_message_unchanged">Банк не змінив встановлені курси.</string>
+    <string name="measurement_relation_cd">CD = A − C. Змініть загальну довжину A або сторону EF (C).</string>
+    <string name="measurement_relation_de">DE = B − D. Змініть загальну ширину B або сторону BC (D).</string>
+    <string name="measurement_relation_fa">FA = B. Змініть загальну ширину B (BC + DE).</string>
 </resources>

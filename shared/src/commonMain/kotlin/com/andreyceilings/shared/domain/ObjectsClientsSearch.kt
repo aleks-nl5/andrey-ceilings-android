@@ -36,20 +36,34 @@ data class GlobalSearchResults(
  * A phone fragment is matched independent of punctuation and spacing.
  * Do not use fuzzy network/remote lookup for private client records.
  */
+/** Display labels are supplied by the active UI language; wire IDs never change. */
+data class ProjectSearchLabels(
+    val work: Map<String, String> = emptyMap(),
+    val payment: Map<String, String> = emptyMap(),
+    val unknownWork: String? = null
+) {
+    fun workLabel(status: String): String =
+        work[status] ?: unknownWork ?: ProjectStatusRules.workLabel(status)
+
+    fun paymentLabel(status: String): String =
+        payment[status] ?: payment[ProjectPaymentStatus.UNKNOWN.wireId] ?: ProjectStatusRules.paymentLabel(status)
+}
+
 object ObjectsClientsSearch {
     fun projects(
         source: List<ProjectListEntry>,
         query: String,
         workFilter: String? = null,
-        paymentFilter: String? = null
+        paymentFilter: String? = null,
+        labels: ProjectSearchLabels = ProjectSearchLabels()
     ): List<ProjectListEntry> = source.filter { row ->
         (workFilter == null || row.workStatus == workFilter) &&
             (paymentFilter == null || row.paymentStatus == paymentFilter) &&
             matchesProject(
                 query,
                 row.title, row.address, row.clientName, row.notes,
-                workLabel = ProjectStatusRules.workLabel(row.workStatus),
-                paymentLabel = ProjectStatusRules.paymentLabel(row.paymentStatus)
+                workLabel = labels.workLabel(row.workStatus),
+                paymentLabel = labels.paymentLabel(row.paymentStatus)
             )
     }
 
@@ -62,13 +76,14 @@ object ObjectsClientsSearch {
         projectEntries: List<ProjectListEntry>,
         clientEntries: List<ClientListEntry>,
         query: String,
-        maxPerType: Int = 4
+        maxPerType: Int = 4,
+        labels: ProjectSearchLabels = ProjectSearchLabels()
     ): GlobalSearchResults {
         if (query.isBlank()) return GlobalSearchResults(emptyList(), emptyList())
         val count = maxPerType.coerceIn(1, 20)
         // Suggestions search both sets even if the visible tab is filtered.
         return GlobalSearchResults(
-            projects(projectEntries, query).take(count),
+            projects(projectEntries, query, labels = labels).take(count),
             clients(clientEntries, query).take(count)
         )
     }

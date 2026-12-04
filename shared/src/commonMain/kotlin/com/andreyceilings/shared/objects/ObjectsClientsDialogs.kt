@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import com.andreyceilings.shared.domain.ClientListEntry
 import com.andreyceilings.shared.domain.ProjectListEntry
 import com.andreyceilings.shared.domain.ProjectPaymentStatus
+import com.andreyceilings.shared.domain.ProjectSearchLabels
 import com.andreyceilings.shared.domain.ProjectStatusRules
 import com.andreyceilings.shared.domain.ProjectWorkStage
 import com.andreyceilings.shared.domain.ObjectsClientsSearch
@@ -392,3 +393,14 @@ internal fun localizedPayment(status: String, compact: Boolean = false): String 
     ProjectPaymentStatus.PARTIALLY_PAID -> if (compact) Res.string.oc_payment_partial else Res.string.oc_payment_partial_full
     ProjectPaymentStatus.PAID -> Res.string.oc_payment_paid
 })
+
+/** Resolve resources before handing the search projection to non-composable code. */
+@Composable
+internal fun localizedProjectSearchLabels(): ProjectSearchLabels {
+    val work = mutableMapOf<String, String>()
+    for (stage in ProjectWorkStage.entries) work[stage.wireId] = localizedWorkStage(stage.wireId)
+    work["paid"] = localizedWorkStage("paid")
+    val payment = mutableMapOf<String, String>()
+    for (status in ProjectPaymentStatus.entries) payment[status.wireId] = localizedPayment(status.wireId)
+    return ProjectSearchLabels(work, payment, stringResource(Res.string.oc_work_unrecognized))
+}
