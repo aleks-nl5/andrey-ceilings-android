@@ -1,5 +1,12 @@
 # Libellaro — Project Handover
 
+## CURRENT — P11A у Draft PR #200
+
+- Реалізацію A1–A6 і залишки перевірок описано у [звіті P11A](P11A_IMPLEMENTATION.md).
+  Потрібні незалежне рев’ю та приймання підписаного APK власником.
+- Базові 0.6.6, схема v31 / floor v27, SQLCipher/WAL та чинні CI gates
+  збережені. P11B лишається окремим етапом після приймання P11A.
+
 ## CURRENT — P11A implementation authorized (04.12.2026)
 
 - Main baseline `198c24a5183ae521a375a1ef1feff5e83b316159`, Libellaro 0.6.6 / schema v31 / floor v27 / SQLCipher+WAL. P9 #139 and P10 #40 formally closed after owner acceptance. P10 #198 merged `37e6fdb0`; exact pre-merge QUICK #443 / Android FULL #1419 / CMP FULL #1156 successful on `3fc61297`; automatic post-merge [Android #1420](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47293796640) / [CMP #1157](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47293796322) both SUCCESS on `37e6fdb0`. Owner confirmed FAB and repeated CSV conflicting-category rejection after updated APK; exact installed APK SHA not independently verified; read failure/retry automated, not physically injected. Planning PR #199 merged at current main; post-merge #1421/#1158 CANCELLED, not green; no runtime difference from P10 merge.
