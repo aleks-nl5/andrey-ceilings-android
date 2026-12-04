@@ -4,6 +4,13 @@ import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -84,10 +91,17 @@ private fun MeasurementProjectPicker(
     val failed = stringResource(Res.string.p6c_unavailable)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                IconButton(enabled = !busy, onClick = onClose) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(Res.string.p8a_back),
+                        tint = if (busy) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                            else MaterialTheme.colorScheme.onSurface)
+                }
                 Text(stringResource(Res.string.p6c_choose_project), Modifier.weight(1f),
-                    style = MaterialTheme.typography.headlineSmall)
-                TextButton(enabled = !busy, onClick = onClose) { Text(stringResource(Res.string.p5d_cancel)) }
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface)
             }
         }
         when (result) {
@@ -98,13 +112,36 @@ private fun MeasurementProjectPicker(
             }
             is RegistryRead.Ready -> if (result.data.projects.isEmpty()) {
                 item {
-                    Text(stringResource(Res.string.p6c_need_project))
+                    Text(stringResource(Res.string.p6c_need_project), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Button(onClick = { editor = true }) { Text(stringResource(Res.string.p6c_create_project)) }
                 }
             } else {
                 items(result.data.projects, key = { it.id }) { project ->
-                    OutlinedButton(onClick = { onChoose(project.id) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(project.address.ifBlank { project.title })
+                    Card(
+                        onClick = { onChoose(project.id) },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(21.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Default.LocationOn, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(project.address.ifBlank { project.title },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                if (project.clientName.isNotBlank()) {
+                                    Text(project.clientName, style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
