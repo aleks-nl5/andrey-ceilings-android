@@ -7,6 +7,22 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class AppNavigationStateTest {
+
+    @Test
+    fun predictiveBackSceneMatchesTheActualParentAcrossHistoryAndSubtabs() {
+        val objects = AppNavigationState().selectTab(AppRoute.OBJECTS)
+        val project = objects.openProject(17)
+        val ceiling = project.openCeilingWorkspace(17, 91)
+        assertEquals(project.predictiveBackScene(), ceiling.back().predictiveBackScene())
+        assertEquals(objects.predictiveBackScene(), project.back().predictiveBackScene())
+        assertEquals(project.predictiveBackScene(),
+            project.navigate(AppRoute.MEASUREMENTS).back().predictiveBackScene())
+        assertEquals(objects.predictiveBackScene(),
+            objects.requestQuickCreate(AppQuickCreate.MEASUREMENT).back().predictiveBackScene())
+        kotlin.test.assertNotEquals(objects.predictiveBackScene(), objects.predictiveBackScene(clientsTab = true))
+        kotlin.test.assertNotEquals(ceiling.predictiveBackScene(),
+            project.openCeilingWorkspace(17, 92).predictiveBackScene())
+    }
     @Test fun primaryTabsGoBackToDashboard() {
         val state = AppNavigationState().selectTab(AppRoute.OBJECTS).selectTab(AppRoute.MEASUREMENTS)
         assertEquals(listOf(AppRoute.DASHBOARD), state.backStack)

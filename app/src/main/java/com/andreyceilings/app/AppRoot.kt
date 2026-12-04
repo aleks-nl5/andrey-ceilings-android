@@ -84,7 +84,6 @@ import com.andreyceilings.shared.theme.CeilingsEdgeGradient
 import com.andreyceilings.shared.navigation.AppHeader
 import com.andreyceilings.shared.navigation.AppNavigationState
 import com.andreyceilings.shared.settings.SettingsScreen
-import com.andreyceilings.shared.settings.settingsPageTitle
 import com.andreyceilings.app.ui.settings.androidSettingsPlatform
 import com.andreyceilings.app.ui.settings.rememberIssuerImagePicker
 import com.andreyceilings.shared.settings.DocumentSettingsStore
@@ -94,7 +93,8 @@ import com.andreyceilings.shared.settings.DiscardDocumentSettingsDialog
 import com.andreyceilings.shared.navigation.AppPredictiveBackSurface
 import com.andreyceilings.shared.navigation.AppQuickCreate
 import com.andreyceilings.shared.navigation.AppRoute
-import com.andreyceilings.shared.navigation.appRouteDisplayTitle
+import com.andreyceilings.shared.navigation.predictiveBackScene
+import com.andreyceilings.shared.navigation.rememberAppBackPreview
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -213,6 +213,11 @@ private fun CeilingsAppContent(
     var lastBackPressTime by remember { mutableStateOf(0L) }
     val predictiveBackProgress = remember { Animatable(0f) }
     val predictiveBackFromLeft = remember { mutableStateOf(true) }
+    val previewSession = remember(database, sessionGeneration, useDarkTheme, appLanguage.preference) { Any() }
+    val backPreview = rememberAppBackPreview(previewSession)
+    val currentBackScene = navigation.predictiveBackScene(objectsStartInClients)
+    val backToObjectsList = tab == AppTab.OBJECTS && navigation.projectDetails == null &&
+        !navigation.quickMeasurement && clientsBackToObjects
     val context = LocalContext.current
     val dashboardSettings: DashboardSettingsSession = androidx.lifecycle.viewmodel.compose.viewModel {
         DashboardSettingsSession(context.applicationContext as android.app.Application)
@@ -325,6 +330,9 @@ private fun CeilingsAppContent(
     }
 
     fun applyNavigation(next: AppNavigationState) {
+        if (currentBackScene != next.predictiveBackScene(objectsStartInClients)) {
+            backPreview.capture(currentBackScene)
+        }
         if (next.current != navigation.current || next.settingsPage != navigation.settingsPage || next.quickMeasurement != navigation.quickMeasurement) {
             documentSettings?.discardDrafts()
             database?.objectsClientsStore?.calendar?.discardSettingsDrafts()
@@ -553,12 +561,12 @@ private fun CeilingsAppContent(
         try {
             events.collect { event ->
                 predictiveBackFromLeft.value = event.swipeEdge == BackEventCompat.EDGE_LEFT
-                predictiveBackProgress.snapTo(event.progress.coerceIn(0f, 1f))
+                if (!documentEditsDirty) predictiveBackProgress.snapTo(event.progress.coerceIn(0f, 1f))
             }
             // Commit only after a fully completed gesture (never during a swipe).
             completed = true
             predictiveBackProgress.snapTo(0f)
-            if (tab == AppTab.OBJECTS && navigation.projectDetails == null && !navigation.quickMeasurement && clientsBackToObjects) {
+            if (backToObjectsList) {
                 clientsBackToObjects = false
                 objectsStartInClients = false
                 returnToProjectsRequest++
@@ -631,12 +639,14 @@ private fun CeilingsAppContent(
             updateNavigation(destination)
         }, onContinue = { pendingSettingsNavigation = null })
     }
-    val backDestination = navigation.back()
+    val backDestination = if (backToObjectsList) navigation.predictiveBackScene()
+        else navigation.back().predictiveBackScene(objectsStartInClients)
     AppPredictiveBackSurface(
         progress = predictiveBackProgress.asState(),
         fromLeftEdge = predictiveBackFromLeft,
-        destinationTitle = if (backDestination.current == AppTab.SETTINGS) settingsPageTitle(backDestination.settingsPage)
-            else appRouteDisplayTitle(backDestination.current),
+        preview = backPreview,
+        scene = currentBackScene,
+        destination = backDestination,
         modifier = Modifier.fillMaxSize()
     ) {
         Box(
@@ -725,9 +735,10 @@ private fun CeilingsAppContent(
                             onClientRequestConsumed = { requestedClientId = null },
                             onCalendarEdit = { calendarEditor = it },
                             onProjectCalendar = { projectCalendarStates.removeState(it); projectCalendar = it },
-                             onListTabChanged = { selected ->
-                                 clientsBackToObjects = selected == com.andreyceilings.shared.objects.ObjectsClientsTab.CLIENTS
-                                 objectsStartInClients = clientsBackToObjects
+                            onListTabChanged = { selected ->
+                                backPreview.capture(currentBackScene)
+                                clientsBackToObjects = selected == com.andreyceilings.shared.objects.ObjectsClientsTab.CLIENTS
+                                objectsStartInClients = clientsBackToObjects
                                 // The CMP list resets on tab change; reset the parent
                                 // enterAlways header and scroll-based shading too.
                                 topAppBarScrollBehavior.state.heightOffset = 0f
