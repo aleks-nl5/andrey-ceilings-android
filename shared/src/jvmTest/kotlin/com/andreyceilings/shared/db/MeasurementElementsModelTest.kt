@@ -265,6 +265,7 @@ class MeasurementElementsModelTest {
             val (p, id) = workspace(db)
             val entered = CountDownLatch(1)
             val release = CountDownLatch(1)
+            val closingStarted = CountDownLatch(1)
             val finished = CountDownLatch(1)
             val error = AtomicReference<Throwable?>(null)
             val store = MeasurementEditStore(db) {
@@ -278,13 +279,17 @@ class MeasurementElementsModelTest {
             val draft = model.workspaceWorks().single()
             val save = async(start = CoroutineStart.UNDISPATCHED) { model.saveInWorkspace() }
             val closer = Thread {
-                try { runBlocking { store.closeAndAwaitPointReads() } }
+                try { runBlocking {
+                    closingStarted.countDown()
+                    store.closeAndAwaitPointReads()
+                } }
                 catch (failure: Throwable) { error.set(failure) }
                 finally { finished.countDown() }
             }
             try {
                 assertTrue(entered.await(10, TimeUnit.SECONDS))
                 closer.start()
+                assertTrue(closingStarted.await(10, TimeUnit.SECONDS), "Shutdown thread did not reach the close call")
                 assertFalse(finished.await(250, TimeUnit.MILLISECONDS), "Shutdown overtook an in-flight write")
                 release.countDown()
                 assertTrue(finished.await(10, TimeUnit.SECONDS), "Shutdown did not drain the write")
