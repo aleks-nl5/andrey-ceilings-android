@@ -13,7 +13,9 @@ class PriceCatalogRulesTest {
     )
 
     @Test fun salePriceIsTheOnlyRequiredFinancialField() {
-        assertNull(PriceCatalogRules.validate("Полотно", "Полотна", "м²", "290,50"))
+        val group = PriceCatalogGroup("canvas", "Полотна", 1, "м²", QuantityMode.CEILING_AREA, PlacementKind.NONE)
+        assertNull(ConfiguredPriceDraft("Полотно", group.uuid, "м²", "290,50", QuantityMode.CEILING_AREA)
+            .validationProblem(listOf(group)))
         assertEquals(290.5, PriceCatalogRules.parseSalePrice("290,50"))
         assertEquals(290.5, PriceCatalogRules.parseSalePrice("290.50"))
         assertEquals(0.0, PriceCatalogRules.parseSalePrice("0"))
@@ -29,11 +31,16 @@ class PriceCatalogRulesTest {
         }
     }
 
-    @Test fun requiredTextFieldsHaveUserReadableValidation() {
-        assertTrue(PriceCatalogRules.validate("", "Полотна", "м²", "290") != null)
-        assertTrue(PriceCatalogRules.validate("Полотно", "", "м²", "290") != null)
-        assertTrue(PriceCatalogRules.validate("Полотно", "Полотна", "", "290") != null)
-        assertTrue(PriceCatalogRules.validate("Полотно", "Полотна", "м²", "") != null)
+    @Test fun requiredTextFieldsHaveTypedValidation() {
+        val group = PriceCatalogGroup("canvas", "Полотна", 1, "м²", QuantityMode.CEILING_AREA, PlacementKind.NONE)
+        val groups = listOf(group)
+        val valid = ConfiguredPriceDraft("Полотно", group.uuid, "м²", "290", QuantityMode.CEILING_AREA)
+        assertNull(valid.validationProblem(groups))
+        assertEquals(CatalogValidation.ITEM_TITLE, valid.copy(title = "").validationProblem(groups))
+        assertEquals(CatalogValidation.GROUP, valid.copy(groupUuid = "").validationProblem(groups))
+        assertEquals(CatalogValidation.GROUP_DELETED, valid.validationProblem(emptyList()))
+        assertEquals(CatalogValidation.UNIT, valid.copy(unit = "").validationProblem(groups))
+        assertEquals(CatalogValidation.AMOUNT, valid.copy(salePriceText = "").validationProblem(groups))
     }
 
     @Test fun filterByCategoryTitleAndStableCode() {

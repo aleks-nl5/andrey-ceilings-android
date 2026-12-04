@@ -111,19 +111,6 @@ internal fun parameterProblem(unit: String, mode: QuantityMode): CatalogValidati
     }
 }
 
-val QuantityMode.label: String get() = when (this) {
-    QuantityMode.MANUAL -> "Вручну"
-    QuantityMode.CEILING_AREA -> "За площею стелі"
-    QuantityMode.CEILING_PERIMETER -> "За периметром стелі"
-    QuantityMode.ENTERED_LENGTH -> "За введеною довжиною"
-}
-val PlacementKind.label: String get() = when (this) {
-    PlacementKind.NONE -> "Без розміщення"
-    PlacementKind.POINT -> "Точка"
-    PlacementKind.LINE -> "Лінія"
-    PlacementKind.AREA -> "Площа"
-}
-
 /** Group Flow owns labels and membership visibility, including pure group renames. */
 fun visiblePriceItems(items: List<PriceCatalogItem>, groups: List<PriceCatalogGroup>, query: String,
     groupUuid: String?): List<PriceCatalogItem> {
