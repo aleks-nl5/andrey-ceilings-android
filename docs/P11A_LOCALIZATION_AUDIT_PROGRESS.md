@@ -1,5 +1,13 @@
 # P11A — independent localization audit progress
 
+## CURRENT — creation controller retirement (04.12.2026)
+
+- Owner approved migrating tests from obsolete controllers to the current workspace. Test commits `542cd394`, `3708e7be`, `8d8a5980`, `5804255a` migrate creation/pricing, navigation, common/JVM and Windows/Android SQLCipher creation/recovery proofs. The latest parent QUICK #466 (47388868293) was queued at the start; runtime FULL execution is not yet verified.
+- Checked all 111 non-removed changed Kotlin files at exact parent `5804255a56b1f1aa8962625f3865c6c6096e573a` for `MeasurementCreateModel` and `MeasurementCreateState`; no hits. Indexed base search identified old definitions and guard plus the already migrated test files. Removed obsolete controller/state, its private session retention map, and its exclusive guard branches. Preserve byte-identical `observeParent/create/createAt` implementation, exception types, UUID idempotency, actual `MeasurementEditStore` and `MeasurementEditModel` guards/retention, quote and element protection. Existing low-level persistence fixtures remain legitimate. No guard-policy redesign, schema, version, CI, or security changes. Search is not a compiler proof; exact HEAD QUICK and later owner-approved FULL are mandatory.
+- Remaining: audit/migrate `MeasurementElementsModel` test paths, remove only confirmed obsolete controller infrastructure, classify shared validation diagnostics and remaining literals, complete cumulative A1–A6 review and test alignment, exact HEAD QUICK, owner APK acceptance and separately approved FULL. No FULL/merge/Nav3 start in this checkpoint.
+
+
+
 ## CURRENT — combined A1/A4 targeted cleanup (04.12.2026)
 
 - Owner approved combined A1/A4 audit. Parent code `c2080bd17a7a3ced34803417518a241e2a0da4ef` adds typed localized quote-save errors for eight reasons, with UK/EN JVM resource assertions. QUICK #461 (47382207928) was queued at the start of this audit; #459 remains historical green evidence, not proof for the new code.

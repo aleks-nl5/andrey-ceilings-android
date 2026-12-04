@@ -15,7 +15,6 @@ class MeasurementCreateNavigationGuard {
     var requestedAreaPlacement: Pair<String,String>? = null
     var requestedLinePlacement: Pair<String,String>? = null
     val fullscreen = kotlinx.coroutines.flow.MutableStateFlow(false)
-    private var editor: MeasurementCreateModel? = null
     private var elements: MeasurementElementsModel? = null
     fun bindElements(model: MeasurementElementsModel) { elements = model }
     fun unbindElements(model: MeasurementElementsModel) {
@@ -52,13 +51,7 @@ class MeasurementCreateNavigationGuard {
         if (elementModel != null && !elementModel.finishPlacement()) return
         if (elementModel?.editor?.value != null) { elementModel.requestExit(close); return }
         if (edit != null) requestEditExit(close)
-        else if (editor?.state?.value?.let { it.saving || it.savedId != null } != true) close()
-    }
-
-    fun bind(model: MeasurementCreateModel) { editor = model }
-
-    fun unbind(model: MeasurementCreateModel) {
-        if (editor === model && !model.state.value.saving && model.state.value.savedId == null) editor = null
+        else close()
     }
 
     fun blocksExit(current: AppNavigationState): Boolean {
@@ -69,9 +62,7 @@ class MeasurementCreateNavigationGuard {
             current.measurementDetails?.measurementId == editState.original.measurementId && current.measurementDetails.projectId == editState.draft.projectId)) return editState.saving || editState.checking || editState.saved || editState.exitReady
         if (editState != null && current.measurementCreate?.projectId == editState.draft.projectId)
             return editState.saving || editState.checking || editState.saved || editState.exitReady
-        val state = editor?.state?.value ?: return false
-        return current.measurementCreate?.projectId == state.draft.projectId &&
-            (state.saving || state.savedId != null)
+        return false
     }
 
     /**
@@ -91,7 +82,6 @@ class MeasurementCreateNavigationGuard {
     private fun approved(proposed: AppNavigationState): AppNavigationState {
         elements?.leavePointRoute()
         if (proposed.measurementEdit == null || edit?.state?.value?.creating == true && proposed.measurementCreate == null) edit = null
-        if (proposed.measurementCreate == null) editor = null
         if (proposed.measurementDetails == null && proposed.measurementEdit == null && proposed.measurementCreate == null) fullscreen.value = false
         return proposed
     }
@@ -142,10 +132,6 @@ class MeasurementCreateNavigationGuard {
             val completed = editState.createdId?.let { current.measurementCreatedInEditor(editState.draft.projectId, it) }
             return if (completed != null && proposed == completed) approved(proposed) else current
         }
-        val state = requireNotNull(editor).state.value
-        // Keep the editor visible between commit and its onSaved effect too.
-        // Only delivery of this exact successful result may replace it.
-        val completed = state.savedId?.let { current.measurementCreated(state.draft.projectId, it) }
-        return if (completed != null && proposed == completed) approved(proposed) else current
+        return current
     }
 }
