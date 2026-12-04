@@ -2,6 +2,8 @@ package com.andreyceilings.app.data.security
 
 import android.content.Context
 import android.os.StatFs
+import com.andreyceilings.app.R
+import com.andreyceilings.shared.localization.appLanguageContext
 import com.andreyceilings.app.data.db.CeilingsDatabase
 import java.io.File
 
@@ -76,11 +78,9 @@ internal object StorageSpaceGuard {
         )
         val recommended = maxOf(STARTUP_WARNING_FLOOR, bytesForBackup(databaseBytes))
         if (sufficient(available, recommended)) return null
-        return "У внутрішній пам'яті доступно приблизно ${available.coerceAtLeast(0L) / MIB} МіБ. " +
-            "Для безпечного резервування та відновлення бажано мати не менше " +
-            "${(recommended + MIB - 1) / MIB} МіБ вільного місця. " +
-            "Звільніть пам'ять перед імпортом або створенням резервної копії. " +
-            "Доступ до наявних записів залишається відкритим."
+        return context.appLanguageContext().getString(
+            R.string.storage_startup_message, available.coerceAtLeast(0L) / MIB, (recommended + MIB - 1) / MIB
+        )
     }
 
     private fun requireInternalSpace(context: Context, bytes: Long, purpose: String) {

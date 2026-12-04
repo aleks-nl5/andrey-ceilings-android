@@ -177,7 +177,7 @@ class FrozenEstimateDocumentAndroidTest {
                     val englishText = (0 until english.count).joinToString(" ") { english.pageText(it) }
                     assertTrue("Work estimate" in englishText, englishText)
                     assertTrue("1376.10" in englishText, englishText)
-                    assertTrue("Монтаж декоративного освітлення" in englishText, englishText)
+                    assertTrue(Regex("""Монтаж\s+декоративного\s+освітлення""").containsMatchIn(englishText), englishText)
                     assertTrue("Узгоджений текст, рядок 100" in englishText, englishText)
                     assertFalse("2752.20" in englishText, englishText)
 

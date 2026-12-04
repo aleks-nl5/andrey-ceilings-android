@@ -140,7 +140,7 @@ class MainActivity : ComponentActivity() {
                 throw cancelled
             } catch (failure: Exception) {
                 val report = DatabaseStartupDiagnostics.report(failure)
-                databaseStatus.value = report.status
+                databaseStatus.value = report.localizedStatus(this@MainActivity)
                 startupFailure.value = report
                 databaseOpening.value = false
                 if (BuildConfig.DEBUG) android.util.Log.e("CeilingsDatabaseOpen",report.debugTrace)
@@ -169,7 +169,7 @@ class MainActivity : ComponentActivity() {
                 }
                 startupFailure.value?.let { report ->
                     AlertDialog(onDismissRequest = { startupFailure.value = null },
-                        title = { Text("База даних недоступна") }, text = { Text(report.status) },
+                        title = { Text(appLanguageContext().getString(R.string.database_unavailable_title)) }, text = { Text(report.localizedStatus(this@MainActivity)) },
                         confirmButton = { TextButton(onClick = {
                             val clipboard = getSystemService(android.content.ClipboardManager::class.java)
                             clipboard.setPrimaryClip(android.content.ClipData.newPlainText(appLanguageContext().getString(R.string.database_error_code),report.code))
