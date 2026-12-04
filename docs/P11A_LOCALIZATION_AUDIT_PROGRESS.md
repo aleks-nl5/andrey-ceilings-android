@@ -1,6 +1,25 @@
 # P11A — independent localization audit progress
 
-## CURRENT — creation controller retirement (04.12.2026)
+## CURRENT — P11A combined A1/A4, creation controller retired; handover (04.12.2026)
+
+- Main `198c24a5183ae521a375a1ef1feff5e83b316159`; [Draft PR #200](https://github.com/aleks-nl5/andrey-ceilings-android/pull/200), branch `feat/p11a-kmp-ux-localization`, mergeable at verification. Exact latest **code** HEAD `f7aa6bbdc7ab3738c6c1a4eeeb180ba2385ce8ca`. This handover commit changes Markdown only; earlier CURRENT/STOP sections are historical. Owner requested documentation and new-chat snapshot; stop implementation until explicit resume.
+- P9/P10 completed. P11A A1–A6 original scope implemented; final A1/A4 cleanup and test alignment are NOT accepted/complete. Preserve 0.6.6, KMP/CMP Android-first, SQLDelight/SQLCipher/WAL, schema v31/floor v27. No new language, schema/version/security/CI change, manual FULL, Ready/merge/closure.
+- Last verified green code run: [QUICK #462](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47385010505) SUCCESS on `bde960e0d1801aa0d15e31e38fa6416eca1e7dc4`; earlier #459 green on `7d15ea03`. #461/#463/#464/#466 cancelled, not successful. Exact latest-code [QUICK #467](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47389854018) IN_PROGRESS at verification. A docs-only push may supersede this run; reconcile exact current HEAD and latest code evidence, do not infer success from older commits. QUICK compiles platform tests and executes selected JVM tests, not the migrated FULL-only controller proofs. No local Gradle, native FULL or physical APK acceptance in this checkpoint.
+- On resume: check actual PR HEAD/CI first, review recent test migrations and correct any compile/runtime expectation issues; then audit/migrate `MeasurementElementsModel` callers and its five model tests to the active editor, keeping repository and quote contracts, and remove only proven obsolete controller infrastructure. Classify `measurementTemplateFieldLabel`/validation diagnostic strings and other indirect display sinks; preserve geometry rules, typed issue identities and user/DB/CSV data. Finish cumulative independent A1–A6 code/test review, fix verified issues, reconcile final QUICK, owner physical UK/EN/region/PDF/calendar/accessibility/Back/IME APK acceptance; then Android/CMP FULL only with separate explicit owner approval, prepare owner merge.
+- Interim Predictive Back remains limited to trustworthy captured Settings/Appearance parent frames, ordinary guarded Back otherwise. After P11A acceptance/merge: isolated Nav3 N0 PoC, conditional approved N1–N3, separate Adaptive UI planning/implementation approval, P11B, branding/Firebase, optimization, historical DB cleanup, final security/quality audit, sequential Android API30–latest stable + 16 KiB matrix, release. No Nav3/adaptive/P11B changes now.
+
+### Combined A1/A4 changes and evidence
+
+- `c2080bd1`: localized eight typed quote-save failure reasons (three new UK/EN resources plus existing numbering resources), JVM assertions; no persistence change.
+- `bde960e0`: removed four orphaned presentation helpers (`areaDescription`, `areaRoleLabel`, `pointPlacementExplanation`, `parameterError`), 29 deleted production lines. Audit base search + 102 changed Kotlin files; QUICK #462 green.
+- `542cd394`: current-workspace creation/pricing regression for both entry routes, shape/precision, staged materials, save, navigation, no duplicates, contour and pricing.
+- `3708e7be`: modern creation navigation proof, accepted write pause, reattachment, Back/tab/close/duplicate Save, exact delivery, receipt read, dirty draft discard.
+- `8d8a5980` and `5804255a`: shared creation persistence/draft, JVM rollback/retry/closed DB, Windows/Android SQLCipher creation/reopen, read-only receipt recovery and conflicting UUID. Creation journal advances version beyond createdAt; assert committed row is unchanged on recovery, not old version equality. Actual tests not yet executed. Check these assumptions and the active workspace save behavior at re-review.
+- `f7aa6bbd`: removed `MeasurementCreateModel` and `MeasurementCreateState`, private retention map and exclusively obsolete navigation guard branches (net -88 production lines). Indexed unchanged base + 111 non-removed changed Kotlin files at parent `5804255a`: no surviving references outside the definitions/guard, previous test references migrated. `MeasurementCreateStore.observeParent/create/createAt` source preserved byte-for-byte; it remains a live persistence primitive used by `MeasurementEditStore` and legitimate repository fixtures. Current edit/quote/element protection retained. This is static search, not compiler proof.
+- Localization: 292/292 original production Kotlin files heuristically screened, 104 native UK/EN resource keys checked previously, 28 CMP XML files (14 pairs) checked for 1,556 ordinary strings per locale, exact key sets and recognized percent-placeholder multisets; no empty ordinary entries or duplicates within checked groups. Does not prove complete call graph, plural/translation quality, accessibility or runtime coverage. Earlier confirmed localized calendar export/notification labels, contact errors, search/status labels, geometry/units/region and PDF paths remain in effect. Preserve canonical data, custom labels, Ukrainian seed catalog and frozen values.
+- `MeasurementElementsModel` remains in `MeasurementElementsStore.model` and navigation guard; five legacy tests cover in-flight/reattachment and duplicate writes, retry UUID, stale selection/deletion, concurrent placement-kind changes and shutdown drain. Map each guarantee to actual current workspace tests before migrating/removing; do not delete the whole store (active quote and other APIs). `measurementTemplateFieldLabel` still feeds validation error text and tests of L-shape EF/BC+DE; keep semantic geometry and typed issue codes while eliminating only obsolete text dependence.
+
+## HISTORICAL — creation controller retirement (04.12.2026)
 
 - Owner approved migrating tests from obsolete controllers to the current workspace. Test commits `542cd394`, `3708e7be`, `8d8a5980`, `5804255a` migrate creation/pricing, navigation, common/JVM and Windows/Android SQLCipher creation/recovery proofs. The latest parent QUICK #466 (47388868293) was queued at the start; runtime FULL execution is not yet verified.
 - Checked all 111 non-removed changed Kotlin files at exact parent `5804255a56b1f1aa8962625f3865c6c6096e573a` for `MeasurementCreateModel` and `MeasurementCreateState`; no hits. Indexed base search identified old definitions and guard plus the already migrated test files. Removed obsolete controller/state, its private session retention map, and its exclusive guard branches. Preserve byte-identical `observeParent/create/createAt` implementation, exception types, UUID idempotency, actual `MeasurementEditStore` and `MeasurementEditModel` guards/retention, quote and element protection. Existing low-level persistence fixtures remain legitimate. No guard-policy redesign, schema, version, CI, or security changes. Search is not a compiler proof; exact HEAD QUICK and later owner-approved FULL are mandatory.
@@ -8,7 +27,7 @@
 
 
 
-## CURRENT — combined A1/A4 targeted cleanup (04.12.2026)
+## HISTORICAL — combined A1/A4 targeted cleanup (04.12.2026)
 
 - Owner approved combined A1/A4 audit. Parent code `c2080bd17a7a3ced34803417518a241e2a0da4ef` adds typed localized quote-save errors for eight reasons, with UK/EN JVM resource assertions. QUICK #461 (47382207928) was queued at the start of this audit; #459 remains historical green evidence, not proof for the new code.
 - Compared all 14 UK/EN CMP XML file pairs in two disjoint key groups (1,115 + 441 ordinary string entries per locale). Exact key sets and recognized percent-placeholder multisets match; no empty ordinary entries or duplicates in either group. This is a static string check, not plural, translation quality, layout or runtime acceptance.
@@ -18,7 +37,7 @@
 
  
 
-## CURRENT — localization audit checkpoint; QUICK #459 green (04.12.2026)
+## HISTORICAL — localization audit checkpoint; QUICK #459 green (04.12.2026)
 
 - Main remains `198c24a5183ae521a375a1ef1feff5e83b316159`; open Draft PR #200, branch `feat/p11a-kmp-ux-localization`, mergeable at verification. Exact latest **code** SHA `7d15ea035576cf59f465cac81d1e922609061e63`. This handover commit changes Markdown only; earlier CURRENT/pause sections are historical.
 - Independent primary heuristic screening: 292/292 production Kotlin files enumerated at the original inventory; not a complete call graph or proof of full localization. Follow-up fixes `491165759aa253f14f6d441524a197610daa14ae` and `7d15ea03` are published. See [PR audit checkpoint](https://github.com/aleks-nl5/andrey-ceilings-android/pull/200#issuecomment-7415791422).
@@ -56,7 +75,7 @@ Tests added/extended in ObjectsClientsSearchTest, AppLanguageResourcesTest, Dash
 
 Still requiring classification: older MeasurementCreateStore/MeasurementElementsModel/PointPlacement/AreaEditorState error and description helpers; remaining repository validation and exception messages; legacy measurement template/quantity and project status helpers; calculator/PDF, notification and native-resource paths; single-word and multiline/interpolated UI text and accessibility descriptions. Some inspected modern sinks already map typed errors (WorkspaceQuotes, MeasurementsScreen and native startup/settings); custom calendar type labels intentionally remain user content. Do not delete historical helpers or change frozen data based on the heuristic alone. Do not claim there are no callers without evidence.
 
-## CURRENT — handover checkpoint, implementation paused (04.12.2026)
+## HISTORICAL — handover checkpoint, implementation paused (04.12.2026)
 
 - Main `198c24a5183ae521a375a1ef1feff5e83b316159`; open Draft PR #200, branch `feat/p11a-kmp-ux-localization`. Last code commit `b79b021d2678ee8c1885d6cf458bba73c2f6a750`; prior documentation checkpoint `a3289ace003c25b29767fd6ba062f2eefae904d9`. This handover update changes Markdown only. P9/P10 closed; P11A not accepted or merged.
 - Both follow-up review findings (calendar integration warning invalidation and immediate-transition frame regression test) addressed in code; exact-code [QUICK #452](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47353200358) SUCCESS 5/5. #451 CANCELLED. Documentation-head [QUICK #453](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47358494845): QUEUED at handover verification; do not treat pending/cancelled as success. No manual FULL. Actual instrumented execution and owner APK acceptance outstanding.
