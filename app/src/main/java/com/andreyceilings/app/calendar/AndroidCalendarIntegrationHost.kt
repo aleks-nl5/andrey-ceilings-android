@@ -17,8 +17,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.compose.material3.DatePickerState
+import androidx.compose.material3.DisplayMode
 import androidx.compose.material3.ExperimentalMaterial3Api
 import kotlinx.coroutines.launch
+import com.andreyceilings.shared.localization.localizedAndroidContext
 import java.util.Locale
 import java.time.temporal.WeekFields
 import androidx.lifecycle.Lifecycle
@@ -268,7 +270,7 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
         }
     }
     val pickerFactory: @Composable (Long?) -> DatePickerState = { initial ->
-        val base = LocalContext.current.resources.configuration.locales[0]
+        val base = localizedAndroidContext().resources.configuration.locales[0]
         val first = preferredFirstDay ?: kotlinx.datetime.DayOfWeek.entries[(java.util.Calendar.getInstance().firstDayOfWeek + 5) % 7]
         val dayTag = first.name.lowercase().take(3)
         val locale = remember(base, dayTag) {
@@ -276,7 +278,18 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
             // Older Android releases may ignore fw; retain the app's language in that case.
             adjusted.takeIf { WeekFields.of(it).firstDayOfWeek.value == first.ordinal + 1 } ?: base
         }
-        remember(locale, initial) { DatePickerState(locale = locale, initialSelectedDateMillis = initial) }
+        var previous by remember(initial) { mutableStateOf<DatePickerState?>(null) }
+        val state = remember(locale, initial) {
+            val old = previous
+            DatePickerState(
+                locale = locale,
+                initialSelectedDateMillis = if (old == null) initial else old.selectedDateMillis,
+                initialDisplayedMonthMillis = old?.displayedMonthMillis ?: initial,
+                initialDisplayMode = old?.displayMode ?: DisplayMode.Picker,
+            )
+        }
+        SideEffect { previous = state }
+        state
     }
     val dialogChrome: @Composable (Boolean) -> Unit = { dark ->
         val view = LocalView.current
