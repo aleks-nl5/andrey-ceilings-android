@@ -347,6 +347,7 @@ internal fun ProjectDetailsScreen(
     DisposableEffect(projectId) {
         onDispose { progressCallback(0f) }
     }
+    val statusSaveFailed = stringResource(Res.string.oc_status_failed)
     var statusError by remember(projectId) { mutableStateOf<String?>(null) }
     var updatingStatus by remember(projectId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -413,7 +414,7 @@ internal fun ProjectDetailsScreen(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    statusError = error.message ?: "Не вдалося зберегти статус."
+                    statusError = statusSaveFailed
                 } finally {
                     updatingStatus = false
                 }
@@ -508,7 +509,7 @@ internal fun ProjectDetailsScreen(
                             // the first status card from touching a wrapped address.
                             Text(
                                 project.address.ifBlank {
-                                    project.title.ifBlank { "Адреса не вказана" }
+                                    project.title.ifBlank { stringResource(Res.string.oc_address_missing) }
                                 },
                                 modifier = Modifier.weight(1f).alpha(0f),
                                 style = MaterialTheme.typography.titleLarge,
@@ -540,10 +541,10 @@ internal fun ProjectDetailsScreen(
             }
             when (state) {
                 DetailsState.Loading -> item { CeilingsLoadingBar() }
-                DetailsState.Unavailable -> item { Text("Захищена база недоступна або заблокована.") }
+                DetailsState.Unavailable -> item { Text(stringResource(Res.string.oc_protected_unavailable)) }
                 is DetailsState.Loaded -> {
                     val project = state.data.project
-                    if (project == null) item { Text("Об'єкт не знайдено або його видалено.") }
+                    if (project == null) item { Text(stringResource(Res.string.oc_project_missing)) }
                     else {
                         item(key = "project-summary") {
                             ProjectDetailsSummary(state.data.measurements, finance) { financeRetry++ }
@@ -586,7 +587,7 @@ internal fun ProjectDetailsScreen(
                             }
                         }
                         if (project.notes.isNotBlank()) item(key = "notes") {
-                            DetailsCard("Примітки") { SelectionContainer { Text(project.notes, style = MaterialTheme.typography.bodyMedium) } }
+                            DetailsCard(stringResource(Res.string.oc_notes)) { SelectionContainer { Text(project.notes, style = MaterialTheme.typography.bodyMedium) } }
                         }
                         if (store != null && onCalendarEdit != null && onProjectCalendar != null) item(key = "calendar-works") {
                             val uuid by produceState<String?>(null, store, projectId) {
@@ -732,7 +733,7 @@ private fun ProjectDetailsMovingTitle(
 
         CeilingsFab(
             onClick = onBack,
-            actionLabel = "До списку",
+            actionLabel = stringResource(Res.string.oc_back_to_list),
             modifier = Modifier.offset { IntOffset(startPx, backY) },
             profile = CeilingsFabProfile.COMPACT,
             progress = p,
@@ -752,7 +753,7 @@ private fun ProjectDetailsMovingTitle(
         ) {
             Text(
                 project.address.ifBlank {
-                    project.title.ifBlank { "Адреса не вказана" }
+                    project.title.ifBlank { stringResource(Res.string.oc_address_missing) }
                 },
                 modifier = Modifier
                     .offset {
@@ -785,7 +786,7 @@ private fun ProjectDetailsMovingTitle(
 
         CeilingsFab(
             onClick = onEdit,
-            actionLabel = "Редагувати об'єкт",
+            actionLabel = stringResource(Res.string.oc_edit_project),
             modifier = Modifier.offset { IntOffset(editX, backY) },
             profile = CeilingsFabProfile.COMPACT,
             progress = p,

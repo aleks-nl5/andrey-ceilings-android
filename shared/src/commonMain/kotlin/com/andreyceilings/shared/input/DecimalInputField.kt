@@ -1,5 +1,7 @@
 package com.andreyceilings.shared.input
 
+import org.jetbrains.compose.resources.stringResource
+import com.andreyceilings.shared.resources.*
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +57,7 @@ fun DecimalInputField(
         field = edited
         if (changed) onValueChange(edited.text)
     }
+    val signLabel = stringResource(Res.string.input_toggle_sign)
     val signIcon: (@Composable () -> Unit)? = if (signed) ({
         IconButton(enabled = enabled, onClick = {
             val removing = field.text.startsWith('-')
@@ -67,7 +70,7 @@ fun DecimalInputField(
                     (range.start + delta).coerceIn(0, text.length),
                     (range.end + delta).coerceIn(0, text.length)) }))
             requester.requestFocus()
-        }, modifier = Modifier.semantics { contentDescription = "Змінити знак" }) { Text("±") }
+        }, modifier = Modifier.semantics { contentDescription = signLabel }) { Text("±") }
     }) else null
     var focused by remember { mutableStateOf(false) }
     val inputModifier = modifier.fillMaxWidth().focusRequester(requester).onFocusChanged {

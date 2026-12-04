@@ -37,6 +37,8 @@ import com.andreyceilings.shared.localization.AppRegionFormats
 import com.andreyceilings.shared.localization.AppRegionState
 import com.andreyceilings.shared.localization.LocalRegionalFormat
 import com.andreyceilings.shared.localization.AppLanguageSettings
+import com.andreyceilings.shared.localization.desktopShellText
+import com.andreyceilings.shared.localization.DesktopAppearanceDialog
 import com.andreyceilings.shared.localization.RegionalFormat
 import com.andreyceilings.shared.localization.APP_REGION_KEY
 import com.andreyceilings.shared.localization.AppLanguageState
@@ -173,6 +175,8 @@ internal fun handleNavigationKeyEvent(
  * Each user unlocks a local encrypted SQLCipher catalog with their own password.
  * Full OS-keystore integration, backup and desktop packaging remain in issue #42.
  */
+private enum class DesktopExternalError { UNAVAILABLE, PHONE }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DesktopPriceHost(
@@ -182,12 +186,15 @@ private fun DesktopPriceHost(
     onNavigate: (AppNavigationState) -> Unit,
     measurementCreateNavigationGuard: com.andreyceilings.shared.measurement.MeasurementCreateNavigationGuard
 ) {
+    val text = desktopShellText()
+    var appearanceOpen by remember { mutableStateOf(false) }
+    if (appearanceOpen) DesktopAppearanceDialog { appearanceOpen = false }
     val region = LocalRegionalFormat.current
     val measurementFullscreen by measurementCreateNavigationGuard.fullscreen.collectAsState()
     val scope = rememberCoroutineScope()
     var session by remember { mutableStateOf<DesktopPriceDatabase?>(null) }
     var password by remember { mutableStateOf("") }
-    var unlockError by remember { mutableStateOf<String?>(null) }
+    var unlockFailed by remember { mutableStateOf(false) }
     var unlocking by remember { mutableStateOf(false) }
 
     // Close the exact previous session, never a newly assigned replacement.
@@ -207,7 +214,7 @@ private fun DesktopPriceHost(
         val objectsStore = remember(database) { database.objects }
         SideEffect { measurementCreateNavigationGuard.bindQuotes(objectsStore.measurementDetails.elements) }
         val objectRows by objectsStore.rows.collectAsState(initial = objectsStore.cachedRows)
-        var externalError by remember { mutableStateOf<String?>(null) }
+        var externalError by remember { mutableStateOf<DesktopExternalError?>(null) }
         val calendar = remember(database) { objectsStore.calendar }
         var calendarOpen by remember(database) { mutableStateOf(false) }
         var calendarProject by remember(database) { mutableStateOf<String?>(null) }
@@ -238,19 +245,15 @@ private fun DesktopPriceHost(
         var completedProject by remember(database) { mutableStateOf<Pair<String, WorkOccurrenceKey>?>(null) }
         var detachedWork by remember(database) { mutableStateOf(0) }
         fun openExternalLinks(urls: List<String>) {
-            var lastFailure: Throwable? = null
             for (url in urls) {
                 val result = runCatching {
                     check(Desktop.isDesktopSupported() &&
-                        Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-                        "Немає застосунку для зовнішнього посилання."
-                    }
+                        Desktop.getDesktop().isSupported(Desktop.Action.BROWSE))
                     Desktop.getDesktop().browse(URI(url))
                 }
                 if (result.isSuccess) return
-                lastFailure = result.exceptionOrNull()
             }
-            externalError = lastFailure?.message ?: "Не вдалося відкрити посилання."
+            externalError = DesktopExternalError.UNAVAILABLE
         }
         fun openExternal(url: String) = openExternalLinks(listOf(url))
         val currencyGateway = remember(database) {
@@ -415,7 +418,7 @@ private fun DesktopPriceHost(
                             else -> messengerLinks(action, raw)
                         }
                         if (links.isNotEmpty()) openExternalLinks(links)
-                        else externalError = "Вкажіть телефон із міжнародним кодом країни."
+                        else externalError = DesktopExternalError.PHONE
                     }
                 )
                 AppRoute.MEASUREMENTS -> com.andreyceilings.shared.measurement.MeasurementsScreen(
@@ -506,7 +509,7 @@ private fun DesktopPriceHost(
             if (externalError != null) {
                 TextButton(onClick = { externalError = null },
                     modifier = Modifier.align(Alignment.TopEnd).padding(top = AppHeaderHeight)) {
-                    Text(externalError.orEmpty(), color = MaterialTheme.colorScheme.error)
+                    Text(if (externalError == DesktopExternalError.PHONE) text.externalPhoneRequired else text.externalFailed, color = MaterialTheme.colorScheme.error)
                 }
             }
             }
@@ -516,6 +519,7 @@ private fun DesktopPriceHost(
                 shadeOpacity = 0.50f + 0.43f * topScrollBehavior.state.collapsedFraction,
                 drawGradient = selectedTab != AppRoute.OBJECTS || isProjectDetailsOpen,
                 extraActions = { AppLanguageSettings(appLanguage) },
+                onSettings = { appearanceOpen = true },
                 statusBarHeight = 0.dp,
                 windowInsets = WindowInsets(0, 0, 0, 0),
                 scrollBehavior = if (isProjectDetailsOpen) null else topScrollBehavior,
@@ -540,35 +544,32 @@ private fun DesktopPriceHost(
         }
     } else {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.align(Alignment.TopEnd)) { AppLanguageSettings(appLanguage) }
             Column(
                 modifier = Modifier.fillMaxWidth(0.66f),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Прайс-лист", style = MaterialTheme.typography.headlineMedium)
-                Text(
-                    "Введіть пароль для відкриття захищеного локального прайсу Windows. " +
-                        "Якщо його ще немає, буде створено новий зашифрований каталог. " +
-                        "Збережіть пароль: без нього відновити цей каталог неможливо."
-                )
+                Text(text.priceList, style = MaterialTheme.typography.headlineMedium)
+                Text(text.unlockHelp)
                 if (!System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
-                    Text("Шифрований Windows-драйвер доступний лише у збірці Windows.",
+                    Text(text.driverUnavailable,
                         color = MaterialTheme.colorScheme.error)
                 } else {
                     OutlinedTextField(
                         value = password, onValueChange = { password = it },
-                        label = { Text("Пароль локальної БД (від 10 символів)") },
+                        label = { Text(text.password) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         enabled = !unlocking,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    unlockError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    if (unlockFailed) Text(text.unlockFailed, color = MaterialTheme.colorScheme.error)
                     Button(
                         enabled = password.length >= 10 && !unlocking,
                         onClick = {
                             if (!unlocking) {
                                 unlocking = true
-                                unlockError = null
+                                unlockFailed = false
                                 val secret = password.toCharArray()
                                 password = ""
                                 scope.launch {
@@ -579,9 +580,7 @@ private fun DesktopPriceHost(
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
                                     } catch (_: Exception) {
-                                        unlockError = "Не вдалося відкрити зашифрований прайс. " +
-                                            "Перевірте пароль, доступ до файлів і стан БД. " +
-                                            "Нова порожня БД замість існуючої не створюється."
+                                        unlockFailed = true
                                     } finally {
                                         secret.fill('\u0000')
                                         unlocking = false
@@ -589,7 +588,7 @@ private fun DesktopPriceHost(
                                 }
                             }
                         }
-                    ) { Text(if (unlocking) "Відкриття…" else "Відкрити прайс") }
+                    ) { Text(if (unlocking) text.unlocking else text.unlock) }
                 }
             }
         }

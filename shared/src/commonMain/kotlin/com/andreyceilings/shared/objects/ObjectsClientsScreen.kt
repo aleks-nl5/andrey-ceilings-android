@@ -220,9 +220,9 @@ fun ObjectsClientsScreen(
     var editor by remember(detailsStore) { mutableStateOf<EditorTarget?>(null) }
     var viewedClientId by remember(detailsStore, detailsProjectId) { mutableStateOf<Long?>(null) }
     var deleting by remember { mutableStateOf<DeletionTarget?>(null) }
-    var deletionError by remember { mutableStateOf<String?>(null) }
+    var deletionError by remember { mutableStateOf<org.jetbrains.compose.resources.StringResource?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<org.jetbrains.compose.resources.StringResource?>(null) }
     var fabVisible by remember { mutableStateOf(true) }
     val localSwipeState = remember { CardSwipeState() }
     val cardSwipes = swipeState ?: localSwipeState
@@ -415,12 +415,12 @@ fun ObjectsClientsScreen(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
-                        ObjectsTabButton("Об'єкти", selectedTab == ObjectsClientsTab.PROJECTS,
+                        ObjectsTabButton(stringResource(Res.string.p6c_objects), selectedTab == ObjectsClientsTab.PROJECTS,
                             Modifier.weight(1f)) {
                             dismissSearchFocus()
                             switchListTab(ObjectsClientsTab.PROJECTS)
                         }
-                        ObjectsTabButton("Клієнти", selectedTab == ObjectsClientsTab.CLIENTS,
+                        ObjectsTabButton(stringResource(Res.string.p6c_clients), selectedTab == ObjectsClientsTab.CLIENTS,
                             Modifier.weight(1f)) {
                             dismissSearchFocus()
                             switchListTab(ObjectsClientsTab.CLIENTS)
@@ -467,7 +467,7 @@ fun ObjectsClientsScreen(
                 ObjectsClientsCreateFab(
                     visible = showFab,
                     actionLabel = if (selectedTab == ObjectsClientsTab.PROJECTS)
-                        "Створити об'єкт" else "Створити клієнта",
+                        stringResource(Res.string.p6c_create_project) else stringResource(Res.string.oc_create_client),
                     // The list inset is independent of the full-screen FAB anchor.
                     modifier = Modifier.align(Alignment.BottomEnd)
                         .padding(end = CeilingsCreateFabEndInset, bottom = CeilingsCreateFabBottomInset),
@@ -507,7 +507,7 @@ fun ObjectsClientsScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 item {
-                                    CompactObjectsChip("Усі", selectedWork == null) {
+                                    CompactObjectsChip(stringResource(Res.string.p6c_all), selectedWork == null) {
                                         dismissSearchFocus()
                                         selectedWork = null
                                         openSwipe = null
@@ -534,8 +534,8 @@ fun ObjectsClientsScreen(
                     }
                     if (projects.isEmpty()) {
                         item(key = "empty-projects") {
-                            Text(if (rows.projects.isEmpty()) "Об'єктів ще немає."
-                                 else "За цими умовами об'єктів не знайдено.",
+                            Text(if (rows.projects.isEmpty()) stringResource(Res.string.oc_no_projects)
+                                 else stringResource(Res.string.oc_no_project_matches),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     } else items(projects, key = { "p-${it.id}" }) { row ->
@@ -554,8 +554,8 @@ fun ObjectsClientsScreen(
                 } else {
                     if (clients.isEmpty()) {
                         item(key = "empty-clients") {
-                            Text(if (rows.clients.isEmpty()) "Клієнтів ще немає."
-                                 else "За цими умовами клієнтів не знайдено.",
+                            Text(if (rows.clients.isEmpty()) stringResource(Res.string.oc_no_clients)
+                                 else stringResource(Res.string.oc_no_client_matches),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     } else items(clients, key = { "c-${it.id}" }) { row ->
@@ -574,7 +574,7 @@ fun ObjectsClientsScreen(
                     }
                 }
                 if (message != null) item(key = "message") {
-                    Text(message.orEmpty(), color = MaterialTheme.colorScheme.error)
+                    message?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
                 }
             }
             }
@@ -667,12 +667,12 @@ fun ObjectsClientsScreen(
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {
-                            message = failure.message ?: "Не вдалося зберегти клієнта."
+                            message = Res.string.oc_client_save_failed
                         } finally { busy = false }
                     }
                 }
             },
-            error = message
+            error = message?.let { stringResource(it) }
         )
         is EditorTarget.Project -> ProjectEditor(
             initial = target.item, clients = rows.clients, busy = busy,
@@ -689,12 +689,12 @@ fun ObjectsClientsScreen(
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {
-                            message = failure.message ?: "Не вдалося зберегти об'єкт."
+                            message = Res.string.oc_project_save_failed
                         } finally { busy = false }
                     }
                 }
             },
-            error = message
+            error = message?.let { stringResource(it) }
         )
         null -> Unit
     }
@@ -719,7 +719,7 @@ fun ObjectsClientsScreen(
                     // message could be far offscreen after a long scroll.
                     if (calendarImpact != null) Text(stringResource(if (isClient) Res.string.work_deletion_client
                         else Res.string.work_deletion_project))
-                    deletionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    deletionError?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
                 }
             },
             confirmButton = {
@@ -760,7 +760,7 @@ fun ObjectsClientsScreen(
                                 } catch (confirmation: CalendarDeletionConfirmationRequired) {
                                     calendarImpact = confirmation.impact
                                 } catch (failure: Exception) {
-                                    deletionError = failure.message ?: "Не вдалося видалити запис."
+                                    deletionError = Res.string.oc_delete_failed
                                     // Keep the dialog open so the user sees the reason.
                                 } finally { busy = false }
                             }
@@ -920,7 +920,7 @@ private fun ObjectsSearchSuggestions(
         ) {
             if (results.isEmpty) {
                 Text(
-                    "Нічого не знайдено",
+                    stringResource(Res.string.p6c_no_matches),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                     modifier = Modifier.padding(12.dp)
@@ -943,7 +943,7 @@ private fun ObjectsSearchSuggestions(
                     onClick = onDismiss,
                     modifier = Modifier.align(Alignment.End)
                 ) {
-                    Text("Переглянути список", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(Res.string.oc_show_list), style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
@@ -957,7 +957,7 @@ private fun ProjectSuggestionsGroup(
 ) {
     if (projects.isEmpty()) return
     Text(
-        "Об'єкти",
+        stringResource(Res.string.p6c_objects),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 9.dp, top = 4.dp, bottom = 2.dp)
@@ -979,7 +979,7 @@ private fun ClientSuggestionsGroup(
 ) {
     if (clients.isEmpty()) return
     Text(
-        "Клієнти",
+        stringResource(Res.string.p6c_clients),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 9.dp, top = 4.dp, bottom = 2.dp)
@@ -1120,12 +1120,8 @@ internal fun paymentStateTint(status: String): Color {
 
 @Composable
 internal fun PaymentStateTag(status: String, prefix: String = "") {
-    val fullLabel = ProjectStatusRules.paymentLabel(status)
-    val shortLabel = when (status) {
-        "unknown" -> "Невизначено"
-        "partial" -> "Часткова"
-        else -> fullLabel
-    }
+    val fullLabel = localizedPayment(status)
+    val shortLabel = localizedPayment(status, compact = true)
     val tint = paymentStateTint(status)
     val shape = CircleShape
     Box(
@@ -1158,8 +1154,9 @@ internal fun ClientExperienceMark(count: Int) {
 /** Display only the address. Historical objects without an address fall back
  * to their old title until their address is provided in the editor.
  */
+@Composable
 private fun displayProjectAddress(item: ProjectListEntry): String =
-    item.address.ifBlank { item.title.ifBlank { "Адреса не вказана" } }
+    item.address.ifBlank { item.title.ifBlank { stringResource(Res.string.oc_address_missing) } }
 
 @Composable
 private fun ProjectCard(
@@ -1536,7 +1533,7 @@ private fun OverflowActions(
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { onMenuOpened(); expanded = true }) {
-            Icon(Icons.Default.MoreVert, contentDescription = "Дії із записом")
+            Icon(Icons.Default.MoreVert, contentDescription = stringResource(Res.string.oc_record_actions))
         }
         CeilingsPopupMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             actions.forEach { (label, action) ->
@@ -1554,7 +1551,7 @@ private fun OverflowActions(
             }
             if (onCopy != null) DropdownMenuItem(text = { Text(stringResource(Res.string.work_copy_info)) },
                 leadingIcon = { Icon(Icons.Default.ContentCopy, null) }, onClick = { expanded = false; onCopy() })
-            DropdownMenuItem(text = { Text("Видалити") }, leadingIcon = {
+            DropdownMenuItem(text = { Text(stringResource(Res.string.oc_delete)) }, leadingIcon = {
                 Icon(Icons.Default.Delete, null)
             }, onClick = { expanded = false; onDelete() })
         }
