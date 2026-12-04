@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.measurement
 
+import com.andreyceilings.shared.localization.LocalRegionalFormat
 import com.andreyceilings.shared.input.MeasurementInputFocus
 import com.andreyceilings.shared.input.LocalMeasurementInputFocus
 import com.andreyceilings.shared.input.DecimalInputField
@@ -149,8 +150,8 @@ fun WallAnchorEditor(model: MeasurementEditModel, inline: Boolean = false) {
                 WorkspaceFieldError(stringResource(Res.string.p5b_wall_anchor_invalid))
             else if (solution != null && !inline)
                 Text(stringResource(Res.string.p5b_wall_anchor_verified,
-                    formatPointMetres(solution.firstActualMm.roundToLong()),
-                    formatPointMetres(solution.secondActualMm.roundToLong())))
+                    LocalRegionalFormat.current.decimal(formatPointMetres(solution.firstActualMm.roundToLong())),
+                    LocalRegionalFormat.current.decimal(formatPointMetres(solution.secondActualMm.roundToLong()))))
             state.problem?.let {Text(it.displayText(),color=MaterialTheme.colorScheme.error)}
             if (!inline) Text(stringResource(Res.string.measurement_anchor_draft_help))
         } }

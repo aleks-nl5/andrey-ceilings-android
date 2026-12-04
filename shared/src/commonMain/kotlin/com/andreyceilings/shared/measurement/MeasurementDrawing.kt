@@ -400,7 +400,7 @@ fun MeasurementDrawing(
     val warningInk = if (showWorkspaceGrid) MaterialTheme.colorScheme.error else Color(0xFFB3261E)
     val areaWarningInk = if (showWorkspaceGrid) warningInk else Color(0xFFD34C44)
     val snapLayout = snapReason?.let { measurer.measure(it, labelStyle) }
-    val dimensionLayouts = mountingDimensions.map { measurer.measure(it.label,labelStyle) }
+    val dimensionLayouts = mountingDimensions.map { measurer.measure(drawingLengthLabel(it.label, region, metre), labelStyle) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (interactive && !verticalViewControls && !workspaceOrientation) Row {
             TextButton(enabled = !markerGesture, onClick = { fit() }) { Text(fitActionLabel) }

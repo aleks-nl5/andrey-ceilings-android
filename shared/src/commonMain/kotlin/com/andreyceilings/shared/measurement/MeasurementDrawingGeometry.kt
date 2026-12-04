@@ -40,8 +40,12 @@ data class MeasurementDrawingContour(val points: List<DrawingPoint>, val sideLab
     }
 }
 
-internal fun drawingLengthLabel(value: String, region: RegionalFormat, metre: String): String =
-    "${region.decimal(value.removeSuffix(" $METRE"))} $metre"
+internal fun drawingLengthLabel(value: String, region: RegionalFormat, metre: String): String {
+    val magnitude = value.removeSuffix(" $METRE")
+    val separator = magnitude.lastIndexOf(": ")
+    val prefix = if (separator >= 0) magnitude.substring(0, separator + 2) else ""
+    return "$prefix${region.decimal(magnitude.substring(prefix.length))} $metre"
+}
 
 internal fun formatMillimetres(mm: Long): String {
     val fraction = (mm % 1000).toString().padStart(3, '0').trimEnd('0')

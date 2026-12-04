@@ -1406,7 +1406,10 @@ private fun MeasurementSelectedFields(
             ?.namedSideLabels?.getOrNull(side)
         val dependent = draft.shape == "l_shaped" && measurementWallParameter(draft.shape, side) == null
         if (label != null || dependent) Row(verticalAlignment = Alignment.CenterVertically) {
-            label?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+            label?.let {
+                Text(drawingLengthLabel(it, LocalRegionalFormat.current, stringResource(Res.string.unit_meter)),
+                    style = MaterialTheme.typography.titleSmall)
+            }
             if (dependent) MeasurementIconAction(stringResource(Res.string.measurement_side_formula), Icons.Default.Info) { showRelation = true }
         }
         if (dependent) {

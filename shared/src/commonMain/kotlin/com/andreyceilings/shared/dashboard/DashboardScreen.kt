@@ -97,7 +97,9 @@ fun DashboardScreen(
     val financeFlow = remember(store, financeVisible) { if (financeVisible) store?.approvedFinance() else null }
     val finance = registryRead(financeFlow)
     val countText = (count as? RegistryRead.Ready)?.data?.toString()
-    val area = stats?.let { dashboardAreaLabel(it.area) }
+    val region = LocalRegionalFormat.current
+    val areaUnit = stringResource(Res.string.unit_square_meter)
+    val area = stats?.let { dashboardAreaLabel(it.area, region, areaUnit) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         preferences.rows().forEach { blocks ->
             when (blocks.singleOrNull()) {

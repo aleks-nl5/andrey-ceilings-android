@@ -71,6 +71,9 @@ class AppRegionTest {
         assertEquals("11:45 PM–12:00 AM · 2/5/2026",
             us.timeRange(LocalDateTime(2026, 2, 4, 23, 45), LocalDateTime(2026, 2, 5, 0, 0)))
         assertEquals("3,12345 m", drawingLengthLabel("3.12345 м", system, "m"))
+        assertEquals("AB: 3.125 m", drawingLengthLabel("AB: 3,125 м", us, "m"))
+        assertEquals("AB: 3,125 m", drawingLengthLabel("AB: 3.125 м", system, "m"))
+        assertEquals("AA–AB: 3.125 м", drawingLengthLabel("AA–AB: 3,125 м", us, "м"))
         assertEquals("-0,00100", system.decimal("-0.00100"))
         assertEquals("−0,125", system.decimal("−0.125"))
         assertEquals("1,234.50", system.decimal("1,234.50"))

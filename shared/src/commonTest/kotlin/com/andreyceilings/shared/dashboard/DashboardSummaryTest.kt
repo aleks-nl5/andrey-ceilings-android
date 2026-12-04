@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.dashboard
 
+import com.andreyceilings.shared.localization.RegionalFormat
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -20,6 +21,16 @@ class DashboardSummaryTest {
         assertEquals(4, result.measurementCount)
         assertEquals(19.45, result.measuredAreaSquareMeters, 0.000001)
         assertEquals("19,5 м²", result.areaLabel())
+    }
+
+    @Test
+    fun localizedAreaKeepsIndependentUnitLanguageAndDecimalRegion() {
+        val us = RegionalFormat.forTag("en-US")
+        val ua = RegionalFormat.forTag("uk-UA")
+        assertEquals("19.5 m²", dashboardAreaLabel(19.45, us, "m²"))
+        assertEquals("19,5 m²", dashboardAreaLabel(19.45, ua, "m²"))
+        assertEquals("19.5 м²", dashboardAreaLabel(19.45, us, "м²"))
+        assertEquals("—", dashboardAreaLabel(Double.NaN, us, "m²"))
     }
 
     @Test

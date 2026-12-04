@@ -1,5 +1,7 @@
 package com.andreyceilings.shared.measurement
 
+import com.andreyceilings.shared.localization.LocalRegionalFormat
+import com.andreyceilings.shared.localization.displayUnitLabel
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -381,15 +383,17 @@ internal fun workQuantityText(model: MeasurementEditModel, work: MeasurementElem
         work.supportsAreaPlacement() -> areaQuantityMilli(model.displayAreas().filter { it.elementUuid == work.uuid }, checkNotNull(work.unit))
         else -> model.displayPoints().count { it.elementUuid == work.uuid && !it.mounting.unresolved } * 1000L
     }
-    fun compact(value: Long): String = if (work.unit == "м²")
-        formatMeasurementAreaCompact(value / 1000.0) else formatElementMilli(value)
+    val region = LocalRegionalFormat.current
+    fun compact(value: Long): String = region.decimal(if (work.unit == "м²")
+        formatMeasurementAreaCompact(value / 1000.0) else formatElementMilli(value))
     val declared = when (val quantity = work.quantity) {
         ElementQuantity.Unknown -> "?"
         is ElementQuantity.Exact -> compact(quantity.milli)
         is ElementQuantity.Range -> "${compact(quantity.minMilli)}–${compact(quantity.maxMilli)}"
-        else -> formatElementQuantity(quantity, work.unit)
+        ElementQuantity.CeilingArea -> stringResource(Res.string.price_mode_area)
+        ElementQuantity.CeilingPerimeter -> stringResource(Res.string.price_mode_perimeter)
     }
-    return "$declared / ${compact(placed)} ${work.unit.orEmpty()}"
+    return "$declared / ${compact(placed)} ${displayUnitLabel(work.unit.orEmpty())}"
 }
 
 private fun materialLabel(role: BusinessRole) =

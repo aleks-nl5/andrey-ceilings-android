@@ -573,7 +573,7 @@ internal fun WorkspaceStandaloneAreaList(
                 stringResource(Res.string.p5b_diameter_value,
                     displayMillimetres(feature.shape.radiusMm * 2))
             else stringResource(Res.string.p5b_annotation_area_value,
-                formatMeasurementAreaCompact(feature.twiceAreaMm2 / 2_000_000.0))
+                LocalRegionalFormat.current.decimal(formatMeasurementAreaCompact(feature.twiceAreaMm2 / 2_000_000.0)))
             Row(Modifier.fillMaxWidth()
                 .then(relocation)
                 .clip(RoundedCornerShape(10.dp))

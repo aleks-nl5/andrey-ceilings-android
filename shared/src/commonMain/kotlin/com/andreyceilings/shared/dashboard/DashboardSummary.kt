@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.dashboard
 
+import com.andreyceilings.shared.localization.RegionalFormat
 import kotlin.math.roundToLong
 
 /** A measurement must belong to a visible (non-deleted) project to count on the dashboard. */
@@ -33,7 +34,15 @@ data class DashboardSummary(
 
 
 internal fun dashboardAreaLabel(squareMeters: Double): String {
-    if (!squareMeters.isFinite() || squareMeters < 0.0 || squareMeters > Long.MAX_VALUE / 10.0) return "—"
-    val tenths = (squareMeters * 10.0).roundToLong()
+    val tenths = dashboardAreaTenths(squareMeters) ?: return "—"
     return "${tenths / 10},${tenths % 10} м²"
 }
+
+internal fun dashboardAreaLabel(squareMeters: Double, region: RegionalFormat, unit: String): String {
+    val tenths = dashboardAreaTenths(squareMeters) ?: return "—"
+    return "${region.decimal("${tenths / 10},${tenths % 10}")} $unit"
+}
+
+private fun dashboardAreaTenths(squareMeters: Double): Long? =
+    if (!squareMeters.isFinite() || squareMeters < 0.0 || squareMeters > Long.MAX_VALUE / 10.0) null
+    else (squareMeters * 10.0).roundToLong()
