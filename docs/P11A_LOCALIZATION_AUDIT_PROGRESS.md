@@ -1,4 +1,14 @@
-# P11A — independent localization audit progress 
+# P11A — independent localization audit progress
+
+## CURRENT — combined A1/A4 targeted cleanup (04.12.2026)
+
+- Owner approved combined A1/A4 audit. Parent code `c2080bd17a7a3ced34803417518a241e2a0da4ef` adds typed localized quote-save errors for eight reasons, with UK/EN JVM resource assertions. QUICK #461 (47382207928) was queued at the start of this audit; #459 remains historical green evidence, not proof for the new code.
+- Compared all 14 UK/EN CMP XML file pairs in two disjoint key groups (1,115 + 441 ordinary string entries per locale). Exact key sets and recognized percent-placeholder multisets match; no empty ordinary entries or duplicates in either group. This is a static string check, not plural, translation quality, layout or runtime acceptance.
+- Search in the unchanged base plus exact-name checks in all 102 non-removed changed Kotlin files (including tests) at the parent SHA: old `areaDescription`, `areaRoleLabel`, `pointPlacementExplanation` callers were deleted with old UI; no surviving caller found for `parameterError`. Removed only these four presentation helpers, preserving typed validation, area snapshots, point geometry and persistence. No baseline/guard modification. Repository has no tracked Java/Swift sources; no non-Kotlin executable changes in the cumulative compare. GitHub indexed base search is not a full compiler call graph; exact new HEAD QUICK is required.
+- Retain `MeasurementCreateModel` and `MeasurementElementsModel` pending independent test/guard analysis: existing navigation guard, store and persistence/model proofs reference them. Retain `measurementTemplateFieldLabel` because current validation and tests still call it. Do not remove independent data/persistence proofs as incidental cleanup.
+- Remaining: full legacy caller classification, cumulative A1–A6 review and test alignment, exact HEAD QUICK, owner physical APK acceptance, separately approved FULL, documentation reconciliation and owner merge. No local Gradle execution or FULL start; preserve version/schema/CI/security/guard and defer Nav3/adaptive/P11B.
+
+ 
 
 ## CURRENT — localization audit checkpoint; QUICK #459 green (04.12.2026)
 

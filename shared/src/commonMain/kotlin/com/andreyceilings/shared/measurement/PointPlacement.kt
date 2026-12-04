@@ -44,16 +44,6 @@ fun MeasurementElement.pointCapacity(): Long? {
         unit == "шт." && exact.milli in 1000..ElementQuantityRules.MAX_MILLI && exact.milli % 1000 == 0L }
 }
 
-fun pointPlacementExplanation(element: MeasurementElement): String? = when {
-    element.source == ElementSource.Wish -> "Для розміщення явно оберіть точкову позицію прайсу."
-    (element.source as? ElementSource.CatalogSelection)?.placementKind == PlacementKind.NONE ->
-        "У збереженому виборі немає типу «Точка». Змініть тип у прайсі й явно додайте новий елемент; попередній вибір не змінюється."
-    (element.source as? ElementSource.CatalogSelection)?.placementKind != PlacementKind.POINT ->
-        "На цьому етапі доступні лише точкові елементи."
-    element.pointCapacity() == null -> "Потрібна підтверджена ціла кількість в одиниці шт."
-    else -> null
-}
-
 /** Integer cross products stay below 8e12 under the existing ±1e6 mm bounds. No snap. */
 fun pointStrictlyInside(geometry: FrozenPolygonGeometry, xMm: Long, yMm: Long): Boolean {
     val bound = CeilingPolygonCalculator.MAX_COORDINATE_MM

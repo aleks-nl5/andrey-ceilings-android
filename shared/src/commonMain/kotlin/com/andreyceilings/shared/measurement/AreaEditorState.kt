@@ -29,23 +29,6 @@ data class AreaEditorState(
         dismissProperties=false,deleteConfirm=false,quantityConfirm=null)
 }
 
-fun areaRoleLabel(role: AreaRole)=when(role) {
-    AreaRole.GENERAL_AREA -> "Площинний об'єкт"
-    AreaRole.OBSTACLE -> "Перешкода"
-    AreaRole.VOID_MARKER -> "Позначка отвору"
-}
-fun areaDescription(area: AreaFeature): String {
-    val half=area.twiceAreaMm2
-    val mm="${half/2}${if(half%2==1L) ",5" else ""} мм²"
-    val milli=(half+1000)/2000
-    val dimensions=when(val shape=area.shape) {
-        is AreaShape.Circle -> "діаметр ${shape.radiusMm*2} мм"
-        is AreaShape.Polygon -> "${shape.vertices.size} вершин · габарит ${shape.vertices.maxOf {it.xMm}-shape.vertices.minOf {it.xMm}} × ${shape.vertices.maxOf {it.yMm}-shape.vertices.minOf {it.yMm}} мм"
-    }
-    val status=if(area.unresolved)"Потребує уточнення" else if(area.needsReview)"Перевірити" else if(area.precision==PointPrecision.EXACT)"Точне" else "Приблизне"
-    return "${areaRoleLabel(area.role)} · $dimensions · $mm (${formatElementMilli(milli)} м²) · $status"
-}
-
 internal fun encodeAreaElementSnapshots(elements: List<MeasurementElement>): kotlinx.serialization.json.JsonElement =
     mountingCodec.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(MeasurementElement.serializer()),elements)
 internal fun decodeAreaElementSnapshots(value: kotlinx.serialization.json.JsonElement?): List<MeasurementElement> =

@@ -144,5 +144,3 @@ fun visiblePriceItems(items: List<PriceCatalogItem>, groups: List<PriceCatalogGr
 
 fun activePriceFilter(groupUuid: String?, groups: List<PriceCatalogGroup>): String? =
     groupUuid?.takeIf { uuid -> groups.any { it.uuid == uuid } }
-
-internal fun parameterError(unit: String, mode: QuantityMode): String? = parameterProblem(unit, mode)?.ukrainian
