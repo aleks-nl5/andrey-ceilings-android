@@ -7,15 +7,15 @@ import com.andreyceilings.app.data.db.CeilingsDatabase
 import com.andreyceilings.app.data.security.PortableBackupManager
 import java.io.File
 
-internal suspend fun inspectDatabase(context: Context, db: CeilingsDatabase, lastCheckpoint: String?): String {
+internal suspend fun inspectDatabase(db: CeilingsDatabase, lastCheckpoint: SettingsMessage?): SettingsMessage {
     val path = db.path
     val file = File(path)
     val files = listOf(file, File("$path-wal"), File("$path-shm"))
-    val fileInfo = files.joinToString("\n") { candidate ->
-        context.getString(
+    val fileInfo = files.map { candidate ->
+        SettingsMessage(
             R.string.p8a_native_file, candidate.name,
-            if (candidate.exists()) context.getString(R.string.p8a_native_bytes, candidate.length())
-            else context.getString(R.string.p8a_native_file_missing),
+            if (candidate.exists()) SettingsMessage(R.string.p8a_native_bytes, candidate.length())
+            else SettingsMessage(R.string.p8a_native_file_missing),
         )
     }
     val plainSqlite = file.exists() && file.inputStream().use { input ->
@@ -38,42 +38,43 @@ internal suspend fun inspectDatabase(context: Context, db: CeilingsDatabase, las
     val schema = runCatching { db.queryLong("SELECT count(*) FROM sqlite_master") ?: -1L }
     val schemaStatus = schema.fold(
         onSuccess = { count ->
-            if (count >= 0) context.getString(R.string.p8a_native_schema_ok, count)
-            else context.getString(R.string.p8a_native_schema_failed)
+            if (count >= 0) SettingsMessage(R.string.p8a_native_schema_ok, count)
+            else SettingsMessage(R.string.p8a_native_schema_failed)
         },
-        onFailure = { context.getString(R.string.p8a_native_schema_failed) },
+        onFailure = { SettingsMessage(R.string.p8a_native_schema_failed) },
     )
     val sync = when (wal.synchronousMode) {
         0L -> "OFF"
         1L -> "NORMAL"
         2L -> "FULL"
         3L -> "EXTRA"
-        else -> context.getString(R.string.p8a_native_wal_unknown, wal.synchronousMode)
+        else -> SettingsMessage(R.string.p8a_native_wal_unknown, wal.synchronousMode)
     }
-    return listOf(
-        context.getString(R.string.p8b_native_schema_version, schemaVersion?.toString() ?: "—"),
-        context.getString(
+    val report = listOf(
+        SettingsMessage(R.string.p8b_native_schema_version, schemaVersion?.toString() ?: "—"),
+        SettingsMessage(
             R.string.p8a_native_counts, db.clients().count(), db.projects().count(),
             db.measurements().count(), db.activeEstimateCount(), db.priceItems().count(),
         ),
-        context.getString(
+        SettingsMessage(
             R.string.p8a_native_sqlite, wal.journalMode, pageSize, pageCount,
             if (pageSize > 0 && pageCount >= 0) pageSize * pageCount else -1L,
         ),
-        context.getString(
+        SettingsMessage(
             R.string.p8a_native_wal,
             wal.busyTimeoutMs, wal.autoCheckpointPages,
-            wal.autoCheckpointApproxBytes?.let { context.getString(R.string.p8a_native_bytes, it) }
-                ?: context.getString(R.string.p8a_native_wal_auto_unknown),
+            wal.autoCheckpointApproxBytes?.let { SettingsMessage(R.string.p8a_native_bytes, it) }
+                ?: SettingsMessage(R.string.p8a_native_wal_auto_unknown),
             sync, wal.databaseBytes, wal.walBytes, wal.shmBytes,
-            lastCheckpoint ?: context.getString(R.string.p8a_native_checkpoint_not_run),
+            lastCheckpoint ?: SettingsMessage(R.string.p8a_native_checkpoint_not_run),
         ),
-        context.getString(R.string.p8a_native_files, fileInfo),
-        context.getString(
-            R.string.p8a_native_cipher, cipherVersion ?: context.getString(R.string.p8a_native_no_cipher_version),
-            schemaStatus, context.getString(if (plainSqlite) R.string.p8a_native_plain_header else R.string.p8a_native_no_plain_header),
+        SettingsMessage(R.string.p8a_native_files, SettingsMessage.join(fileInfo, "\n")),
+        SettingsMessage(
+            R.string.p8a_native_cipher, cipherVersion ?: SettingsMessage(R.string.p8a_native_no_cipher_version),
+            schemaStatus, SettingsMessage(if (plainSqlite) R.string.p8a_native_plain_header else R.string.p8a_native_no_plain_header),
         ),
-    ).joinToString("\n\n")
+    )
+    return SettingsMessage.join(report, "\n\n")
 }
 
 internal fun createDatabaseDump(context: Context, db: CeilingsDatabase): File {

@@ -23,6 +23,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -75,8 +77,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import com.andreyceilings.shared.localization.AndroidAppLanguageResources
-import com.andreyceilings.shared.localization.AndroidAppLanguageStorage
 import com.andreyceilings.shared.localization.AppLanguageState
 import com.andreyceilings.shared.theme.CeilingsEdge
 import com.andreyceilings.shared.theme.CeilingsEdgeDefaults
@@ -94,7 +94,7 @@ import com.andreyceilings.shared.navigation.AppPredictiveBackSurface
 import com.andreyceilings.shared.navigation.AppQuickCreate
 import com.andreyceilings.shared.navigation.AppRoute
 import com.andreyceilings.shared.navigation.GuardedBackGesture
-import com.andreyceilings.shared.localization.LocalEffectiveAppLanguage
+import com.andreyceilings.shared.localization.localizedAndroidContext
 import com.andreyceilings.shared.theme.LocalPaletteEnvironment
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -145,19 +145,16 @@ internal fun CeilingsApp(
     onNotificationCalendarOpened: () -> Unit = {},
     navigationState: MutableState<AppNavigationState>? = null,
     databaseOpening: Boolean = false,
+    appLanguage: AppLanguageState,
 ) {
-    val context = LocalContext.current.applicationContext
-    val appLanguage = remember(context) { AppLanguageState(AndroidAppLanguageStorage(context)) }
     val documentSettings = database?.documentSettings
-    AndroidAppLanguageResources(appLanguage) {
-        ProvideDocumentMoneySettings(documentSettings) {
+    ProvideDocumentMoneySettings(documentSettings) {
         com.andreyceilings.app.calendar.AndroidCalendarIntegrationHost(database?.objectsClientsStore?.calendar) {
             CeilingsAppContent(
                 databaseStatus, database, onDatabaseReplaced, themeMode, onThemeModeChange,
                 initialNavigation, appLanguage, notificationWork, onNotificationOpened,
                 notificationCalendar, onNotificationCalendarOpened, documentSettings, navigationState, databaseOpening,
             )
-        }
         }
     }
 }
@@ -271,7 +268,7 @@ private fun CeilingsAppContent(
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
-    val language = LocalEffectiveAppLanguage.current
+    val language = localizedAndroidContext().resources.configuration.locales[0].toLanguageTag()
     val previewSession = remember(database, sessionGeneration, useDarkTheme, palette, colorScheme,
         configuration, density, layoutDirection, language, formatting) { Any() }
     val backPreview = rememberAppBackPreview(previewSession)
@@ -598,27 +595,35 @@ private fun CeilingsAppContent(
     fun canGoBack() = !navigationBlocked && !latestBackOverlay &&
         !measurementCreateNavigationGuard.blocksExit(navigation)
     PredictiveBackHandler(enabled = tab != AppTab.DASHBOARD || navigation.quickMeasurement) { events ->
-        val origin = backRequest()
-        val gesture = GuardedBackGesture(origin)
-        gesture.check(origin, canGoBack())
-        try {
-            events.collect { event ->
-                predictiveBackFromLeft.value = event.swipeEdge == BackEventCompat.EDGE_LEFT
-                predictiveBackProgress.floatValue =
-                    if (gesture.check(backRequest(), canGoBack()) && !origin.dirty)
-                        event.progress.coerceIn(0f, 1f) else 0f
+        coroutineScope {
+            val origin = backRequest()
+            val gesture = GuardedBackGesture(origin)
+            val monitor = launch(start = CoroutineStart.UNDISPATCHED) {
+                snapshotFlow { backRequest() to canGoBack() }.collect { (request, allowed) ->
+                    if (!gesture.check(request, allowed)) predictiveBackProgress.floatValue = 0f
+                }
             }
-            if (gesture.finish(backRequest(), canGoBack())) {
-                if (origin.clientsTab) {
-                    backPreview.clear()
-                    clientsBackToObjects = false
-                    objectsStartInClients = false
-                    returnToProjectsRequest++
-                } else updateNavigation(origin.destination)
-                lastBackPressTime = 0L
+            try {
+                events.collect { event ->
+                    predictiveBackFromLeft.value = event.swipeEdge == BackEventCompat.EDGE_LEFT
+                    predictiveBackProgress.floatValue =
+                        if (gesture.check(backRequest(), canGoBack()) && !origin.dirty)
+                            event.progress.coerceIn(0f, 1f) else 0f
+                }
+                if (gesture.finish(backRequest(), canGoBack())) {
+                    if (origin.clientsTab) {
+                        backPreview.clear()
+                        clientsBackToObjects = false
+                        objectsStartInClients = false
+                        returnToProjectsRequest++
+                    } else updateNavigation(origin.destination)
+                    lastBackPressTime = 0L
+                }
+            } finally {
+                monitor.cancel()
+                gesture.cancel()
+                predictiveBackProgress.floatValue = 0f
             }
-        } finally {
-            predictiveBackProgress.floatValue = 0f
         }
     }
     // Dashboard retains its familiar two-step Back-to-exit behavior.

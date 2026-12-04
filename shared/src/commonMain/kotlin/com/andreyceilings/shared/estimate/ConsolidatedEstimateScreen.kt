@@ -3,6 +3,7 @@ package com.andreyceilings.shared.estimate
 import com.andreyceilings.shared.localization.displayUnitLabel
 import com.andreyceilings.shared.money.displayMoney
 
+import com.andreyceilings.shared.localization.LocalRegionalFormat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -81,7 +82,6 @@ internal fun ConsolidatedEstimateScreen(
     var deleting by remember { mutableStateOf(false) }
     var drift by remember(revisionUuid) { mutableStateOf(emptyMap<String, Boolean?>()) }
     val defaultTitle = stringResource(Res.string.p6a_consolidated)
-    val failed = stringResource(Res.string.p6b_failed)
     val projectId = session.projectId
 
     LaunchedEffect(store, revisionUuid, refresh, reload) {
@@ -196,7 +196,7 @@ internal fun ConsolidatedEstimateScreen(
                 if (target != null) store.consolidatedSavedDocument(target)
                 else {
                     val result = store.consolidatedDocument(projectId, checkNotNull(catalog).projectUuid, refs, preserveSelectionOrder = true)
-                    val doc = (result as? ConsolidatedDocumentResult.Ready)?.document ?: throw EstimatePreviewLoadFailure(failed)
+                    val doc = (result as? ConsolidatedDocumentResult.Ready)?.document ?: throw EstimatePreviewLoadFailure(Res.string.p6b_failed)
                     doc.copy(title = normalizedTitle, totalCents = checkNotNull(amounts).finalCents, amounts = amounts)
                 }
             },
@@ -310,8 +310,8 @@ internal fun ConsolidatedEstimateScreen(
                             ConsolidatedFooter(opened.frozen.amounts, opened.frozen.currency, discountRow = {
                                 val frozenDiscount = opened.frozen.draft.discount
                                 Text(stringResource(Res.string.p5d_discount), style = MaterialTheme.typography.labelMedium)
-                                Text(if (frozenDiscount.mode == QuoteDiscountMode.PERCENT)
-                                    formatDiscountPercent(frozenDiscount.value.toInt()) else decimalDiscountText(frozenDiscount.value),
+                                Text(LocalRegionalFormat.current.decimal(if (frozenDiscount.mode == QuoteDiscountMode.PERCENT)
+                                    formatDiscountPercent(frozenDiscount.value.toInt()) else decimalDiscountText(frozenDiscount.value)),
                                     style = MaterialTheme.typography.labelLarge)
                                 Text(stringResource(if (frozenDiscount.mode == QuoteDiscountMode.PERCENT)
                                     Res.string.p5d_discount_percent else Res.string.p5d_discount_money),

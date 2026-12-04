@@ -7,4 +7,7 @@
     <string name="unit_service">послуга</string>
     <string name="pdf_excluded_at_save">Виключено під час збереження</string>
     <string name="unit_meter">м</string>
+    <string name="pdf_save_failed">Не вдалося зберегти PDF.</string>
+    <string name="pdf_save_partial">Не вдалося зберегти PDF. У вибраній папці міг залишитися неповний файл.</string>
+    <string name="pdf_finish_save">Спочатку завершіть збереження PDF.</string>
 </resources>

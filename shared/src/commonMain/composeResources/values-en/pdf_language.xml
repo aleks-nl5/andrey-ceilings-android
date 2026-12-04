@@ -50,4 +50,7 @@
     <string name="p8b_pdf_summary_area">Area, m²</string>
     <string name="pdf_excluded_at_save">Excluded when saved</string>
     <string name="unit_meter">m</string>
+    <string name="pdf_save_failed">Could not save the PDF.</string>
+    <string name="pdf_save_partial">Could not save the PDF. The selected folder may contain an incomplete file.</string>
+    <string name="pdf_finish_save">Finish saving the PDF first.</string>
 </resources>

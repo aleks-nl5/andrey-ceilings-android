@@ -3,7 +3,6 @@ package com.andreyceilings.app.data.db
 import android.content.Context
 import androidx.annotation.StringRes
 import com.andreyceilings.app.R
-import com.andreyceilings.shared.localization.appLanguageContext
 import com.andreyceilings.shared.db.EncryptedDatabaseOpenFailure
 import com.andreyceilings.shared.db.SchemaFingerprintMismatch
 import com.andreyceilings.shared.db.MigrationStatementFailure
@@ -18,10 +17,8 @@ internal object DatabaseStartupDiagnostics {
     data class Report(val code: String, val reason: Reason, val debugTrace: String) {
         private val explanation get() = reason.diagnosticText
 
-        fun localizedStatus(context: Context): String {
-            val resources = context.appLanguageContext()
-            return resources.getString(R.string.database_open_failed, code, resources.getString(reason.resource))
-        }
+        fun localizedStatus(context: Context): String =
+            context.getString(R.string.database_open_failed, code, context.getString(reason.resource))
 
         val status get() = "Не вдалося відкрити захищену базу. Код: $code. $explanation Дані не скинуто. Перевірка резервної копії доступна в налаштуваннях."
     }

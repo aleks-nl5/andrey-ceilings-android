@@ -22,4 +22,5 @@
     <string name="database_problem_recovery">The previous restore needs to be rolled back safely. Share this code with the developer.</string>
     <string name="database_problem_unknown">The cause is unknown. Share this code with the developer.</string>
     <string name="storage_startup_message">About %1$d MiB is available in internal storage. Backups and restores need at least %2$d MiB of free space. Free up space before importing or creating a backup. Existing records remain accessible.</string>
+    <string name="app_launcher_name">SteliaPro</string>
 </resources>

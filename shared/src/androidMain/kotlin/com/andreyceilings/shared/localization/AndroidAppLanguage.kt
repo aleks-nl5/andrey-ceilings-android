@@ -10,6 +10,7 @@ import java.text.DecimalFormatSymbols
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.text.DateFormat
+import java.text.DateFormatSymbols
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -47,18 +48,31 @@ fun AndroidAppLanguageResources(state: AppLanguageState, content: @Composable ()
 fun Context.appLanguageContext(): Context {
     val preference = AppLanguagePreference.fromStoredValue(AndroidAppLanguageStorage(this).read())
     val systemLanguage = Resources.getSystem().configuration.locales[0]?.toLanguageTag()
-    val language = preference.effectiveLanguage(systemLanguage)
+    return appLanguageContext(preference.effectiveLanguage(systemLanguage))
+}
+
+@Composable
+fun localizedAndroidContext(): Context {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val language = LocalEffectiveAppLanguage.current
+    return remember(context, configuration, language) { context.appLanguageContext(language) }
+}
+
+private fun Context.appLanguageContext(language: AppLanguage): Context {
     val config = Configuration(resources.configuration).apply { setLocale(Locale.forLanguageTag(language.tag)) }
     return createConfigurationContext(config)
 }
 
 private fun Context.systemRegionalFormat(locale: Locale?): RegionalFormat {
     val selected = locale ?: Locale.getDefault(Locale.Category.FORMAT)
+    val periods = DateFormatSymbols.getInstance(selected).amPmStrings
     return RegionalFormat.system(
         DecimalFormatSymbols.getInstance(selected).decimalSeparator,
         (DateFormat.getDateInstance(DateFormat.SHORT, selected) as? SimpleDateFormat)?.toPattern().orEmpty(),
         (NumberFormat.getCurrencyInstance(selected) as? DecimalFormat)?.toPattern().orEmpty(),
         !android.text.format.DateFormat.is24HourFormat(this),
+        periods[0], periods[1],
     )
 }
 

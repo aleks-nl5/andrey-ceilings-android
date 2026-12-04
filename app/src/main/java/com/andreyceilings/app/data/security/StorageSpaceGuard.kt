@@ -69,8 +69,16 @@ internal object StorageSpaceGuard {
     private fun internalAvailableBytes(context: Context): Long =
         StatFs(context.filesDir.absolutePath).availableBytes
 
+    data class StartupWarning(val availableMiB: Long, val recommendedMiB: Long) {
+        fun localizedText(context: Context): String =
+            context.getString(R.string.storage_startup_message, availableMiB, recommendedMiB)
+    }
+
+    fun startupWarning(context: Context): String? =
+        startupWarningData(context)?.localizedText(context.appLanguageContext())
+
     /** Non-blocking warning shown once at startup, only if space is low. */
-    fun startupWarning(context: Context): String? {
+    fun startupWarningData(context: Context): StartupWarning? {
         val available = runCatching { internalAvailableBytes(context) }.getOrNull()
             ?: return null // A failed measurement must not block database open.
         val databaseBytes = databaseFootprintWithSidecars(
@@ -78,8 +86,8 @@ internal object StorageSpaceGuard {
         )
         val recommended = maxOf(STARTUP_WARNING_FLOOR, bytesForBackup(databaseBytes))
         if (sufficient(available, recommended)) return null
-        return context.appLanguageContext().getString(
-            R.string.storage_startup_message, available.coerceAtLeast(0L) / MIB, (recommended + MIB - 1) / MIB
+        return StartupWarning(
+            available.coerceAtLeast(0L) / MIB, (recommended + MIB - 1) / MIB
         )
     }
 

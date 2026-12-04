@@ -20,6 +20,9 @@ data class DesktopShellText(
 )
 
 @Composable
+fun desktopWindowTitle(): String = stringResource(Res.string.desktop_window_title)
+
+@Composable
 fun desktopShellText(): DesktopShellText = DesktopShellText(
     stringResource(Res.string.desktop_external_failed),
     stringResource(Res.string.oc_messenger_international_number),

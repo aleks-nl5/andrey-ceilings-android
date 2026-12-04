@@ -41,6 +41,7 @@ import com.andreyceilings.shared.localization.desktopShellText
 import com.andreyceilings.shared.localization.DesktopAppearanceDialog
 import com.andreyceilings.shared.localization.RegionalFormat
 import com.andreyceilings.shared.localization.APP_REGION_KEY
+import com.andreyceilings.shared.localization.desktopWindowTitle
 import com.andreyceilings.shared.localization.AppLanguageState
 import com.andreyceilings.shared.localization.DesktopAppLanguageStorage
 import java.util.Locale
@@ -116,15 +117,15 @@ fun main() = application {
     fun updateNavigation(proposed: AppNavigationState) {
         applyNavigation(measurementCreateNavigationGuard.transition(navigation, proposed, ::applyNavigation))
     }
-    Window(
-        onCloseRequest = { measurementCreateNavigationGuard.requestClose { exitApplication() } },
-        title = "СтеляПро",
-        // Bubble after editor/dialog handlers so Escape closes an active modal first.
-        onKeyEvent = { event ->
-            handleNavigationKeyEvent(event, navigation, availableRoutes, measurementCreateNavigationGuard, ::updateNavigation)
-        }
-    ) {
-        AppLanguageResources(appLanguage.preference, Locale.getDefault().toLanguageTag()) {
+    AppLanguageResources(appLanguage.preference, Locale.getDefault().toLanguageTag()) {
+        Window(
+            onCloseRequest = { measurementCreateNavigationGuard.requestClose { exitApplication() } },
+            title = desktopWindowTitle(),
+            // Bubble after editor/dialog handlers so Escape closes an active modal first.
+            onKeyEvent = { event ->
+                handleNavigationKeyEvent(event, navigation, availableRoutes, measurementCreateNavigationGuard, ::updateNavigation)
+            }
+        ) {
             AppRegionFormats(appRegion, desktopRegionalFormat()) {
                 PriceCatalogTheme(
                     darkTheme = isSystemInDarkTheme(),
@@ -150,8 +151,9 @@ private fun desktopRegionalFormat(): RegionalFormat {
     val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT, locale) as? java.text.SimpleDateFormat
     val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, locale) as? java.text.SimpleDateFormat
     val currency = java.text.NumberFormat.getCurrencyInstance(locale) as? java.text.DecimalFormat
+    val periods = java.text.DateFormatSymbols.getInstance(locale).amPmStrings
     return RegionalFormat.system(java.text.DecimalFormatSymbols.getInstance(locale).decimalSeparator,
-        date?.toPattern().orEmpty(), currency?.toPattern().orEmpty(), time?.toPattern()?.contains('a') == true)
+        date?.toPattern().orEmpty(), currency?.toPattern().orEmpty(), time?.toPattern()?.contains('a') == true, periods[0], periods[1])
 }
 
 /** Native key adapter; the shared guard owns whether the current editor may leave. */

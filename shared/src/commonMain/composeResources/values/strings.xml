@@ -523,4 +523,5 @@
     <string name="p6c_preferences_failed">Не вдалося зберегти налаштування.</string>
     <string name="p6c_open_ceilings">Усі стелі</string>
     <string name="p6c_calculate_ceiling">Відкрити в калькуляторі</string>
+    <string name="desktop_window_title">СтеляПро</string>
 </resources>

@@ -120,7 +120,7 @@ fun CeilingRegistryScreen(
     var openSwipe by swipeState.opened
     var deleting by remember(store) { mutableStateOf<ActiveCeilings?>(null) }
     var deletingBusy by remember(store) { mutableStateOf(false) }
-    var deleteError by remember(store) { mutableStateOf<String?>(null) }
+    var deleteError by remember(store) { mutableStateOf<StringResource?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(list, filter) {
         swipeState.dismiss()
@@ -195,8 +195,8 @@ fun CeilingRegistryScreen(
     }
     deleting?.let { target ->
         var calendarImpact by remember(target) { mutableStateOf<CalendarDeletionImpact?>(null) }
-        val approvedError = stringResource(Res.string.p6a_delete_ceiling_approved)
-        val generalError = stringResource(Res.string.p6a_delete_ceiling_failed)
+        val approvedError = Res.string.p6a_delete_ceiling_approved
+        val generalError = Res.string.p6a_delete_ceiling_failed
         AlertDialog(
             onDismissRequest = { if (!deletingBusy) deleting = null },
             containerColor = MaterialTheme.colorScheme.surface,
@@ -205,7 +205,7 @@ fun CeilingRegistryScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(Res.string.p6a_delete_ceiling_confirm, target.name))
                     if (calendarImpact != null) Text(stringResource(Res.string.work_deletion_ceiling))
-                    deleteError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    deleteError?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
                 }
             },
             dismissButton = {
