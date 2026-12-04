@@ -22,6 +22,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.andreyceilings.shared.resources.Res
 import com.andreyceilings.shared.resources.app_language
+import com.andreyceilings.shared.resources.language_english
+import com.andreyceilings.shared.resources.language_english_short
 import com.andreyceilings.shared.resources.language_system
 import com.andreyceilings.shared.resources.language_ukrainian
 import com.andreyceilings.shared.resources.language_ukrainian_short
@@ -31,9 +33,11 @@ import org.jetbrains.compose.resources.stringResource
 fun AppLanguageSettings(state: AppLanguageState) {
     val system = AppLanguagePreference.System
     val ukrainian = AppLanguagePreference.Explicit(AppLanguage.UKRAINIAN)
+    val english = AppLanguagePreference.Explicit(AppLanguage.ENGLISH)
     val options = listOf(
         system to stringResource(Res.string.language_system),
-        ukrainian to stringResource(Res.string.language_ukrainian)
+        ukrainian to stringResource(Res.string.language_ukrainian),
+        english to stringResource(Res.string.language_english)
     )
     var expanded by rememberSaveable { mutableStateOf(false) }
     Box {
@@ -49,7 +53,11 @@ fun AppLanguageSettings(state: AppLanguageState) {
                 DropdownMenuItem(
                     text = {
                         Text(
-                            if (preference == ukrainian) stringResource(Res.string.language_ukrainian_short) else label,
+                            when (preference) {
+                                ukrainian -> stringResource(Res.string.language_ukrainian_short)
+                                english -> stringResource(Res.string.language_english_short)
+                                else -> label
+                            },
                             modifier = Modifier.semantics { contentDescription = label },
                         )
                     },

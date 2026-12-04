@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="p7b_notification_channel">Libellaro work reminders</string>
+    <string name="p7b_measure">Measurement</string>
+    <string name="p7b_install">Installation</string>
+    <string name="p7b_deliver">Delivery</string>
+    <string name="p7b_other">Other work</string>
+    <string name="p7b_snooze">Snooze</string>
+    <string name="p7b_navigate">Directions</string>
+    <string name="p7b_dial">Call</string>
+    <string name="p7b_message">Message</string>
+    <plurals name="p7b_overflow_title">
+        <item quantity="one">%d more reminder</item>
+        <item quantity="other">%d more reminders</item>
+    </plurals>
+    <plurals name="p7b_overflow_more">
+        <item quantity="one">%d more job</item>
+        <item quantity="other">%d more jobs</item>
+    </plurals>
+    <string name="p7b_overflow_open">View in calendar</string>
+    <string name="p7b_exact_open_failed">Could not open system settings for exact alarms.</string>
+    <string name="p7b_intent_save_failed">Could not save reminder settings.</string>
+</resources>

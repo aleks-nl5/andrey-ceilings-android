@@ -1,0 +1,8 @@
+<resources>
+    <string name="route_dashboard">Панель</string>
+    <string name="route_objects">Об’єкти</string>
+    <string name="route_estimates">Кошториси</string>
+    <string name="route_prices">Прайс</string>
+    <string name="route_calendar">Календар</string>
+    <string name="route_create_object">Створити новий об’єкт</string>
+</resources>

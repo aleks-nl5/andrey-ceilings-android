@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import com.andreyceilings.shared.navigation.AppDestination
+import com.andreyceilings.shared.navigation.appRouteDisplayTitle
 import com.andreyceilings.shared.navigation.AppRoute
 import com.andreyceilings.shared.navigation.AppNavigationState
 import com.andreyceilings.shared.navigation.AppFloatingNavigation
@@ -246,12 +247,16 @@ private fun DesktopPriceHost(
         val selectedTab = navigation.current
         // Same commonMain navigation chrome as Android. Windows exposes only
         // the destinations implemented by its present encrypted desktop host.
-        val navItems = remember {
+        val dashboardTitle = appRouteDisplayTitle(AppRoute.DASHBOARD)
+        val pricesTitle = appRouteDisplayTitle(AppRoute.PRICES)
+        val objectsTitle = appRouteDisplayTitle(AppRoute.OBJECTS)
+        val estimatesTitle = appRouteDisplayTitle(AppRoute.ESTIMATES)
+        val navItems = remember(dashboardTitle, pricesTitle, objectsTitle, estimatesTitle) {
             listOf(
-                AppDestination(AppRoute.DASHBOARD.name, "Панель", "Панель", Icons.Default.Dashboard),
-                AppDestination(AppRoute.PRICES.name, "Прайс", "Прайс", Icons.Default.ReceiptLong),
-                AppDestination(AppRoute.OBJECTS.name, "Об'єкти", "Об'єкти", Icons.Default.Business),
-                AppDestination(AppRoute.ESTIMATES.name, "Кошториси", "Кошториси", Icons.Default.ReceiptLong)
+                AppDestination(AppRoute.DASHBOARD.name, dashboardTitle, dashboardTitle, Icons.Default.Dashboard),
+                AppDestination(AppRoute.PRICES.name, pricesTitle, pricesTitle, Icons.Default.ReceiptLong),
+                AppDestination(AppRoute.OBJECTS.name, objectsTitle, objectsTitle, Icons.Default.Business),
+                AppDestination(AppRoute.ESTIMATES.name, estimatesTitle, estimatesTitle, Icons.Default.ReceiptLong)
             )
         }
         val topScrollBehavior = key(selectedTab) {

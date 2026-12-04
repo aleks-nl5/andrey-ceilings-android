@@ -8,6 +8,8 @@
     <string name="language_system">Системна</string>
     <string name="language_ukrainian">Українська</string>
     <string name="language_ukrainian_short">🇺🇦 UA</string>
+    <string name="language_english">Англійська</string>
+    <string name="language_english_short">🇬🇧 EN</string>
     <plurals name="client_project_count">
         <item quantity="one">%1$d об’єкт</item>
         <item quantity="few">%1$d об’єкти</item>

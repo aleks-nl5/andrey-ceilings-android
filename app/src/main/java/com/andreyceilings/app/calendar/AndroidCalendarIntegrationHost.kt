@@ -1,5 +1,6 @@
 package com.andreyceilings.app.calendar
 
+import com.andreyceilings.shared.localization.appLanguageContext
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -67,7 +68,7 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
         for (intent in candidates) {
             if (runCatching { exactAccess.launch(intent) }.isSuccess) return
         }
-        Toast.makeText(app, R.string.p7b_exact_open_failed, Toast.LENGTH_LONG).show()
+        Toast.makeText(app.appLanguageContext(), R.string.p7b_exact_open_failed, Toast.LENGTH_LONG).show()
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, store) {
@@ -188,7 +189,7 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
                         refresh()
                     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                     catch (_: Exception) {
-                        Toast.makeText(app, R.string.p7b_intent_save_failed, Toast.LENGTH_LONG).show()
+                        Toast.makeText(app.appLanguageContext(), R.string.p7b_intent_save_failed, Toast.LENGTH_LONG).show()
                         return@launch
                     }
                     when {

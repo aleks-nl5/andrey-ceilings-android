@@ -1,0 +1,26 @@
+<resources>
+    <string name="app_name">СтеляПро</string>
+    <string name="app_tagline">Stretch ceiling professional</string>
+    <string name="settings_action">Settings</string>
+    <string name="navigate_action">Go to %1$s</string>
+    <string name="app_language">Language</string>
+    <string name="language_system">System</string>
+    <string name="language_ukrainian">Ukrainian</string>
+    <string name="language_ukrainian_short">🇺🇦 UA</string>
+    <string name="language_english">English</string>
+    <string name="language_english_short">🇬🇧 EN</string>
+    <plurals name="client_project_count">
+        <item quantity="one">%1$d project</item>
+        <item quantity="other">%1$d projects</item>
+    </plurals>
+    <string name="p5d_discount">Discount</string>
+    <string name="p5d_revision_heading">%1$s · v%2$d</string>
+    <string name="p6b_discount">Additional discount</string>
+    <string name="p6b_subtotal">Estimate subtotal · %1$s</string>
+    <string name="p6b_payable">Amount due · %1$s</string>
+    <string name="p6b_project">Project · %1$s</string>
+    <string name="p6b_address">Address · %1$s</string>
+    <string name="p6c_ceilings">Ceilings</string>
+    <string name="p6c_new_measurement">New measurement</string>
+    <string name="p6c_appearance">Appearance and personalization</string>
+</resources>
