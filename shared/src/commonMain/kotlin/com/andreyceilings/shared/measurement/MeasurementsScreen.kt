@@ -1,14 +1,12 @@
 package com.andreyceilings.shared.measurement
 
 import com.andreyceilings.shared.ui.CeilingsLoadingBar
-import com.andreyceilings.shared.ui.CeilingsHeaderBackAction
 import com.andreyceilings.shared.ui.CeilingsScreenScaffold
 import com.andreyceilings.shared.ui.CeilingsFab
 import com.andreyceilings.shared.ui.ceilingsFloatingOutlineAlpha
 import com.andreyceilings.shared.ui.CeilingsCreateFabEndInset
 import com.andreyceilings.shared.ui.CeilingsCreateFabBottomInset
 import com.andreyceilings.shared.ui.CeilingsFabProfile
-import com.andreyceilings.shared.objects.ObjectsClientsCreateFab
 import com.andreyceilings.shared.objects.CompactObjectsSearchField
 import com.andreyceilings.shared.objects.localizedProjectSearchLabels
 import com.andreyceilings.shared.domain.ObjectsClientsSearch
@@ -19,6 +17,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
@@ -35,6 +35,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import com.andreyceilings.shared.ui.CeilingsPinnedContent
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.andreyceilings.shared.calculation.MeasurementPrecision
@@ -48,7 +52,6 @@ import com.andreyceilings.shared.registry.registryRead
 import com.andreyceilings.shared.resources.*
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
@@ -63,7 +66,8 @@ fun MeasurementsScreen(
     onNavigate: (AppNavigationState) -> Unit,
     initialSearch: String = "",
     searchRequest: Int = 0,
-    headerVisibleFraction: Float = 1f
+    headerVisibleFraction: Float = 1f,
+    onPickerHeaderProgress: (Float) -> Unit = {},
 ) {
     val back = { onNavigate(navigation.back()) }
     val details = store?.measurementDetails
@@ -80,7 +84,7 @@ fun MeasurementsScreen(
         return
     }
     if (navigation.measurementProjectPicker) {
-        MeasurementProjectPicker(store, contentPadding, back) { onNavigate(navigation.createMeasurement(it)) }
+        MeasurementProjectPicker(store, contentPadding, systemTopInset, onPickerHeaderProgress, back) { onNavigate(navigation.createMeasurement(it)) }
     } else {
         CeilingRegistryScreen(store, contentPadding, initialSearch, searchRequest, headerVisibleFraction) { project, ceiling ->
             onNavigate(navigation.openCeilingWorkspace(project, ceiling))
@@ -90,10 +94,11 @@ fun MeasurementsScreen(
 
 @Composable
 private fun MeasurementProjectPicker(
-    store: ObjectsClientsStore?, padding: PaddingValues, onClose: () -> Unit, onChoose: (Long) -> Unit
+    store: ObjectsClientsStore?, padding: PaddingValues, systemTopInset: Dp,
+    onHeaderProgress: (Float) -> Unit, onClose: () -> Unit, onChoose: (Long) -> Unit
 ) {
     var retry by remember { mutableIntStateOf(0) }
-    val flow = remember(store) { store?.rows?.flowOn(Dispatchers.Default) }
+    val flow = remember(store) { store?.observeRowsForUi() }
     val result = registryRead(flow, retry)
     val rows = (result as? RegistryRead.Ready)?.data
     val scope = rememberCoroutineScope()
@@ -124,10 +129,28 @@ private fun MeasurementProjectPicker(
     val focusRequester = remember { FocusRequester() }
     val keyboardVisible = WindowInsets.ime.asPaddingValues().calculateBottomPadding() > 0.dp
     fun dismissKeyboard() { focusManager.clearFocus(); keyboard?.hide() }
+    // Keep the unfiltered anchor across search; stable project keys also let
+    // LazyColumn retain a visible matching row during incremental filtering.
+    var anchorIndex by rememberSaveable { mutableIntStateOf(0) }
+    var anchorOffset by rememberSaveable { mutableIntStateOf(0) }
+    var anchorProject by rememberSaveable { mutableStateOf<Long?>(null) }
     fun updateQuery(value: String) {
         if (query == value) return
+        if (query.isBlank() && value.isNotBlank()) {
+            anchorIndex = listState.firstVisibleItemIndex
+            anchorOffset = listState.firstVisibleItemScrollOffset
+            anchorProject = listState.layoutInfo.visibleItemsInfo
+                .firstOrNull { it.index == anchorIndex }?.key as? Long
+        }
+        val restore = query.isNotBlank() && value.isBlank()
         query = value
-        scope.launch { listState.scrollToItem(0) }
+        if (restore) {
+            val all = rows?.projects.orEmpty()
+            val index = anchorProject?.let { id ->
+                all.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.plus(1)
+            } ?: anchorIndex.coerceIn(0, all.size)
+            listState.requestScrollToItem(index, anchorOffset)
+        }
     }
     fun toggleSearch() {
         if (searchOpen) {
@@ -135,12 +158,21 @@ private fun MeasurementProjectPicker(
             updateQuery("")
         }
         searchOpen = !searchOpen
-        scope.launch { listState.scrollToItem(0) }
     }
     val direction = LocalLayoutDirection.current
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < 0.4f
     val actionRowHeight = 56.dp
+    val dockProgress by animateFloatAsState(if (scrolled) 1f else 0f, tween(280),
+        label = "Picker action docking")
+    val progressCallback by rememberUpdatedState(onHeaderProgress)
+    LaunchedEffect(dockProgress) { progressCallback(dockProgress) }
+    DisposableEffect(Unit) { onDispose { progressCallback(0f) } }
+    // Same at-rest and docked coordinates as ProjectDetailsMovingTitle.
+    val actionTop = padding.calculateTopPadding() +
+        (systemTopInset + 8.dp - padding.calculateTopPadding()) * dockProgress
+    val fabBackground = if (dark) colors.surfaceContainerHigh else Color.White
+    val actionTint = lerp(colors.primary, colors.onSurface, dockProgress)
     CeilingsScreenScaffold(
         windowInsets = WindowInsets(0, 0, 0, 0),
         contentPadding = PaddingValues(
@@ -151,20 +183,32 @@ private fun MeasurementProjectPicker(
         ),
         bottomGradient = false,
         // Only actions are pinned. The title remains the first scrolling list item.
-        header = {
-            Spacer(Modifier.height(padding.calculateTopPadding() +
-                if (searchOpen) actionRowHeight else 0.dp))
+        header = { Spacer(Modifier.height(padding.calculateTopPadding())) },
+        topGradient = {
+            com.andreyceilings.shared.theme.CeilingsEdgeGradient(
+                com.andreyceilings.shared.theme.CeilingsEdge.TOP,
+                Modifier.fillMaxWidth().height(actionTop + actionRowHeight +
+                    com.andreyceilings.shared.theme.CeilingsEdgeDefaults.FadeHeight))
         },
         overlay = {
+            if (dockProgress > 0.95f || searchOpen) {
+                CeilingsPinnedContent(Modifier.align(Alignment.TopCenter)
+                    .padding(top = actionTop)) { Spacer(Modifier.fillMaxWidth().height(actionRowHeight)) }
+            }
             Row(Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                .padding(top = padding.calculateTopPadding(),
-                    start = (padding.calculateStartPadding(direction) - 8.dp).coerceAtLeast(0.dp),
-                    end = (padding.calculateEndPadding(direction) - 8.dp).coerceAtLeast(0.dp))
+                .padding(top = actionTop, start = padding.calculateStartPadding(direction),
+                    end = padding.calculateEndPadding(direction))
                 .heightIn(min = actionRowHeight),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                CeilingsHeaderBackAction(scrolled = scrolled, blocked = busy,
-                    onBack = { dismissKeyboard(); onClose() })
+                CeilingsFab(onClick = { dismissKeyboard(); onClose() },
+                    actionLabel = stringResource(Res.string.p8a_back),
+                    profile = CeilingsFabProfile.COMPACT, progress = dockProgress,
+                    enabled = !busy, containerColor = fabBackground,
+                    outlineAlpha = ceilingsFloatingOutlineAlpha(dark)) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null,
+                        tint = actionTint, modifier = Modifier.size(23.dp))
+                }
                 if (searchOpen) {
                     CompactObjectsSearchField(
                         value = query,
@@ -186,27 +230,33 @@ private fun MeasurementProjectPicker(
                     actionLabel = stringResource(if (searchOpen) Res.string.p5d_cancel else Res.string.p6c_search),
                     profile = CeilingsFabProfile.COMPACT,
                     enabled = !busy && rows != null,
-                    containerColor = if (dark) colors.surfaceContainerHigh else Color.White,
+                    containerColor = fabBackground,
                     outlineAlpha = ceilingsFloatingOutlineAlpha(dark)) {
                     Icon(if (searchOpen) Icons.Default.Close else Icons.Default.Search, null,
                         tint = colors.onSurface, modifier = Modifier.size(24.dp))
                 }
             }
-            ObjectsClientsCreateFab(
-                visible = rows != null && store != null && !busy && !editor && !keyboardVisible,
-                actionLabel = stringResource(Res.string.p6c_create_project),
-                modifier = Modifier.align(Alignment.BottomEnd)
-                    .padding(end = CeilingsCreateFabEndInset, bottom = CeilingsCreateFabBottomInset),
-                onClick = { dismissKeyboard(); editor = true }
-            )
+            // Paint the same CREATE geometry from the first frame; readiness
+            // affects clickability, not the visibility animation.
+            if (store != null && !editor && !keyboardVisible) {
+                CeilingsFab(
+                    enabled = rows != null && !busy,
+                    actionLabel = stringResource(Res.string.p6c_create_project),
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                        .padding(end = CeilingsCreateFabEndInset, bottom = CeilingsCreateFabBottomInset),
+                    onClick = { dismissKeyboard(); editor = true }
+                ) {
+                    Icon(Icons.Default.Add, null, tint = colors.onPrimaryContainer)
+                }
+            }
         }
     ) { listPadding ->
         LazyColumn(Modifier.fillMaxSize().imePadding(), state = listState, contentPadding = listPadding,
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (!searchOpen) item(key = "picker-title") {
+            item(key = "picker-title") {
                 Box(Modifier.fillMaxWidth().heightIn(min = actionRowHeight)
-                    .padding(start = 48.dp, end = 56.dp), contentAlignment = Alignment.CenterStart) {
-                    Text(stringResource(Res.string.p6c_choose_project),
+                    .padding(start = 56.dp, end = 56.dp), contentAlignment = Alignment.CenterStart) {
+                    if (!searchOpen) Text(stringResource(Res.string.p6c_choose_project),
                         style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
                 }
             }

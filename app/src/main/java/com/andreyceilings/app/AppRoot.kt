@@ -290,6 +290,7 @@ private fun CeilingsAppContent(
     val isMeasurementEditOpen = isMeasurementDetailsOpen &&
         (navigation.measurementEdit != null || navigation.measurementCreate != null)
     var projectTitleProgress by remember { mutableFloatStateOf(0f) }
+    var pickerTitleProgress by remember { mutableFloatStateOf(0f) }
     // Let the shared title own details scrolling rather than enterAlways showing
     // the original toolbar during a reverse swipe.
     val passiveDetailsScroll = remember { object : NestedScrollConnection {} }
@@ -717,7 +718,8 @@ private fun CeilingsAppContent(
                     .padding(top = topContentPadding))
             } else if (navigation.quickMeasurement) {
                 MeasurementsHost(database, navigation, measurementPrecision, measurementCreateNavigationGuard, ::updateNavigation,
-                    headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction)
+                    headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
+                    onPickerHeaderProgress = { pickerTitleProgress = it })
             } else if (settingsVisible) {
                 SettingsScreen(
                     page = navigation.settingsPage,
@@ -800,7 +802,8 @@ private fun CeilingsAppContent(
                         AppTab.MEASUREMENTS -> MeasurementsHost(
                             database, navigation, measurementPrecision, measurementCreateNavigationGuard,
                             ::updateNavigation, initialSearch = initialSearch, searchRequest = searchRequest,
-                            headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction
+                            headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
+                            onPickerHeaderProgress = { pickerTitleProgress = it }
                         )
                         AppTab.ESTIMATES -> QuoteRegistryScreen(database?.objectsClientsStore,
                             PaddingValues(top = topContentPadding, bottom = bottomContentPadding), initialSearch, searchRequest,
@@ -860,7 +863,8 @@ private fun CeilingsAppContent(
 
         // As the original address moves into the top safe area, it takes the
         // place of СтеляПро. On a true return to the top, the chrome reappears.
-        if (!settingsVisible && tab != AppTab.PRICES && !isMeasurementDetailsOpen && (!isProjectDetailsOpen || projectTitleProgress < 0.95f)) AppHeader(
+        if (!settingsVisible && tab != AppTab.PRICES && !isMeasurementDetailsOpen && (!isProjectDetailsOpen || projectTitleProgress < 0.95f) &&
+            (!navigation.measurementProjectPicker || pickerTitleProgress < 0.95f)) AppHeader(
             collapsedFraction = if (isProjectDetailsOpen || navigation.measurementProjectPicker) 0f
                 else topAppBarScrollBehavior.state.collapsedFraction,
             // The objects/clients sticky glass reaches the screen's top edge.
@@ -879,9 +883,11 @@ private fun CeilingsAppContent(
                 ThemeModeSelector(mode = themeMode, onModeChange = onThemeModeChange, compact = true)
             },
             modifier = Modifier.align(Alignment.TopCenter)
-                .alpha(if (isProjectDetailsOpen)
-                    (1f - projectTitleProgress) * (1f - projectTitleProgress)
-                else 1f)
+                .alpha(when {
+                    navigation.measurementProjectPicker -> (1f - pickerTitleProgress) * (1f - pickerTitleProgress)
+                    isProjectDetailsOpen -> (1f - projectTitleProgress) * (1f - projectTitleProgress)
+                    else -> 1f
+                })
         )
         if (!isMeasurementEditOpen) CeilingsEdgeGradient(
             edge = CeilingsEdge.BOTTOM,
