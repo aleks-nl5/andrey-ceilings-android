@@ -44,6 +44,11 @@ import com.andreyceilings.shared.localization.AndroidAppLanguageStorage
 import com.andreyceilings.shared.localization.AppLanguage
 import com.andreyceilings.shared.localization.AppLanguagePreference
 import com.andreyceilings.shared.localization.AppLanguageState
+import com.andreyceilings.shared.localization.AppRegion
+import com.andreyceilings.shared.localization.AppRegionState
+import com.andreyceilings.shared.localization.APP_REGION_KEY
+import com.andreyceilings.shared.settings.DocumentPreferencesRepository
+import com.andreyceilings.shared.settings.PdfLanguage
 import com.andreyceilings.shared.prices.StarterPriceCatalog
 import org.json.JSONArray
 import org.json.JSONObject
@@ -166,6 +171,10 @@ class EstimateRevisionPortableRestoreTest {
         val renderedPdfFiles = mutableListOf<File>()
         val preferences = context.getSharedPreferences("revision_restore_language_test", Context.MODE_PRIVATE)
         val language = AppLanguageState(AndroidAppLanguageStorage(preferences))
+        fun readRegion() = AppRegionState({ preferences.getString(APP_REGION_KEY, null) }) {
+            preferences.edit().putString(APP_REGION_KEY, it).apply()
+        }
+        val regional = readRegion()
         try {
             assertEquals("wal", original.queryText("PRAGMA journal_mode")?.lowercase())
             val project = ProjectRepository(original.database).createReturningId(
@@ -215,7 +224,11 @@ class EstimateRevisionPortableRestoreTest {
             val groupsBefore = PriceGroupRepository(original.database).all()
             val revisionsBefore = repo.revisions(first.seriesUuid)
 
-            language.select(AppLanguagePreference.Explicit(AppLanguage.UKRAINIAN))
+            language.select(AppLanguagePreference.Explicit(AppLanguage.ENGLISH))
+            regional.select(AppRegion.US)
+            val documents = DocumentPreferencesRepository(original.database)
+            val initialPdf = documents.load().pdf
+            assertTrue(documents.savePdf(initialPdf, initialPdf.copy(language = PdfLanguage.ENGLISH)))
             assertEquals(catalogBefore, prices.all())
             assertEquals(groupsBefore, PriceGroupRepository(original.database).all())
             assertEquals(revisionsBefore, repo.revisions(first.seriesUuid))
@@ -275,15 +288,20 @@ class EstimateRevisionPortableRestoreTest {
             validatedContents = decoded
             assertFalse(decoded.clearsPreV22Estimates)
             language.select(AppLanguagePreference.System)
+            regional.select(AppRegion.SE)
+            val currentPdf = documents.load().pdf
+            assertTrue(documents.savePdf(currentPdf, currentPdf.copy(language = PdfLanguage.UKRAINIAN)))
             val replaced = SqlCipherRestoreManager.restore(context, decoded)
             assertTrue(device.paused)
             assertTrue(device.snoozes.isEmpty())
             assertFalse(oldGeneration == device.generation)
             assertEquals(AppLanguagePreference.System, AppLanguageState(AndroidAppLanguageStorage(preferences)).preference)
+            assertEquals(AppRegion.SE, readRegion().preference)
             assertEquals("wal", replaced.queryText("PRAGMA journal_mode")?.lowercase())
             assertTrue(replaced.checkIntegrity())
 
             fun verifyAll(db: CeilingsDatabase) {
+                assertEquals(PdfLanguage.ENGLISH, DocumentPreferencesRepository(db.database).load().pdf.language)
                 assertEquals(expectedEstimateCount, db.activeEstimateCount())
                 assertEquals("Portable consolidated count v2", ConsolidatedEstimateRepository(db.database)
                     .read(consolidatedSecond.revisionUuid)?.frozen?.draft?.title)
