@@ -163,8 +163,7 @@ private fun MeasurementProjectPicker(
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < 0.4f
     val actionRowHeight = 56.dp
-    val dockProgress by animateFloatAsState(if (scrolled) 1f else 0f, tween(280),
-        label = "Picker action docking")
+    val dockProgress by animateFloatAsState(if (scrolled) 1f else 0f, tween(280))
     val progressCallback by rememberUpdatedState(onHeaderProgress)
     LaunchedEffect(dockProgress) { progressCallback(dockProgress) }
     DisposableEffect(Unit) { onDispose { progressCallback(0f) } }
