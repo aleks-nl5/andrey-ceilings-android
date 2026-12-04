@@ -551,24 +551,36 @@ private fun CeilingsAppContent(
         }
     }
 
+    val latestPreview by rememberUpdatedState(backPreview)
+    val navigationBlocked by rememberUpdatedState(databaseOpening || settingsPlatform.restore.blocksNavigation || documentEditsBusy)
+    val clientBackPending by rememberUpdatedState(backToObjectsList)
     // Android only provides gesture progress. KMP owns the destination and CMP the preview.
     // Keep the callback composed unconditionally; dialogs may take Back precedence.
     PredictiveBackHandler(enabled = tab != AppTab.DASHBOARD || navigation.quickMeasurement) { events ->
-        if (databaseOpening || settingsPlatform.restore.blocksNavigation || documentEditsBusy || measurementCreateNavigationGuard.blocksExit(navigation)) {
+        if (navigationBlocked || measurementCreateNavigationGuard.blocksExit(navigation)) {
             // Consume the gesture without preview or navigation while Save owns the screen.
             events.collect { }
             return@PredictiveBackHandler
         }
+        val origin = navigation
+        val originSubtab = clientBackPending
+        val originPreview = latestPreview
+        fun stillCurrent() = origin == navigation && originSubtab == clientBackPending && originPreview === latestPreview &&
+            !navigationBlocked && !measurementCreateNavigationGuard.blocksExit(navigation)
         var completed = false
         try {
             events.collect { event ->
                 predictiveBackFromLeft.value = event.swipeEdge == BackEventCompat.EDGE_LEFT
-                if (!documentEditsDirty) predictiveBackProgress.snapTo(event.progress.coerceIn(0f, 1f))
+                predictiveBackProgress.snapTo(
+                    if (stillCurrent() && !documentEditsDirty) event.progress.coerceIn(0f, 1f) else 0f
+                )
             }
             // Commit only after a fully completed gesture (never during a swipe).
             completed = true
             predictiveBackProgress.snapTo(0f)
-            if (backToObjectsList) {
+            if (!stillCurrent()) return@PredictiveBackHandler
+            if (originSubtab) {
+                backPreview.capture(currentBackScene)
                 clientsBackToObjects = false
                 objectsStartInClients = false
                 returnToProjectsRequest++

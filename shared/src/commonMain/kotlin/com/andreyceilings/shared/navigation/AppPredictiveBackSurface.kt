@@ -39,6 +39,8 @@ class AppBackPreview internal constructor(
     private val frames = mutableStateMapOf<List<String>, ImageBitmap>()
     private val recency = LinkedHashSet<List<String>>()
     private var drawnScene: List<String>? = null
+    private var captureInProgress = false
+    private val byteLimit = 32L * 1024 * 1024
 
     internal fun record(scene: List<String>, modifier: Modifier): Modifier = modifier.drawWithContent {
         layer.record { this@drawWithContent.drawContent() }
@@ -47,20 +49,24 @@ class AppBackPreview internal constructor(
     }
 
     fun capture(scene: List<String>) {
-        if (scene != drawnScene || layer.size.width <= 0 || layer.size.height <= 0) return
+        if (captureInProgress || scene != drawnScene || layer.size.width <= 0 || layer.size.height <= 0 ||
+            layer.size.width.toLong() * layer.size.height * 4 > byteLimit) return
         // Start the platform copy while this scene is still drawn. Navigation need not wait for readback.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            captureInProgress = true
             val bitmap = try {
                 layer.toImageBitmap()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: IllegalStateException) {
                 return@launch
+            } finally {
+                captureInProgress = false
             }
             recency.remove(scene)
             recency.add(scene)
             frames[scene] = bitmap
-            while (recency.size > 4 || frames.values.sumOf { it.width.toLong() * it.height * 4 } > 32L * 1024 * 1024) {
+            while (recency.size > 4 || frames.values.sumOf { it.width.toLong() * it.height * 4 } > byteLimit) {
                 frames.remove(recency.first().also(recency::remove))
             }
         }
