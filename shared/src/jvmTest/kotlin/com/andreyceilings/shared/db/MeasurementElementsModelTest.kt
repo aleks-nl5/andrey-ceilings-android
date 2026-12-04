@@ -121,88 +121,135 @@ class MeasurementElementsModelTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             PriceCatalogSchema.create(driver)
             val db = PrototypeDatabase(driver)
-            val p = ProjectRepository(db).createReturningId(null, "P3B race", createdAt = 1)
-            val id = MeasurementRepository(db).createReturningId(p, "Kitchen", createdAt = 2)
-            val route = ElementRoute(p, id, checkNotNull(MeasurementRepository(db).find(id)).uuid)
-            val store = MeasurementElementsStore(db, { 3 }, Dispatchers.Unconfined)
+            val (p, id) = workspace(db)
+            val store = MeasurementEditStore(db) { 10L }
+            val repo = MeasurementElementRepository(db)
+            val prices = PriceRepository(db)
             try {
-                val model = store.model(route)
-                withTimeout(10_000) { model.state.first { it is MeasurementElementsState.Loaded } }
-                val catalog = withTimeout(10_000) { model.catalog.first { it is ElementCatalogState.Loaded } } as ElementCatalogState.Loaded
-                val selected = catalog.items.first { it.code == "light.spot" }
-                model.add(); model.choose(ElementEditorAction.CREATE_CATALOG); model.select(selected); model.update { it.copy(businessRole = com.andreyceilings.shared.livepricing.BusinessRole.ADDITIONAL_WORK) }
-                val uuid = checkNotNull(model.editor.value).draft.uuid
-                val prices = PriceRepository(db); val item = prices.all().single { it.uuid == selected.uuid }
+                val model = MeasurementEditModel(store, store.load(p, id))
+                val selected = catalogItem(store)
+                val item = prices.all().single { it.uuid == selected.uuid }
+                model.addCatalogWork(selected, ElementQuantity.Exact(1000), place = false)
+                val pending = model.workspaceWorks().single()
                 prices.updateConfigured(item, item.groupUuid, "Renamed while picking", item.unit,
-                    com.andreyceilings.shared.prices.QuantityMode.MANUAL, com.andreyceilings.shared.prices.PlacementKind.POINT, item.price, 4)
-                model.save()
-                withTimeout(10_000) { model.editor.first { it?.error != null } }
-                assertEquals(uuid, model.editor.value?.draft?.uuid)
-                assertNull(MeasurementElementRepository(db).find(uuid))
-                assertEquals(selected, model.editor.value?.draft?.selection)
+                    selected.mode, selected.placementKind, item.price, 4)
+                assertFalse(model.saveInWorkspace())
+                assertEquals(MeasurementEditProblem.CONFLICT, model.state.value.problem)
+                assertTrue(model.state.value.conflict)
+                assertTrue(model.state.value.dirty)
+                assertEquals(pending, model.state.value.additions.elements[pending.uuid])
+                assertNull(repo.find(pending.uuid))
+                // Explicit reload discards the obsolete draft, not an automatic write or reselection.
+                model.reload()
+                assertFalse(model.state.value.conflict)
+                assertTrue(model.workspaceWorks().isEmpty())
+                assertNull(repo.find(pending.uuid))
+                val refreshed = catalogItem(store)
+                model.addCatalogWork(refreshed, ElementQuantity.Exact(1000), place = false)
+                val deletedPending = model.workspaceWorks().single()
                 prices.delete(item.id)
-                model.save(); withTimeout(10_000) { model.editor.first { it?.error != null && !it.saving } }
-                assertNull(MeasurementElementRepository(db).find(uuid))
-                model.requestDismiss(); model.discardAndExit()
-                val repo = MeasurementElementRepository(db)
-                val wish = repo.createWish(route.measurementUuid, "Stale delete", 4)
-                model.open(wish, ElementEditorAction.DELETE)
-                val newer = repo.edit(wish.version, "New note", wish.approval, wish.quantity, 5)
-                model.save(); withTimeout(10_000) { model.editor.first { it?.conflict == true } }
+                assertFalse(model.saveInWorkspace())
+                assertTrue(model.state.value.conflict)
+                assertEquals(deletedPending, model.state.value.additions.elements[deletedPending.uuid])
+                assertNull(repo.find(deletedPending.uuid))
+                model.reload()
+                assertFalse(model.state.value.dirty)
+                assertTrue(model.workspaceWorks().isEmpty())
+
+                // The actual workspace also displays existing legacy wishes as work rows.
+                val wish = repo.createWish(model.state.value.draft.recordUuid, "Stale delete", 5)
+                model.reload()
+                assertEquals(wish, model.workspaceWorks().single())
+                model.deleteWorkspaceWork(wish.uuid)
+                assertEquals(wish.version, model.state.value.additions.removedWorks[wish.uuid])
+                val newer = repo.edit(wish.version, "New note", wish.approval, wish.quantity, 6)
+                assertFalse(model.saveInWorkspace())
+                assertEquals(MeasurementEditProblem.CONFLICT, model.state.value.problem)
+                assertTrue(model.state.value.conflict)
+                assertEquals(wish.version, model.state.value.additions.removedWorks[wish.uuid])
                 assertEquals(newer, repo.find(wish.uuid))
-                assertNotNull(model.editor.value?.error)
-            } finally { store.close() }
+                model.reload()
+                assertEquals(newer, model.workspaceWorks().single())
+                assertFalse(model.state.value.dirty)
+                assertEquals(newer, repo.find(wish.uuid))
+            } finally { store.closeAndAwaitPointReads() }
         }
     }
 
-    @Test fun concurrentPlacementChangeRequiresExplicitReselectionForCreateAndLink(): Unit = runBlocking {
+    @Test fun concurrentPlacementChangeRequiresExplicitReselectionForCreate(): Unit = runBlocking {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             PriceCatalogSchema.create(driver)
             val db = PrototypeDatabase(driver)
-            val project = ProjectRepository(db).createReturningId(null, "P3B placement", createdAt = 1)
-            val measurement = MeasurementRepository(db).createReturningId(project, "Kitchen", createdAt = 2)
-            val route = ElementRoute(project, measurement, checkNotNull(MeasurementRepository(db).find(measurement)).uuid)
+            val (project, measurement) = workspace(db)
             val repo = MeasurementElementRepository(db)
             val prices = PriceRepository(db)
-            val store = MeasurementElementsStore(db, { 5 }, Dispatchers.Unconfined)
+            val store = MeasurementEditStore(db) { 10L }
             try {
-                val model = store.model(route)
-                withTimeout(10_000) { model.state.first { it is MeasurementElementsState.Loaded } }
-                val catalog = withTimeout(10_000) { model.catalog.first { it is ElementCatalogState.Loaded } } as ElementCatalogState.Loaded
-                val selected = catalog.items.first { it.code == "light.spot" }
+                val model = MeasurementEditModel(store, store.load(project, measurement))
+                val selected = catalogItem(store)
                 val before = prices.all().single { it.uuid == selected.uuid }
-                val replacement = if (selected.placementKind == com.andreyceilings.shared.prices.PlacementKind.NONE)
-                    com.andreyceilings.shared.prices.PlacementKind.POINT else com.andreyceilings.shared.prices.PlacementKind.NONE
-
-                model.add(); model.choose(ElementEditorAction.CREATE_CATALOG); model.select(selected); model.update { it.copy(businessRole = com.andreyceilings.shared.livepricing.BusinessRole.ADDITIONAL_WORK) }
-                val newUuid = checkNotNull(model.editor.value).draft.uuid
+                val replacement = com.andreyceilings.shared.prices.PlacementKind.POINT
+                assertNotEquals(replacement, selected.placementKind)
+                model.addCatalogWork(selected, ElementQuantity.Exact(1000), place = false)
+                val pending = model.workspaceWorks().single()
                 prices.updateConfigured(before, before.groupUuid, before.title, before.unit, selected.mode,
                     replacement, before.price, 4)
-                model.save()
-                withTimeout(10_000) { model.editor.first { it?.error != null && !it.saving } }
-                assertNull(repo.find(newUuid), "A changed placement snapshot must not be silently accepted")
-                assertEquals(selected, model.editor.value?.draft?.selection)
-
-                val updated = withTimeout(10_000) {
-                    model.catalog.first { state -> state is ElementCatalogState.Loaded &&
-                        state.items.any { it.uuid == selected.uuid && it.placementKind == replacement } }
-                } as ElementCatalogState.Loaded
-                val refreshed = updated.items.single { it.uuid == selected.uuid }
-                model.select(refreshed); model.save()
-                withTimeout(10_000) { model.editor.first { it == null } }
-                val created = checkNotNull(repo.find(newUuid))
+                assertFalse(model.saveInWorkspace())
+                assertEquals(MeasurementEditProblem.CONFLICT, model.state.value.problem)
+                assertTrue(model.state.value.conflict)
+                assertEquals(pending, model.state.value.additions.elements[pending.uuid])
+                assertNull(repo.find(pending.uuid), "A changed placement snapshot must not be silently accepted")
+                assertFalse(model.saveInWorkspace(), "Conflict must not allow blind retry")
+                model.reload()
+                assertFalse(model.state.value.conflict)
+                assertTrue(model.workspaceWorks().isEmpty())
+                val refreshed = catalogItem(store)
+                assertEquals(replacement, refreshed.placementKind)
+                assertEquals(selected.uuid, refreshed.uuid)
+                model.addCatalogWork(refreshed, pending.quantity, place = false)
+                val explicit = model.workspaceWorks().single()
+                assertNotEquals(pending.uuid, explicit.uuid)
+                assertTrue(model.saveInWorkspace(), model.state.value.error)
+                assertNull(repo.find(pending.uuid))
+                val created = assertNotNull(repo.find(explicit.uuid))
                 assertEquals(replacement, (created.source as ElementSource.CatalogSelection).placementKind)
+                assertEquals(pending.quantity, created.quantity)
+                assertEquals(listOf(explicit.uuid), repo.active().map { it.uuid })
+            } finally { store.closeAndAwaitPointReads() }
+        }
+    }
 
-                val wish = repo.createWish(route.measurementUuid, "Unlinked wish", 6)
-                withTimeout(10_000) { model.state.first { it is MeasurementElementsState.Loaded && it.items.size == 2 } }
-                model.open(wish, ElementEditorAction.LINK); model.select(selected); model.update { it.copy(businessRole = com.andreyceilings.shared.livepricing.BusinessRole.ADDITIONAL_WORK) }
-                model.save()
-                withTimeout(10_000) { model.editor.first { it?.error != null && !it.saving } }
+    // The current workspace has no wish-to-catalog picker. Keep this explicit
+    // old boundary proof until the compatibility API has been classified;
+    // do not pretend that link is a current workspace editor action.
+    @Test fun legacyLinkBoundaryRejectsStalePlacementSnapshot(): Unit = runBlocking {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            PriceCatalogSchema.create(driver)
+            val db = PrototypeDatabase(driver)
+            val (project, measurement) = workspace(db)
+            val repo = MeasurementElementRepository(db)
+            val prices = PriceRepository(db)
+            val editStore = MeasurementEditStore(db) { 10L }
+            val selected = try { catalogItem(editStore) } finally { editStore.closeAndAwaitPointReads() }
+            val row = assertNotNull(MeasurementRepository(db).find(measurement))
+            val route = ElementRoute(project, measurement, row.uuid)
+            val wish = repo.createWish(row.uuid, "Unlinked wish", 3, unit = "шт.", quantity = ElementQuantity.Exact(1000))
+            val before = prices.all().single { it.uuid == selected.uuid }
+            val replacement = com.andreyceilings.shared.prices.PlacementKind.POINT
+            prices.updateConfigured(before, before.groupUuid, before.title, before.unit, selected.mode,
+                replacement, before.price, 4)
+            val draft = ElementEditorDraft.edit(wish, ElementEditorAction.LINK).copy(
+                selection = selected, businessRole = com.andreyceilings.shared.livepricing.BusinessRole.ADDITIONAL_WORK)
+            val store = MeasurementElementsStore(db, { 10L }, Dispatchers.Unconfined)
+            try {
+                assertFailsWith<MeasurementElementFailure.CatalogUnavailable> { store.save(route, draft) }
                 assertEquals(wish, repo.find(wish.uuid))
-                model.select(refreshed); model.save()
-                withTimeout(10_000) { model.editor.first { it == null } }
-                assertEquals(replacement, (checkNotNull(repo.find(wish.uuid)).source as ElementSource.CatalogSelection).placementKind)
-            } finally { store.close() }
+                val saved = store.save(route, draft.copy(selection = selected.copy(placementKind = replacement)))
+                assertEquals(wish.uuid, saved.uuid)
+                assertEquals(replacement, (saved.source as ElementSource.CatalogSelection).placementKind)
+                assertEquals(wish.quantity, saved.quantity)
+                assertEquals(saved, repo.find(wish.uuid))
+            } finally { store.closeAndAwaitWrites() }
         }
     }
 
