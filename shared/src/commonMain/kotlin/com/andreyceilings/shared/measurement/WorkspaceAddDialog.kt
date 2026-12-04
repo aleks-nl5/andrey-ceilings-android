@@ -198,7 +198,7 @@ internal fun WorkspaceCatalogSearch(
                         DecimalInputField(existingQuantity, {
                             existingQuantity = it
                             existingQuantityInvalid = false
-                        }, stringResource(Res.string.p5b_declared_quantity, work.unit.orEmpty()),
+                        }, stringResource(Res.string.p5b_declared_quantity, displayUnitLabel(work.unit.orEmpty())),
                             modifier = Modifier.fillMaxWidth(), compact = true,
                             isError = existingQuantityInvalid, allowDecimalSeparator = work.unit != "шт.")
                     }
@@ -248,13 +248,13 @@ internal fun WorkspaceCatalogSearch(
                 if (default == ElementQuantity.Unknown) {
                     Box(Modifier.weight(1f)) {
                         DecimalInputField(quantity, { quantity = it },
-                            stringResource(Res.string.p5b_declared_quantity, item.unit),
+                            stringResource(Res.string.p5b_declared_quantity, displayUnitLabel(item.unit)),
                             modifier = Modifier.fillMaxWidth(), compact = true, isError = entered == null,
                             allowDecimalSeparator = item.unit != "шт.")
                     }
                     if (entered == null) WorkspaceFieldError(stringResource(Res.string.p5b_quantity_invalid))
                     else WorkspaceQuantityHelp()
-                } else Text(formatElementQuantity(default, item.unit), modifier = Modifier.weight(1f))
+                } else Text(displayElementQuantity(default, item.unit), modifier = Modifier.weight(1f))
                 if (item.placementKind != PlacementKind.NONE) IconButton(enabled = canPlace, onClick = {
                     model.addCatalogWork(item, checkNotNull(entered), place = true,
                         approval = if (approvedNewWork) ElementApproval.APPROVED else ElementApproval.DISCUSSING)
@@ -347,7 +347,7 @@ internal fun WorkspaceCatalogSearch(
     }
     matching.forEach { choice ->
         WorkspaceCatalogRow(choice.title,
-            stringResource(Res.string.p5b_catalog_metadata, stringResource(placementLabel(choice.placementKind)), choice.unit),
+            stringResource(Res.string.p5b_catalog_metadata, stringResource(placementLabel(choice.placementKind)), displayUnitLabel(choice.unit)),
             Modifier.testTag("p5b-catalog-${choice.uuid}")) {
             if (role != null) {
                 materialSelectionFailed = !model.chooseMaterial(role, choice)

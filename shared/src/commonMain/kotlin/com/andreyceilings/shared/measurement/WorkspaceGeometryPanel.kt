@@ -2,6 +2,7 @@ package com.andreyceilings.shared.measurement
 
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
 import com.andreyceilings.shared.localization.LocalRegionalFormat
+import com.andreyceilings.shared.localization.displayUnitLabel
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
@@ -466,9 +467,9 @@ internal fun WorkspaceGeometryPanel(
                     Text(stringResource(Res.string.p5b_drawing_quantity_scope),
                         style = MaterialTheme.typography.bodySmall)
                     Text(stringResource(Res.string.p5b_quantity_before,
-                        work?.let { formatElementQuantity(it.quantity, it.unit) } ?: "—"))
+                        work?.let { displayElementQuantity(it.quantity, it.unit) } ?: "—"))
                     Text(stringResource(Res.string.p5b_quantity_after,
-                        work?.let { formatElementQuantity(proposedQuantity, it.unit) } ?: "—"),
+                        work?.let { displayElementQuantity(proposedQuantity, it.unit) } ?: "—"),
                         color = MaterialTheme.colorScheme.primary)
                     if (pendingGeometry) Text(
                         stringResource(Res.string.p5b_quantity_apply_line_first),
@@ -771,7 +772,7 @@ internal fun WorkspaceWorkList(
                 Box(Modifier.weight(1f)) {
                     DecimalInputField(quantity, { quantity = it; invalidQuantity = false },
                         if (work.supportsLinePlacement()) stringResource(Res.string.p5b_line_length)
-                        else stringResource(Res.string.p5b_declared_quantity, work.unit.orEmpty()),
+                        else stringResource(Res.string.p5b_declared_quantity, displayUnitLabel(work.unit.orEmpty())),
                         modifier = Modifier.fillMaxWidth()
                             .testTag("p5b-work-quantity-${work.uuid}"),
                         compact = true, isError = invalidQuantity, allowDecimalSeparator = work.unit != "шт.")

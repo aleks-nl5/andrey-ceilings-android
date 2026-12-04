@@ -2,6 +2,8 @@ package com.andreyceilings.shared.localization
 
 import com.andreyceilings.shared.calculation.MeasurementPrecision
 import com.andreyceilings.shared.measurement.MeasurementEditProblem
+import com.andreyceilings.shared.measurement.ElementQuantity
+import com.andreyceilings.shared.measurement.quantityDescriptionResource
 import com.andreyceilings.shared.measurement.measurementWallRelationResource
 import com.andreyceilings.shared.settings.precisionLabelResource
 import com.andreyceilings.shared.resources.Res
@@ -79,6 +81,25 @@ class AppLanguageResourcesTest {
         assertEquals(null, measurementWallRelationResource(0))
         assertEquals("The record is unavailable. Your draft is still open.",
             getString(en, MeasurementEditProblem.RELOAD_UNAVAILABLE.label))
+    }
+
+    @OptIn(InternalResourceApi::class)
+    @Test
+    fun workspaceQuantityDescriptionsUseTheSelectedLanguage() = runBlocking {
+        val uk = appLanguageResourceEnvironment(AppLanguage.UKRAINIAN, ThemeQualifier.LIGHT, DensityQualifier.MDPI)
+        val en = appLanguageResourceEnvironment(AppLanguage.ENGLISH, ThemeQualifier.LIGHT, DensityQualifier.MDPI)
+        val cases = listOf(
+            Triple(ElementQuantity.Unknown, "Потрібно уточнити", "Needs clarification"),
+            Triple(ElementQuantity.CeilingArea, "За площею стелі", "By ceiling area"),
+            Triple(ElementQuantity.CeilingPerimeter, "За периметром стелі", "By ceiling perimeter")
+        )
+        for ((quantity, ukrainian, english) in cases) {
+            val label = requireNotNull(quantityDescriptionResource(quantity))
+            assertEquals(ukrainian, getString(uk, label))
+            assertEquals(english, getString(en, label))
+        }
+        assertEquals(null, quantityDescriptionResource(ElementQuantity.Exact(1250)))
+        assertEquals(null, quantityDescriptionResource(ElementQuantity.Range(1000, 2000)))
     }
 
     @Test

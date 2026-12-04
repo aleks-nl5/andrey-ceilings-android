@@ -3,6 +3,10 @@ package com.andreyceilings.shared.measurement
 import com.andreyceilings.shared.calculation.MeasurementPrecision
 import androidx.compose.runtime.Composable
 import com.andreyceilings.shared.localization.LocalRegionalFormat
+import com.andreyceilings.shared.localization.displayUnitLabel
+import com.andreyceilings.shared.resources.*
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 import kotlin.math.round
 import kotlin.math.abs
 
@@ -45,3 +49,22 @@ private fun formatMeasurementNumber(value: Double, digits: Int, trimZeros: Boole
 @Composable
 internal fun displayElementMilli(milli: Long): String =
     LocalRegionalFormat.current.decimal(formatElementMilli(milli))
+
+/** Semantic quantity labels are resolved at presentation time, not stored in the model. */
+internal fun quantityDescriptionResource(quantity: ElementQuantity): StringResource? = when (quantity) {
+    ElementQuantity.Unknown -> Res.string.p5b_unresolved
+    ElementQuantity.CeilingArea -> Res.string.price_mode_area
+    ElementQuantity.CeilingPerimeter -> Res.string.price_mode_perimeter
+    is ElementQuantity.Exact, is ElementQuantity.Range -> null
+}
+
+@Composable
+internal fun displayElementQuantity(quantity: ElementQuantity, unit: String?): String {
+    quantityDescriptionResource(quantity)?.let { return stringResource(it) }
+    val suffix = displayUnitLabel(unit.orEmpty())
+    return when (quantity) {
+        is ElementQuantity.Exact -> "${displayElementMilli(quantity.milli)} $suffix"
+        is ElementQuantity.Range -> "${displayElementMilli(quantity.minMilli)}–${displayElementMilli(quantity.maxMilli)} $suffix"
+        else -> error("Expected a numeric quantity")
+    }
+}
