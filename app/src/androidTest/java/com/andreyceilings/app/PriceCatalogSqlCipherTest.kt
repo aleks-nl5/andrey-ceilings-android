@@ -9,7 +9,16 @@ import com.andreyceilings.shared.db.*
 import com.andreyceilings.app.data.security.PortableBackupManager
 import com.andreyceilings.app.data.security.PortableBackupPayload
 import com.andreyceilings.app.data.security.PortableBackupEnvelope
+import com.andreyceilings.app.data.db.ProductionDatabaseGate
+import com.andreyceilings.shared.prices.PriceCsvApplyResult
+import com.andreyceilings.shared.prices.PriceCsvMode
+import com.andreyceilings.shared.prices.PriceCsvStore
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -181,6 +190,91 @@ class PriceCatalogSqlCipherTest {
                 }
             }
         } finally { context.deleteDatabase(name); context.deleteDatabase(restoredName); key.fill(0) }
+    }
+
+    @Test fun csvRoundTripAndRollbackOnTwoEncryptedWalDatabases(): Unit = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val source = "price-csv-source-test.db"
+        val target = "price-csv-target-test.db"
+        val key = ByteArray(32) { 62 }
+        context.deleteDatabase(source)
+        context.deleteDatabase(target)
+        try {
+            createEncryptedPrototypeDriver(context, key, source, enableWalForTesting = true).use { first ->
+                createEncryptedPrototypeDriver(context, key, target, enableWalForTesting = true).use { second ->
+                    PriceCsvPersistenceProof.run(first, second)
+                }
+            }
+        } finally {
+            context.deleteDatabase(source)
+            context.deleteDatabase(target)
+            key.fill(0)
+        }
+    }
+
+    @Test fun restoreAdmissionDrainsCsvApplyAndRetiresOldPreview(): Unit = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "price-csv-restore-test.db"
+        val key = ByteArray(32) { 63 }
+        context.deleteDatabase(name)
+        try {
+            val driver = ProductionDatabaseGate.wrap(createEncryptedPrototypeDriver(context, key, name,
+                enableWalForTesting = true, initializePriceCatalog = true))
+            val database = PrototypeDatabase(driver)
+            val gateEntered = CountDownLatch(1)
+            val releaseWriter = CountDownLatch(1)
+            val restoreWaiting = CountDownLatch(1)
+            var pauseNext = false
+            var closed = false
+            val store = PriceCsvStore(database, { 900 }) { operation ->
+                ProductionDatabaseGate.read {
+                    if (pauseNext) {
+                        gateEntered.countDown()
+                        check(releaseWriter.await(10, TimeUnit.SECONDS))
+                    }
+                    operation()
+                }
+            }
+            try {
+                val item = PriceRepository(database).all().single { it.code == "canvas.pvc_matte" }
+                val bytes = store.export(setOf(item.groupUuid)).decodeToString().split("\r\n").joinToString("\r\n") { line ->
+                    if (line.endsWith(";canvas.pvc_matte")) line.split(';').toMutableList().apply {
+                        set(3, "7,00")
+                    }.joinToString(";") else line
+                }.encodeToByteArray()
+                val preview = store.preview(bytes, PriceCsvMode.PRICES_ONLY)
+                val stale = store.preview(bytes, PriceCsvMode.PRICES_ONLY)
+                pauseNext = true
+                val write = async { store.apply(preview) }
+                try {
+                    withContext(Dispatchers.IO) { check(gateEntered.await(10, TimeUnit.SECONDS)) }
+                    val restore = async(Dispatchers.IO) {
+                        restoreWaiting.countDown()
+                        ProductionDatabaseGate.restore {
+                            store.retire()
+                            driver.close()
+                            closed = true
+                        }
+                    }
+                    withContext(Dispatchers.IO) { check(restoreWaiting.await(10, TimeUnit.SECONDS)) }
+                    assertFalse(restore.isCompleted)
+                    releaseWriter.countDown()
+                    assertEquals(PriceCsvApplyResult.APPLIED, write.await())
+                    restore.await()
+                    assertEquals(PriceCsvApplyResult.STALE, store.apply(stale))
+                } finally {
+                    releaseWriter.countDown()
+                }
+                createEncryptedPrototypeDriver(context, key, name, enableWalForTesting = true).use { reopened ->
+                    assertEquals(7.0, PriceRepository(PrototypeDatabase(reopened)).find(item.id)?.price)
+                }
+            } finally {
+                ProductionDatabaseGate.restore { if (!closed) driver.close() }
+            }
+        } finally {
+            context.deleteDatabase(name)
+            key.fill(0)
+        }
     }
 
     @Test fun freshProductionCatalogHasExactStarterData(): Unit = runBlocking {

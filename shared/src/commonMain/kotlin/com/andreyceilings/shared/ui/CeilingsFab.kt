@@ -43,6 +43,8 @@ enum class CeilingsFabProfile(
 
 /** Shared full-screen CREATE/Share anchor: 6dp outside the 76dp painted area. */
 internal val CeilingsCreateFabEndInset = 6.dp
+/** Full-screen CREATE/Share vertical anchor; independent of list/system-bar padding. */
+internal val CeilingsCreateFabBottomInset = 142.dp
 
 /** One outline role for the navigation surface and compact FABs. */
 fun ceilingsFloatingOutlineAlpha(darkTheme: Boolean): Float = if (darkTheme) 0.46f else 0.27f

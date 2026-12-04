@@ -75,6 +75,24 @@ class PriceCatalogWindowsCipherTest {
         } finally { key.fill(0) }
     }
 
+    @Test fun csvRoundTripAndRollbackOnTwoEncryptedDatabases(): Unit = runBlocking {
+        if (!System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) return@runBlocking
+        val directory = Files.createTempDirectory("price-csv-cipher").toFile()
+        val key = ByteArray(32) { 62 }
+        try {
+            SqlCipherWindowsDriverFactory.openProfiled(directory.resolve("source.db"), key, nativeMetrics).use { first ->
+                SqlCipherWindowsDriverFactory.openProfiled(directory.resolve("target.db"), key, nativeMetrics).use { second ->
+                    openDesktopPriceCatalog(first, false)
+                    openDesktopPriceCatalog(second, false)
+                    PriceCsvPersistenceProof.run(first, second)
+                }
+            }
+        } finally {
+            directory.deleteRecursively()
+            key.fill(0)
+        }
+    }
+
     // Archived pre-v21 upgrade proof; see CI historical DB policy.
     @kotlin.test.Ignore
     @Test fun encryptedV3UpgradeAndV6Reopen() {

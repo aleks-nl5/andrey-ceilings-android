@@ -245,6 +245,9 @@ class ObjectsClientsStore(
         )
     }.onEach { objectsCache.record(it) }
 
+    /** UI preserves a failed read instead of presenting it as an empty catalog. */
+    fun observeRowsForUi(): Flow<ObjectsClientsRows?> = uiObjectsRows()
+
     val rows: Flow<ObjectsClientsRows> = activeObjectRows
         .map { it ?: ObjectsClientsRows(emptyList(), emptyList()) }.distinctUntilChanged()
 

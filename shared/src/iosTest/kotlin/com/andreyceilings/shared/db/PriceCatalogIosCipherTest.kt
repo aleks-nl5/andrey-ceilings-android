@@ -92,6 +92,24 @@ class PriceCatalogIosCipherTest {
         } finally { factory.deleteDatabase(name) }
     }
 
+    @Test fun csvRoundTripAndRollbackOnTwoEncryptedDatabases(): Unit = runBlocking {
+        val factory = NativeSqlCipherDriverFactory()
+        val source = "price-csv-source-${Random.nextLong()}.db"
+        val target = "price-csv-target-${Random.nextLong()}.db"
+        fun configuration(name: String) = SqlCipherConfig(name = name,
+            key = SqlCipherKey { ByteArray(32) { 59 } }, recovery = SqlCipherRecovery.Fail)
+        try {
+            factory.create(IosPriceCatalogSchema, configuration(source)).use { first ->
+                factory.create(IosPriceCatalogSchema, configuration(target)).use { second ->
+                    PriceCsvPersistenceProof.run(first, second)
+                }
+            }
+        } finally {
+            factory.deleteDatabase(source)
+            factory.deleteDatabase(target)
+        }
+    }
+
     @Test fun freshCatalogUsesTheSameSharedSeed(): Unit = runBlocking {
         val factory = NativeSqlCipherDriverFactory()
         val name = "price-p1-ios-fresh-${Random.nextLong()}.db"

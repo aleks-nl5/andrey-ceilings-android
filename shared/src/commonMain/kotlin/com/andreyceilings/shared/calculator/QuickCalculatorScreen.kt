@@ -69,7 +69,6 @@ import org.jetbrains.compose.resources.stringResource
 
 private enum class QuickAction { SHARE, COPY, PDF }
 private const val ADD_EXTRA = -1
-private val QuickCreateFabBottom = 142.dp
 
 /** Scroll-driven handoff to the actual total row, measured in root coordinates. */
 internal fun quickTotalDockProgress(anchorTop: Float?, visibleBottom: Float, rowHeight: Float): Float =
@@ -204,7 +203,7 @@ fun QuickCalculatorScreen(
     val ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     val keyboardVisible = ime > 0.dp
     val navPadding = if (keyboardVisible) 0.dp else padding.calculateBottomPadding()
-    val bottom = QuickCreateFabBottom
+    val bottom = CeilingsCreateFabBottomInset
     val keyboardSpace = if (keyboardVisible) ime + 8.dp else 0.dp
     val bottomReserve = if (keyboardVisible) 8.dp else
         (bottom + CeilingsFabProfile.CREATE.drawSize + 8.dp - navPadding).coerceAtLeast(0.dp)

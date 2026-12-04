@@ -117,6 +117,7 @@ jobs:
           --tests '*CalendarMigrationTest.v28PortableIntentMigrationPreservesLegacySettingsAndExplicitChoices'
           --tests '*CalendarMigrationTest.portableRuleSuspensionSurvivesReopenAndExplicitReactivation'
           --tests '*QuickCalculationTest' --tests '*QuickCalculatorStoreTest'
+          --tests '*PriceCsvCodecTest' --tests '*PriceCsvPolicyTest' --tests '*PriceCsvPersistenceTest'
           --tests '*ThemePaletteTest' --tests '*CeilingsThemeTest'
           --stacktrace --warning-mode all
       - name: Verify unsigned release candidate for trusted signing

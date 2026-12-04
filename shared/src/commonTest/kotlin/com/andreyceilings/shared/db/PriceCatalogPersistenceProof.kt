@@ -11,7 +11,21 @@ object PriceCatalogPersistenceProof {
         val groups = PriceGroupRepository(database)
         val prices = PriceRepository(database)
         assertEquals(5, groups.all().size)
-        groups.all().forEach { assertEquals(normalizedNameKey(it.name), it.nameKey) }
+        val expectedDefaults = mapOf(
+            "Полотна" to Triple("м²", QuantityMode.CEILING_AREA, PlacementKind.NONE),
+            "Профілі" to Triple("м.п.", QuantityMode.CEILING_PERIMETER, PlacementKind.NONE),
+            "Освітлення" to Triple("шт.", QuantityMode.MANUAL, PlacementKind.POINT),
+            "Роботи" to Triple("м.п.", QuantityMode.ENTERED_LENGTH, PlacementKind.NONE),
+            "Додаткові роботи" to Triple("м.п.", QuantityMode.ENTERED_LENGTH, PlacementKind.NONE),
+        )
+        groups.all().forEach { group ->
+            assertEquals(normalizedNameKey(group.name), group.nameKey)
+            val (unit, mode, placement) = expectedDefaults.getValue(group.name)
+            assertEquals(unit, group.defaultUnit)
+            assertEquals(mode.value, group.defaultQuantityMode)
+            assertEquals(placement.value, group.defaultPlacementKind)
+            PriceParameters.validate(unit, mode)
+        }
         assertEquals(22, prices.all().size)
         val actual = prices.all().associateBy { it.code }
         StarterPriceCatalog.items.forEach { expected ->

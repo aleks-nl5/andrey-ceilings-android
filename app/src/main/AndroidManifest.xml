@@ -25,6 +25,15 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/estimate_pdf_share_paths" />
         </provider>
+        <provider
+            android:name=".ui.screens.PriceCsvFileProvider"
+            android:authorities="${applicationId}.price-csv"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/price_csv_share_paths" />
+        </provider>
         <receiver
             android:name=".calendar.CalendarReminderReceiver"
             android:exported="false">
@@ -46,7 +55,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:configChanges="uiMode"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

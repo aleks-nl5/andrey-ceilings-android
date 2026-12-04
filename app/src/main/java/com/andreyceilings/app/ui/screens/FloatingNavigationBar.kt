@@ -2,8 +2,9 @@ package com.andreyceilings.app.ui.screens
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.Calculate
@@ -28,6 +29,7 @@ import com.andreyceilings.shared.navigation.calculatorNavigationCaption
  * Layout, shape, selected state, original M3 ripple and long-press mechanics
  * are implemented once in shared/commonMain/navigation/AppChrome.kt.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FloatingNavigationBar(
     selectedTab: AppTab,
@@ -37,7 +39,7 @@ internal fun FloatingNavigationBar(
     modifier: Modifier = Modifier
 ) {
     val androidView = LocalView.current
-    val navigationInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val navigationInset = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
     val newMeasurement = measurementQuickCreateLabel()
     val calculator = appRouteDisplayTitle(AppTab.CALCULATOR)
     val calculatorShort = calculatorNavigationCaption()

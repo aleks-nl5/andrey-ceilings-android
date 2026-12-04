@@ -10,6 +10,7 @@ import com.andreyceilings.shared.measurement.MeasurementsScreen
 import com.andreyceilings.shared.navigation.AppNavigationState
 
 /** Android supplies the unlocked SQLCipher session and system insets; UI and actions are CMP. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MeasurementsHost(
     database: CeilingsDatabase?, navigation: AppNavigationState, precision: MeasurementPrecision,
@@ -24,9 +25,9 @@ internal fun MeasurementsHost(
         navigation, precision,
         contentPadding = if (navigation.measurementEdit != null || navigation.measurementCreate != null) measurementEditorPadding()
         else PaddingValues(start = 16.dp, end = 16.dp,
-            top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 72.dp,
-            bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + if (fullscreen) 0.dp else 84.dp),
-        systemTopInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
+            top = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding() + 72.dp,
+            bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + if (fullscreen) 0.dp else 84.dp),
+        systemTopInset = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding(),
         navigationGuard = navigationGuard, onNavigate = onNavigate, initialSearch = initialSearch, searchRequest = searchRequest, headerVisibleFraction = headerVisibleFraction)
 }
 

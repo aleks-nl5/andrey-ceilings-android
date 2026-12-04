@@ -55,6 +55,9 @@ class PrMergeTriggerPolicyTest(unittest.TestCase):
         for command in contents.split(":shared:jvmTest")[1:]:
             self.assertTrue(command.lstrip().startswith("--tests '*LineCreationSnapTest' --tests '*MeasurementFormattingTest'"))
         self.assertEqual(contents.count(":shared:jvmTest"), 1)
+        command = contents.split(":shared:jvmTest", 1)[1].split("--stacktrace", 1)[0]
+        for test_class in ("PriceCsvCodecTest", "PriceCsvPolicyTest", "PriceCsvPersistenceTest"):
+            self.assertIn(f"--tests '*{test_class}'", command)
         self.assertIn(":shared:linkDebugFrameworkIosSimulatorArm64", contents)
         for banned in (
             ":shared:iosSimulatorArm64Test",
