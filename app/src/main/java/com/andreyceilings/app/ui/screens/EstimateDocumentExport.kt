@@ -1,5 +1,7 @@
 package com.andreyceilings.app.ui.screens
 
+import com.andreyceilings.app.R
+import com.andreyceilings.shared.localization.appLanguageContext
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.ClipData
@@ -57,7 +59,6 @@ class EstimatePdfFileProvider : FileProvider()
 
 private const val SaveCache = "estimate-pdf-save"
 private const val ShareCache = "estimate-pdf-share"
-private const val ExportFailure = "Не вдалося сформувати PDF. Спробуйте ще раз."
 
 @Composable
 internal fun AndroidEstimateDocumentExport(content: @Composable () -> Unit) {
@@ -85,15 +86,15 @@ internal fun AndroidEstimateDocumentExport(content: @Composable () -> Unit) {
                     // The picker returns a new document. Remove an empty or partial output if the provider allows it.
                     val removed = uri != null && runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
                         .getOrDefault(false)
-                    if (removed) "Не вдалося зберегти PDF."
-                    else "Не вдалося зберегти PDF. У вибраній папці міг залишитися неповний файл."
+                    if (removed) context.appLanguageContext().getString(R.string.pdf_save_failed)
+                    else context.appLanguageContext().getString(R.string.pdf_save_partial)
                 } finally {
                     staged?.parentFile?.deleteRecursively()
                 }
             }
             if (completion != null) completion(message)
             else if (message != null) Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-            if (uri != null && message == null) Toast.makeText(context, "PDF збережено.", Toast.LENGTH_SHORT).show()
+            if (uri != null && message == null) Toast.makeText(context, context.appLanguageContext().getString(R.string.pdf_saved), Toast.LENGTH_SHORT).show()
         }
     }
     var pendingShare by remember { mutableStateOf<PendingEstimateShare?>(null) }
@@ -118,9 +119,9 @@ internal fun AndroidEstimateDocumentExport(content: @Composable () -> Unit) {
     }
     fun exportDocument(pages: EstimateDocumentPages, action: EstimateDocumentAction, complete: (String?) -> Unit, dispatched: () -> Unit) {
         if (!pages.exportable) {
-            complete(ExportFailure)
+            complete(context.appLanguageContext().getString(R.string.pdf_export_failed))
         } else if (pendingSave != null || pendingShare != null) {
-            complete("Спочатку завершіть збереження PDF.")
+            complete(context.appLanguageContext().getString(R.string.pdf_finish_save))
         } else {
             scope.launch {
                 var staged: File? = null
@@ -185,7 +186,7 @@ internal fun AndroidEstimateDocumentExport(content: @Composable () -> Unit) {
                     saveCompletion = null
                     pendingShare?.dispose()
                     pendingShare = null
-                    complete(ExportFailure)
+                    complete(context.appLanguageContext().getString(R.string.pdf_export_failed))
                 }
             }
         }

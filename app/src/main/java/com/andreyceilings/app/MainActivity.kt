@@ -1,5 +1,6 @@
 package com.andreyceilings.app
 
+import com.andreyceilings.shared.localization.appLanguageContext
 import android.os.Bundle
 import android.content.Intent
 import com.andreyceilings.shared.calendar.WorkOccurrenceKey
@@ -32,7 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-    private val databaseStatus = mutableStateOf("Перевірка зашифрованої бази…")
+    private val databaseStatus = mutableStateOf("")
     private val databaseState = mutableStateOf<CeilingsDatabase?>(null)
     private val databaseOpening = mutableStateOf(true)
     private val navigationSession by lazy { ViewModelProvider(this)[MainNavigationSession::class.java] }
@@ -132,7 +133,7 @@ class MainActivity : ComponentActivity() {
                 databaseState.value = db
                 if (savedInstanceState == null) handleCalendarIntent(intent)
                 storageWarning.value = warning
-                databaseStatus.value = "Зашифрована база даних активна"
+                databaseStatus.value = appLanguageContext().getString(R.string.database_active)
                 databaseOpening.value = false
             } catch (cancelled: CancellationException) {
                 // Activity cancellation is not a database-open failure.
@@ -153,7 +154,7 @@ class MainActivity : ComponentActivity() {
                         navigationState = navigationSession.state,
                         themeMode = themeMode.value,
                         onThemeModeChange = ::saveThemeMode,
-                        databaseStatus = databaseStatus.value,
+                        databaseStatus = databaseStatus.value.ifEmpty { appLanguageContext().getString(R.string.database_opening) },
                         database = databaseState.value,
                         notificationWork = notificationWork.value,
                         onNotificationOpened = { notificationWork.value = null },
@@ -162,7 +163,7 @@ class MainActivity : ComponentActivity() {
                         onDatabaseReplaced = { refreshed ->
                             databaseState.value = refreshed
                             startupFailure.value = null
-                            databaseStatus.value = "Зашифрована база даних активна"
+                            databaseStatus.value = appLanguageContext().getString(R.string.database_active)
                         }
                     )
                 }
@@ -171,18 +172,18 @@ class MainActivity : ComponentActivity() {
                         title = { Text("База даних недоступна") }, text = { Text(report.status) },
                         confirmButton = { TextButton(onClick = {
                             val clipboard = getSystemService(android.content.ClipboardManager::class.java)
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Код помилки БД",report.code))
-                        }) { Text("Скопіювати код") } },
-                        dismissButton = { TextButton(onClick = { startupFailure.value = null }) { Text("Зрозуміло") } })
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(appLanguageContext().getString(R.string.database_error_code),report.code))
+                        }) { Text(appLanguageContext().getString(R.string.copy_error_code)) } },
+                        dismissButton = { TextButton(onClick = { startupFailure.value = null }) { Text(appLanguageContext().getString(R.string.dialog_ok)) } })
                 }
                 storageWarning.value?.let { warning ->
                     AlertDialog(
                         onDismissRequest = { storageWarning.value = null },
-                        title = { Text("Мало вільного місця") },
+                        title = { Text(appLanguageContext().getString(R.string.storage_low)) },
                         text = { Text(warning) },
                         confirmButton = {
                             TextButton(onClick = { storageWarning.value = null }) {
-                                Text("Зрозуміло")
+                                Text(appLanguageContext().getString(R.string.dialog_ok))
                             }
                         }
                     )

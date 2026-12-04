@@ -1,0 +1,17 @@
+<resources>
+    <string name="back_exit">Натисніть «Назад» ще раз, щоб вийти</string>
+    <string name="database_unavailable">Захищена база зараз недоступна</string>
+    <string name="database_opening">Перевірка зашифрованої бази…</string>
+    <string name="database_active">Зашифрована база даних активна</string>
+    <string name="database_error_code">Код помилки БД</string>
+    <string name="copy_error_code">Скопіювати код</string>
+    <string name="dialog_ok">Зрозуміло</string>
+    <string name="storage_low">Мало вільного місця</string>
+    <string name="open_application_failed">Не вдалося відкрити відповідний застосунок.</string>
+    <string name="international_phone_required">Для цього месенджера потрібен міжнародний номер із кодом країни.</string>
+    <string name="pdf_export_failed">Не вдалося сформувати PDF. Спробуйте ще раз.</string>
+    <string name="pdf_save_failed">Не вдалося зберегти PDF.</string>
+    <string name="pdf_save_partial">Не вдалося зберегти PDF. У вибраній папці міг залишитися неповний файл.</string>
+    <string name="pdf_saved">PDF збережено.</string>
+    <string name="pdf_finish_save">Спочатку завершіть збереження PDF.</string>
+</resources>

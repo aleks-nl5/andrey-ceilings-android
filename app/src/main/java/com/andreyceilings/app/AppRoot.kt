@@ -1,5 +1,6 @@
 package com.andreyceilings.app
 
+import com.andreyceilings.shared.localization.appLanguageContext
 import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import com.andreyceilings.shared.calendar.*
 
@@ -591,7 +592,7 @@ private fun CeilingsAppContent(
             context.findActivity()?.finish()
         } else {
             lastBackPressTime = now
-            Toast.makeText(context, "Натисніть «Назад» ще раз, щоб вийти", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.appLanguageContext().getString(R.string.back_exit), Toast.LENGTH_SHORT).show()
         }
     }
     val precisionPreferences = remember(context) {
@@ -969,7 +970,7 @@ private fun CeilingsAppContent(
                 if (databaseOpening || settingsPlatform.restore.blocksNavigation) {
                     Unit
                 } else if (database == null) {
-                    Toast.makeText(context, "Захищена база зараз недоступна", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.appLanguageContext().getString(R.string.database_unavailable), Toast.LENGTH_SHORT).show()
                 } else {
                     when (target) {
                         AppTab.OBJECTS -> startQuickCreate(AppQuickCreate.OBJECT)
