@@ -65,41 +65,5 @@ fun pointWallDistances(geometry: FrozenPolygonGeometry, side: Int, point: PointP
     return PointWallDistances(dx * wall.dx + dy * wall.dy, dx * wall.nx + dy * wall.ny)
 }
 
-enum class PointPositionInputKind { WORLD, WALL }
-data class PointPositionDraft(
-    val point: PointPlacement, val element: ElementVersion, val contourUpdatedAt: Long,
-    val geometry: FrozenPolygonGeometry, val kind: PointPositionInputKind = PointPositionInputKind.WORLD,
-    val x: String = formatPointMetres(point.xMm), val y: String = formatPointMetres(point.yMm),
-    val side: Int = 0, val along: String = "", val inward: String = ""
-) {
-    fun position(): PointPositionMm? = when (kind) {
-        PointPositionInputKind.WORLD -> {
-            val px = parsePointMetres(x); val py = parsePointMetres(y)
-            if (px == null || py == null || !pointStrictlyInside(geometry, px, py)) null else PointPositionMm(px, py)
-        }
-        PointPositionInputKind.WALL -> {
-            val a = parsePointMetres(along, 3_000_000); val n = parsePointMetres(inward, 3_000_000)
-            if (a == null || n == null) null else pointFromWall(geometry, side, a, n)
-        }
-    }
-}
-
-data class PointPositionEditorState(val draft: PointPositionDraft, val baseline: PointPositionDraft = draft,
-    val error: String? = null, val conflict: Boolean = false, val exitRequested: Boolean = false,
-    val reloadRequested: Boolean = false) { val dirty get() = draft != baseline }
-
 data class PointDragPreview(val point: PointPlacement, val element: ElementVersion,
     val contourUpdatedAt: Long, val xMm: Double = point.xMm.toDouble(), val yMm: Double = point.yMm.toDouble())
-data class PointMoveHistory(val before: PointPlacement, val after: PointPlacement,
-    val element: ElementVersion, val contourUpdatedAt: Long)
-
-internal fun PointPositionDraft.wallRelativeInput(): PointPositionDraft {
-    val position = PointPositionMm(point.xMm, point.yMm)
-    val side = geometry.vertices.indices.firstOrNull { index ->
-        val distances = pointWallDistances(geometry, index, position)
-        pointFromWall(geometry, index, distances.alongMm.roundToLong(), distances.inwardMm.roundToLong()) == position
-    } ?: return copy(kind = PointPositionInputKind.WALL)
-    val distance = pointWallDistances(geometry, side, position)
-    return copy(kind = PointPositionInputKind.WALL, side = side,
-        along = formatPointMetres(distance.alongMm.roundToLong()), inward = formatPointMetres(distance.inwardMm.roundToLong()))
-}

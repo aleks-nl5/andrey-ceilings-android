@@ -219,10 +219,9 @@ class MeasurementElementsModelTest {
         }
     }
 
-    // The current workspace has no wish-to-catalog picker. Keep this explicit
-    // old boundary proof until the compatibility API has been classified;
-    // do not pretend that link is a current workspace editor action.
-    @Test fun legacyLinkBoundaryRejectsStalePlacementSnapshot(): Unit = runBlocking {
+    // Wish linking is a retained repository operation, not a current picker action.
+    // The active workspace's stale picker snapshot is covered by the Create conflict test above.
+    @Test fun legacyLinkRepositoryUsesCurrentCatalogAndVersion(): Unit = runBlocking {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             PriceCatalogSchema.create(driver)
             val db = PrototypeDatabase(driver)
@@ -232,24 +231,30 @@ class MeasurementElementsModelTest {
             val editStore = MeasurementEditStore(db) { 10L }
             val selected = try { catalogItem(editStore) } finally { editStore.closeAndAwaitPointReads() }
             val row = assertNotNull(MeasurementRepository(db).find(measurement))
-            val route = ElementRoute(project, measurement, row.uuid)
+            assertEquals(project, row.projectId)
             val wish = repo.createWish(row.uuid, "Unlinked wish", 3, unit = "шт.", quantity = ElementQuantity.Exact(1000))
             val before = prices.all().single { it.uuid == selected.uuid }
             val replacement = com.andreyceilings.shared.prices.PlacementKind.POINT
             prices.updateConfigured(before, before.groupUuid, before.title, before.unit, selected.mode,
                 replacement, before.price, 4)
-            val draft = ElementEditorDraft.edit(wish, ElementEditorAction.LINK).copy(
-                selection = selected, businessRole = com.andreyceilings.shared.livepricing.BusinessRole.ADDITIONAL_WORK)
-            val store = MeasurementElementsStore(db, { 10L }, Dispatchers.Unconfined)
-            try {
-                assertFailsWith<MeasurementElementFailure.CatalogUnavailable> { store.save(route, draft) }
-                assertEquals(wish, repo.find(wish.uuid))
-                val saved = store.save(route, draft.copy(selection = selected.copy(placementKind = replacement)))
-                assertEquals(wish.uuid, saved.uuid)
-                assertEquals(replacement, (saved.source as ElementSource.CatalogSelection).placementKind)
-                assertEquals(wish.quantity, saved.quantity)
-                assertEquals(saved, repo.find(wish.uuid))
-            } finally { store.closeAndAwaitWrites() }
+            val newer = repo.edit(wish.version, "Other writer", wish.approval, wish.quantity, 5)
+            val role = com.andreyceilings.shared.livepricing.BusinessRole.ADDITIONAL_WORK
+            assertFailsWith<MeasurementElementFailure.StaleVersion> {
+                repo.linkWishToCatalog(wish.version, selected.uuid, LinkQuantity.Keep, 6, role)
+            }
+            assertEquals(newer, repo.find(wish.uuid))
+            val saved = repo.linkWishToCatalog(newer.version, selected.uuid, LinkQuantity.Keep, 6, role)
+            assertEquals(wish.uuid, saved.uuid)
+            assertEquals(replacement, (saved.source as ElementSource.CatalogSelection).placementKind)
+            assertEquals(wish.quantity, saved.quantity)
+            assertEquals(newer.note, saved.note)
+            assertEquals(saved, repo.find(wish.uuid))
+            val unlinked = repo.createWish(row.uuid, "Unavailable catalog", 7)
+            prices.delete(before.id)
+            assertFailsWith<MeasurementElementFailure.CatalogUnavailable> {
+                repo.linkWishToCatalog(unlinked.version, selected.uuid, LinkQuantity.Keep, 8, role)
+            }
+            assertEquals(unlinked, repo.find(unlinked.uuid))
         }
     }
 
