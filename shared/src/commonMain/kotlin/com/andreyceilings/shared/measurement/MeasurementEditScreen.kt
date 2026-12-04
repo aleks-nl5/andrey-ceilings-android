@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.measurement
 
+import com.andreyceilings.shared.localization.LocalRegionalFormat
 import com.andreyceilings.shared.input.MeasurementInputFocus
 import com.andreyceilings.shared.input.LocalMeasurementInputFocus
 import androidx.compose.animation.AnimatedVisibility
@@ -1504,8 +1505,9 @@ private fun MeasurementDimensionRows(count: Int, columns: Int, field: @Composabl
 
 @Composable
 private fun MeasurementGeometrySummary(geometry: FrozenPolygonGeometry?, cents: Long?, incomplete: Boolean, historical: Boolean = false) {
-    val area = geometry?.let { formatMeasurementAreaCompact(it.areaSquareMeters) }.orEmpty()
-    val perimeter = geometry?.let { formatMeasurementLengthCompact(it.perimeterMeters) }.orEmpty()
+    val region = LocalRegionalFormat.current
+    val area = geometry?.let { region.decimal(formatMeasurementAreaCompact(it.areaSquareMeters)) }.orEmpty()
+    val perimeter = geometry?.let { region.decimal(formatMeasurementLengthCompact(it.perimeterMeters)) }.orEmpty()
     val areaValue = if (geometry == null) stringResource(Res.string.p5b_live_area_unavailable)
         else stringResource(Res.string.p5b_live_area_value, area)
     val perimeterValue = if (geometry == null) stringResource(Res.string.p5b_live_perimeter_unavailable)
@@ -1523,7 +1525,7 @@ private fun MeasurementGeometrySummary(geometry: FrozenPolygonGeometry?, cents: 
         MeasurementGeometryMetric(Icons.Default.Straighten, perimeterValue, stringResource(
             if (geometry == null) Res.string.p5b_live_perimeter_invalid_label else Res.string.p5b_live_perimeter_label, perimeterValue),
             color, "measurement-live-perimeter")
-        val value = cents?.let(::measurementMoney) ?: stringResource(Res.string.p5d_unknown)
+        val value = cents?.let { com.andreyceilings.shared.money.displayMoney(it) } ?: stringResource(Res.string.p5d_unknown)
         val costLabel = when {
             historical -> stringResource(Res.string.p5d_frozen_total, value)
             cents == null -> stringResource(Res.string.p5d_amount_unavailable)

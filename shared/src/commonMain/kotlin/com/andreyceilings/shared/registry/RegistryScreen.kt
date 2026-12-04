@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.registry
 
+import com.andreyceilings.shared.localization.LocalRegionalFormat
 import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
 import androidx.compose.foundation.clickable
@@ -346,7 +347,7 @@ private fun QuoteSeriesCard(series: RegistrySeries, onOpen: (RegistryRevision) -
                             style = MaterialTheme.typography.bodyLarge)
                         val count = version.ceilingCount?.takeIf { commonCount == null }
                             ?.let { stringResource(Res.string.p6c_ceiling_count, it.toString()) }
-                        Text(listOfNotNull(dateOf(version.createdAt).toString(), count).joinToString(" · "),
+                        Text(listOfNotNull(LocalRegionalFormat.current.date(dateOf(version.createdAt)), count).joinToString(" · "),
                             style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     }
                     if (version.amount != null) Text(com.andreyceilings.shared.money.displayMoney(version.amount, version.currency), style = MaterialTheme.typography.titleSmall)

@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.settings
 
+import com.andreyceilings.shared.localization.LocalRegionalFormat
 import com.andreyceilings.shared.input.formFieldFocusModifier
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -63,7 +64,7 @@ private fun CurrencyForm(store: DocumentSettingsStore, initial: DocumentPreferen
             }) }, enabled = !busy) {
             save(current.currency, current.moneyFormat.copy(placement = it))
         }
-        Text(current.moneyFormat.format(12500, current.currency), style = MaterialTheme.typography.titleMedium)
+        Text(current.moneyFormat.copy(region = LocalRegionalFormat.current).format(12500, current.currency), style = MaterialTheme.typography.titleMedium)
         if (failed) SettingsStatus(stringResource(Res.string.p8b_save_failed))
     }
     if (choosing) CurrencyPicker(onClose = { choosing = false }) {

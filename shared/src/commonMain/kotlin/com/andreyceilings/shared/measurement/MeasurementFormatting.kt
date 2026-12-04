@@ -1,6 +1,8 @@
 package com.andreyceilings.shared.measurement
 
 import com.andreyceilings.shared.calculation.MeasurementPrecision
+import androidx.compose.runtime.Composable
+import com.andreyceilings.shared.localization.LocalRegionalFormat
 import kotlin.math.round
 import kotlin.math.abs
 
@@ -39,3 +41,7 @@ private fun formatMeasurementNumber(value: Double, digits: Int, trimZeros: Boole
         .let { if (trimZeros) it.trimEnd('0') else it }
     return (units / scale).toString() + if (fraction.isEmpty()) "" else ",$fraction"
 }
+
+@Composable
+internal fun displayElementMilli(milli: Long): String =
+    LocalRegionalFormat.current.decimal(formatElementMilli(milli))

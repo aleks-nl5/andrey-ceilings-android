@@ -158,11 +158,11 @@ internal fun WorkspaceFinancialRow(line: LiveEstimateLine, showRate: Boolean = f
                         description = stringResource(Res.string.p5d_placement_details), compact = true, kind = ContextFeedbackKind.WARNING)
                 }
             }
-            if (showRate) Text(stringResource(Res.string.p5d_line_rate, formatElementMilli(line.effectiveBillableQuantityMilli),
+            if (showRate) Text(stringResource(Res.string.p5d_line_rate, displayElementMilli(line.effectiveBillableQuantityMilli),
                 displayUnitLabel(line.unit), displayMoney(line.unitPriceCents, currency)), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             else if (line.quantityOrigin == QuantityOrigin.EXPLICIT_BILLABLE_OVERRIDE) {
-                Text(stringResource(Res.string.p5d_override_quantity, formatElementMilli(line.effectiveBillableQuantityMilli), line.unit),
+                Text(stringResource(Res.string.p5d_override_quantity, displayElementMilli(line.effectiveBillableQuantityMilli), displayUnitLabel(line.unit)),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

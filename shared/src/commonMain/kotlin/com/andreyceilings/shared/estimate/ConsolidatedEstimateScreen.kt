@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.estimate
 
+import com.andreyceilings.shared.localization.displayUnitLabel
 import com.andreyceilings.shared.money.displayMoney
 
 import androidx.compose.foundation.BorderStroke
@@ -536,7 +537,7 @@ private fun ConsolidatedIndividualDetails(document: FrozenEstimateDocument, sour
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {
                             Text(row.title, style = MaterialTheme.typography.bodyMedium)
-                            Text("${formatElementMilli(row.quantityMilli)} ${row.unit} · ${displayMoney(row.unitPriceCents, document.currency)}",
+                            Text("${displayElementMilli(row.quantityMilli)} ${displayUnitLabel(row.unit)} · ${displayMoney(row.unitPriceCents, document.currency)}",
                                 style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                         }
                         Text(displayMoney(row.totalCents, document.currency), style = MaterialTheme.typography.titleSmall)

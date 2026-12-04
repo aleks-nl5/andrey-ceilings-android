@@ -413,7 +413,7 @@ internal fun ColumnScope.WorkspaceQuoteComposer(
                     }) { Icon(Icons.Default.Edit, stringResource(Res.string.p5d_edit_quantity)) }
                 }
                 if (quantity != null && quantity.confirmed) {
-                    Text(formatElementMilli(line.sourceQuantityMilli), Modifier.padding(start = 52.dp),
+                    Text(displayElementMilli(line.sourceQuantityMilli), Modifier.padding(start = 52.dp),
                         textDecoration = TextDecoration.LineThrough, style = MaterialTheme.typography.labelSmall)
                 }
                 if (id != null && quantity != null && quantityEditor == id && selected && eligible) {
@@ -588,7 +588,7 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
             WorkspaceListRow(index) {
                 WorkspaceFinancialRow(row.line, currency = frozen.currency)
                 if (row.line.quantityOrigin == QuantityOrigin.EXPLICIT_BILLABLE_OVERRIDE)
-                    Text(formatElementMilli(row.line.sourceQuantityMilli), Modifier.padding(start = 8.dp),
+                    Text(displayElementMilli(row.line.sourceQuantityMilli), Modifier.padding(start = 8.dp),
                         textDecoration = TextDecoration.LineThrough, style = MaterialTheme.typography.labelSmall)
             }
         }
