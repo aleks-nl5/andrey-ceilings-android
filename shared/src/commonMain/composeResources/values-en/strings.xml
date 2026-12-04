@@ -515,5 +515,4 @@
     <string name="p6c_preferences_failed">Could not save preferences.</string>
     <string name="p6c_open_ceilings">All ceilings</string>
     <string name="p6c_calculate_ceiling">Open in calculator</string>
-    <string name="desktop_window_title">SteliaPro</string>
 </resources>

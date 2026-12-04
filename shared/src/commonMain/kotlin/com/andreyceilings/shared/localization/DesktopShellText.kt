@@ -20,7 +20,7 @@ data class DesktopShellText(
 )
 
 @Composable
-fun desktopWindowTitle(): String = stringResource(Res.string.desktop_window_title)
+fun desktopWindowTitle(): String = stringResource(Res.string.app_name)
 
 @Composable
 fun desktopShellText(): DesktopShellText = DesktopShellText(
