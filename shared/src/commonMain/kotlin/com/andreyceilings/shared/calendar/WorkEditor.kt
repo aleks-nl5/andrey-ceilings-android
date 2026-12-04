@@ -414,7 +414,7 @@ fun WorkEditor(
                             }
                             if (editing && (preview?.count ?: 0) > 0) {
                                 val detail = stringResource(Res.string.work_conflict_count, preview?.count ?: 0) +
-                                    (preview?.checkedThrough?.let { "\n" + stringResource(Res.string.work_checked_through, it.shortDate()) } ?: "")
+                                    (preview?.checkedThrough?.let { "\n" + stringResource(Res.string.work_checked_through, it.displayDate()) } ?: "")
                                 ContextFeedbackIcon(detail, stringResource(Res.string.work_conflicts), ContextFeedbackKind.WARNING)
                             }
                         }
@@ -782,7 +782,7 @@ fun WorkEditor(
                         evidence.busy.sortedBy { it.interval.start }.take(8).forEach {
                             val start = it.interval.start.toLocalDateTime(zone)
                             val end = it.interval.endExclusive.toLocalDateTime(zone)
-                            Text("${start.date.shortDate()} · ${start.time.shortTime()}–${end.time.shortTime()}")
+                            Text("${start.date.displayDate()} · ${start.time.displayTime()}–${end.time.displayTime()}")
                         }
                     }
                     CalendarAvailability.Disabled -> Unit
@@ -799,12 +799,12 @@ fun WorkEditor(
             text = {
                 Column {
                     Text(stringResource(Res.string.work_conflict_count, found.confirmation.conflicts.size))
-                    found.checkedThrough?.let { Text(stringResource(Res.string.work_checked_through, it.shortDate())) }
+                    found.checkedThrough?.let { Text(stringResource(Res.string.work_checked_through, it.displayDate())) }
                     val zone = draft?.schedule?.zone
                     if (zone != null) found.confirmation.conflicts.take(4).forEach {
                         val start = it.otherInterval.start.toLocalDateTime(zone)
                         val end = it.otherInterval.endExclusive.toLocalDateTime(zone)
-                        Text("${start.date.shortDate()} · ${start.time.shortTime()}–${end.time.shortTime()}")
+                        Text("${start.date.displayDate()} · ${start.time.displayTime()}–${end.time.displayTime()}")
                     }
                 }
             },
@@ -935,7 +935,7 @@ private fun CalendarLinkMenu(label: StringResource, selected: String?, entries: 
 internal fun DiskDateField(value: String, label: StringResource = Res.string.work_date, error: Boolean = false, neutral: Boolean = false, prominent: Boolean = false, onChange: (String) -> Unit) {
     var picker by remember { mutableStateOf(false) }
     TextButton(onClick = { picker = true }, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)) {
-        val formatted = runCatching { LocalDate.parse(value).shortDate() }.getOrDefault(value)
+        val formatted = runCatching { LocalDate.parse(value).displayDate() }.getOrDefault(value)
         Text(formatted.ifBlank { stringResource(label) }, color = if (error) MaterialTheme.colorScheme.error else if (neutral) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
             style = if (prominent) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge, maxLines = 1)
     }
@@ -949,7 +949,7 @@ internal fun DiskDateField(value: String, label: StringResource = Res.string.wor
             }) { Text(stringResource(Res.string.oc_save)) } },
             dismissButton = { TextButton(onClick = { picker = false }) { Text(stringResource(Res.string.p5d_cancel)) } }) {
             DatePicker(state, title = { Text(stringResource(label), Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) },
-                headline = { Text(state.selectedDateMillis?.let { (it / 86_400_000L).localDate().shortDate() } ?: stringResource(label),
+                headline = { Text(state.selectedDateMillis?.let { (it / 86_400_000L).localDate().displayDate() } ?: stringResource(label),
                     Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.headlineSmall) }, showModeToggle = false)
         }
     }
@@ -1063,12 +1063,12 @@ private fun WorkReadOnly(work: CalendarWork, options: CalendarFormOptions, store
                 SelectionContainer { Text(data.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold) }
                 work.days.forEach { day ->
                     val time = if (data.schedule.mode == WorkTimeMode.TIMED) day.interval?.let { interval ->
-                        interval.start.toLocalDateTime(data.schedule.zone).time.shortTime() + " – " +
+                        interval.start.toLocalDateTime(data.schedule.zone).time.displayTime() + " – " +
                             interval.endExclusive.toLocalDateTime(data.schedule.zone).let { end ->
-                                if (end.date != day.date) end.date.shortDate() + " · " + end.time.shortTime() else end.time.shortTime()
+                                if (end.date != day.date) end.date.displayDate() + " · " + end.time.displayTime() else end.time.displayTime()
                             }
                     } ?: stringResource(Res.string.work_invalid) else stringResource(data.schedule.mode.label())
-                    SelectionContainer { Text(stringResource(day.date.dayOfWeek.label()) + ", " + day.date.shortDate() + " · " + time,
+                    SelectionContainer { Text(stringResource(day.date.dayOfWeek.label()) + ", " + day.date.displayDate() + " · " + time,
                         style = MaterialTheme.typography.bodyLarge) }
                 }
                 Text(data.schedule.zone.id, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1085,7 +1085,7 @@ private fun WorkReadOnly(work: CalendarWork, options: CalendarFormOptions, store
                 add(stringResource(rule.frequency.label()) + " · " + stringResource(Res.string.work_every) + " " + rule.step + " " + unit)
                 if (rule.weekdays.isNotEmpty()) add(rule.weekdays.sortedBy { it.ordinal }.map { stringResource(it.label()) }.joinToString(" "))
                 add(when {
-                    rule.until != null -> stringResource(Res.string.work_until) + " " + rule.until.shortDate()
+                    rule.until != null -> stringResource(Res.string.work_until) + " " + rule.until.displayDate()
                     rule.count != null -> stringResource(Res.string.work_count) + ": " + rule.count
                     else -> stringResource(Res.string.work_unlimited)
                 })

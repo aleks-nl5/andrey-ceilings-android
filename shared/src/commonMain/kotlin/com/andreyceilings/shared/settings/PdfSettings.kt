@@ -32,7 +32,7 @@ import com.andreyceilings.shared.estimate.*
 import com.andreyceilings.shared.measurement.DrawingPoint
 import com.andreyceilings.shared.measurement.MeasurementDrawingContour
 import com.andreyceilings.shared.money.LocalBaseEstimateCurrency
-import com.andreyceilings.shared.money.LocalEstimateMoneyFormat
+import com.andreyceilings.shared.money.regionalMoneyFormat
 import com.andreyceilings.shared.resources.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -244,7 +244,7 @@ private fun PdfDemo(defaults: PdfDefaults, issuer: DocumentIssuer, consolidated:
         stringResource(Res.string.p6b_subtotal), stringResource(Res.string.p6b_payable), stringResource(Res.string.p6b_discount))
     val options = DocumentPresentationOptions(listOf(EstimateDocumentSection.ROOM, EstimateDocumentSection.DRAWING),
         moneyColumnLabels = documentMoneyColumnLabels(), pdf = defaults.resolvedPalette(LocalPaletteEnvironment.current), previewOnly = true,
-        documentLabels = individualPdfLabels(), moneyFormat = LocalEstimateMoneyFormat.current).withDefaultTerms()
+        documentLabels = individualPdfLabels(), moneyFormat = regionalMoneyFormat()).withDefaultTerms()
     suspend fun pages() = renderMutex.withLock {
         withContext(Dispatchers.Default) {
             if (consolidated) layoutConsolidatedEstimateDocument(consolidatedDocument, options, measurer, labels)

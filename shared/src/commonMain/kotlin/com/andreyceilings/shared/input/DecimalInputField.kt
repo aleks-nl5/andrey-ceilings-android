@@ -24,6 +24,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.andreyceilings.shared.localization.LocalRegionalFormat
 
 /** Initial separators gain a display zero; domain validation never rewrites the editor state. */
 @Composable
@@ -80,8 +81,10 @@ fun DecimalInputField(
     }
     // Only the presentation changes: no onValueChange, no draft/fingerprint
     // rewrite and no cursor interference during active input.
-    val transformation = if (!focused && formatUnfocusedValue != null) VisualTransformation { original ->
-        val display = formatUnfocusedValue(original.text)
+    val region = LocalRegionalFormat.current
+    val transformation = if (!focused && (allowDecimalSeparator || formatUnfocusedValue != null)) VisualTransformation { original ->
+        val formatted = formatUnfocusedValue?.invoke(original.text) ?: original.text
+        val display = if (allowDecimalSeparator) region.decimal(formatted) else formatted
         if (display == original.text) TransformedText(original, OffsetMapping.Identity)
         else TransformedText(AnnotatedString(display), object : OffsetMapping {
             override fun originalToTransformed(offset: Int): Int =

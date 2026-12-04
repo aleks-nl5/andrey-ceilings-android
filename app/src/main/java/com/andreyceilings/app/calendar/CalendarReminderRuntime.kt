@@ -1,6 +1,7 @@
 package com.andreyceilings.app.calendar
 
 import com.andreyceilings.shared.localization.appLanguageContext
+import com.andreyceilings.shared.localization.appRegionalFormat
 import android.app.AlarmManager
 import android.app.KeyguardManager
 import android.app.NotificationChannel
@@ -364,12 +365,13 @@ internal object CalendarReminderRuntime {
         val day = work.days.zip(work.draft.schedule.days).firstOrNull { it.second.offset == decode(id)?.offset }
             ?: work.days.zip(work.draft.schedule.days).first()
         val zone = work.draft.schedule.zone
+        val region = context.appRegionalFormat()
         val times = day.first.interval?.takeIf { work.draft.schedule.mode == WorkTimeMode.TIMED }?.let {
             val start = it.start.toLocalDateTime(zone)
             val end = it.endExclusive.toLocalDateTime(zone)
-            "${start.time.toString().take(5)}–${end.time.toString().take(5)}"
+            "${region.time(start.time)}–${region.time(end.time)}"
         }
-        val dateTime = listOfNotNull(day.first.date.toString(), times).joinToString(" · ")
+        val dateTime = listOfNotNull(region.date(day.first.date), times).joinToString(" · ")
         val type = localized.reminderTypeLabel(types, work.draft.typeCode)
         val key = work.key.deviceKey()
         val public = builder(context, type, dateTime).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).build()
@@ -414,13 +416,14 @@ internal object CalendarReminderRuntime {
         val token = overflowToken(ids)
         val localized = context.appLanguageContext()
         val title = localized.resources.getQuantityString(R.plurals.p7b_overflow_title, entries.size, entries.size)
+        val region = context.appRegionalFormat()
         val lines = entries.sortedBy { decode(it.first)?.whenAt }.take(3).map { (id, work) ->
             val day = work.days.getOrNull(work.draft.schedule.days.indexOfFirst { it.offset == decode(id)?.offset })
                 ?: work.days.first()
             val type = localized.reminderTypeLabel(types, work.draft.typeCode)
             val time = day.interval?.takeIf { work.draft.schedule.mode == WorkTimeMode.TIMED }
-                ?.start?.toLocalDateTime(work.draft.schedule.zone)?.time?.toString()?.take(5)
-            listOfNotNull(type, day.date.toString(), time).joinToString(" · ")
+                ?.start?.toLocalDateTime(work.draft.schedule.zone)?.time?.let(region::time)
+            listOfNotNull(type, region.date(day.date), time).joinToString(" · ")
         }
         val style = NotificationCompat.InboxStyle().setBigContentTitle(title)
         lines.forEach { style.addLine(it) }

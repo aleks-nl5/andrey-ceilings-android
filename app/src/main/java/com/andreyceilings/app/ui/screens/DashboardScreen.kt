@@ -32,6 +32,7 @@ import com.andreyceilings.app.data.db.CeilingsDatabase
 import com.andreyceilings.shared.dashboard.DashboardScreen as SharedDashboardScreen
 import com.andreyceilings.shared.dashboard.DashboardPreferences
 import com.andreyceilings.shared.dashboard.DashboardStore
+import com.andreyceilings.shared.localization.LocalRegionalFormat
 
 /** Thin Android host: the actual dashboard is shared CMP UI and SQLDelight state. */
 @Composable
@@ -72,6 +73,7 @@ internal fun DashboardScreen(
         }
     }
 
+    val region = LocalRegionalFormat.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         SharedDashboardScreen(
             store = store,
@@ -82,7 +84,7 @@ internal fun DashboardScreen(
             onClients = onClients,
             onEstimates = onEstimates,
             onCalendar = onCalendar,
-            todayLabel = dashboardTodayLabel(currencyState.nowMillis),
+            todayLabel = dashboardTodayLabel(currencyState.nowMillis, region = region),
             nowMillis = currencyState.nowMillis,
             currencyRates = currencyState,
             onCurrencyRefresh = { scope.launch { currencyStore.refresh() } },
@@ -94,7 +96,7 @@ internal fun DashboardScreen(
                     )
                 }
             },
-            formatCurrencyDate = { millis -> currencyLocalDateTimeLabel(millis) },
+            formatCurrencyDate = { millis -> currencyLocalDateTimeLabel(millis, region = region) },
             calendar = database?.objectsClientsStore?.calendar,
             onCalendarEdit = onCalendarEdit,
             calendarActivation = calendarActivation,

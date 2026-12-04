@@ -146,7 +146,7 @@ fun QuickCalculatorScreen(
     val preferencesState = LocalQuickCalculatorPreferences.current
     val prefs = (preferencesState as? QuickCalculatorPreferencesState.Ready)?.value
     val textLabels = quickTextLabels()
-    val moneyFormat = LocalEstimateMoneyFormat.current
+    val moneyFormat = regionalMoneyFormat()
     val currentPrecision by rememberUpdatedState(precision)
     val currentPrefs by rememberUpdatedState(prefs)
     val currentMoneyFormat by rememberUpdatedState(moneyFormat)
@@ -427,7 +427,7 @@ private fun QuickLiveHeader(
     modifier: Modifier,
     onReset: () -> Unit,
 ) {
-    val money = LocalEstimateMoneyFormat.current
+    val money = regionalMoneyFormat()
     val resetLabel = stringResource(Res.string.quick_reset)
     val scheme = MaterialTheme.colorScheme
     val progress by animateFloatAsState(if (scrolled) 1f else 0f, tween(180))
@@ -465,8 +465,8 @@ private fun QuickLiveHeader(
                     horizontalAlignment = Alignment.Start,
                     verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically)
                 ) {
-                    val area = stringResource(Res.string.quick_area_value, formatMeasurementAreaCompact(geometry.areaSquareMeters))
-                    val perimeter = stringResource(Res.string.quick_perimeter_value, formatMeasurementLengthCompact(geometry.perimeterMeters))
+                    val area = stringResource(Res.string.quick_area_value, money.region.decimal(formatMeasurementAreaCompact(geometry.areaSquareMeters)))
+                    val perimeter = stringResource(Res.string.quick_perimeter_value, money.region.decimal(formatMeasurementLengthCompact(geometry.perimeterMeters)))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Icon(Icons.Default.CropSquare, stringResource(Res.string.p5b_live_area_label, area),
                             tint = scheme.onSurface, modifier = Modifier.size(18.dp))
@@ -750,7 +750,7 @@ private fun QuickTotals(
 ) {
     val snapshot = result?.complete
     val labels = quickTextLabels()
-    val money = LocalEstimateMoneyFormat.current
+    val money = regionalMoneyFormat()
     fun amount(cents: Long?): String =
         if (cents != null && currency != null && EstimateCurrency.supports(currency)) money.format(cents, currency) else "—"
     val subtotalLabel = if (result != null && snapshot == null) Res.string.quick_partial_label else Res.string.quick_subtotal_label

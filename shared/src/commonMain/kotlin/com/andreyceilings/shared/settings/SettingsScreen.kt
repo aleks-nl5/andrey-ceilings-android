@@ -25,6 +25,7 @@ import com.andreyceilings.shared.calendar.WeekNumbersSetting
 import com.andreyceilings.shared.dashboard.DashboardAppearanceSettings
 import com.andreyceilings.shared.dashboard.DashboardPreferences
 import com.andreyceilings.shared.localization.AppLanguageSettings
+import com.andreyceilings.shared.localization.AppRegionSetting
 import com.andreyceilings.shared.localization.AppLanguageState
 import com.andreyceilings.shared.navigation.SettingsPage
 import com.andreyceilings.shared.resources.*
@@ -178,6 +179,7 @@ fun SettingsScreen(
                         SettingsPage.NUMBERING -> NumberingSettings(documentSettings, onDocumentEdit)
                         SettingsPage.PDF -> PdfSettings(documentSettings, onDocumentEdit)
                         SettingsPage.APPEARANCE -> {
+                            SettingsCard { AppRegionSetting() }
                             SettingsLink(SettingsPage.PALETTE, Res.string.p8a_palette_description, Icons.Default.Palette, onOpen)
                             SettingsLink(SettingsPage.DASHBOARD, Res.string.p8a_appearance_description, Icons.Default.Dashboard, onOpen)
                         }

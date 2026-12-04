@@ -1,6 +1,6 @@
 package com.andreyceilings.shared.estimate
 
-import com.andreyceilings.shared.money.LocalEstimateMoneyFormat
+import com.andreyceilings.shared.money.regionalMoneyFormat
 import com.andreyceilings.shared.settings.LocalPdfDefaults
 import com.andreyceilings.shared.settings.PdfAppearanceEditor
 import com.andreyceilings.shared.settings.PdfDefaults
@@ -118,7 +118,7 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
     val exportFailed = stringResource(Res.string.p8b_pdf_error_export)
     val fixedDiscountLabel = stringResource(Res.string.p5d_pdf_fixed_discount_label)
     val moneyColumns = documentMoneyColumnLabels()
-    val moneyFormat = LocalEstimateMoneyFormat.current
+    val moneyFormat = regionalMoneyFormat()
     val labels = individualPdfLabels()
     val scope = rememberCoroutineScope()
     var document by remember { mutableStateOf<T?>(null) }

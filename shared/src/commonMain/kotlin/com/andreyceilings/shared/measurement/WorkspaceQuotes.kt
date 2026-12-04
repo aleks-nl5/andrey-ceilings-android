@@ -1,7 +1,7 @@
 package com.andreyceilings.shared.measurement
 
 import com.andreyceilings.shared.money.displayMoney
-import com.andreyceilings.shared.money.LocalEstimateMoneyFormat
+import com.andreyceilings.shared.money.regionalMoneyFormat
 import com.andreyceilings.shared.settings.LocalPdfDefaults
 import com.andreyceilings.shared.theme.LocalPaletteEnvironment
 import com.andreyceilings.shared.settings.individualPdfLabels
@@ -351,7 +351,7 @@ internal fun ColumnScope.WorkspaceQuoteComposer(
         if (priorRevision != null && state.source != null && priorRevision.frozen.currency != state.currency) {
             val prior = priorRevision.frozen
             Text(stringResource(Res.string.p8b_compare_currency), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val format = LocalEstimateMoneyFormat.current
+            val format = regionalMoneyFormat()
             Text(stringResource(Res.string.p8b_prior_amount, priorRevision.versionNumber,
                 format.format(prior.amounts.finalCents, prior.currency, disambiguate = true)))
         }
@@ -513,7 +513,7 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
     val moneyColumns = documentMoneyColumnLabels()
     val pdfDefaults = LocalPdfDefaults.current.resolvedPalette(LocalPaletteEnvironment.current)
     val pdfLabels = individualPdfLabels()
-    val moneyFormat = LocalEstimateMoneyFormat.current
+    val moneyFormat = regionalMoneyFormat()
     val scope = rememberCoroutineScope()
     LaunchedEffect(store, quote.revisionUuid, quote.status) {
         if (quote.status != EstimateWorkflowStatus.APPROVED) return@LaunchedEffect

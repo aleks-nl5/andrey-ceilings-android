@@ -33,6 +33,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import com.andreyceilings.shared.localization.AppLanguageResources
+import com.andreyceilings.shared.localization.AppRegionFormats
+import com.andreyceilings.shared.localization.AppRegionState
+import com.andreyceilings.shared.localization.LocalRegionalFormat
+import com.andreyceilings.shared.localization.AppLanguageSettings
+import com.andreyceilings.shared.localization.RegionalFormat
+import com.andreyceilings.shared.localization.APP_REGION_KEY
 import com.andreyceilings.shared.localization.AppLanguageState
 import com.andreyceilings.shared.localization.DesktopAppLanguageStorage
 import java.util.Locale
@@ -96,6 +102,10 @@ fun main() = application {
     val appLanguage = remember {
         AppLanguageState(DesktopAppLanguageStorage(Preferences.userNodeForPackage(DesktopAppLanguageStorage::class.java)))
     }
+    val appRegion = remember {
+        val preferences = Preferences.userNodeForPackage(DesktopAppLanguageStorage::class.java)
+        AppRegionState({ preferences.get(APP_REGION_KEY, null) }) { preferences.put(APP_REGION_KEY, it) }
+    }
     var navigation by remember { mutableStateOf(AppNavigationState()) }
     val availableRoutes = remember { setOf(AppRoute.DASHBOARD, AppRoute.PRICES, AppRoute.OBJECTS, AppRoute.MEASUREMENTS, AppRoute.ESTIMATES) }
     val measurementCreateNavigationGuard = remember { com.andreyceilings.shared.measurement.MeasurementCreateNavigationGuard() }
@@ -113,6 +123,7 @@ fun main() = application {
         }
     ) {
         AppLanguageResources(appLanguage.preference, Locale.getDefault().toLanguageTag()) {
+            AppRegionFormats(appRegion, desktopRegionalFormat()) {
             PriceCatalogTheme(
                 darkTheme = isSystemInDarkTheme(),
                 typography = remember { ceilingsTypography() }
@@ -120,6 +131,7 @@ fun main() = application {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     DesktopPriceHost(
                         navigation = navigation,
+                        appLanguage = appLanguage,
                         availableRoutes = availableRoutes,
                         onNavigate = ::updateNavigation,
                         measurementCreateNavigationGuard = measurementCreateNavigationGuard
@@ -127,7 +139,17 @@ fun main() = application {
                 }
             }
         }
+        }
     }
+}
+
+private fun desktopRegionalFormat(): RegionalFormat {
+    val locale = Locale.getDefault(Locale.Category.FORMAT)
+    val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT, locale) as? java.text.SimpleDateFormat
+    val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, locale) as? java.text.SimpleDateFormat
+    val currency = java.text.NumberFormat.getCurrencyInstance(locale) as? java.text.DecimalFormat
+    return RegionalFormat.system(java.text.DecimalFormatSymbols.getInstance(locale).decimalSeparator,
+        date?.toPattern().orEmpty(), currency?.toPattern().orEmpty(), time?.toPattern()?.contains('a') == true)
 }
 
 /** Native key adapter; the shared guard owns whether the current editor may leave. */
@@ -155,10 +177,12 @@ internal fun handleNavigationKeyEvent(
 @Composable
 private fun DesktopPriceHost(
     navigation: AppNavigationState,
+    appLanguage: AppLanguageState,
     availableRoutes: Set<AppRoute>,
     onNavigate: (AppNavigationState) -> Unit,
     measurementCreateNavigationGuard: com.andreyceilings.shared.measurement.MeasurementCreateNavigationGuard
 ) {
+    val region = LocalRegionalFormat.current
     val measurementFullscreen by measurementCreateNavigationGuard.fullscreen.collectAsState()
     val scope = rememberCoroutineScope()
     var session by remember { mutableStateOf<DesktopPriceDatabase?>(null) }
@@ -308,7 +332,7 @@ private fun DesktopPriceHost(
                             onCalendar = { calendarStates.removeState("main"); calendarProject = null; calendarOpen = true },
                             calendar = calendar,
                             onCalendarEdit = { calendarEditor = it },
-                            todayLabel = dashboardTodayLabel(currencyState.nowMillis),
+                            todayLabel = dashboardTodayLabel(currencyState.nowMillis, region = region),
                             nowMillis = currencyState.nowMillis,
                             currencyRates = currencyState,
                             onCurrencyRefresh = { scope.launch { currencyStore.refresh() } },
@@ -322,7 +346,7 @@ private fun DesktopPriceHost(
                                     }
                                 }
                             },
-                            formatCurrencyDate = { millis -> currencyLocalDateTimeLabel(millis) }
+                            formatCurrencyDate = { millis -> currencyLocalDateTimeLabel(millis, region = region) }
                         )
                     }
                 }
@@ -491,6 +515,7 @@ private fun DesktopPriceHost(
                     else topScrollBehavior.state.collapsedFraction,
                 shadeOpacity = 0.50f + 0.43f * topScrollBehavior.state.collapsedFraction,
                 drawGradient = selectedTab != AppRoute.OBJECTS || isProjectDetailsOpen,
+                extraActions = { AppLanguageSettings(appLanguage) },
                 statusBarHeight = 0.dp,
                 windowInsets = WindowInsets(0, 0, 0, 0),
                 scrollBehavior = if (isProjectDetailsOpen) null else topScrollBehavior,
