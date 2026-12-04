@@ -15,39 +15,69 @@ class MeasurementElementsModelTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             PriceCatalogSchema.create(driver)
             val db = PrototypeDatabase(driver)
-            val p = ProjectRepository(db).createReturningId(null, "P3B slow", createdAt = 1)
-            val id = MeasurementRepository(db).createReturningId(p, "Kitchen", createdAt = 2)
-            val route = ElementRoute(p, id, checkNotNull(MeasurementRepository(db).find(id)).uuid)
-            val entered = CountDownLatch(1); val release = CountDownLatch(1)
-            val store = MeasurementElementsStore(db, {
-                entered.countDown(); check(release.await(10, TimeUnit.SECONDS)); 3L
-            }, Dispatchers.Unconfined)
-            val model = store.model(route)
-            val guard = MeasurementCreateNavigationGuard(); guard.bindElements(model)
-            val nav = AppNavigationState().selectTab(AppRoute.OBJECTS).openProject(p).openMeasurement(p, id)
+            val (p, id) = workspace(db)
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val store = MeasurementEditStore(db) {
+                entered.countDown()
+                check(release.await(15, TimeUnit.SECONDS))
+                3L
+            }
+            val model = MeasurementEditModel(store, store.load(p, id))
+            val guard = MeasurementCreateNavigationGuard().also { it.bindEdit(model) }
+            val nav = AppNavigationState().selectTab(AppRoute.OBJECTS).openProject(p)
+                .openMeasurement(p, id).editMeasurement(p, id)
+            val item = catalogItem(store)
+            model.addCatalogWork(item, ElementQuantity.Exact(1000), place = false)
+            val draft = model.workspaceWorks().single()
+            val repo = MeasurementElementRepository(db)
+            assertNull(repo.find(draft.uuid))
+            val save = async(start = CoroutineStart.UNDISPATCHED) { model.saveInWorkspace() }
             try {
-                withTimeout(10_000) { model.state.first { it is MeasurementElementsState.Loaded } }
-                model.add(); model.choose(ElementEditorAction.CREATE_WISH); model.update { it.copy(label = "One write") }
-                val uuid = checkNotNull(model.editor.value).draft.uuid
-                model.save()
-                assertTrue(entered.await(10, TimeUnit.SECONDS)); assertTrue(checkNotNull(model.editor.value).saving)
-                guard.unbindElements(model); assertTrue(guard.blocksExit(nav))
-                assertSame(model, store.model(route)); guard.bindElements(model)
-                for (destination in listOf(nav.back(), nav.selectTab(AppRoute.PRICES), nav.openMeasurement(p, id + 1)))
+                assertTrue(entered.await(10, TimeUnit.SECONDS))
+                assertTrue(model.state.value.saving)
+                guard.unbindEdit(model)
+                assertTrue(guard.blocksExit(nav))
+                val restored = assertNotNull(MeasurementEditModel.restore(store, model.snapshot(), p, id))
+                assertSame(model, restored)
+                guard.bindEdit(restored)
+                for (destination in listOf(nav.back(), nav.selectTab(AppRoute.PRICES),
+                    nav.openMeasurement(p, id + 1), nav.requestQuickCreate(AppQuickCreate.OBJECT))) {
                     assertEquals(nav, guard.transition(nav, destination))
-                var closed = false; guard.requestClose { closed = true }; assertFalse(closed)
-                model.requestDismiss(); model.update { it.copy(label = "Cannot edit during save") }; model.save()
-                assertEquals("One write", model.editor.value?.draft?.label)
-                release.countDown()
-                withTimeout(10_000) { model.editor.first { it == null } }
-                assertEquals(listOf(uuid), MeasurementElementRepository(db).active().map { it.uuid })
-                assertEquals(nav.back(), guard.transition(nav, nav.back()))
-                model.add(); model.choose(ElementEditorAction.CREATE_WISH); model.update { it.copy(label = "Private draft") }
-                store.close(); assertNull(model.editor.value); assertEquals(MeasurementElementsState.Unavailable, model.state.value)
-                assertEquals(MeasurementElementsState.Unavailable, store.model(route).state.value)
-                val newSession = MeasurementElementsStore(db, { 4 }, Dispatchers.Unconfined)
-                try { assertNull(newSession.model(route).editor.value) } finally { newSession.close() }
-            } finally { release.countDown(); store.close() }
+                }
+                var closed = false
+                guard.requestClose { closed = true }
+                assertFalse(closed)
+                model.requestExit { closed = true }
+                model.discardAndExit()
+                assertFalse(closed)
+                assertFalse(model.editWorkspaceQuantity(draft.uuid, ElementQuantity.Exact(2000)))
+                model.addCatalogWork(item, ElementQuantity.Exact(2000), place = false)
+                model.undo()
+                assertFalse(model.saveInWorkspace())
+                assertEquals(listOf(draft), model.workspaceWorks())
+                assertNull(repo.find(draft.uuid))
+            } finally { release.countDown() }
+            assertTrue(withTimeout(10_000) { save.await() }, model.state.value.error)
+            assertEquals(listOf(draft.uuid), repo.active().map { it.uuid })
+            assertEquals(draft.quantity, repo.find(draft.uuid)?.quantity)
+            assertFalse(model.state.value.dirty)
+            assertNull(store.retained(model.token))
+            assertEquals(nav.back(), guard.transition(nav, nav.back()))
+            // Current workspace keeps uncommitted changes in the editor, not in the database.
+            model.addCatalogWork(item, ElementQuantity.Exact(2000), place = false)
+            val privateId = model.state.value.additions.elements.keys.single()
+            assertTrue(model.state.value.dirty)
+            store.closeAndAwaitPointReads()
+            assertEquals(PointOverlayState.Unavailable, model.observePoints().first())
+            assertFalse(model.saveInWorkspace())
+            assertNull(repo.find(privateId))
+            val nextSession = MeasurementEditStore(db) { 4L }
+            try {
+                val reopened = MeasurementEditModel(nextSession, nextSession.load(p, id))
+                assertFalse(reopened.state.value.dirty)
+                assertEquals(listOf(draft.uuid), reopened.workspaceWorks().map { it.uuid })
+            } finally { nextSession.closeAndAwaitPointReads() }
         }
     }
 
@@ -55,29 +85,35 @@ class MeasurementElementsModelTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             PriceCatalogSchema.create(driver)
             val db = PrototypeDatabase(driver)
-            val p = ProjectRepository(db).createReturningId(null, "P3B retry", createdAt = 1)
-            val id = MeasurementRepository(db).createReturningId(p, "Kitchen", createdAt = 2)
-            val route = ElementRoute(p, id, checkNotNull(MeasurementRepository(db).find(id)).uuid)
+            val (p, id) = workspace(db)
             var unavailable = true
-            val store = MeasurementElementsStore(db, {
+            val store = MeasurementEditStore(db) {
                 if (unavailable) throw IllegalStateException("Sensitive internal database detail")
                 3L
-            }, Dispatchers.Unconfined)
+            }
             try {
-                val model = store.model(route)
-                withTimeout(10_000) { model.state.first { it is MeasurementElementsState.Loaded } }
-                model.add(); model.choose(ElementEditorAction.CREATE_WISH); model.update { it.copy(label = "Retry same payload") }
-                val uuid = checkNotNull(model.editor.value).draft.uuid
-                model.save()
-                withTimeout(10_000) { model.editor.first { it?.attemptedCreate == true } }
-                assertFalse(checkNotNull(model.editor.value?.error).contains("Sensitive"))
-                model.update { it.copy(label = "Different payload") }
-                assertEquals("Retry same payload", model.editor.value?.draft?.label)
-                assertEquals(uuid, model.editor.value?.draft?.uuid)
-                unavailable = false; model.save(); model.save()
-                withTimeout(10_000) { model.editor.first { it == null } }
-                assertEquals(listOf(uuid), MeasurementElementRepository(db).active().map { it.uuid })
-            } finally { store.close() }
+                val model = MeasurementEditModel(store, store.load(p, id))
+                val item = catalogItem(store)
+                model.addCatalogWork(item, ElementQuantity.Exact(1000), place = false)
+                val draft = model.workspaceWorks().single()
+                val repo = MeasurementElementRepository(db)
+                assertFalse(model.saveInWorkspace())
+                assertTrue(model.state.value.uncertain)
+                assertEquals(MeasurementEditProblem.SAVE_UNCERTAIN, model.state.value.problem)
+                assertFalse(checkNotNull(model.state.value.error).contains("Sensitive"))
+                assertNull(repo.find(draft.uuid))
+                val retained = assertNotNull(MeasurementEditModel.restore(store, model.snapshot(), p, id))
+                assertSame(model, retained)
+                assertFalse(model.editWorkspaceQuantity(draft.uuid, ElementQuantity.Exact(2000)))
+                model.addCatalogWork(item, ElementQuantity.Exact(2000), place = false)
+                assertEquals(listOf(draft), model.workspaceWorks())
+                unavailable = false
+                assertTrue(model.saveInWorkspace(), model.state.value.error)
+                assertFalse(model.state.value.uncertain)
+                assertFalse(model.state.value.dirty)
+                assertEquals(listOf(draft.uuid), repo.active().map { it.uuid })
+                assertEquals(draft.quantity, repo.find(draft.uuid)?.quantity)
+            } finally { store.closeAndAwaitPointReads() }
         }
     }
 
@@ -174,45 +210,60 @@ class MeasurementElementsModelTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             PriceCatalogSchema.create(driver)
             val db = PrototypeDatabase(driver)
-            val project = ProjectRepository(db).createReturningId(null, "P3B shutdown", createdAt = 1)
-            val measurement = MeasurementRepository(db).createReturningId(project, "Kitchen", createdAt = 2)
-            val route = ElementRoute(project, measurement, checkNotNull(MeasurementRepository(db).find(measurement)).uuid)
+            val (p, id) = workspace(db)
             val entered = CountDownLatch(1)
             val release = CountDownLatch(1)
             val finished = CountDownLatch(1)
             val error = AtomicReference<Throwable?>(null)
-            val store = MeasurementElementsStore(db, {
+            val store = MeasurementEditStore(db) {
                 entered.countDown()
-                check(release.await(10, TimeUnit.SECONDS))
+                check(release.await(15, TimeUnit.SECONDS))
                 3L
-            }, Dispatchers.Unconfined)
+            }
+            val model = MeasurementEditModel(store, store.load(p, id))
+            val item = catalogItem(store)
+            model.addCatalogWork(item, ElementQuantity.Exact(1000), place = false)
+            val draft = model.workspaceWorks().single()
+            val save = async(start = CoroutineStart.UNDISPATCHED) { model.saveInWorkspace() }
             val closer = Thread {
-                try { runBlocking { store.closeAndAwaitWrites() } }
+                try { runBlocking { store.closeAndAwaitPointReads() } }
                 catch (failure: Throwable) { error.set(failure) }
                 finally { finished.countDown() }
             }
             try {
-                val model = store.model(route)
-                withTimeout(10_000) { model.state.first { it is MeasurementElementsState.Loaded } }
-                model.add(); model.choose(ElementEditorAction.CREATE_WISH)
-                model.update { it.copy(label = "Committed before encrypted driver closes") }
-                val uuid = checkNotNull(model.editor.value).draft.uuid
-                model.save()
                 assertTrue(entered.await(10, TimeUnit.SECONDS))
                 closer.start()
                 assertFalse(finished.await(250, TimeUnit.MILLISECONDS), "Shutdown overtook an in-flight write")
                 release.countDown()
                 assertTrue(finished.await(10, TimeUnit.SECONDS), "Shutdown did not drain the write")
                 error.get()?.let { throw AssertionError("Shutdown failed", it) }
-                assertEquals(listOf(uuid), MeasurementElementRepository(db).active().map { it.uuid })
-                assertEquals(MeasurementElementsState.Unavailable, model.state.value)
-                model.save() // A closed session must not initiate a late write.
-                assertEquals(1, MeasurementElementRepository(db).active().size)
+                assertTrue(withTimeout(10_000) { save.await() }, model.state.value.error)
+                val repo = MeasurementElementRepository(db)
+                val committed = assertNotNull(repo.find(draft.uuid))
+                assertEquals(listOf(draft.uuid), repo.active().map { it.uuid })
+                assertEquals(PointOverlayState.Unavailable, model.observePoints().first())
+                assertFalse(model.saveInWorkspace(), "Closed session must reject a late write")
+                assertEquals(committed, repo.find(draft.uuid))
+                assertEquals(1, repo.active().size)
             } finally {
                 release.countDown()
                 closer.join(10_000)
-                store.close()
+                store.closeAndAwaitPointReads()
             }
         }
     }
+
+    private fun workspace(db: PrototypeDatabase): Pair<Long, Long> {
+        val project = ProjectRepository(db).createReturningId(null, "Workspace elements", createdAt = 1)
+        val draft = MeasurementCreateFixtures.draft(project, "rectangle",
+            com.andreyceilings.shared.calculation.MeasurementPrecision.ONE_CENTIMETER)
+        val id = MeasurementCreateStore(db) { 2L }.create(draft)
+        val group = PriceGroupRepository(db).create("Workspace test works", 2L)
+        PriceRepository(db).createInGroup("p11a.workspace.work", "Workspace test work", group, 10.0, 2L, "шт.",
+            com.andreyceilings.shared.prices.QuantityMode.MANUAL, com.andreyceilings.shared.prices.PlacementKind.NONE)
+        return project to id
+    }
+
+    private suspend fun catalogItem(store: MeasurementEditStore): ElementCatalogItem =
+        store.placementCatalog().single { it.code == "p11a.workspace.work" }
 }
