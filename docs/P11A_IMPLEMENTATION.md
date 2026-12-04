@@ -49,3 +49,11 @@ print використовують окремий рендерер у `EstimateD
 Власниками inset лишилися наявні scaffolds і модальні контейнери.
 Потрібна перевірка останнього поля, Back/IME, малого портрета, landscape,
 великого шрифту та обох тем на APK.
+
+Повторний інвентар A1 під час локалізації підтвердив відсутність викликів
+старих компонентів `MeasurementElementsSection`, `MeasurementElementEditor`,
+`DetailsDrawingControls`, `rememberDetailsDrawingEditor`,
+`DetailsDrawingExitDialog`, `PointPositionEditor`, `LinePlacementControls`
+та `AreaFeatureControls`. Пошук за цілими іменами охопив shared, Android,
+desktop та iOS разом із тестами. Чинний workspace використовує інші
+компоненти для тих самих операцій.
