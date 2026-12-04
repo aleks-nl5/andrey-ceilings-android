@@ -1,5 +1,14 @@
 # P11A — реалізація та перевірки
 
+## CURRENT — independent localization audit resumed (04.12.2026)
+
+- Owner explicitly resumed P11A work. Main remains `198c24a5183ae521a375a1ef1feff5e83b316159`; Draft PR #200, branch `feat/p11a-kmp-ux-localization`. New code checkpoints `4c69f399b824fe04842b6de357f0135b4bfc4552` and `c696a761b9dc6780cfa3865586a565e01486066d`. This documentation update is Markdown only.
+- Primary heuristic screening completed for all 292/292 production Kotlin files (previous 108 + remaining 184); not a complete parser, indirect-caller, accessibility or native-resource audit. Confirmed user-visible defects fixed, but final audit acceptance remains open. See [audit progress](P11A_LOCALIZATION_AUDIT_PROGRESS.md).
+- Changes: localized project stage/payment filters and active-language status matching in object/suggestion/global registry search; precision options; L-shaped wall formulas; editor exit and wall-anchor errors; dashboard area, selected wall/offset labels, displayed geometry quantities and independent regional number formatting. Focused search, resource, dashboard and region regression tests added. Canonical DB/CSV units, wire IDs, user data, frozen values and demo price catalog unchanged. Search status matching deliberately follows the selected app language, not an additional bilingual search policy.
+- Last known successful code baseline remains QUICK #452 on `b79b021d`. QUICK #455 was in progress on `4c69f399`; exact latest code checkpoint: QUICK #456: in_progress at verification. New tests and guard not verified locally (no available local checkout/Gradle execution). Do not count unverified runs as successful. Reconcile exact HEAD and CI before further work.
+- Next: finish indirect display-sink and native XML/accessibility/PDF/notification checks and classify remaining legacy diagnostic candidates; fix any confirmed omissions, review cumulative diff, obtain exact-head QUICK and physical APK acceptance, then separately owner-authorized FULL and owner merge. Do not start Nav3, Adaptive UI or P11B. Preserve 0.6.6, schema v31/floor v27, security and CI/guard. No manual FULL, Ready/merge/closure.
+- Earlier pause and 108/292 sections below are historical, superseded by this checkpoint.
+
 ## CURRENT — handover checkpoint, implementation paused (04.12.2026)
 
 - Main `198c24a5183ae521a375a1ef1feff5e83b316159`; open Draft PR #200, branch `feat/p11a-kmp-ux-localization`. Last code commit `b79b021d2678ee8c1885d6cf458bba73c2f6a750`; prior documentation checkpoint `a3289ace003c25b29767fd6ba062f2eefae904d9`. This handover update changes Markdown only. P9/P10 closed; P11A not accepted or merged.
