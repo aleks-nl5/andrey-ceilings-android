@@ -35,7 +35,11 @@ internal class PdfStrings(language: AppLanguage) {
     suspend fun consolidatedLabels(heading: String? = null): ConsolidatedPdfLabels =
         ConsolidatedPdfLabels(heading ?: text(Res.string.p6a_consolidated), text(Res.string.p5d_revision_heading), text(Res.string.p6b_project),
             text(Res.string.p6b_address), text(Res.string.p6b_subtotal), text(Res.string.p6b_payable),
-            text(Res.string.p6b_discount))
+            text(Res.string.p6b_discount), setOf(
+                heading ?: text(Res.string.p6a_consolidated),
+                PdfStrings(AppLanguage.UKRAINIAN).text(Res.string.p6a_consolidated),
+                PdfStrings(AppLanguage.ENGLISH).text(Res.string.p6a_consolidated),
+            ))
 }
 
 internal suspend fun PdfStrings.individualLabels() = IndividualPdfLabels(

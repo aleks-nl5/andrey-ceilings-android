@@ -53,6 +53,17 @@ class DocumentSettingsTest {
         assertEquals("Кошторис робіт", PdfStrings(ukrainian).individualLabels().heading)
     }
 
+    @Test fun consolidatedDefaultHeadingIsNotRepeatedAcrossPdfLanguages() = runBlocking {
+        for (language in listOf(AppLanguage.UKRAINIAN, AppLanguage.ENGLISH)) {
+            val strings = PdfStrings(language)
+            val labels = strings.consolidatedLabels()
+            assertNull(labels.visibleTitle("Зведений кошторис"))
+            assertNull(labels.visibleTitle("Consolidated estimate"))
+            assertEquals("Custom estimate", labels.visibleTitle("Custom estimate"))
+        }
+        assertEquals("From measurement to masterpiece", PdfStrings(AppLanguage.ENGLISH).individualLabels().brandSlogan)
+    }
+
     @Test fun inlineLogoUsesAbsolutePageCentreAndIndependentTextLanes() {
         for (width in 1..125) {
             val x = centeredHeaderImageX(width)

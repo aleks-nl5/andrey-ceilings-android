@@ -35,6 +35,7 @@ import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
@@ -451,6 +452,7 @@ fun PriceCatalogScreen(
                                         ) {
                                             DropdownMenuItem(
                                                 text = { Text(editLabel) },
+                                                leadingIcon = { Icon(Icons.Default.Edit, null) },
                                                 onClick = {
                                                     actionsExpanded = false
                                                     requestEdit()
@@ -458,6 +460,7 @@ fun PriceCatalogScreen(
                                             )
                                             DropdownMenuItem(
                                                 text = { Text(deleteMenuLabel) },
+                                                leadingIcon = { Icon(Icons.Default.Delete, null) },
                                                 onClick = {
                                                     actionsExpanded = false
                                                     requestDelete()

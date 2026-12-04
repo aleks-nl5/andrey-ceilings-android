@@ -52,9 +52,11 @@ internal fun AboutSettings(version: AppVersion?) {
             Text(stringResource(Res.string.p8a_brand), style = MaterialTheme.typography.headlineSmall,
                 textAlign = TextAlign.Center)
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(Res.string.p8a_slogan), Modifier.fillMaxWidth(),
+                val slogan = stringResource(Res.string.p8a_slogan)
+                val translated = stringResource(Res.string.p8a_slogan_ukrainian)
+                Text(slogan, Modifier.fillMaxWidth(),
                     style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-                Text(stringResource(Res.string.p8a_slogan_ukrainian), Modifier.fillMaxWidth(),
+                if (translated != slogan) Text(translated, Modifier.fillMaxWidth(),
                     style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
             }
             Text(if (version == null) stringResource(Res.string.p8a_version_unavailable)

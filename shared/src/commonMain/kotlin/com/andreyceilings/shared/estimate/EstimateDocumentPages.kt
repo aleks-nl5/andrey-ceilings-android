@@ -198,8 +198,13 @@ internal data class ConsolidatedPdfLabels(
     val address: String,
     val subtotal: String,
     val payable: String,
-    val discount: String
-)
+    val discount: String,
+    val defaultTitles: Set<String> = setOf(heading),
+) {
+    fun visibleTitle(title: String?): String? = title?.takeUnless { value ->
+        defaultTitles.any { value.trim().equals(it.trim(), ignoreCase = true) }
+    }
+}
 
 internal fun layoutConsolidatedEstimateDocument(
     document: ConsolidatedEstimateDocument,
@@ -218,7 +223,7 @@ internal fun layoutConsolidatedEstimateDocument(
     issuerHeader(document.issuer, options.pdf, labels.heading,
         if (number != null && version != null) labels.revision.replace("%2\$d", version.toString()).replace("%1\$s", number) else null,
         document.createdOn?.let { roomLabels.date.replace("%1\$s", options.moneyFormat.region.date(LocalDate.parse(it))) })
-    val title = document.title?.takeUnless { it.trim().equals(labels.heading.trim(), ignoreCase = true) }
+    val title = labels.visibleTitle(document.title)
     pairedText(title.orEmpty(), roomLabels.address.replace("%1\$s", document.currentAddress ?: document.currentProjectTitle), leftBold = true)
     fun money(cents: Long) = options.moneyFormat.format(cents, document.currency)
     summaryTable(document.sections.map { section ->

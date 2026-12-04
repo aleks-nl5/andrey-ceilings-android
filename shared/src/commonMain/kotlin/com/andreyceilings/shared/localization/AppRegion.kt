@@ -134,11 +134,13 @@ data class RegionalFormat(
 }
 
 val LocalRegionalFormat = staticCompositionLocalOf { RegionalFormat() }
+internal val LocalSystemRegionalFormat = staticCompositionLocalOf { RegionalFormat() }
 val LocalAppRegionState = staticCompositionLocalOf<AppRegionState?> { null }
 
 @Composable
 fun AppRegionFormats(state: AppRegionState, system: RegionalFormat, content: @Composable () -> Unit) {
     val tag = state.preference.tag
     val format = remember(tag, system) { if (tag == null) system else RegionalFormat.forTag(tag) }
-    CompositionLocalProvider(LocalAppRegionState provides state, LocalRegionalFormat provides format, content = content)
+    CompositionLocalProvider(LocalAppRegionState provides state, LocalRegionalFormat provides format,
+        LocalSystemRegionalFormat provides system, content = content)
 }

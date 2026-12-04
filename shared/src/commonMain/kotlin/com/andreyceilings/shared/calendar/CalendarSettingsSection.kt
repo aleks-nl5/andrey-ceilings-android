@@ -19,6 +19,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.ImeAction
+import com.andreyceilings.shared.input.formFieldFocusModifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.andreyceilings.shared.db.newRecordUuid
@@ -157,7 +160,11 @@ private fun CalendarTypeEditor(type: CalendarWorkType, store: CalendarStore, onC
             Column(Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (label != null) {
-                    WorkField(label.orEmpty(), Res.string.work_type_label) { label = it }
+                    OutlinedTextField(label.orEmpty(), { label = it },
+                        modifier = Modifier.fillMaxWidth().then(formFieldFocusModifier()),
+                        label = { Text(stringResource(Res.string.work_type_label)) }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Next))
                     OutlinedButton(onClick = { pickingColor = true }) {
                         Box(Modifier.size(20.dp).clip(CircleShape).background(Color(0xff000000 or (parsedColor ?: 0).toLong())))
                         Spacer(Modifier.width(8.dp))
@@ -173,7 +180,11 @@ private fun CalendarTypeEditor(type: CalendarWorkType, store: CalendarStore, onC
                         }
                     }
                 }
-                WorkField(duration, Res.string.work_type_duration, error = parsedDuration == null, keyboard = KeyboardType.Number) { duration = it }
+                OutlinedTextField(duration, { duration = it },
+                    modifier = Modifier.fillMaxWidth().then(formFieldFocusModifier()),
+                    label = { Text(stringResource(Res.string.work_type_duration)) }, singleLine = true,
+                    isError = parsedDuration == null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done))
                 if (error) CalendarFeedback(Res.string.work_save_failed)
                 if (deleteRejected) CalendarFeedback(Res.string.p8a_delete_type_rejected)
             }
