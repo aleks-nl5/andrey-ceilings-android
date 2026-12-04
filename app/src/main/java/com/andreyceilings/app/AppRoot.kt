@@ -269,8 +269,11 @@ private fun CeilingsAppContent(
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val language = localizedAndroidContext().resources.configuration.locales[0].toLanguageTag()
+    // The Settings root includes the calendar integration warning dot; its
+    // state may change while a child is open without a new database session.
+    val calendarWarnings = LocalCalendarIntegrationWarnings.current
     val previewSession = remember(database, sessionGeneration, useDarkTheme, palette, colorScheme,
-        configuration, density, layoutDirection, language, formatting) { Any() }
+        configuration, density, layoutDirection, language, formatting, calendarWarnings) { Any() }
     val backPreview = rememberAppBackPreview(previewSession)
 
     // Each tab opens with the app header visible. Previously the same TopAppBar
