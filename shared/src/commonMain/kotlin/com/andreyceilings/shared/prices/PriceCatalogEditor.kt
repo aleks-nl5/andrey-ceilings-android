@@ -16,9 +16,10 @@ data class PriceGroupDraft(
     val defaultQuantityMode: QuantityMode = QuantityMode.MANUAL,
     val defaultPlacementKind: PlacementKind = PlacementKind.NONE
 ) {
-    fun validationError(): String? = when {
-        name.isBlank() -> "Вкажіть назву категорії."
-        defaultUnit.isNotBlank() -> parameterError(defaultUnit, defaultQuantityMode)
+    fun validationError(): String? = validationProblem()?.ukrainian
+    internal fun validationProblem(): CatalogValidation? = when {
+        name.isBlank() -> CatalogValidation.GROUP_NAME
+        defaultUnit.isNotBlank() -> parameterProblem(defaultUnit, defaultQuantityMode)
         else -> null
     }
 
@@ -48,14 +49,15 @@ data class ConfiguredPriceDraft(
         quantityMode = group.defaultQuantityMode, placementKind = group.defaultPlacementKind,
         defaultsCopied = true, parametersEdited = false)
 
-    fun validationError(groups: List<PriceCatalogGroup>): String? = when {
-        title.isBlank() -> "Вкажіть назву позиції."
-        groupUuid.isBlank() -> "Оберіть категорію."
-        groups.none { it.uuid == groupUuid } -> "Категорію видалено. Оберіть активну категорію."
-        unit.isBlank() -> "Вкажіть одиницю вимірювання."
-        parameterError(unit, quantityMode) != null -> parameterError(unit, quantityMode)
+    fun validationError(groups: List<PriceCatalogGroup>): String? = validationProblem(groups)?.ukrainian
+    internal fun validationProblem(groups: List<PriceCatalogGroup>): CatalogValidation? = when {
+        title.isBlank() -> CatalogValidation.ITEM_TITLE
+        groupUuid.isBlank() -> CatalogValidation.GROUP
+        groups.none { it.uuid == groupUuid } -> CatalogValidation.GROUP_DELETED
+        unit.isBlank() -> CatalogValidation.UNIT
+        parameterProblem(unit, quantityMode) != null -> parameterProblem(unit, quantityMode)
         PriceCatalogRules.parseSalePrice(salePriceText) == null ->
-            "Вкажіть ціну продажу від 0 до 999 999 999,99 (до 2 знаків після коми)."
+            CatalogValidation.AMOUNT
         else -> null
     }
 
@@ -93,15 +95,26 @@ data class PriceItemEditor(
 class PriceCatalogConflict : IllegalStateException("Дані змінилися. Оновіть і повторіть")
 class PriceGroupNotEmpty : IllegalStateException("Спочатку перемістіть або видаліть позиції цієї категорії")
 
-internal fun parameterError(unit: String, mode: QuantityMode): String? = try {
+internal enum class CatalogValidation(val ukrainian: String) {
+    GROUP_NAME("Вкажіть назву категорії."),
+    ITEM_TITLE("Вкажіть назву позиції."),
+    GROUP("Оберіть категорію."),
+    GROUP_DELETED("Категорію видалено. Оберіть активну категорію."),
+    UNIT("Вкажіть одиницю вимірювання."),
+    AREA_UNIT("Для режиму «За площею стелі» оберіть одиницю м²."),
+    LENGTH_UNIT("Для обраного режиму кількості оберіть одиницю м.п."),
+    AMOUNT("Вкажіть ціну продажу від 0 до 999 999 999,99 (до 2 знаків після коми)."),
+}
+
+internal fun parameterProblem(unit: String, mode: QuantityMode): CatalogValidation? = try {
     PriceParameters.validate(unit.trim(), mode)
     null
 } catch (_: IllegalArgumentException) {
     when (mode) {
-        QuantityMode.CEILING_AREA -> "Для режиму «За площею стелі» оберіть одиницю м²."
+        QuantityMode.CEILING_AREA -> CatalogValidation.AREA_UNIT
         QuantityMode.CEILING_PERIMETER, QuantityMode.ENTERED_LENGTH ->
-            "Для обраного режиму кількості оберіть одиницю м.п."
-        QuantityMode.MANUAL -> "Вкажіть одиницю вимірювання."
+            CatalogValidation.LENGTH_UNIT
+        QuantityMode.MANUAL -> CatalogValidation.UNIT
     }
 }
 
@@ -131,3 +144,5 @@ fun visiblePriceItems(items: List<PriceCatalogItem>, groups: List<PriceCatalogGr
 
 fun activePriceFilter(groupUuid: String?, groups: List<PriceCatalogGroup>): String? =
     groupUuid?.takeIf { uuid -> groups.any { it.uuid == uuid } }
+
+internal fun parameterError(unit: String, mode: QuantityMode): String? = parameterProblem(unit, mode)?.ukrainian

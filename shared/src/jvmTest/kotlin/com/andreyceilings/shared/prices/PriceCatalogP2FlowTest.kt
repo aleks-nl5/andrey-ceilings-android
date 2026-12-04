@@ -2,6 +2,12 @@ package com.andreyceilings.shared.prices
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.andreyceilings.shared.db.*
+import com.andreyceilings.shared.localization.AppLanguage
+import com.andreyceilings.shared.localization.appLanguageResourceEnvironment
+import org.jetbrains.compose.resources.DensityQualifier
+import org.jetbrains.compose.resources.InternalResourceApi
+import org.jetbrains.compose.resources.ThemeQualifier
+import org.jetbrains.compose.resources.getString
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
@@ -70,10 +76,17 @@ class PriceCatalogP2FlowTest {
         }
     }
 
-    @Test fun databaseErrorsRemainDistinctFromDuplicatesAndStaleVersions() {
+    @OptIn(InternalResourceApi::class)
+    @Test fun databaseErrorsRemainDistinctFromDuplicatesAndStaleVersions() = runBlocking {
+        val uk = appLanguageResourceEnvironment(AppLanguage.UKRAINIAN, ThemeQualifier.LIGHT, DensityQualifier.MDPI)
+        val en = appLanguageResourceEnvironment(AppLanguage.ENGLISH, ThemeQualifier.LIGHT, DensityQualifier.MDPI)
+        suspend fun catalogErrorMessage(error: Exception) = getString(uk, catalogErrorResource(error))
         assertEquals("Категорія з такою назвою вже існує", catalogErrorMessage(DuplicateGroupName()))
         assertEquals("Позиція з такою назвою вже існує", catalogErrorMessage(DuplicateItemTitle()))
         assertEquals("Дані змінилися. Оновіть і повторіть", catalogErrorMessage(PriceCatalogConflict()))
-        assertFalse(catalogErrorMessage(IllegalStateException("SQLCipher I/O failure")).contains("вже існує"))
+        val failure = IllegalStateException("SQLCipher I/O failure")
+        assertFalse(catalogErrorMessage(failure).contains("вже існує"))
+        assertEquals("Could not save your changes. Check the values and the database status.",
+            getString(en, catalogErrorResource(failure)))
     }
 }
