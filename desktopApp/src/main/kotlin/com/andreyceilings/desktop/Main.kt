@@ -126,21 +126,21 @@ fun main() = application {
     ) {
         AppLanguageResources(appLanguage.preference, Locale.getDefault().toLanguageTag()) {
             AppRegionFormats(appRegion, desktopRegionalFormat()) {
-            PriceCatalogTheme(
-                darkTheme = isSystemInDarkTheme(),
-                typography = remember { ceilingsTypography() }
-            ) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    DesktopPriceHost(
-                        navigation = navigation,
-                        appLanguage = appLanguage,
-                        availableRoutes = availableRoutes,
-                        onNavigate = ::updateNavigation,
-                        measurementCreateNavigationGuard = measurementCreateNavigationGuard
-                    )
+                PriceCatalogTheme(
+                    darkTheme = isSystemInDarkTheme(),
+                    typography = remember { ceilingsTypography() }
+                ) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        DesktopPriceHost(
+                            navigation = navigation,
+                            appLanguage = appLanguage,
+                            availableRoutes = availableRoutes,
+                            onNavigate = ::updateNavigation,
+                            measurementCreateNavigationGuard = measurementCreateNavigationGuard
+                        )
+                    }
                 }
             }
-        }
         }
     }
 }

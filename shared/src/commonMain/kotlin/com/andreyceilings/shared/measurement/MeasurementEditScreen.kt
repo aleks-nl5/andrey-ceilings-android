@@ -520,9 +520,10 @@ fun MeasurementEditScreen(
     val problemWalls = remember(draft.outline, issues) { draft.problemWalls(issues) }
     val contourDescription = if (diagnostic == null) null else stringResource(
         if (contourError) Res.string.p5c_contour_invalid else Res.string.p5c_contour_incomplete)
+    val problem = state.problem
     val status = when {
         state.checking -> stringResource(Res.string.measurement_checking)
-        state.problem != null -> state.problem.displayText()
+        problem != null -> problem.displayText()
         state.uncertain -> stringResource(Res.string.measurement_save_uncertain)
         state.conflict -> stringResource(Res.string.measurement_conflict)
         overlay is PointOverlayState.Missing -> stringResource(Res.string.measurement_missing)
