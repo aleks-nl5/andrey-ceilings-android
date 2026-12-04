@@ -205,9 +205,13 @@ internal object CalendarReminderRuntime {
                 // Present overflow immediately, not after another notification is dismissed.
                 // The summary is the single reserved slot; it exposes no client details.
                 if (overflow.isNotEmpty()) {
-                    if (grouped.isNotEmpty() || previousSummary?.extras?.getString(OVERFLOW_EXTRA) != overflowToken(overflowIds))
-                        postOverflow(context, state, overflow.values.toList(), plan.types,
-                        alert = grouped.isNotEmpty() && !sounded)
+                    val entries = overflow.values.toList()
+                    val payload = overflowPayload(entries, plan.types)
+                    val previousPayload = previousSummary?.extras?.getString(PAYLOAD_EXTRA)
+                    if (grouped.isNotEmpty() || previousSummary?.extras?.getString(OVERFLOW_EXTRA) != overflowToken(overflowIds) ||
+                        previousPayload != null && previousPayload != payload) {
+                        postOverflow(context, state, entries, plan.types, payload, alert = grouped.isNotEmpty() && !sounded)
+                    }
                 } else {
                     updateSummary(context, state, ignoreOverflow = true)
                 }
@@ -304,7 +308,9 @@ internal object CalendarReminderRuntime {
                 }
             } else emptyList()
             if (remaining.isNotEmpty()) {
-                postOverflow(context, state, remaining, types(), alert = false)
+                val availableTypes = types()
+                postOverflow(context, state, remaining, availableTypes,
+                    overflowPayload(remaining, availableTypes), alert = false)
             }
             state.recordDelivery(visible, state.delivered, remaining.mapTo(mutableSetOf()) { it.first })
             updateSummary(context, state)
@@ -409,9 +415,17 @@ internal object CalendarReminderRuntime {
 
     private fun overflowToken(ids: Set<String>) = "$OVERFLOW/${fingerprint(ids.sorted().joinToString("|"))}"
 
+    private fun overflowPayload(entries: List<Pair<String, CalendarWork>>, types: List<CalendarWorkType>): String =
+        fingerprint(entries.sortedBy { it.first }.joinToString("") { (id, work) ->
+            listOf(id, work.draft.typeCode, work.draft.schedule.zone.id,
+                types.firstOrNull { it.code == work.draft.typeCode }?.label.orEmpty()).joinToString("") {
+                "${it.length}:$it"
+            }
+        })
+
     private fun postOverflow(context: Context, state: CalendarDeviceState,
         entries: List<Pair<String, CalendarWork>>, types: List<CalendarWorkType>,
-        alert: Boolean) {
+        contentPayload: String, alert: Boolean) {
         val ids = entries.mapTo(mutableSetOf()) { it.first }
         val token = overflowToken(ids)
         val localized = context.appLanguageContext()
@@ -437,7 +451,10 @@ internal object CalendarReminderRuntime {
             builder(context, title, localized.getString(R.string.p7b_overflow_open))
                 .setStyle(style).setGroupSummary(true).setSilent(!alert).setOnlyAlertOnce(!alert)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setExtras(android.os.Bundle().apply { putString(OVERFLOW_EXTRA, token) })
+                .setExtras(android.os.Bundle().apply {
+                    putString(OVERFLOW_EXTRA, token)
+                    putString(PAYLOAD_EXTRA, contentPayload)
+                })
                 .setContentIntent(intent)
                 .setDeleteIntent(broadcast(context, DISMISS, token, state.generation, PendingIntent.FLAG_UPDATE_CURRENT))
                 .build())
