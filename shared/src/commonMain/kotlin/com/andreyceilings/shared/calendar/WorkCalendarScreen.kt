@@ -452,7 +452,8 @@ internal fun CalendarWorkRow(
             add(work.draft.title)
             work.days.forEach { day ->
                 val time = if (work.draft.schedule.mode == WorkTimeMode.TIMED) day.interval?.let { interval ->
-                    region.time(interval.start.toLocalDateTime(work.draft.schedule.zone).time) + "–" + region.time(interval.endExclusive.toLocalDateTime(work.draft.schedule.zone).time)
+                    region.timeRange(interval.start.toLocalDateTime(work.draft.schedule.zone),
+                        interval.endExclusive.toLocalDateTime(work.draft.schedule.zone))
                 }.orEmpty() else ""
                 add(listOf(region.date(day.date), time).filter { it.isNotBlank() }.joinToString(" · "))
             }
@@ -494,8 +495,7 @@ internal fun CalendarWorkRow(
                     WorkTimeMode.TIMED -> relevant.interval?.let { interval ->
                         val start = interval.start.toLocalDateTime(localZone)
                         val end = interval.endExclusive.toLocalDateTime(localZone)
-                        val next = if (end.date != start.date) " · ${end.date.displayDate()}" else ""
-                        "${start.time.displayTime()}–${end.time.displayTime()}$next"
+                        region.timeRange(start, end)
                     }.orEmpty()
                     else -> stringResource(work.draft.schedule.mode.label())
                 }

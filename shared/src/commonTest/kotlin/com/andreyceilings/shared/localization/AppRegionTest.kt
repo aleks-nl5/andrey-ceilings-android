@@ -3,6 +3,7 @@ package com.andreyceilings.shared.localization
 import com.andreyceilings.shared.money.CurrencyPlacement
 import com.andreyceilings.shared.money.EstimateMoneyFormat
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -65,6 +66,10 @@ class AppRegionTest {
         val system = RegionalFormat.system(',', "yyyy-MM-dd", "#0.00 ¤", true, "am-local", "pm-local")
         assertEquals("2026-02", system.monthYear(LocalDate(2026, 2, 4)))
         assertEquals("12:00 am-local⁺¹", system.endOfDay { "$it⁺¹" })
+        val us = RegionalFormat.forTag(AppRegion.US.tag)
+        assertEquals("2/4", us.dayMonth(LocalDate(2026, 2, 4)))
+        assertEquals("11:45 PM–12:00 AM · 2/5/2026",
+            us.timeRange(LocalDateTime(2026, 2, 4, 23, 45), LocalDateTime(2026, 2, 5, 0, 0)))
         assertEquals("3,12345 m", drawingLengthLabel("3.12345 м", system, "m"))
         assertEquals("-0,00100", system.decimal("-0.00100"))
         assertEquals("−0,125", system.decimal("−0.125"))

@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.dashboard
 
+import com.andreyceilings.shared.localization.LocalRegionalFormat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -189,4 +190,4 @@ internal fun DashboardBlock.label() = when (this) {
 
 @Composable
 private fun dashboardWorkDate(date: kotlinx.datetime.LocalDate): String =
-    stringResource(date.dayOfWeek.label()) + " " + date.day.toString().padStart(2, '0') + "." + date.monthNumber.toString().padStart(2, '0')
+    stringResource(date.dayOfWeek.label()) + " " + LocalRegionalFormat.current.dayMonth(date)

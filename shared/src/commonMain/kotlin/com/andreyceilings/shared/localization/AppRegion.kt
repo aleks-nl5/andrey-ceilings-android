@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 
 enum class AppRegion(val tag: String?) {
@@ -54,6 +55,13 @@ data class RegionalFormat(
             else "$month$dateSeparator$year"
     }
 
+    fun dayMonth(value: LocalDate): String {
+        val day = datePart(value.day)
+        val month = datePart(value.month.ordinal + 1)
+        return if (dateOrder == RegionalDateOrder.DAY_FIRST) "$day$dateSeparator$month"
+            else "$month$dateSeparator$day"
+    }
+
     /** At a day boundary the caller supplies the localized next-day label for a 12-hour clock. */
     fun endOfDay(nextDay: (String) -> String): String =
         if (twelveHourClock) nextDay(time(LocalTime(0, 0))) else "24:00"
@@ -78,6 +86,11 @@ data class RegionalFormat(
         val hour = (value.hour + 11) % 12 + 1
         val period = if (value.hour < 12) am else pm
         return "$hour:$minute $period"
+    }
+
+    fun timeRange(start: LocalDateTime, end: LocalDateTime): String {
+        val range = "${time(start.time)}–${time(end.time)}"
+        return if (start.date == end.date) range else "$range · ${date(end.date)}"
     }
 
     companion object {

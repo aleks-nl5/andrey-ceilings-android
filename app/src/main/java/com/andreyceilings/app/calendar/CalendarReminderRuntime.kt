@@ -375,7 +375,7 @@ internal object CalendarReminderRuntime {
         val times = day.first.interval?.takeIf { work.draft.schedule.mode == WorkTimeMode.TIMED }?.let {
             val start = it.start.toLocalDateTime(zone)
             val end = it.endExclusive.toLocalDateTime(zone)
-            "${region.time(start.time)}–${region.time(end.time)}"
+            region.timeRange(start, end)
         }
         val dateTime = listOfNotNull(region.date(day.first.date), times).joinToString(" · ")
         val type = localized.reminderTypeLabel(types, work.draft.typeCode)

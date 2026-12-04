@@ -783,7 +783,7 @@ fun WorkEditor(
                         evidence.busy.sortedBy { it.interval.start }.take(8).forEach {
                             val start = it.interval.start.toLocalDateTime(zone)
                             val end = it.interval.endExclusive.toLocalDateTime(zone)
-                            Text("${start.date.displayDate()} · ${start.time.displayTime()}–${end.time.displayTime()}")
+                            Text("${start.date.displayDate()} · ${LocalRegionalFormat.current.timeRange(start, end)}")
                         }
                     }
                     CalendarAvailability.Disabled -> Unit
@@ -805,7 +805,7 @@ fun WorkEditor(
                     if (zone != null) found.confirmation.conflicts.take(4).forEach {
                         val start = it.otherInterval.start.toLocalDateTime(zone)
                         val end = it.otherInterval.endExclusive.toLocalDateTime(zone)
-                        Text("${start.date.displayDate()} · ${start.time.displayTime()}–${end.time.displayTime()}")
+                        Text("${start.date.displayDate()} · ${LocalRegionalFormat.current.timeRange(start, end)}")
                     }
                 }
             },
