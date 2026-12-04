@@ -55,7 +55,11 @@ class MeasurementCreateDraftTest {
 
     @Test fun invalidNameFieldsClosureTurnsAndTemplateParametersBlockSaving() {
         val rectangle = MeasurementCreateFixtures.draft(1, "rectangle", MeasurementPrecision.ONE_CENTIMETER)
-        assertFalse(validateMeasurementCreate(rectangle.copy(name = "  ")).canSave)
+        val unnamed = validateMeasurementCreate(rectangle.copy(name = "  "))
+        assertFalse(unnamed.canSave)
+        assertTrue(unnamed.nameMissing)
+        assertNotNull(unnamed.geometry)
+        assertTrue(unnamed.contourIssues.isEmpty())
         for (text in listOf("", "0", "wrong", "0.01", "1001")) {
             assertFalse(validateMeasurementCreate(rectangle.reduce(MeasurementCreateIntent.Dimension("length", text))).canSave)
         }
@@ -64,12 +68,26 @@ class MeasurementCreateDraftTest {
         val polygon = MeasurementCreateFixtures.draft(1, "polygon", MeasurementPrecision.ONE_CENTIMETER)
         val unclosed = validateMeasurementCreate(polygon.reduce(MeasurementCreateIntent.SideLength(5, "3")))
         assertFalse(unclosed.canSave)
-        assertTrue(unclosed.geometryError.orEmpty().contains("не замкнено"))
+        assertEquals(MeasurementContourIssueCode.OPEN, unclosed.contourIssues.single().code)
+        assertEquals((0..5).toSet(), unclosed.contourIssues.single().walls)
         val wrongTurn = validateMeasurementCreate(polygon.reduce(MeasurementCreateIntent.SideTurn(5, OrthogonalTurn.LEFT)))
         assertFalse(wrongTurn.canSave)
-        assertTrue(wrongTurn.geometryError.orEmpty().contains("Напрям"))
+        assertEquals(MeasurementContourIssueCode.OPEN, wrongTurn.contourIssues.single().code)
+        assertEquals((0..5).toSet(), wrongTurn.contourIssues.single().walls)
         val badField = validateMeasurementCreate(polygon.reduce(MeasurementCreateIntent.SideLength(5, "")))
-        assertTrue(badField.fieldErrors.values.single().contains("FA"))
+        val last = (polygon.outline as MeasurementOutlineDraft.Orthogonal).sides.last()
+        assertEquals(MeasurementContourIssue(MeasurementContourIssueCode.MISSING, setOf(last.inputId)), badField.contourIssues.single())
+        assertFalse(badField.canSave)
+        for ((text, expected) in listOf(
+            "2," to MeasurementContourIssueCode.MISSING,
+            "wrong" to MeasurementContourIssueCode.LENGTH,
+            "2.001" to MeasurementContourIssueCode.PRECISION,
+            "0.01" to MeasurementContourIssueCode.RECTANGLE_MINIMUM
+        )) {
+            val invalid = validateMeasurementCreate(rectangle.reduce(MeasurementCreateIntent.Dimension("length", text)))
+            assertEquals(MeasurementContourIssue(expected, setOf("length")), invalid.contourIssues.single())
+            assertFalse(invalid.canSave)
+        }
         // A closed walk that retraces/touches the same vertices is still invalid.
         val r = OrthogonalTurn.RIGHT
         val doubled = polygon.copy(outline = MeasurementOutlineDraft.Orthogonal(List(8) { MeasurementSideInput("2", r) }))
@@ -93,8 +111,8 @@ class MeasurementCreateDraftTest {
             assertEquals(count, measurementSideLabels(count).toSet().size)
             assertEquals("A", measurementVertexLabel(0))
         }
-        assertTrue(measurementTemplateFieldLabel("l_shaped", "C").contains("EF"))
-        assertTrue(measurementTemplateFieldLabel("l_shaped", "B").contains("BC + DE"))
+        assertEquals("EF", measurementTemplateWallLabel("l_shaped", "C"))
+        assertEquals("BC+DE", measurementTemplateWallLabel("l_shaped", "B"))
     }
 
     @Test fun snapshotRestoresOnlyDraftDataAndKeepsPrecisionWithoutStartingCommands() {

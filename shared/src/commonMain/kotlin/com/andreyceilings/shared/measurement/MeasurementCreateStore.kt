@@ -32,7 +32,7 @@ class MeasurementCreateStore(private val database: PrototypeDatabase, private va
 
     internal fun createAt(draft: MeasurementCreateDraft, timestamp: Long): Long {
         val validation = validateMeasurementCreate(draft)
-        require(validation.canSave) { validation.nameError ?: validation.fieldErrors.values.firstOrNull() ?: validation.geometryError ?: "Некоректна форма." }
+        require(validation.canSave) { validation.contourIssues.joinToString { it.code.name }.ifEmpty { "INVALID" } }
         val geometry = requireNotNull(validation.geometry)
         val drawing = MeasurementGeometryCodec.write(geometry)
         return database.transactionWithResult {

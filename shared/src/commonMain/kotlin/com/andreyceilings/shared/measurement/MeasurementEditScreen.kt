@@ -372,7 +372,7 @@ fun MeasurementEditScreen(
         state.conflict -> stringResource(Res.string.p5b_save_conflict)
         creationParent == MeasurementCreateParent.Loading -> stringResource(Res.string.p5c_parent_loading)
         !parentReady -> stringResource(Res.string.p5c_parent_unavailable)
-        validation.nameError != null -> stringResource(Res.string.p5c_name_required)
+        validation.nameMissing -> stringResource(Res.string.p5c_name_required)
         !validation.canSave -> stringResource(Res.string.p5b_save_invalid_contour)
         state.lineProperties?.dirty == true -> {
             val input = state.lineProperties
@@ -824,7 +824,7 @@ fun MeasurementEditScreen(
                                             .onFocusChanged { if (it.isFocused) model.beginInput() else model.commitInput() },
                                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                                         keyboardActions = KeyboardActions(onNext = { notesFocus.requestFocus() }),
-                                        isError = validation.nameError != null)
+                                        isError = validation.nameMissing)
                                     CompactOutlinedStringField(draft.notes,
                                         { model.accept(MeasurementCreateIntent.Notes(it), grouped = true) },
                                         label = stringResource(Res.string.p5b_measurement_notes),
@@ -1433,13 +1433,7 @@ private fun MeasurementSelectedFields(
                 val requesters = remember(keys) { List(keys.size) { FocusRequester() } }
                 MeasurementDimensionRows(keys.size, columns) { index, cell ->
                     val key = keys[index]
-                    val wall = when (outline.shape to key) {
-                        "rectangle" to "length", "l_shaped" to "A" -> "AB"
-                        "rectangle" to "width", "l_shaped" to "D" -> "BC"
-                        "l_shaped" to "B" -> "BC+DE"
-                        "l_shaped" to "C" -> "EF"
-                        else -> key
-                    }
+                    val wall = measurementTemplateWallLabel(outline.shape, key)
                     MeasurementLengthField(outline.fields.getValue(key), stringResource(Res.string.p5c_wall_metres, wall), fieldError(key), enabled,
                         modifier = cell.focusRequester(requesters[index]),
                         onNext = (requesters.getOrNull(index + 1) ?: followingField)?.let { next -> { next.requestFocus() } },

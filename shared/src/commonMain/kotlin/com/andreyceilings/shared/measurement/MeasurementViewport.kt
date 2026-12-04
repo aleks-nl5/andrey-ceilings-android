@@ -52,13 +52,6 @@ fun measurementParameterWall(shape: String, key: String): Int = when (shape to k
     "l_shaped" to "D" -> 1
     else -> 0
 }
-fun measurementWallRelation(side: Int): String = when (side) {
-    2 -> "CD = A − C. Змініть загальну довжину A або сторону EF (C)."
-    3 -> "DE = B − D. Змініть загальну ширину B або сторону BC (D)."
-    5 -> "FA = B. Змініть загальну ширину B (BC + DE)."
-    else -> ""
-}
-
 internal fun measurementWallRelationResource(side: Int): StringResource? = when (side) {
     2 -> Res.string.measurement_relation_cd
     3 -> Res.string.measurement_relation_de
