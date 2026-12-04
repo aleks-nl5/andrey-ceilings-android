@@ -48,31 +48,65 @@ class PointPositionJdbcTest {
             val f = PointPlacementProof.fixture(db)
             val repo = PointPlacementRepository(db)
             val point = repo.addPoint(f.element.version, f.contourVersion, 1000, 1000, 10)
-            val entered = CountDownLatch(1); val release = CountDownLatch(1); val finished = CountDownLatch(1)
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val finished = CountDownLatch(1)
+            val closingStarted = CountDownLatch(1)
             val failure = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
-            val store = MeasurementElementsStore(db, { entered.countDown(); check(release.await(10, TimeUnit.SECONDS)); 20L }, Dispatchers.Unconfined)
-            val model = store.model(ElementRoute(f.project,f.id,f.element.measurementUuid))
+            val store = MeasurementEditStore(db) {
+                entered.countDown()
+                check(release.await(15, TimeUnit.SECONDS))
+                20L
+            }
+            val model = MeasurementEditModel(store, store.load(f.project, f.id))
+            model.selectPoint(point.uuid)
+            model.beginPointDrag(point.uuid)
+            model.previewPointDrag(1800.0, 1500.0)
+            model.finishPointDrag()
+            assertTrue(model.state.value.dirty)
+            assertEquals(PointPositionMm(1800, 1500), model.displayPoints().single().let { PointPositionMm(it.xMm, it.yMm) })
+            assertEquals(point, repo.find(point.uuid), "Drag must remain local until Save")
+            val save = async(start = CoroutineStart.UNDISPATCHED) { model.saveInWorkspace() }
             val closer = Thread {
-                try { runBlocking { store.closeAndAwaitWrites() } }
-                catch (error: Throwable) { failure.set(error) }
+                try {
+                    runBlocking {
+                        store.closePointReads()
+                        closingStarted.countDown()
+                        store.closeAndAwaitPointReads()
+                    }
+                } catch (error: Throwable) { failure.set(error) }
                 finally { finished.countDown() }
             }
             try {
-                withTimeout(10_000) { model.state.first { it is MeasurementElementsState.Loaded } }
-                withTimeout(10_000) { model.points.first { it.available && it.points.isNotEmpty() } }
-                model.selectPoint(point.uuid); model.beginPointDrag(point.uuid,f.contourVersion)
-                model.previewPointDrag(1800.0,1500.0); model.finishPointDrag()
-                assertTrue(entered.await(10,TimeUnit.SECONDS))
-                closer.start(); assertFalse(finished.await(200,TimeUnit.MILLISECONDS))
-                release.countDown(); assertTrue(finished.await(10,TimeUnit.SECONDS))
-                failure.get()?.let { throw AssertionError("Move close-drain failed",it) }
-                val moved = repo.find(point.uuid)!!
-                assertEquals(PointPositionMm(1800,1500),PointPositionMm(moved.xMm,moved.yMm))
-                assertEquals(1000L,MeasurementElementRepository(db).find(f.element.uuid)!!.placedQuantityMilli)
-                assertEquals(PointPlacementState(),model.points.value)
-                model.beginPointDrag(point.uuid,f.contourVersion); model.previewPointDrag(2000.0,2000.0); model.finishPointDrag(); model.retryPoint()
-                assertEquals(moved,repo.find(point.uuid))
-            } finally { release.countDown(); closer.join(10_000); store.close() }
+                assertTrue(entered.await(10, TimeUnit.SECONDS))
+                assertTrue(model.state.value.saving)
+                assertFalse(model.saveInWorkspace())
+                model.beginPointDrag(point.uuid)
+                assertNull(model.state.value.drag)
+                assertEquals(point, repo.find(point.uuid))
+                closer.start()
+                assertTrue(closingStarted.await(10, TimeUnit.SECONDS))
+                assertFalse(finished.await(200, TimeUnit.MILLISECONDS))
+                release.countDown()
+                assertTrue(finished.await(10, TimeUnit.SECONDS))
+                failure.get()?.let { throw AssertionError("Move close-drain failed", it) }
+                assertTrue(withTimeout(10_000) { save.await() }, model.state.value.error)
+                val moved = assertNotNull(repo.find(point.uuid))
+                assertEquals(PointPositionMm(1800, 1500), PointPositionMm(moved.xMm, moved.yMm))
+                assertEquals(PointPrecision.APPROXIMATE, moved.precision)
+                assertEquals(1000L, MeasurementElementRepository(db).find(f.element.uuid)?.placedQuantityMilli)
+                assertEquals(PointOverlayState.Unavailable, model.observePoints().first())
+                model.selectPoint(point.uuid)
+                model.beginPointDrag(point.uuid)
+                model.previewPointDrag(2000.0, 2000.0)
+                model.finishPointDrag()
+                assertFalse(model.saveInWorkspace(), "Closed session cannot commit staged changes")
+                assertEquals(moved, repo.find(point.uuid))
+            } finally {
+                release.countDown()
+                closer.join(10_000)
+                store.closeAndAwaitPointReads()
+            }
         }
     }
     @Test fun sharedMoveAndEditorReadOnlyContracts(): Unit = runBlocking {
@@ -97,42 +131,113 @@ class PointPositionJdbcTest {
             val f = PointPlacementProof.fixture(db)
             val repo = PointPlacementRepository(db)
             val p = repo.addPoint(f.element.version, f.contourVersion, 1000, 1000, 10)
-            val store = MeasurementElementsStore(db, { 20 }, Dispatchers.Unconfined)
-            val model = store.model(ElementRoute(f.project, f.id, f.element.measurementUuid))
-            suspend fun loaded() {
-                withTimeout(10_000) { model.state.first { it is MeasurementElementsState.Loaded } }
-                withTimeout(10_000) { model.points.first { it.available && it.points.isNotEmpty() } }
+            var now = 20L
+            val store = MeasurementEditStore(db) { now++ }
+            val model = MeasurementEditModel(store, store.load(f.project, f.id))
+            fun position() = model.displayPoints().single().let { PointPositionMm(it.xMm, it.yMm) }
+            fun drag(x: Double, y: Double) {
+                model.selectPoint(p.uuid)
+                model.beginPointDrag(p.uuid)
+                model.previewPointDrag(x, y)
+                model.finishPointDrag()
             }
             try {
-                loaded(); model.selectPoint(p.uuid)
-                model.beginPointDrag(p.uuid, f.contourVersion); model.previewPointDrag(1800.0, 1300.0)
-                assertEquals(p, repo.find(p.uuid)); model.cancelPointDrag(); assertEquals(p, repo.find(p.uuid))
-                model.beginPointDrag(p.uuid, f.contourVersion); model.previewPointDrag(1800.0, 1300.0); model.finishPointDrag()
-                withTimeout(10_000) { model.points.first { !it.saving && it.undo != null && it.points.single().xMm == 1800L } }
-                model.undoPointMove()
-                withTimeout(10_000) { model.points.first { !it.saving && it.redo != null && it.points.single().xMm == 1000L } }
-                model.redoPointMove()
-                withTimeout(10_000) { model.points.first { !it.saving && it.undo != null && it.points.single().xMm == 1800L } }
-                val geometry = MeasurementGeometryCodec.read(MeasurementRepository(db).find(f.id)!!.drawingJson)
-                model.openPosition(geometry, f.contourVersion); model.updatePosition { it.copy(kind = PointPositionInputKind.WORLD, x = "2,", y = "1.5") }
-                assertEquals("2,", model.points.value.positionEditor!!.draft.x)
-                assertNull(model.points.value.positionEditor!!.draft.position())
+                model.selectPoint(p.uuid)
+                model.beginPointDrag(p.uuid)
+                model.previewPointDrag(1800.0, 1300.0)
+                assertEquals(p, repo.find(p.uuid))
+                model.cancelPointDrag()
+                assertEquals(PointPositionMm(1000, 1000), position())
+                assertFalse(model.state.value.dirty)
+                drag(1800.0, 1300.0)
+                assertEquals(PointPositionMm(1800, 1300), position())
+                assertTrue(model.state.value.canUndo)
+                assertEquals(p, repo.find(p.uuid))
+                model.undo()
+                assertEquals(PointPositionMm(1000, 1000), position())
+                assertTrue(model.state.value.canRedo)
+                assertFalse(model.state.value.dirty)
+                model.redo()
+                assertEquals(PointPositionMm(1800, 1300), position())
+                assertTrue(model.state.value.canUndo)
+                assertEquals(p, repo.find(p.uuid))
+
+                model.selectPoint(p.uuid)
+                model.openWorkspaceCoordinates(WorkspaceCoordinatesKind.POINT)
+                model.changeWorkspaceCoordinate(0, "2,")
+                model.changeWorkspaceCoordinate(1, "1.5")
+                val incomplete = assertNotNull(model.state.value.coordinates)
+                assertEquals("2,", incomplete.values[0])
+                assertNull(incomplete.millimetres())
+                assertFalse(model.canSaveMountingDraft())
+                model.applyWorkspaceCoordinates()
+                assertEquals(incomplete, model.state.value.coordinates)
                 var exited = false
-                model.requestPositionExit { exited = true }
-                assertFalse(exited); assertTrue(model.points.value.positionEditor!!.exitRequested)
-                model.continuePosition(); model.updatePosition { it.copy(x = "2,5") }; model.savePosition()
-                withTimeout(10_000) { model.points.first { !it.saving && it.positionEditor == null && it.points.single().precision == PointPrecision.EXACT } }
-                model.beginPointDrag(p.uuid, f.contourVersion); model.previewPointDrag(2500.1, 1500.1); model.finishPointDrag()
-                withTimeout(10_000) { model.points.first { !it.saving && it.points.single().precision == PointPrecision.APPROXIMATE } }
-                assertEquals(2500L, repo.find(p.uuid)!!.xMm)
-                val live = repo.find(p.uuid)!!; val element = MeasurementElementRepository(db).find(f.element.uuid)!!
-                repo.movePoint(element.version, live, f.contourVersion, 2600, 1600, PointPrecision.EXACT, 30)
-                withTimeout(10_000) { model.points.first { it.undo == null && it.error?.contains("історію") == true } }
-                model.undoPointMove(); assertEquals(2600L, repo.find(p.uuid)!!.xMm)
-                model.leavePointRoute(); assertNull(model.points.value.redo)
-            } finally { store.closeAndAwaitWrites() }
+                model.requestExit { exited = true }
+                assertFalse(exited)
+                assertTrue(model.state.value.exitRequested)
+                model.continueEditing()
+                assertFalse(model.state.value.exitRequested)
+                assertEquals(incomplete, model.state.value.coordinates)
+                model.changeWorkspaceCoordinate(0, "2,5")
+                model.applyWorkspaceCoordinates()
+                assertNull(model.state.value.coordinates)
+                assertEquals(PointPositionMm(2500, 1500), position())
+                // Free Cartesian edits are approximate. Only measured mounting anchors are exact.
+                assertEquals(PointPrecision.APPROXIMATE, model.displayPoints().single().precision)
+                assertEquals(p, repo.find(p.uuid))
+                model.openMounting()
+                val anchor = WallAnchor(WallAnchor.Kind.ALONG_INWARD, model.draftWalls().first().uuid, null, 2500, 1500)
+                model.stagePoint(p.uuid, PointMountingEdit(anchor = anchor))
+                assertEquals(PointPrecision.EXACT, model.displayPoints().single().precision)
+                assertEquals(anchor, model.displayPoints().single().mounting.anchor)
+                assertTrue(model.saveInWorkspace(), model.state.value.error)
+                val measured = assertNotNull(repo.find(p.uuid))
+                assertEquals(PointPrecision.EXACT, measured.precision)
+                assertEquals(anchor, measured.mounting.anchor)
+                assertFalse(model.state.value.canUndo)
+                assertFalse(model.state.value.canRedo)
+
+                drag(2500.1, 1500.1)
+                assertEquals(PointPositionMm(2500, 1500), position())
+                assertEquals(PointPrecision.APPROXIMATE, model.displayPoints().single().precision)
+                assertEquals(measured, repo.find(p.uuid))
+                assertTrue(model.saveInWorkspace(), model.state.value.error)
+                val live = assertNotNull(repo.find(p.uuid))
+                assertEquals(PointPrecision.APPROXIMATE, live.precision)
+                assertEquals(2500L, live.xMm)
+                assertNull(live.mounting.anchor)
+
+                // A competing move invalidates the baseline, not the user's local draft.
+                drag(2400.0, 1400.0)
+                val pending = model.state.value.pointEdits
+                val element = assertNotNull(MeasurementElementRepository(db).find(f.element.uuid))
+                val contour = assertNotNull(MeasurementRepository(db).find(f.id)).updatedAt
+                repo.movePoint(element.version, live, contour, 2600, 1600, PointPrecision.EXACT, 30)
+                val newer = assertNotNull(repo.find(p.uuid))
+                assertFalse(model.saveInWorkspace())
+                assertEquals(MeasurementEditProblem.CONFLICT, model.state.value.problem)
+                assertTrue(model.state.value.conflict)
+                assertEquals(pending, model.state.value.pointEdits)
+                assertEquals(newer, repo.find(p.uuid))
+                model.undo()
+                model.redo()
+                assertEquals(newer, repo.find(p.uuid), "Local history cannot overwrite a concurrent move")
+                assertFalse(model.saveInWorkspace())
+                model.reload()
+                assertFalse(model.state.value.conflict)
+                assertFalse(model.state.value.dirty)
+                assertFalse(model.state.value.canUndo)
+                assertFalse(model.state.value.canRedo)
+                assertEquals(PointPositionMm(2600, 1600), position())
+                model.undo()
+                model.redo()
+                assertEquals(newer, repo.find(p.uuid))
+                assertEquals(1000L, MeasurementElementRepository(db).find(f.element.uuid)?.placedQuantityMilli)
+            } finally { store.closeAndAwaitPointReads() }
         }
     }
+
 }
 
 object PointPositionFileProof {
