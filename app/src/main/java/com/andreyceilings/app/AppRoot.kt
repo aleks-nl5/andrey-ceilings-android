@@ -389,7 +389,7 @@ private fun CeilingsAppContent(
     var initialSearch by remember { mutableStateOf("") }
     // Only the screens without their own search field need the global action.
     val showGlobalSearch = !databaseOpening && !isMeasurementDetailsOpen && when {
-        navigation.measurementProjectPicker -> true
+        navigation.measurementProjectPicker -> false
         tab == AppTab.OBJECTS -> isProjectDetailsOpen
         tab == AppTab.MEASUREMENTS || tab == AppTab.ESTIMATES || tab == AppTab.PRICES || tab == AppTab.SETTINGS -> false
         else -> true
