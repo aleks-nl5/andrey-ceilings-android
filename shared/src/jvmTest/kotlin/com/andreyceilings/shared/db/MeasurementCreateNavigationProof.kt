@@ -66,6 +66,9 @@ object MeasurementCreateNavigationProof {
         assertNull(store.retained(model.token), "Delivered results release their session model")
         assertEquals(editor.back(), guard.transition(editor, editor.back()))
         assertFalse(model.saveInWorkspace())
+        val committed = assertNotNull(MeasurementRepository(db).find(id))
+        assertEquals(2L, committed.createdAt)
+        assertTrue(committed.updatedAt > committed.createdAt)
         val processRestored = assertNotNull(MeasurementEditModel.restore(MeasurementEditStore(db) { 99 },
             inFlightSnapshot, project, 0L))
         processRestored.reconcile()
@@ -73,7 +76,7 @@ object MeasurementCreateNavigationProof {
         assertTrue(processRestored.state.value.saved, "Restore reads the committed receipt instead of replaying Save")
         processRestored.delivered()
         assertEquals(id, MeasurementRepository(db).forProject(project).single().id)
-        assertEquals(2L, MeasurementRepository(db).find(id)?.updatedAt)
+        assertEquals(committed, MeasurementRepository(db).find(id), "Receipt recovery must not change the stored row")
         guard.unbindEdit(model)
 
         val failedDraft = MeasurementCreateFixtures.draft(project, "rectangle", MeasurementPrecision.ONE_CENTIMETER)

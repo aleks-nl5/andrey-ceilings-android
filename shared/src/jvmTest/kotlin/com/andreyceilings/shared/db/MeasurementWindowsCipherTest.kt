@@ -56,13 +56,15 @@ class MeasurementWindowsCipherTest {
                 assertEquals(12, rows.size)
                 assertEquals(setOf("rectangle", "l_shaped", "polygon"), rows.map { it.shape }.toSet())
                 rows.forEach { assertEquals(it.shape, MeasurementGeometryCodec.read(it.drawingJson).shapeType) }
-                val store = MeasurementCreateStore(db) { 400 }
+                val store = MeasurementEditStore(db) { 400 }
                 driver.close()
-                val failed = MeasurementCreateModel(store, MeasurementCreateFixtures.draft(project, "rectangle",
-                    com.andreyceilings.shared.calculation.MeasurementPrecision.ONE_CENTIMETER))
-                failed.save()
-                assertNull(failed.state.value.savedId)
-                assertNotNull(failed.state.value.error)
+                val draft = MeasurementCreateFixtures.draft(project, "rectangle",
+                    com.andreyceilings.shared.calculation.MeasurementPrecision.ONE_CENTIMETER)
+                val failed = MeasurementEditModel(store, MeasurementEditDocument(0L, 0L, draft))
+                assertFalse(failed.saveInWorkspace())
+                assertNull(failed.state.value.createdId)
+                assertNotNull(failed.state.value.problem)
+                assertEquals(draft, failed.state.value.draft)
             }
             SqlCipherWindowsDriverFactory.open(file, key).use {
                 assertEquals(12, MeasurementRepository(PrototypeDatabase(it)).forProject(project).size)
