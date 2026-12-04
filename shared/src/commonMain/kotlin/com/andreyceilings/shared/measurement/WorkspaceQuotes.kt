@@ -77,7 +77,7 @@ internal fun quoteSaveFailureResource(reason: IndividualEstimateSaveFailure.Reas
     IndividualEstimateSaveFailure.Reason.NUMBER_POLICY -> Res.string.estimate_number_policy_error
     IndividualEstimateSaveFailure.Reason.NUMBER_COLLISION -> Res.string.estimate_number_collision_error
     IndividualEstimateSaveFailure.Reason.SEQUENCE_EXHAUSTED -> Res.string.estimate_number_exhausted_error
-    IndividualEstimateSaveFailure.Reason.UNAVAILABLE -> Res.string.p5d_quote_database_unavailable
+    IndividualEstimateSaveFailure.Reason.UNAVAILABLE -> Res.string.p5d_quote_source_unavailable
     else -> null
 }
 

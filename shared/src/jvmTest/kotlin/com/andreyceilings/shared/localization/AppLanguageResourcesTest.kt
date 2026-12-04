@@ -63,8 +63,8 @@ class AppLanguageResourcesTest {
         assertEquals(null, quoteSaveFailureResource(null))
         val unavailable = quoteSaveProblemResource(QuoteSaveProblem.Rejected(Reason.UNAVAILABLE))
         val uncertain = quoteSaveProblemResource(QuoteSaveProblem.Uncertain)
-        assertEquals("Захищена база недоступна. Кошторис не збережено.", getString(uk, unavailable))
-        assertEquals("The protected database is unavailable. The estimate was not saved.", getString(en, unavailable))
+        assertEquals("Дані кошторису або захищена база недоступні. Перевірте актуальну версію й повторіть.", getString(uk, unavailable))
+        assertEquals("The estimate data or protected database is unavailable. Check the current revision and try again.", getString(en, unavailable))
         assertEquals("Не вдалося підтвердити збереження. Повторіть ту саму дію або перевірте список кошторисів.", getString(uk, uncertain))
         assertEquals("Could not confirm the save. Retry the same action or check the estimate list.", getString(en, uncertain))
     }
