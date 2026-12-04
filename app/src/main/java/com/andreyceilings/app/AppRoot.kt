@@ -213,8 +213,6 @@ private fun CeilingsAppContent(
     var lastBackPressTime by remember { mutableStateOf(0L) }
     val predictiveBackProgress = remember { Animatable(0f) }
     val predictiveBackFromLeft = remember { mutableStateOf(true) }
-    val previewSession = remember(database, sessionGeneration, useDarkTheme, appLanguage.preference) { Any() }
-    val backPreview = rememberAppBackPreview(previewSession)
     val currentBackScene = navigation.predictiveBackScene(objectsStartInClients)
     val backToObjectsList = tab == AppTab.OBJECTS && navigation.projectDetails == null &&
         !navigation.quickMeasurement && clientsBackToObjects
@@ -260,6 +258,9 @@ private fun CeilingsAppContent(
         decorFitsSystemWindows = false)
     val systemDarkTheme = isSystemInDarkTheme()
     val useDarkTheme = themeMode.usesDarkColors(systemDarkTheme)
+    val formatting = com.andreyceilings.shared.localization.LocalRegionalFormat.current
+    val previewSession = remember(database, sessionGeneration, useDarkTheme, appLanguage.preference, formatting) { Any() }
+    val backPreview = rememberAppBackPreview(previewSession)
 
     // Each tab opens with the app header visible. Previously the same TopAppBar
     // scroll state survived tab changes, so opening Price List after scrolling
