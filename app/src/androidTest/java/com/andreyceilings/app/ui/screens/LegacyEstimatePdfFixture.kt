@@ -1,12 +1,5 @@
 package com.andreyceilings.app.ui.screens
 
-import com.andreyceilings.app.ui.theme.AppAlertDialog
-import com.andreyceilings.shared.ui.CeilingsProjectPicker
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.andreyceilings.app.data.db.*
 import com.andreyceilings.app.core.EstimateLineItems
 import com.andreyceilings.app.core.EstimateLineItem
@@ -33,32 +26,8 @@ private fun formattedQuantity(line: EstimateLineItem, precision: MeasurementPrec
 }
 
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun SaveEstimateDialog(
-    projects: List<ProjectEntity>,
-    defaultName: String,
-    onDismiss: () -> Unit,
-    onSave: (Long, String) -> Unit
-) {
-    var selectedProjectId by remember(projects) { mutableLongStateOf(projects.first().id) }
-    var name by remember(defaultName) { mutableStateOf(defaultName) }
-    AppAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Зберегти кошторис") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                CeilingsProjectPicker(projects.map { it.id to it.title }, selectedProjectId) { selectedProjectId = it }
-                OutlinedTextField(name, { name = it }, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences), label = { Text("Назва кімнати / кошторису") }, singleLine = true)
-            }
-        },
-        confirmButton = { Button(onClick = { if (name.isNotBlank()) onSave(selectedProjectId, name) }, enabled = name.isNotBlank()) { Text("Зберегти") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Скасувати") } }
-    )
-}
-
 /**
- * PDF renderer for the version-specific estimate reconstructed from immutable revision rows.
+ * Independent PDF fixture for estimates reconstructed from immutable revision rows.
  */
 internal fun writeEstimatePdf(
     context: Context,
