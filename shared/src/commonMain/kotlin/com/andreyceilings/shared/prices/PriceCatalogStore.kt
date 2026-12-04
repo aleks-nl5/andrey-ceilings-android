@@ -5,7 +5,27 @@ import com.andreyceilings.shared.db.newRecordUuid
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.CancellationException
 import com.andreyceilings.shared.db.Price_catalog_items
+
+/** Explicit read state: an empty catalog is Ready, not a failed query. */
+sealed interface PriceCatalogRead {
+    data object Loading : PriceCatalogRead
+    data object Failed : PriceCatalogRead
+    data class Ready(val items: List<PriceCatalogItem>, val groups: List<PriceCatalogGroup>) : PriceCatalogRead
+}
+
+internal fun observePriceCatalogRead(items: Flow<List<PriceCatalogItem>>,
+    groups: Flow<List<PriceCatalogGroup>>): Flow<PriceCatalogRead> =
+    combine<List<PriceCatalogItem>, List<PriceCatalogGroup>, PriceCatalogRead>(items, groups) { rows, categories ->
+        PriceCatalogRead.Ready(rows, categories)
+    }.onStart { emit(PriceCatalogRead.Loading) }.catch { failure ->
+        if (failure is CancellationException) throw failure
+        if (failure !is Exception) throw failure
+        emit(PriceCatalogRead.Failed)
+    }
 
 /**
  * One cross-platform price catalog boundary for the Android and Windows CMP hosts.
@@ -29,6 +49,8 @@ class PriceCatalogStore(
         val names = activeGroups.associate { it.uuid to it.name }
         rows.mapNotNull { row -> names[row.groupUuid]?.let { row.toCatalogItem(it) } }
     }
+
+    fun observeRead(): Flow<PriceCatalogRead> = observePriceCatalogRead(items, groups)
 
     private fun Price_catalog_items.toCatalogItem(categoryName: String = category) = PriceCatalogItem(
         id, code, title, categoryName, unit, price, updatedAt, groupUuid, uuid,

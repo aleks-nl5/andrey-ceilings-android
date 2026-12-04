@@ -1,5 +1,8 @@
 package com.andreyceilings.shared.db
 
+import com.andreyceilings.shared.prices.CsvItem
+import com.andreyceilings.shared.prices.csvNewUuid
+
 import app.cash.sqldelight.coroutines.asFlow
 import com.andreyceilings.shared.calendar.CalendarDeletionImpact
 import com.andreyceilings.shared.calendar.CalendarRepository
@@ -199,10 +202,19 @@ class PriceRepository(private val database: PrototypeDatabase) {
         require(!ownUnit.isNullOrBlank()) { "Для групи без типової одиниці вкажіть одиницю позиції." }
         val mode = quantityMode ?: QuantityMode.entries.single { it.value == group.defaultQuantityMode }
         val placement = placementKind ?: PlacementKind.entries.single { it.value == group.defaultPlacementKind }
-        validate(code, title, ownUnit, price, mode)
-        checkNotNull(parameters.insertConfiguredItem(code, title.trim(), normalizedNameKey(title), groupUuid, ownUnit,
-            mode.value, placement.value, price, updatedAt, newRecordUuid()).executeAsOneOrNull()) {
-            if (parameters.selectItemByTitleKey(normalizedNameKey(title)).executeAsOneOrNull() != null)
+        insertConfigured(CsvItem(newRecordUuid(), code, groupUuid, title.trim(), ownUnit, mode, placement, price), updatedAt)
+    }
+
+    internal fun insertImported(item: CsvItem, now: Long): Long {
+        require(csvNewUuid.matches(item.uuid))
+        return insertConfigured(item, now)
+    }
+
+    private fun insertConfigured(item: CsvItem, now: Long): Long {
+        validate(item.code, item.title, item.unit, item.price, item.quantity)
+        return checkNotNull(parameters.insertConfiguredItem(item.code, item.title, normalizedNameKey(item.title),
+            item.group, item.unit, item.quantity.value, item.placement.value, item.price, now, item.uuid).executeAsOneOrNull()) {
+            if (parameters.selectItemByTitleKey(normalizedNameKey(item.title)).executeAsOneOrNull() != null)
                 throw DuplicateItemTitle()
             throw PriceCatalogConflict()
         }
@@ -212,24 +224,29 @@ class PriceRepository(private val database: PrototypeDatabase) {
         original: Price_catalog_items, groupUuid: String, title: String, unit: String,
         quantityMode: QuantityMode,
         placementKind: PlacementKind, price: Double, now: Long
+    ): Long = database.transactionWithResult {
+        updateConfiguredInTransaction(original, groupUuid, title.trim(), unit.trim(), quantityMode, placementKind, price, now)
+    }
+
+    internal fun updateConfiguredInTransaction(
+        original: Price_catalog_items, groupUuid: String, title: String, unit: String,
+        quantityMode: QuantityMode, placementKind: PlacementKind, price: Double, now: Long
     ): Long {
         validate(original.code, title, unit, price, quantityMode)
-        return database.transactionWithResult {
-            val written = parameters.updateConfiguredItemIfVersion(title.trim(), normalizedNameKey(title), groupUuid, unit.trim(),
-                quantityMode.value, placementKind.value, price, now, original.id, original.uuid, original.code,
-                original.updatedAt).executeAsOneOrNull()
-            if (written == null) {
-                val current = find(original.id)
-                check(current != null && current.uuid == original.uuid && current.code == original.code &&
-                    current.updatedAt == original.updatedAt && groups.find(groupUuid) != null) {
-                    throw PriceCatalogConflict()
-                }
-                if (parameters.selectItemByTitleKey(normalizedNameKey(title)).executeAsOneOrNull()?.id?.let { it != original.id } == true)
-                    throw DuplicateItemTitle()
+        val written = parameters.updateConfiguredItemIfVersion(title, normalizedNameKey(title), groupUuid, unit,
+            quantityMode.value, placementKind.value, price, now, original.id, original.uuid, original.code,
+            original.updatedAt).executeAsOneOrNull()
+        if (written == null) {
+            val current = find(original.id)
+            check(current != null && current.uuid == original.uuid && current.code == original.code &&
+                current.updatedAt == original.updatedAt && groups.find(groupUuid) != null) {
                 throw PriceCatalogConflict()
             }
-            written
+            if (parameters.selectItemByTitleKey(normalizedNameKey(title)).executeAsOneOrNull()?.id?.let { it != original.id } == true)
+                throw DuplicateItemTitle()
+            throw PriceCatalogConflict()
         }
+        return written
     }
 
     /** CAS-protected quick-price never rewrites labels, membership or parameters. */

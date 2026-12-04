@@ -58,6 +58,7 @@ internal fun DashboardScreen(
     onEstimates: () -> Unit,
     onCalendar: () -> Unit,
     onCalendarEdit: (com.andreyceilings.shared.calendar.CalendarEditorRoute) -> Unit,
+    databaseOpening: Boolean = false,
 ) {
     val store = remember(database) { database?.objectsClientsStore?.let(::DashboardStore) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -88,6 +89,7 @@ internal fun DashboardScreen(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         SharedDashboardScreen(
             store = store,
+            databaseOpening = databaseOpening,
             preferences = preferences,
             onCeilings = onCeilings,
             onObjects = onObjects,

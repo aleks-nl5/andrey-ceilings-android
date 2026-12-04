@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.ViewModelProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -25,6 +26,7 @@ import com.andreyceilings.app.ui.screens.AndroidEstimateDocumentExport
 import com.andreyceilings.app.ui.theme.CeilingsTheme
 import com.andreyceilings.app.ui.theme.ThemeMode
 import com.andreyceilings.shared.theme.ThemePalette
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -32,6 +34,8 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     private val databaseStatus = mutableStateOf("Перевірка зашифрованої бази…")
     private val databaseState = mutableStateOf<CeilingsDatabase?>(null)
+    private val databaseOpening = mutableStateOf(true)
+    private val navigationSession by lazy { ViewModelProvider(this)[MainNavigationSession::class.java] }
     private val storageWarning = mutableStateOf<String?>(null)
     private val themeMode = mutableStateOf(ThemeMode.SYSTEM)
     private val themePalette = mutableStateOf(ThemePalette.LIBELLARO)
@@ -84,8 +88,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putStringArrayList(NAVIGATION_STATE_KEY, ArrayList(navigationSession.state.value.snapshot()))
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        navigationSession.restoreOnce(savedInstanceState?.getStringArrayList(NAVIGATION_STATE_KEY))
         // #144: remove the retired one-time trigger without changing the two active modes.
         AutomaticBackupSettings.removeLegacyDatabaseChangeMode(applicationContext)
         runCatching {
@@ -107,6 +117,7 @@ class MainActivity : ComponentActivity() {
                     // Non-blocking internal-storage preflight BEFORE opening
                     // SQLCipher. It is only advisory; normal reads stay usable.
                     runCatching { com.andreyceilings.app.ui.screens.pruneExpiredEstimatePdfCache(applicationContext) }
+                    runCatching { com.andreyceilings.app.ui.screens.pruneExpiredPriceCsvShareCache(applicationContext) }
                     val warning = StorageSpaceGuard.startupWarning(applicationContext)
                     val databaseOpenStartedAt = SystemClock.elapsedRealtime()
                     val database = CeilingsDatabase.get(applicationContext)
@@ -122,10 +133,15 @@ class MainActivity : ComponentActivity() {
                 if (savedInstanceState == null) handleCalendarIntent(intent)
                 storageWarning.value = warning
                 databaseStatus.value = "Зашифрована база даних активна"
+                databaseOpening.value = false
+            } catch (cancelled: CancellationException) {
+                // Activity cancellation is not a database-open failure.
+                throw cancelled
             } catch (failure: Exception) {
                 val report = DatabaseStartupDiagnostics.report(failure)
                 databaseStatus.value = report.status
                 startupFailure.value = report
+                databaseOpening.value = false
                 if (BuildConfig.DEBUG) android.util.Log.e("CeilingsDatabaseOpen",report.debugTrace)
             }
         }
@@ -133,6 +149,8 @@ class MainActivity : ComponentActivity() {
             CeilingsTheme(mode = themeMode.value, palette = themePalette.value, onPaletteChange = ::saveThemePalette) {
                 AndroidEstimateDocumentExport {
                     CeilingsApp(
+                        databaseOpening = databaseOpening.value,
+                        navigationState = navigationSession.state,
                         themeMode = themeMode.value,
                         onThemeModeChange = ::saveThemeMode,
                         databaseStatus = databaseStatus.value,
@@ -173,3 +191,5 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
+private const val NAVIGATION_STATE_KEY = "libellaro.navigation.route_ids"

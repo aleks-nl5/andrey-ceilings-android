@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.objects
 
+import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.CropSquare
@@ -18,7 +20,6 @@ import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -108,8 +109,8 @@ internal fun CompactCeilingCard(
                     } else if (quoteLoading) {
                         {
                             val loadingLabel = stringResource(Res.string.p6a_finance_loading)
-                            CircularProgressIndicator(Modifier.size(14.dp).semantics { contentDescription = loadingLabel },
-                                strokeWidth = 2.dp)
+                            CeilingsLoadingBar(Modifier.width(42.dp).semantics { contentDescription = loadingLabel },
+                                verticalPadding = 0.dp)
                         }
                     } else null
                 )

@@ -50,6 +50,7 @@ fun DashboardScreen(
     calendar: CalendarStore? = null,
     onCalendarEdit: ((CalendarEditorRoute) -> Unit)? = null,
     calendarActivation: Int = 0,
+    databaseOpening: Boolean = false,
 ) {
     // Calendar time belongs to the dashboard, not to the currency rate refresh state.
     var liveCalendarMillis by remember(calendar, calendarActivation) { mutableLongStateOf(dashboardClockMillis()) }
@@ -104,7 +105,7 @@ fun DashboardScreen(
                     store != null && (calendar == null || workRead !is CalendarRead.Unavailable), onCalendar, onOpenProject,
                     onOpenWork = onCalendarEdit?.let { open -> { open(CalendarEditorRoute.Open(it)) } },
                     onAddWork = onCalendarEdit?.takeIf { calendar != null }?.let { open -> { open(CalendarEditorRoute.Create()) } },
-                    loading = workRead is CalendarRead.Loading)
+                    loading = databaseOpening || workRead is CalendarRead.Loading)
                 DashboardBlock.RATES -> if (currencyRates != null && formatCurrencyDate != null) {
                     CurrencyRatesCard(state = currencyRates, onRefresh = onCurrencyRefresh,
                         onMonobank = onMonobank, onMessageTimeout = onCurrencyMessageDismiss, formatDate = formatCurrencyDate)
@@ -131,7 +132,8 @@ fun DashboardScreen(
                             DashboardBlock.CLIENTS -> onClients
                             else -> null
                         }
-                        DashboardTile(block, value, Modifier.weight(1f).fillMaxHeight(), action)
+                        DashboardTile(block, value, Modifier.weight(1f).fillMaxHeight(),
+                            action.takeUnless { databaseOpening })
                     }
                 }
             }
@@ -154,6 +156,7 @@ private fun DashboardTile(block: DashboardBlock, value: String, modifier: Modifi
                 modifier = Modifier.size(if (isRegistry) 32.dp else 20.dp))
             Text(stringResource(block.label()), style = if (isRegistry) MaterialTheme.typography.titleMedium
                 else MaterialTheme.typography.titleSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            // Keep the text line reserved; cached values stay visible, uncached reads stay blank.
             Text(value, minLines = 1, style = if (isRegistry) MaterialTheme.typography.bodySmall else MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }

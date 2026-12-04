@@ -1,5 +1,9 @@
 package com.andreyceilings.shared.prices
 
+import com.andreyceilings.shared.ui.CeilingsLoadingBar
+import com.andreyceilings.shared.ui.CeilingsCreateFabEndInset
+import com.andreyceilings.shared.ui.CeilingsCreateFabBottomInset
+import com.andreyceilings.shared.ui.CeilingsFabProfile
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
 import com.andreyceilings.shared.ui.CeilingsScreenScaffold
 import com.andreyceilings.shared.objects.CardSwipeState
@@ -28,12 +32,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -65,6 +71,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -104,9 +112,15 @@ fun PriceCatalogScreen(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     rowsReady: Boolean = true,
+    csvStore: PriceCsvStore? = null,
+    csvFiles: PriceCsvFiles? = null,
+    databaseOpening: Boolean = false,
+    rowsReadFailed: Boolean = false,
+    onRetryRows: (() -> Unit)? = null,
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val csvNotices = remember(csvStore) { SnackbarHostState() }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val swipeState = remember { CardSwipeState() }
@@ -123,6 +137,7 @@ fun PriceCatalogScreen(
     var deleting by remember { mutableStateOf<PriceCatalogItem?>(null) }
     var pending by remember { mutableStateOf(false) }
     var editorError by remember { mutableStateOf<String?>(null) }
+    val canWrite = databaseAvailable && rowsReady && !rowsReadFailed && !databaseOpening
     val categories = groups
     LaunchedEffect(groups, rowsReady) {
         if (rowsReady) selectedCategory = activePriceFilter(selectedCategory, groups)
@@ -133,7 +148,7 @@ fun PriceCatalogScreen(
     }
 
     fun openEditor(item: PriceCatalogItem?, mode: PriceEditorMode) {
-        if (!pending && databaseAvailable) {
+        if (!pending && canWrite) {
             swipeState.dismiss()
             dismissSearch()
             itemEditor = PriceItemEditor.open(item, mode == PriceEditorMode.QUICK)
@@ -143,6 +158,8 @@ fun PriceCatalogScreen(
 
     BoxWithConstraints(modifier.fillMaxSize().dismissCardSwipeOnInteraction(swipeState)) {
         val desktopLayout = maxWidth >= 760.dp
+        val compactCategories = csvStore != null && csvFiles != null &&
+            maxWidth < 350.dp * LocalDensity.current.fontScale
         val rowKeys = remember(databaseAvailable, rowsReady, items, visible, desktopLayout, selectedCategory, search) {
             if (!databaseAvailable || !rowsReady) null else buildList<String> {
                 if (desktopLayout && visible.isNotEmpty()) add("columns")
@@ -162,7 +179,7 @@ fun PriceCatalogScreen(
         val direction = LocalLayoutDirection.current
         val top = contentPadding.calculateTopPadding()
         val bottom = contentPadding.calculateBottomPadding()
-        val canAdd = databaseAvailable && !pending && !searchFocused && itemEditor == null &&
+        val canAdd = canWrite && !pending && !searchFocused && itemEditor == null &&
             !managingGroups && groupEditor == null && deleting == null && deletingGroup == null
         LaunchedEffect(listState) {
             snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
@@ -185,7 +202,7 @@ fun PriceCatalogScreen(
             contentPadding = PaddingValues(
                 start = contentPadding.calculateStartPadding(direction),
                 end = contentPadding.calculateEndPadding(direction),
-                bottom = bottom + 88.dp
+                bottom = maxOf(bottom + 88.dp, CeilingsCreateFabBottomInset + CeilingsFabProfile.CREATE.drawSize + 8.dp)
             ),
             bottomGradient = false,
             header = {
@@ -211,13 +228,30 @@ fun PriceCatalogScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Spacer(Modifier.width(8.dp))
-                            Button(
-                                enabled = databaseAvailable && !pending,
-                                onClick = {
-                                    swipeState.dismiss(); dismissSearch(); editorError = null; managingGroups = true
-                                },
-                                modifier = Modifier.semantics { contentDescription = manageLabel }
-                            ) { Text(stringResource(Res.string.p8a_price_categories)) }
+                            val manage: () -> Unit = {
+                                swipeState.dismiss(); dismissSearch(); editorError = null; managingGroups = true
+                            }
+                            if (compactCategories) {
+                                IconButton(enabled = canWrite && !pending, onClick = manage) {
+                                    Icon(Icons.Default.Category, contentDescription = manageLabel)
+                                }
+                            } else {
+                                Button(enabled = canWrite && !pending, onClick = manage,
+                                    modifier = Modifier.semantics { contentDescription = manageLabel }
+                                ) { Text(stringResource(Res.string.p8a_price_categories)) }
+                            }
+                            if (csvStore != null && csvFiles != null) key(csvStore, csvFiles) {
+                                PriceCsvActions(csvStore, csvFiles, categories,
+                                    enabled = canWrite && !pending && !managingGroups &&
+                                        itemEditor == null && groupEditor == null && deleting == null && deletingGroup == null,
+                                    onOpenMenu = {
+                                        swipeState.dismiss()
+                                        dismissSearch()
+                                        filterMenu = false
+                                    },
+                                    notice = { message -> scope.launch { csvNotices.showSnackbar(message) } }
+                                )
+                            }
                         }
                     }
                 }
@@ -281,11 +315,12 @@ fun PriceCatalogScreen(
                 }
             },
             overlay = {
+                SnackbarHost(csvNotices, Modifier.align(Alignment.BottomCenter).padding(bottom = maxOf(bottom, CeilingsCreateFabBottomInset) + CeilingsFabProfile.CREATE.drawSize))
                 ObjectsClientsCreateFab(
                     visible = canAdd,
                     actionLabel = stringResource(Res.string.p8a_price_add),
                     modifier = Modifier.align(Alignment.BottomEnd)
-                        .padding(end = contentPadding.calculateEndPadding(direction) + 6.dp, bottom = bottom + 4.dp),
+                        .padding(end = CeilingsCreateFabEndInset, bottom = CeilingsCreateFabBottomInset),
                     onClick = { openEditor(null, PriceEditorMode.FULL) }
                 )
             }
@@ -296,11 +331,22 @@ fun PriceCatalogScreen(
             contentPadding = listPadding,
             verticalArrangement = Arrangement.spacedBy(if (desktopLayout) 6.dp else 7.dp)
         ) {
-            if (!databaseAvailable) {
-                item(key = "unavailable") {
-                    Text("Захищена база ще відкривається або недоступна. Зміни прайсу тимчасово вимкнено.",
-                        color = MaterialTheme.colorScheme.error)
+            if (databaseOpening) {
+                item(key = "loading") {
+                    CeilingsLoadingBar()
                 }
+            } else if (!databaseAvailable || rowsReadFailed) {
+                item(key = "unavailable") {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(stringResource(if (rowsReadFailed && databaseAvailable) Res.string.price_csv_read_failed
+                            else Res.string.price_csv_database_unavailable), color = MaterialTheme.colorScheme.error)
+                        onRetryRows?.let { retry -> TextButton(onClick = retry) {
+                            Text(stringResource(Res.string.price_csv_retry_read))
+                        } }
+                    }
+                }
+            } else if (!rowsReady) {
+                item(key = "loading") { CeilingsLoadingBar() }
             } else {
                 if (desktopLayout && visible.isNotEmpty()) {
                     item(key = "columns") {
@@ -333,7 +379,7 @@ fun PriceCatalogScreen(
                         val requestDelete: () -> Unit = {
                             swipeState.dismiss()
                             dismissSearch()
-                            if (databaseAvailable && !pending) { editorError = null; deleting = item }
+                            if (canWrite && !pending) { editorError = null; deleting = item }
                         }
                         val cardContent: @Composable () -> Unit = {
                         Card(
@@ -429,7 +475,7 @@ fun PriceCatalogScreen(
                                 onSwipeClose = { swipeState.dismiss() },
                                 onDelete = requestDelete, onAction = {},
                                 trayActions = listOf(SwipeTrayAction(editLabel, Icons.Default.Edit,
-                                    enabled = databaseAvailable && !pending, onClick = requestEdit)),
+                                    enabled = canWrite && !pending, onClick = requestEdit)),
                                 modifier = Modifier.clipToBounds().semantics {
                                     customActions = listOf(
                                         CustomAccessibilityAction(editLabel) { requestEdit(); true },
@@ -448,7 +494,7 @@ fun PriceCatalogScreen(
     }
 
     fun runAction(action: suspend () -> Unit) {
-        if (!pending && databaseAvailable) {
+        if (!pending && canWrite) {
             pending = true
             editorError = null
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -466,7 +512,7 @@ fun PriceCatalogScreen(
     val editor = itemEditor
     when {
         child != null -> PriceGroupEditorDialog(
-            editor = child, enabled = databaseAvailable && !pending, pending = pending,
+            editor = child, enabled = canWrite && !pending, pending = pending,
             error = editorError,
             onChange = { groupEditor = it; editorError = null },
             onDismiss = { groupEditor = null; editorError = null },
@@ -491,7 +537,7 @@ fun PriceCatalogScreen(
                 Text("Можна видалити лише категорію без активних позицій.")
                 editorError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             } },
-            dismissButton = { TextButton(enabled = databaseAvailable && !pending, onClick = {
+            dismissButton = { TextButton(enabled = canWrite && !pending, onClick = {
                 runAction { onDeleteGroup(groupToDelete); deletingGroup = null }
             }, colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                 Text(stringResource(Res.string.oc_delete))
@@ -501,7 +547,7 @@ fun PriceCatalogScreen(
             }) { Text(stringResource(Res.string.p5d_cancel)) } }
         )
         managingGroups -> PriceGroupsDialog(
-            groups, enabled = databaseAvailable && !pending,
+            groups, enabled = canWrite && !pending,
             onDismiss = { managingGroups = false; editorError = null },
             onCreate = { editorError = null; groupEditor = PriceGroupEditor() },
             onEdit = { editorError = null; groupEditor = PriceGroupEditor(it) },
@@ -509,7 +555,7 @@ fun PriceCatalogScreen(
         )
         editor != null -> key(editor.original?.id, editor.quick) {
             PriceEditorDialog(
-                editor, groups, unitOptions, pending, databaseAvailable, editorError,
+                editor, groups, unitOptions, pending, canWrite, editorError,
                 onChange = { itemEditor = it; editorError = null },
                 onDismiss = { itemEditor = null; editorError = null },
                 onNewCategory = { editorError = null; groupEditor = PriceGroupEditor(fromItem = true) },
@@ -532,7 +578,7 @@ fun PriceCatalogScreen(
                     Text("Історичні кошториси залишаться незмінними.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     editorError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 } },
-                dismissButton = { TextButton(enabled = databaseAvailable && !pending, onClick = {
+                dismissButton = { TextButton(enabled = canWrite && !pending, onClick = {
                     runAction { onDelete(item); deleting = null }
                 }, colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                     Text(stringResource(Res.string.oc_delete))

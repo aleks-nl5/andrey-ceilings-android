@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.objects
 
+import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -106,6 +107,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import com.andreyceilings.shared.ui.CeilingsScreenScaffold
 import com.andreyceilings.shared.ui.CeilingsCreateFabEndInset
+import com.andreyceilings.shared.ui.CeilingsCreateFabBottomInset
 import com.andreyceilings.shared.ui.CeilingsFab
 import androidx.compose.foundation.layout.WindowInsets
 import com.andreyceilings.shared.theme.ceilingsStatusColors
@@ -134,7 +136,6 @@ import org.jetbrains.compose.resources.pluralStringResource
 enum class ObjectsClientsTab { PROJECTS, CLIENTS }
 enum class ContactAction { GOOGLE_MAPS, WAZE, WHATSAPP, TELEGRAM, VIBER }
 
-private val ObjectsCreateFabBottom = 142.dp
 private val ObjectsCreateFabExtent = 76.dp
 
 internal enum class SwipeSide { LEFT, RIGHT }
@@ -198,6 +199,8 @@ fun ObjectsClientsScreen(
     onClientRequestConsumed: () -> Unit = {},
     onCalendarEdit: ((CalendarEditorRoute) -> Unit)? = null,
     onProjectCalendar: ((String) -> Unit)? = null,
+    rowsReadFailed: Boolean = false,
+    onRetryRows: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -376,7 +379,7 @@ fun ObjectsClientsScreen(
     val baseListPadding = PaddingValues(
         start = contentPadding.calculateLeftPadding(layoutDirection),
         end = contentPadding.calculateRightPadding(layoutDirection),
-        bottom = maxOf(contentPadding.calculateBottomPadding(), ObjectsCreateFabBottom + ObjectsCreateFabExtent + 8.dp)
+        bottom = maxOf(contentPadding.calculateBottomPadding(), CeilingsCreateFabBottomInset + ObjectsCreateFabExtent + 8.dp)
     )
 
     Box(modifier.fillMaxSize().then(if (swipeState == null) Modifier.dismissCardSwipeOnInteraction(cardSwipes) else Modifier)) {
@@ -460,14 +463,14 @@ fun ObjectsClientsScreen(
                             .zIndex(3f)
                     )
                 }
-                val showFab = databaseAvailable && !busy && fabVisible && editor == null && viewedClientId == null && !searchFocused
+                val showFab = databaseAvailable && rowsReady && !rowsReadFailed && !busy && fabVisible && editor == null && viewedClientId == null && !searchFocused
                 ObjectsClientsCreateFab(
                     visible = showFab,
                     actionLabel = if (selectedTab == ObjectsClientsTab.PROJECTS)
                         "Створити об'єкт" else "Створити клієнта",
                     // The list inset is independent of the full-screen FAB anchor.
                     modifier = Modifier.align(Alignment.BottomEnd)
-                        .padding(end = CeilingsCreateFabEndInset, bottom = ObjectsCreateFabBottom),
+                        .padding(end = CeilingsCreateFabEndInset, bottom = CeilingsCreateFabBottomInset),
                     onClick = {
                         dismissSearchFocus()
                         message = null
@@ -491,7 +494,14 @@ fun ObjectsClientsScreen(
                 contentPadding = listPadding,
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-            if (databaseAvailable && rowsReady) {
+            if (rowsReadFailed || !databaseAvailable) {
+                item(key = "rows-unavailable") {
+                    Text(stringResource(Res.string.p6c_unavailable), color = MaterialTheme.colorScheme.error)
+                    onRetryRows?.let { retry -> TextButton(onClick = retry) { Text(stringResource(Res.string.p6c_retry)) } }
+                }
+            } else if (!rowsReady) {
+                item(key = "rows-loading") { CeilingsLoadingBar() }
+            } else {
                 if (selectedTab == ObjectsClientsTab.PROJECTS) {
                     item(key = "filters") {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

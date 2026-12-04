@@ -1,5 +1,6 @@
 package com.andreyceilings.app
 
+import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import com.andreyceilings.shared.calendar.*
 
 import android.app.Activity
@@ -134,6 +135,8 @@ internal fun CeilingsApp(
     onNotificationOpened: () -> Unit = {},
     notificationCalendar: Boolean = false,
     onNotificationCalendarOpened: () -> Unit = {},
+    navigationState: MutableState<AppNavigationState>? = null,
+    databaseOpening: Boolean = false,
 ) {
     val context = LocalContext.current.applicationContext
     val appLanguage = remember(context) { AppLanguageState(AndroidAppLanguageStorage(context)) }
@@ -144,7 +147,7 @@ internal fun CeilingsApp(
             CeilingsAppContent(
                 databaseStatus, database, onDatabaseReplaced, themeMode, onThemeModeChange,
                 initialNavigation, appLanguage, notificationWork, onNotificationOpened,
-                notificationCalendar, onNotificationCalendarOpened, documentSettings,
+                notificationCalendar, onNotificationCalendarOpened, documentSettings, navigationState, databaseOpening,
             )
         }
         }
@@ -166,10 +169,13 @@ private fun CeilingsAppContent(
     notificationCalendar: Boolean,
     onNotificationCalendarOpened: () -> Unit,
     documentSettings: DocumentSettingsStore?,
+    navigationState: MutableState<AppNavigationState>?,
+    databaseOpening: Boolean,
 ) {
-    var navigation by rememberSaveable(stateSaver = navigationStateSaver) {
+    val routeState = navigationState ?: rememberSaveable(stateSaver = navigationStateSaver) {
         mutableStateOf(initialNavigation.restoreCeilingWorkspace())
     }
+    var navigation by routeState
     val cardSwipes = remember(database) { CardSwipeState() }
     LaunchedEffect(navigation, cardSwipes) { cardSwipes.dismiss() }
     val editorSession: MeasurementEditorSession = androidx.lifecycle.viewmodel.compose.viewModel()
@@ -345,7 +351,7 @@ private fun CeilingsAppContent(
     var pendingSettingsNavigation by remember(database) { mutableStateOf<AppNavigationState?>(null) }
     val imagePicker = rememberIssuerImagePicker()
     fun updateNavigation(proposed: AppNavigationState) {
-        if (settingsPlatform.restore.blocksNavigation || documentEditsBusy) return
+        if (databaseOpening || settingsPlatform.restore.blocksNavigation || documentEditsBusy) return
         if (settingsVisible && documentEditsDirty &&
             (proposed.current != navigation.current || proposed.settingsPage != navigation.settingsPage || proposed.quickMeasurement)) {
             pendingSettingsNavigation = proposed
@@ -356,7 +362,7 @@ private fun CeilingsAppContent(
 
     var initialSearch by remember { mutableStateOf("") }
     // Only the screens without their own search field need the global action.
-    val showGlobalSearch = !isMeasurementDetailsOpen && when {
+    val showGlobalSearch = !databaseOpening && !isMeasurementDetailsOpen && when {
         navigation.measurementProjectPicker -> true
         tab == AppTab.OBJECTS -> isProjectDetailsOpen
         tab == AppTab.MEASUREMENTS || tab == AppTab.ESTIMATES || tab == AppTab.PRICES || tab == AppTab.SETTINGS -> false
@@ -370,7 +376,7 @@ private fun CeilingsAppContent(
     var repeatedSearchRoute by remember { mutableStateOf<AppTab?>(null) }
     val searchRequest = if (tab == repeatedSearchRoute) searchGeneration else 0
     fun navigateTo(target: AppTab, clients: Boolean = false, query: String = "") {
-        if (settingsPlatform.restore.blocksNavigation || target == tab) return
+        if (databaseOpening || settingsPlatform.restore.blocksNavigation || target == tab) return
         calendarReturnOverlay = null
         if (target == AppTab.OBJECTS) {
             objectsStartInClients = clients
@@ -382,7 +388,7 @@ private fun CeilingsAppContent(
     }
 
     fun openNested(target: AppTab, query: String = "", clients: Boolean = false) {
-        if (settingsPlatform.restore.blocksNavigation || target == tab) return
+        if (databaseOpening || settingsPlatform.restore.blocksNavigation || target == tab) return
         initialSearch = query
         if (target == AppTab.OBJECTS) {
             objectsStartInClients = clients
@@ -538,7 +544,7 @@ private fun CeilingsAppContent(
     // Android only provides gesture progress. KMP owns the destination and CMP the preview.
     // Keep the callback composed unconditionally; dialogs may take Back precedence.
     PredictiveBackHandler(enabled = tab != AppTab.DASHBOARD || navigation.quickMeasurement) { events ->
-        if (settingsPlatform.restore.blocksNavigation || documentEditsBusy || measurementCreateNavigationGuard.blocksExit(navigation)) {
+        if (databaseOpening || settingsPlatform.restore.blocksNavigation || documentEditsBusy || measurementCreateNavigationGuard.blocksExit(navigation)) {
             // Consume the gesture without preview or navigation while Save owns the screen.
             events.collect { }
             return@PredictiveBackHandler
@@ -648,7 +654,11 @@ private fun CeilingsAppContent(
         }
         key(sessionGeneration) {
         registryState.SaveableStateProvider(routeSlot) {
-            if (navigation.quickMeasurement) {
+            if (databaseOpening && (navigation.quickMeasurement || tab !in setOf(AppTab.DASHBOARD, AppTab.PRICES))) {
+                // Restored routes keep their identity, but must not mount a null-session editor.
+                CeilingsLoadingBar(Modifier.padding(horizontal = 16.dp)
+                    .padding(top = topContentPadding))
+            } else if (navigation.quickMeasurement) {
                 MeasurementsHost(database, navigation, measurementPrecision, measurementCreateNavigationGuard, ::updateNavigation,
                     headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction)
             } else if (settingsVisible) {
@@ -739,7 +749,7 @@ private fun CeilingsAppContent(
                             headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
                             requestedQuote = requestedQuote, onQuoteRequestConsumed = { requestedQuote = null })
                         AppTab.PRICES -> PriceListScreen(database, darkTheme = useDarkTheme,
-                            onBack = { updateNavigation(navigation.back()) })
+                            databaseOpening = databaseOpening, onBack = { updateNavigation(navigation.back()) })
                         AppTab.CALENDAR -> WorkCalendarScreen(calendarStore, calendarMode, ::setCalendarMode,
                             onEdit = { calendarEditor = it }, contentPadding = PaddingValues(start = 16.dp, end = 16.dp,
                                 top = topContentPadding, bottom = bottomContentPadding),
@@ -774,6 +784,7 @@ private fun CeilingsAppContent(
                     when (tab) {
                         AppTab.DASHBOARD -> DashboardScreen(
                             database = database,
+                            databaseOpening = databaseOpening,
                             preferences = dashboardPreferences,
                             onCeilings = { openNested(AppTab.MEASUREMENTS) },
                             onObjects = { navigateTo(AppTab.OBJECTS) },
@@ -943,7 +954,7 @@ private fun CeilingsAppContent(
             darkTheme = useDarkTheme,
             onSelect = { navigateTo(it) },
             onQuickCreate = { target ->
-                if (settingsPlatform.restore.blocksNavigation) {
+                if (databaseOpening || settingsPlatform.restore.blocksNavigation) {
                     Unit
                 } else if (database == null) {
                     Toast.makeText(context, "Захищена база зараз недоступна", Toast.LENGTH_SHORT).show()

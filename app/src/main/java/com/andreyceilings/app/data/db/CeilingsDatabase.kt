@@ -32,6 +32,9 @@ internal class CeilingsDatabase private constructor(
 ) : Closeable {
     internal val database = PrototypeDatabase(driver)
     internal val quickCalculator = com.andreyceilings.shared.calculator.QuickCalculatorStore(database)
+    internal val priceCsv = com.andreyceilings.shared.prices.PriceCsvStore(
+        database, System::currentTimeMillis, ProductionDatabaseGate::read
+    )
     internal val documentSettings = com.andreyceilings.shared.settings.DocumentSettingsStore(database)
     // Unlocked-session lifetime: retain in-flight shared edits across Activity recreation.
     internal val objectsClientsStore = com.andreyceilings.shared.objects.ObjectsClientsStore(database, System::currentTimeMillis, ProductionDatabaseGate::read)
@@ -89,6 +92,7 @@ internal class CeilingsDatabase private constructor(
 
     override fun close() {
         quickCalculator.retire()
+        priceCsv.retire()
         // The production restore gate has drained every outer pricing transaction before this call.
         kotlinx.coroutines.runBlocking { objectsClientsStore.measurementDetails.elements.closePricingReads() }
         objectsClientsStore.measurementEdit.closePointReads()
