@@ -42,7 +42,7 @@ import androidx.compose.ui.text.TextStyle
 import com.andreyceilings.shared.measurement.MeasurementDrawingContour
 import com.andreyceilings.shared.measurement.formatMeasurementAreaCompact
 import com.andreyceilings.shared.measurement.formatMeasurementLengthCompact
-import com.andreyceilings.shared.measurement.formatMeasurementMoneyNumber
+import com.andreyceilings.shared.money.regionalMoneyFormat
 import com.andreyceilings.shared.measurement.measurementDrawingProjection
 import com.andreyceilings.shared.measurement.workspaceStatusAppearance
 import com.andreyceilings.shared.measurement.workspaceStatusLabel
@@ -61,7 +61,7 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun compactQuoteAmount(cents: Long): String =
-    stringResource(Res.string.p6a_amount_uah, LocalRegionalFormat.current.decimal(formatMeasurementMoneyNumber(cents)))
+    regionalMoneyFormat().copy(fixedFraction = true).format(cents, "UAH")
 
 @Composable
 internal fun CompactCeilingCard(

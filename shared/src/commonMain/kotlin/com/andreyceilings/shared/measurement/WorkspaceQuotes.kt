@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.measurement
 
+import com.andreyceilings.shared.localization.LocalRegionalFormat
 import com.andreyceilings.shared.localization.LocalEffectiveAppLanguage
 import com.andreyceilings.shared.estimate.PdfStrings
 import com.andreyceilings.shared.money.displayMoney
@@ -574,7 +575,7 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
             if (frozen.amounts.discountCents > 0) {
                 val discount = displayMoney(frozen.amounts.discountCents, frozen.currency)
                 Text(if (frozen.amounts.discountMode == QuoteDiscountMode.PERCENT)
-                    stringResource(Res.string.p5d_discount_percent_value, discount, formatDiscountPercent(frozen.amounts.discountBasisPoints))
+                    stringResource(Res.string.p5d_discount_percent_value, discount, LocalRegionalFormat.current.decimal(formatDiscountPercent(frozen.amounts.discountBasisPoints)))
                 else stringResource(Res.string.p5d_discount_value, discount), Modifier.padding(end = 8.dp))
             }
             Text(displayMoney(frozen.amounts.finalCents, frozen.currency), style = MaterialTheme.typography.titleLarge)

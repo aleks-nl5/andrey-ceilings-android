@@ -143,12 +143,14 @@ fun QuickCalculatorScreen(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val notices = remember { SnackbarHostState() }
-    val changed = stringResource(Res.string.quick_export_changed)
-    val copied = stringResource(Res.string.quick_copied)
-    val failed = stringResource(Res.string.quick_share_failed)
+    val changed by rememberUpdatedState(stringResource(Res.string.quick_export_changed))
+    val copied by rememberUpdatedState(stringResource(Res.string.quick_copied))
+    val failed by rememberUpdatedState(stringResource(Res.string.quick_share_failed))
     val preferencesState = LocalQuickCalculatorPreferences.current
     val prefs = (preferencesState as? QuickCalculatorPreferencesState.Ready)?.value
-    val textLabels = quickTextLabels()
+    val textLabels by rememberUpdatedState(quickTextLabels())
+    val unitLabels = complete?.lines.orEmpty().map { it.item.unit }.distinct().associateWith { displayUnitLabel(it) }
+    val currentUnitLabels by rememberUpdatedState(unitLabels)
     val savedMoneyFormat = LocalEstimateMoneyFormat.current
     val moneyFormat = regionalMoneyFormat()
     val currentPrecision by rememberUpdatedState(precision)
@@ -192,7 +194,7 @@ fun QuickCalculatorScreen(
                 when (action) {
                     QuickAction.PDF -> pdf = preparedPdf
                     QuickAction.COPY, QuickAction.SHARE -> {
-                        val text = formatQuickText(snapshot, exportPrefs.detailedText, moneyFormat, textLabels)
+                        val text = formatQuickText(snapshot, exportPrefs.detailedText, moneyFormat, textLabels, currentUnitLabels)
                         if (action == QuickAction.COPY) {
                             if (copyText(text)) notices.showSnackbar(copied) else notices.showSnackbar(failed)
                         } else if (!shareText(text)) notices.showSnackbar(failed)

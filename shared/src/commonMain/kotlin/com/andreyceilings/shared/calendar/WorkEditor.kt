@@ -971,17 +971,20 @@ internal fun WorkField(value: String, label: StringResource, error: Boolean = fa
 @Composable
 internal fun WorkTimeField(value: String, label: StringResource, modifier: Modifier = Modifier, error: Boolean = false, prominent: Boolean = false, nextDay: Boolean = false, onChange: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    val region = LocalRegionalFormat.current
+    val parsed = runCatching { LocalTime.parse(value) }.getOrNull()
+    val displayed = parsed?.let(region::time) ?: value
     TextButton(onClick = { open = true }, modifier = modifier, contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (!prominent) Text(stringResource(label), style = MaterialTheme.typography.labelSmall, maxLines = 1)
-            Text(if (nextDay) stringResource(Res.string.work_time_next_day, value) else value,
+            Text(if (nextDay) stringResource(Res.string.work_time_next_day, displayed) else displayed,
                 maxLines = 1, style = if (prominent) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                 color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
         }
     }
     if (open) {
-        val parsed = runCatching { LocalTime.parse(value) }.getOrDefault(LocalTime(9, 0))
-        val time = rememberTimePickerState(initialHour = parsed.hour, initialMinute = parsed.minute, is24Hour = true)
+        val time = rememberTimePickerState(initialHour = parsed?.hour ?: 9, initialMinute = parsed?.minute ?: 0,
+            is24Hour = !region.twelveHourClock)
         var dial by remember { mutableStateOf(true) }
         Dialog(onDismissRequest = { open = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh,

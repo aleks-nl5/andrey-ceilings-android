@@ -1,6 +1,7 @@
 package com.andreyceilings.shared.measurement
 
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
+import com.andreyceilings.shared.localization.LocalRegionalFormat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
@@ -208,9 +209,9 @@ internal fun WorkspaceGeometryPanel(
         else -> Res.string.p5b_area_type
     })
     val detail = when {
-        line != null -> formatMillimetres(line.lengthMm)
+        line != null -> displayMillimetres(line.lengthMm)
         area?.shape is AreaShape.Circle -> stringResource(Res.string.p5b_diameter_value,
-            formatMillimetres((area.shape as AreaShape.Circle).radiusMm * 2))
+            displayMillimetres((area.shape as AreaShape.Circle).radiusMm * 2))
         area != null -> formatMeasurementAreaCompact(area.twiceAreaMm2 / 2_000_000.0) + " м²"
         else -> null
     }
@@ -568,7 +569,7 @@ internal fun WorkspaceStandaloneAreaList(
             })
             val size = if (feature.shape is AreaShape.Circle)
                 stringResource(Res.string.p5b_diameter_value,
-                    formatMillimetres(feature.shape.radiusMm * 2))
+                    displayMillimetres(feature.shape.radiusMm * 2))
             else stringResource(Res.string.p5b_annotation_area_value,
                 formatMeasurementAreaCompact(feature.twiceAreaMm2 / 2_000_000.0))
             Row(Modifier.fillMaxWidth()
@@ -807,3 +808,7 @@ internal fun WorkspaceWorkList(
             } })
     }
 }
+
+@Composable
+private fun displayMillimetres(mm: Long): String =
+    drawingLengthLabel(formatMillimetres(mm), LocalRegionalFormat.current, stringResource(Res.string.unit_meter))

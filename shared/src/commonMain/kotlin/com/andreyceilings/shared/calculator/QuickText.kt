@@ -60,8 +60,8 @@ internal fun quickDiscountText(amounts: QuoteAmounts, currency: String, money: E
     return labels.discount.replace("%1\$s", discount)
 }
 
-internal fun quickLineText(line: QuickLine, currency: String, money: EstimateMoneyFormat, labels: QuickTextLabels): String =
-    labels.line.replace("%1\$s", money.region.decimal(formatElementMilli(line.quantityMilli)) + " " + line.item.unit)
+internal fun quickLineText(line: QuickLine, currency: String, money: EstimateMoneyFormat, labels: QuickTextLabels, unit: String = line.item.unit): String =
+    labels.line.replace("%1\$s", money.region.decimal(formatElementMilli(line.quantityMilli)) + " " + unit)
         .replace("%2\$s", money.format(line.priceCents, currency))
         .replace("%3\$s", money.format(line.totalCents, currency))
 
@@ -70,6 +70,7 @@ internal fun formatQuickText(
     detailed: Boolean,
     money: EstimateMoneyFormat,
     labels: QuickTextLabels,
+    unitLabels: Map<String, String> = emptyMap(),
 ): String = buildList {
     add(labels.title)
     addAll(quickGeometryText(snapshot.geometry, labels, money.region))
@@ -77,7 +78,7 @@ internal fun formatQuickText(
         add("")
         snapshot.lines.forEach { line ->
             add(line.item.title)
-            add(quickLineText(line, snapshot.currency, money, labels))
+            add(quickLineText(line, snapshot.currency, money, labels, unitLabels[line.item.unit] ?: line.item.unit))
         }
     }
     add("")

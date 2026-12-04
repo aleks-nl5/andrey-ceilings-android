@@ -178,13 +178,13 @@ fun CurrencyRatesCard(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            region.decimal(formatCurrencyRate(rate.buy, rate.title == "EUR/USD")),
+                            formatCurrencyRate(rate.buy, rate.title == "EUR/USD", region),
                             Modifier.weight(1f), textAlign = TextAlign.End,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold, fontSize = 13.sp
                         )
                         Text(
-                            region.decimal(formatCurrencyRate(rate.sell, rate.title == "EUR/USD")),
+                            formatCurrencyRate(rate.sell, rate.title == "EUR/USD", region),
                             Modifier.weight(1f), textAlign = TextAlign.End,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold, fontSize = 13.sp

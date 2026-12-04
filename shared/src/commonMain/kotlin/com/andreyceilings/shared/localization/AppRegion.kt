@@ -40,14 +40,30 @@ data class RegionalFormat(
     val dateSeparator: Char = '.',
     val twelveHourClock: Boolean = false,
     val padDayAndMonth: Boolean = true,
+    val am: String = "AM",
+    val pm: String = "PM",
 ) {
     /** Replace a decimal mark on a validated display value without changing the editable model. */
-    fun decimal(value: String): String = value.map { if (it == '.' || it == ',') decimalSeparator else it }.joinToString("")
+    fun decimal(value: String): String =
+        if (plainDecimal.matches(value)) value.replace('.', decimalSeparator).replace(',', decimalSeparator) else value
+
+    fun monthYear(value: LocalDate): String {
+        val month = datePart(value.month.ordinal + 1)
+        val year = value.year.toString().padStart(4, '0')
+        return if (dateOrder == RegionalDateOrder.YEAR_FIRST) "$year$dateSeparator$month"
+            else "$month$dateSeparator$year"
+    }
+
+    /** At a day boundary the caller supplies the localized next-day label for a 12-hour clock. */
+    fun endOfDay(nextDay: (String) -> String): String =
+        if (twelveHourClock) nextDay(time(LocalTime(0, 0))) else "24:00"
+
+    private fun datePart(number: Int): String =
+        if (padDayAndMonth) number.toString().padStart(2, '0') else number.toString()
 
     fun date(value: LocalDate): String {
-        fun part(number: Int) = if (padDayAndMonth) number.toString().padStart(2, '0') else number.toString()
-        val day = part(value.day)
-        val month = part(value.month.ordinal + 1)
+        val day = datePart(value.day)
+        val month = datePart(value.month.ordinal + 1)
         val year = value.year.toString().padStart(4, '0')
         return when (dateOrder) {
             RegionalDateOrder.DAY_FIRST -> listOf(day, month, year)
@@ -60,17 +76,21 @@ data class RegionalFormat(
         val minute = value.minute.toString().padStart(2, '0')
         if (!twelveHourClock) return "${value.hour.toString().padStart(2, '0')}:$minute"
         val hour = (value.hour + 11) % 12 + 1
-        val period = if (value.hour < 12) "AM" else "PM"
+        val period = if (value.hour < 12) am else pm
         return "$hour:$minute $period"
     }
 
     companion object {
+        private val plainDecimal = Regex("[+−-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)")
+
         /** The OS locale supplies the formatting metadata for System, including unsupported UI languages. */
         fun system(
             decimalSeparator: Char,
             datePattern: String,
             currencyPattern: String,
             twelveHourClock: Boolean,
+            am: String = "AM",
+            pm: String = "PM",
         ): RegionalFormat {
             val fields = datePattern.filter { it in "dMy" }
             val order = when (fields.firstOrNull()) {
@@ -80,7 +100,7 @@ data class RegionalFormat(
             }
             return RegionalFormat(decimalSeparator, currencyPattern.trimStart().startsWith('¤'), order,
                 datePattern.firstOrNull { it in "./-" } ?: '.', twelveHourClock,
-                padDayAndMonth = "dd" in fields || "MM" in fields)
+                padDayAndMonth = "dd" in fields || "MM" in fields, am = am, pm = pm)
         }
 
         fun forTag(tag: String?): RegionalFormat {

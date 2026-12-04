@@ -85,7 +85,7 @@ fun DashboardScreen(
         val end = next.interval?.endExclusive ?: next.date.shift(1).atStartOfDayIn(eventZone)
         UpcomingWorkEvent("${work.key.rootUuid}/${work.key.originalDate}", start.toEpochMilliseconds(),
             dashboardWorkDate(next.date), if (work.draft.schedule.mode == WorkTimeMode.TIMED)
-                start.toLocalDateTime(eventZone).time.shortTime() else stringResource(work.draft.schedule.mode.label()),
+                start.toLocalDateTime(eventZone).time.displayTime() else stringResource(work.draft.schedule.mode.label()),
             work.draft.title, work.projectLabel ?: work.contact.address.orEmpty(), work.contact.name,
             endsAtMillis = end.toEpochMilliseconds(), key = work.key)
     }

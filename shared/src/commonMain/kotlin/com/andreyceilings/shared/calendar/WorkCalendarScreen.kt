@@ -304,7 +304,7 @@ fun WorkCalendarScreen(
                         IconButton(onClick = { movePeriod(-1) }) {
                             Icon(Icons.Default.ChevronLeft, stringResource(Res.string.work_previous))
                         }
-                        Text(if (visualMode == CalendarDisplayMode.MONTH) visualRange.from.shift(7).let { it.monthNumber.toString().padStart(2, '0') + "." + it.year }
+                        Text(if (visualMode == CalendarDisplayMode.MONTH) LocalRegionalFormat.current.monthYear(visualRange.from.shift(7))
                             else "${visualRange.from.displayDate()} – ${visualRange.through.displayDate()}",
                             style = MaterialTheme.typography.titleMedium)
                         IconButton(onClick = { movePeriod(1) }) {
@@ -562,8 +562,10 @@ private fun ExternalBusyRow(busy: ExternalBusyInterval, day: LocalDate, zone: Ti
     val through = day.shift(1).atStartOfDayIn(zone)
     val timing = if (busy.allDay) stringResource(Res.string.work_all_day) else {
         val start = maxOf(busy.interval.start, from).toLocalDateTime(zone).time.displayTime()
-        val end = if (busy.interval.endExclusive >= through) "24:00"
-            else busy.interval.endExclusive.toLocalDateTime(zone).time.displayTime()
+        val region = LocalRegionalFormat.current
+        val nextDayLabel = stringResource(Res.string.work_time_next_day, region.time(kotlinx.datetime.LocalTime(0, 0)))
+        val end = if (busy.interval.endExclusive >= through) region.endOfDay { nextDayLabel }
+            else region.time(busy.interval.endExclusive.toLocalDateTime(zone).time)
         "$start–$end"
     }
     Surface(color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -749,7 +751,6 @@ internal fun calendarTypeLabel(type: CalendarWorkType?) = type?.label ?: stringR
 internal fun typeColor(type: CalendarWorkType?) = Color(0xff000000 or (type?.color ?: 9408475).toLong())
 internal fun typeIcon(type: CalendarWorkType?) =
     (CalendarWorkIcon.find(type?.icon) ?: CalendarWorkIcon.OTHER).vector()
-internal fun LocalDate.shortDate() = "${day.toString().padStart(2, '0')}.${monthNumber.toString().padStart(2, '0')}.${year.toString().padStart(4, '0')}"
 internal fun kotlinx.datetime.LocalTime?.shortTime() = this?.toString()?.take(5).orEmpty()
 
 @Composable

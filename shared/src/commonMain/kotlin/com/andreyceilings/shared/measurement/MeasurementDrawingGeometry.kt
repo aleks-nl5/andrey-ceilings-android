@@ -1,5 +1,7 @@
 package com.andreyceilings.shared.measurement
 
+import com.andreyceilings.shared.localization.METRE
+import com.andreyceilings.shared.localization.RegionalFormat
 import com.andreyceilings.shared.calculation.CeilingPolygonCalculator
 import com.andreyceilings.shared.estimate.FrozenPolygonGeometry
 import com.andreyceilings.shared.estimate.FrozenPolygonGeometryContract
@@ -37,6 +39,9 @@ data class MeasurementDrawingContour(val points: List<DrawingPoint>, val sideLab
         return sideLabels.mapIndexed { i, length -> "${names[i]}: $length" }
     }
 }
+
+internal fun drawingLengthLabel(value: String, region: RegionalFormat, metre: String): String =
+    "${region.decimal(value.removeSuffix(" $METRE"))} $metre"
 
 internal fun formatMillimetres(mm: Long): String {
     val fraction = (mm % 1000).toString().padStart(3, '0').trimEnd('0')

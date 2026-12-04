@@ -136,12 +136,16 @@ fun encodeCurrencyCache(snapshot: CurrencySnapshot): String = buildJsonObject {
     })
 }.toString()
 
-/** Stable formatting across KMP targets, with Ukrainian decimal comma. */
-fun formatCurrencyRate(value: Double, crossRate: Boolean): String {
+/** Rate precision is independent of the selected display region. */
+fun formatCurrencyRate(value: Double, crossRate: Boolean,
+    region: com.andreyceilings.shared.localization.RegionalFormat = com.andreyceilings.shared.localization.RegionalFormat(),
+): String {
     val precision = if (crossRate) 1000L else 100L
     val scaled = kotlin.math.round(value * precision).toLong()
     val fraction = (scaled % precision).toString().padStart(if (crossRate) 3 else 2, '0')
-    return (scaled / precision).toString() + "," + fraction + if (crossRate) " $" else " ₴"
+    val number = region.decimal((scaled / precision).toString() + "," + fraction)
+    val symbol = if (crossRate) "$" else "₴"
+    return if (region.currencyBeforeAmount) "$symbol$number" else "$number $symbol"
 }
 
 class CurrencyRatesStore(

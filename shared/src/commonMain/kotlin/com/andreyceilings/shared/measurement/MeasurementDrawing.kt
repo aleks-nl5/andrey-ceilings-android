@@ -1,6 +1,7 @@
 package com.andreyceilings.shared.measurement
 
 import com.andreyceilings.shared.resources.*
+import com.andreyceilings.shared.localization.LocalRegionalFormat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.focusable
 import androidx.compose.material.icons.Icons
@@ -266,7 +267,9 @@ fun MeasurementDrawing(
 
     val labelStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurface)
     val measurer = rememberTextMeasurer()
-    val labelText = contour.sideLabels
+    val region = LocalRegionalFormat.current
+    val metre = stringResource(Res.string.unit_meter)
+    val labelText = contour.sideLabels.map { drawingLengthLabel(it, region, metre) }
     val textLayouts = labelText.map { measurer.measure(it, labelStyle) }
     val vertexLayouts = contour.vertexNames.map { measurer.measure(it, labelStyle) }
     val labelMargin by rememberUpdatedState(if (workspaceOrientation) DrawingLabelSize(
