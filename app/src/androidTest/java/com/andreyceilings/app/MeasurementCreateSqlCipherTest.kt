@@ -132,33 +132,53 @@ class MeasurementCreateSqlCipherTest {
                 val project = ProjectRepository(db).createReturningId(null, "Slow Android parent", createdAt = 1)
                 val entered = CountDownLatch(1)
                 val release = CountDownLatch(1)
-                val store = MeasurementCreateStore(db) {
+                val store = MeasurementEditStore(db) {
                     entered.countDown()
                     check(release.await(15, TimeUnit.SECONDS))
                     2L
                 }
-                val model = MeasurementCreateModel(store, draft(project, "rectangle", MeasurementPrecision.ONE_CENTIMETER))
-                val guard = MeasurementCreateNavigationGuard()
-                guard.bind(model)
+                val model = MeasurementEditModel(store, MeasurementEditDocument(0L, 0L,
+                    draft(project, "rectangle", MeasurementPrecision.ONE_CENTIMETER)))
+                val guard = MeasurementCreateNavigationGuard().also { it.bindEdit(model) }
                 val route = AppNavigationState().selectTab(AppRoute.OBJECTS).openProject(project).createMeasurement(project)
                 val write = launch(start = CoroutineStart.UNDISPATCHED) { model.save() }
+                var inFlightSnapshot = ""
                 try {
                     assertTrue(entered.await(10, TimeUnit.SECONDS))
                     assertTrue(guard.blocksExit(route))
+                    inFlightSnapshot = model.snapshot()
+                    assertSame(model, MeasurementEditModel.restore(store, inFlightSnapshot, project, 0L))
+                    guard.unbindEdit(model)
+                    assertTrue(guard.blocksExit(route))
+                    guard.bindEdit(model)
                     assertEquals(route, guard.transition(route, route.back()))
                     assertEquals(route, guard.transition(route, route.selectTab(AppRoute.PRICES)))
                     assertEquals(route, guard.transition(route, route.requestQuickCreate(AppQuickCreate.OBJECT)))
-                    assertFalse(model.cancel())
+                    var closed = false
+                    guard.requestClose { closed = true }
+                    assertFalse(closed)
+                    model.discardAndExit()
+                    assertTrue(model.state.value.saving)
                     model.save()
                 } finally { release.countDown() }
                 withTimeout(10_000) { write.join() }
-                val id = model.state.value.savedId!!
+                val id = requireNotNull(model.state.value.createdId)
+                assertTrue(model.state.value.error, model.state.value.saved)
                 assertEquals(route, guard.transition(route, route.back()))
-                val details = guard.transition(route, route.measurementCreated(project, id))
-                assertEquals(MeasurementDetails(project, id), details.measurementDetails)
-                assertFalse(guard.blocksExit(details))
-                assertEquals(id, MeasurementRepository(db).forProject(project).single().id)
-                guard.unbind(model)
+                val editor = guard.transition(route, route.measurementCreatedInEditor(project, id))
+                assertEquals(MeasurementEdit(project, id), editor.measurementEdit)
+                assertFalse(guard.blocksExit(editor))
+                model.delivered()
+                val committed = MeasurementRepository(db).forProject(project).single()
+                assertEquals(id, committed.id)
+                val restored = requireNotNull(MeasurementEditModel.restore(
+                    MeasurementEditStore(db) { 99 }, inFlightSnapshot, project, 0L))
+                restored.reconcile()
+                assertEquals(id, restored.state.value.createdId)
+                assertTrue(restored.state.value.saved)
+                assertEquals(committed, MeasurementRepository(db).forProject(project).single())
+                restored.delivered()
+                guard.unbindEdit(model)
             }
         } finally { context.deleteDatabase(name); key.fill(0) }
     }
@@ -176,7 +196,8 @@ class MeasurementCreateSqlCipherTest {
                 val projects = ProjectRepository(database)
                 parent = projects.createReturningId(null, "Android CMP parent", createdAt = 1)
                 val measurements = MeasurementRepository(database)
-                val store = MeasurementCreateStore(database) { 1234 }
+                val store = MeasurementEditStore(database) { 1234 }
+                fun editor(draft: MeasurementCreateDraft) = MeasurementEditModel(store, MeasurementEditDocument(0L, 0L, draft))
                 val objects = ObjectsClientsStore(database) { 1235 }
                 val changes = Channel<Int>(Channel.UNLIMITED)
                 val observer = launch { objects.observeProjectDetails(parent).collect { changes.send(it.measurements.size) } }
@@ -188,36 +209,55 @@ class MeasurementCreateSqlCipherTest {
                     var count = 0
                     for (precision in MeasurementPrecision.entries) for (shape in listOf("rectangle", "l_shaped", "polygon")) {
                         val draft = draft(parent, shape, precision)
-                        val model = MeasurementCreateModel(store, draft)
+                        val model = editor(draft)
                         coroutineScope { repeat(10) { launch { model.save() } } }
-                        assertNotNull(model.state.value.savedId)
+                        val id = requireNotNull(model.state.value.createdId)
+                        assertTrue(model.state.value.error, model.state.value.saved)
                         model.save()
                         awaitCount(++count)
                         assertEquals(count, measurements.forProject(parent).size)
-                        val row = measurements.find(model.state.value.savedId!!)!!
+                        val row = requireNotNull(measurements.find(id))
                         assertEquals(parent, row.projectId)
                         assertEquals(1234L, row.createdAt)
-                        assertEquals(row.createdAt, row.updatedAt)
-                        assertTrue(row.uuid.isNotBlank())
+                        assertTrue(row.updatedAt > row.createdAt)
+                        assertEquals(draft.recordUuid, row.uuid)
                         assertEquals(validateMeasurementCreate(draft).geometry, MeasurementGeometryCodec.read(row.drawingJson))
+                        val snapshot = model.snapshot()
+                        model.delivered()
+                        val restored = requireNotNull(MeasurementEditModel.restore(MeasurementEditStore(database) { 1236 },
+                            snapshot, parent, 0L))
+                        restored.reconcile()
+                        assertEquals(id, restored.state.value.createdId)
+                        assertTrue(restored.state.value.saved)
+                        assertEquals(row, measurements.find(id))
+                        restored.delivered()
                     }
-                    val cancelled = MeasurementCreateModel(store, draft(parent, "rectangle", MeasurementPrecision.ONE_CENTIMETER))
-                    assertTrue(cancelled.cancel())
-                    cancelled.save()
-                    assertNull(cancelled.state.value.savedId)
+                    val cancelled = editor(draft(parent, "rectangle", MeasurementPrecision.ONE_CENTIMETER))
+                    cancelled.accept(MeasurementCreateIntent.Name("Unsaved draft"))
+                    var exited = false
+                    cancelled.requestExit { exited = true }
+                    assertTrue(cancelled.state.value.exitRequested)
+                    assertFalse(exited)
+                    cancelled.discardAndExit()
+                    assertTrue(exited)
+                    assertNull(cancelled.state.value.createdId)
                     val deleted = projects.createReturningId(null, "Removed before Save", createdAt = 2)
-                    val missing = MeasurementCreateModel(store, draft(deleted, "polygon", MeasurementPrecision.ONE_CENTIMETER))
+                    val missing = editor(draft(deleted, "polygon", MeasurementPrecision.ONE_CENTIMETER))
                     projects.delete(deleted)
                     missing.save()
-                    assertNull(missing.state.value.savedId)
-                    assertNotNull(missing.state.value.error)
+                    assertNull(missing.state.value.createdId)
+                    assertNotNull(missing.state.value.problem)
                     assertTrue(measurements.forProject(deleted).isEmpty())
-                    val invalid = MeasurementCreateModel(store, draft(parent, "polygon", MeasurementPrecision.ONE_CENTIMETER)
+                    val invalid = editor(draft(parent, "polygon", MeasurementPrecision.ONE_CENTIMETER)
                         .reduce(MeasurementCreateIntent.SideLength(0, "")))
                     invalid.save()
-                    assertNull(invalid.state.value.savedId)
-                    val restored = MeasurementCreateDraft.restore(draft(parent, "polygon", MeasurementPrecision.ONE_CENTIMETER).snapshot(), parent)!!
-                    assertNull(MeasurementCreateModel(store, restored).state.value.savedId)
+                    assertNull(invalid.state.value.createdId)
+                    val unsaved = draft(parent, "polygon", MeasurementPrecision.ONE_CENTIMETER)
+                    val restored = requireNotNull(MeasurementEditModel.restore(store, editor(unsaved).snapshot(), parent, 0L))
+                    restored.reconcile()
+                    assertEquals(unsaved, restored.state.value.draft)
+                    assertNull(restored.state.value.createdId)
+                    assertFalse(restored.state.value.saving)
                     assertEquals(12, measurements.forProject(parent).size)
                 } finally { observer.cancelAndJoin(); changes.close() }
             }
@@ -232,12 +272,14 @@ class MeasurementCreateSqlCipherTest {
                     .first { it !is MeasurementDetailsState.Loading }
                 assertTrue(details is MeasurementDetailsState.Loaded)
             }
-            val closedStore = MeasurementCreateStore(database) { 2000 }
+            val closedStore = MeasurementEditStore(database) { 2000 }
             reopened.close()
-            val unavailable = MeasurementCreateModel(closedStore, draft(parent, "rectangle", MeasurementPrecision.ONE_CENTIMETER))
+            val unavailableDraft = draft(parent, "rectangle", MeasurementPrecision.ONE_CENTIMETER)
+            val unavailable = MeasurementEditModel(closedStore, MeasurementEditDocument(0L, 0L, unavailableDraft))
             unavailable.save()
-            assertNull(unavailable.state.value.savedId)
-            assertNotNull(unavailable.state.value.error)
+            assertNull(unavailable.state.value.createdId)
+            assertNotNull(unavailable.state.value.problem)
+            assertEquals(unavailableDraft, unavailable.state.value.draft)
             open().use { assertEquals(12, MeasurementRepository(PrototypeDatabase(it)).forProject(parent).size) }
         } finally { context.deleteDatabase(name); key.fill(0) }
     }
