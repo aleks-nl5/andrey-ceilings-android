@@ -8,7 +8,6 @@ internal fun formatMeasuredLength(value: Double, precision: MeasurementPrecision
 internal fun formatMeasuredArea(value: Double, precision: MeasurementPrecision): String =
     String.format(java.util.Locale.getDefault(), "%.${precision.areaDigits}f", value)
 
-internal fun formatNumber(value: Double) = String.format("%.2f", value)
 internal fun money(value: Double) = String.format("%,.0f ₴", value)
 
 internal fun Double.format2(): String = String.format(java.util.Locale.getDefault(), "%.2f", this)
@@ -31,10 +30,3 @@ internal fun profileDisplayName(code: String): String = when (code) {
     "slott_tracks" -> "Слот / трековий"
     else -> code
 }
-
-/** Preserve a stored measurement's actual digits after the global precision changes. */
-internal fun formatStoredMeters(value: Double): String =
-    String.format(java.util.Locale.getDefault(), "%.3f", value).trimEnd('0').trimEnd('.', ',')
-
-internal fun formatStoredSquareMeters(value: Double): String =
-    String.format(java.util.Locale.getDefault(), "%.6f", value).trimEnd('0').trimEnd('.', ',')

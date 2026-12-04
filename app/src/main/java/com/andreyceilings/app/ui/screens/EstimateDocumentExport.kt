@@ -118,8 +118,9 @@ internal fun AndroidEstimateDocumentExport(content: @Composable () -> Unit) {
         onDispose { pendingShare?.dispose() }
     }
     fun exportDocument(pages: EstimateDocumentPages, action: EstimateDocumentAction, complete: (String?) -> Unit, dispatched: () -> Unit) {
+        val failureMessage = context.appLanguageContext().getString(R.string.pdf_export_failed)
         if (!pages.exportable) {
-            complete(context.appLanguageContext().getString(R.string.pdf_export_failed))
+            complete(failureMessage)
         } else if (pendingSave != null || pendingShare != null) {
             complete(context.appLanguageContext().getString(R.string.pdf_finish_save))
         } else {
@@ -129,7 +130,7 @@ internal fun AndroidEstimateDocumentExport(content: @Composable () -> Unit) {
                     when (action) {
                         EstimateDocumentAction.PRINT -> {
                             val manager = context.getSystemService(PrintManager::class.java)
-                            checkNotNull(manager).print(pages.fileName, EstimatePrintAdapter(pages),
+                            checkNotNull(manager).print(pages.fileName, EstimatePrintAdapter(pages, failureMessage),
                                 PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4)
                                     .setMinMargins(PrintAttributes.Margins.NO_MARGINS).build())
                             complete(null)
@@ -186,7 +187,7 @@ internal fun AndroidEstimateDocumentExport(content: @Composable () -> Unit) {
                     saveCompletion = null
                     pendingShare?.dispose()
                     pendingShare = null
-                    complete(context.appLanguageContext().getString(R.string.pdf_export_failed))
+                    complete(failureMessage)
                 }
             }
         }
@@ -291,7 +292,10 @@ private class CheckedPdfOutput(private val destination: OutputStream) : OutputSt
     }
 }
 
-internal class EstimatePrintAdapter(private val pages: EstimateDocumentPages) : PrintDocumentAdapter() {
+internal class EstimatePrintAdapter(
+    private val pages: EstimateDocumentPages,
+    private val failureMessage: String,
+) : PrintDocumentAdapter() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onFinish() {
@@ -324,7 +328,7 @@ internal class EstimatePrintAdapter(private val pages: EstimateDocumentPages) : 
             when (result) {
                 is PrintWriteResult.Finished -> callback.onWriteFinished(result.pages.toTypedArray())
                 PrintWriteResult.Cancelled -> callback.onWriteCancelled()
-                PrintWriteResult.Failed -> callback.onWriteFailed(ExportFailure)
+                PrintWriteResult.Failed -> callback.onWriteFailed(failureMessage)
             }
         }
     }
