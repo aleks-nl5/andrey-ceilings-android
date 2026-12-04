@@ -111,24 +111,91 @@ class BusinessRoleJdbcTest {
             PriceCatalogSchema.create(d)
             val db = PrototypeDatabase(d)
             val f = LivePricingProof.seed(db)
-            val row = MeasurementRepository(db).findByUuid(f.measurementUuid)!!
-            val store = MeasurementElementsStore(db, { 1000 }, Dispatchers.Default)
-            val model = store.model(ElementRoute(f.projectId, row.id, row.uuid))
-            suspend fun preview(test: (LiveEstimatePreview) -> Boolean) = withTimeout(10000) {
-                model.pricing.first { it is MeasurementPricingState.Loaded && test(it.preview) }
+            val row = assertNotNull(MeasurementRepository(db).findByUuid(f.measurementUuid))
+            val store = MeasurementEditStore(db) { 1000L }
+            val model = MeasurementEditModel(store, store.load(f.projectId, row.id))
+            val emissions = kotlinx.coroutines.channels.Channel<DraftPricingBasis?>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+            val observer = launch(start = CoroutineStart.UNDISPATCHED) {
+                model.observeDraftPricingBasis(f.projectId, row.uuid, creating = false).collect { emissions.send(it) }
             }
+            suspend fun basisMatching(predicate: (DraftPricingBasis?) -> Boolean): DraftPricingBasis? =
+                withTimeout(10_000) {
+                    var value = emissions.receive()
+                    while (!predicate(value)) value = emissions.receive()
+                    value
+                }
+            fun projection(basis: DraftPricingBasis): DraftPricingResult =
+                projectDraftPricing(model, model.state.value, basis)
+            fun preview(basis: DraftPricingBasis): LiveEstimatePreview =
+                assertIs<DraftPricingResult.Loaded>(projection(basis)).preview
+
             try {
-                preview { it.confirmedTotalCents == 12000L && it.canFinalizeFull }
+                val initial = assertIs<DraftPricingBasis.Saved>(basisMatching { it is DraftPricingBasis.Saved })
+                assertEquals(12000L, preview(initial).confirmedTotalCents)
+                assertTrue(preview(initial).canFinalizeFull)
+
                 val prices = PriceRepository(db)
-                val price = prices.find(f.priceId)!!
+                val price = assertNotNull(prices.find(f.priceId))
                 prices.updateSalePrice(price, 20.0, 500)
-                preview { it.confirmedTotalCents == 24000L }
+                // Keep the same collector alive: a fresh read alone would not prove invalidation.
+                val repriced = assertIs<DraftPricingBasis.Saved>(basisMatching {
+                    it is DraftPricingBasis.Saved && it.read.buildPreview().confirmedTotalCents == 24000L
+                })
+                assertEquals(24000L, preview(repriced).confirmedTotalCents)
+                assertTrue(preview(repriced).canFinalizeFull)
+                assertNotEquals(initial.read.catalog.signature, repriced.read.catalog.signature)
+                assertEquals(initial.read.source, repriced.read.source)
+
+                // Geometry changes in the current editor immediately project against the live catalog.
+                model.accept(MeasurementCreateIntent.Dimension("length", "5"))
+                val draft = assertIs<DraftPricingResult.Loaded>(projection(repriced))
+                assertEquals(15.0, draft.projection.geometry.areaSquareMeters)
+                assertEquals(30000L, draft.preview.confirmedTotalCents)
+                assertEquals(row, MeasurementRepository(db).find(row.id))
+                assertTrue(model.state.value.dirty)
+                model.undo()
+                assertFalse(model.state.value.dirty)
+                assertEquals(24000L, preview(repriced).confirmedTotalCents)
+
+                // A competing persisted geometry change must invalidate the old workspace baseline.
+                val before = store.load(f.projectId, row.id)
+                val changed = before.draft.reduce(MeasurementCreateIntent.Dimension("length", "5"))
+                val updated = store.update(before, changed, now = 1000L)
+                val geometryBasis = assertIs<DraftPricingBasis.Saved>(basisMatching {
+                    it is DraftPricingBasis.Saved && it.read.source.geometry.areaSquareMeters == 15.0
+                })
+                assertEquals(DraftPricingResult.Unavailable(PricingProblemCode.STALE_SOURCE), projection(geometryBasis))
+                model.reload()
+                assertEquals(updated.updatedAt, model.state.value.original.updatedAt)
+                assertEquals(30000L, preview(geometryBasis).confirmedTotalCents)
+                assertTrue(preview(geometryBasis).canFinalizeFull)
+
                 val repo = MeasurementElementRepository(db)
-                val canvas = repo.find(f.elementUuid)!!
-                repo.edit(canvas.version, "", canvas.approval, canvas.quantity, 1001, businessRole = BusinessRole.ADDITIONAL_WORK)
-                preview { !it.canFinalizeFull && it.mandatoryProblems.any { p -> p.code == PricingProblemCode.MISSING_MANDATORY_CANVAS } }
-            } finally { store.closeAndAwaitWrites() }
-            assertIs<MeasurementPricingState.Unavailable>(model.pricing.value)
+                val canvas = assertNotNull(repo.find(f.elementUuid))
+                repo.edit(canvas.version, "", canvas.approval, canvas.quantity, 1001L,
+                    businessRole = BusinessRole.ADDITIONAL_WORK)
+                val roleBasis = assertIs<DraftPricingBasis.Saved>(basisMatching {
+                    it is DraftPricingBasis.Saved && it.read.source.elements.any { e ->
+                        e.uuid == f.elementUuid && e.businessRole == BusinessRole.ADDITIONAL_WORK
+                    }
+                })
+                assertEquals(DraftPricingResult.Unavailable(PricingProblemCode.STALE_SOURCE), projection(roleBasis))
+                model.reload()
+                val missingCanvas = preview(roleBasis)
+                assertFalse(missingCanvas.canFinalizeFull)
+                assertTrue(missingCanvas.mandatoryProblems.any { it.code == PricingProblemCode.MISSING_MANDATORY_CANVAS })
+                assertTrue(model.materials(BusinessRole.CANVAS).isEmpty())
+
+                store.closeAndAwaitPointReads()
+                val unavailable = DraftPricingBasis.Unavailable(PricingProblemCode.DATABASE_UNAVAILABLE)
+                assertEquals(unavailable, basisMatching { it == unavailable })
+                assertEquals(DraftPricingResult.Unavailable(PricingProblemCode.DATABASE_UNAVAILABLE), projection(unavailable))
+                assertEquals(unavailable, model.observeDraftPricingBasis(f.projectId, row.uuid, creating = false).first())
+            } finally {
+                observer.cancelAndJoin()
+                emissions.close()
+                store.closeAndAwaitPointReads()
+            }
         }
     }
 }
