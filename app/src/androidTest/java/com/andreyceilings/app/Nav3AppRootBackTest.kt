@@ -175,9 +175,9 @@ class Nav3AppRootBackTest {
                             compose.mainClock.autoAdvance = false
                             try {
                                 compose.onNodeWithText("N0 ceiling").performClick()
-                                advanceAndDraw(64)
+                                repeat(4) { advanceAndDraw(16) }
                                 compose.runOnIdle { assertEquals(ceiling, route.value) }
-                                assertTrue(projectFrames.contains(settledParent), "Outgoing project padding changed")
+                                assertStableParentFrames(projectFrames, settledParent, "Outgoing")
                                 advanceAndDraw(400)
                             } finally {
                                 compose.mainClock.autoAdvance = true
@@ -194,7 +194,7 @@ class Nav3AppRootBackTest {
                                 seekBack(edge)
                                 val preview = markerStrength()
                                 assertTrue(preview > 0.1f && preview < full - 0.04f, "Expected an intermediate faded editor: $preview")
-                                assertTrue(projectFrames.contains(settledParent), "Preview project padding changed")
+                                assertStableParentFrames(projectFrames, settledParent, "Preview")
                                 compose.runOnIdle { compose.activity.onBackPressedDispatcher.dispatchOnBackCancelled() }
                                 advanceAndDraw(16)
                                 compose.runOnIdle { assertEquals(ceiling, route.value) }
@@ -308,6 +308,12 @@ class Nav3AppRootBackTest {
 
     private data class ProjectFrame(val active: Boolean, val top: Int, val bottom: Int, val status: Int)
 
+    private fun assertStableParentFrames(frames: ConcurrentLinkedQueue<ProjectFrame>, expected: ProjectFrame, phase: String) {
+        val observed = frames.filterNot { it.active }
+        assertTrue(observed.isNotEmpty(), "$phase: no inactive parent draw observed")
+        assertTrue(observed.all { it == expected }, "$phase: parent padding or status offset changed: expected=$expected, observed=${observed.distinct()}")
+    }
+
     private fun advanceAndDraw(millis: Long) {
         compose.mainClock.advanceTimeBy(millis)
         compose.waitForIdle()
@@ -321,7 +327,7 @@ class Nav3AppRootBackTest {
         compose.runOnIdle {
             compose.activity.onBackPressedDispatcher.dispatchOnBackProgressed(BackEventCompat(0f, 0f, 0.42f, edge))
         }
-        advanceAndDraw(64)
+        repeat(4) { advanceAndDraw(16) }
     }
 
     private fun markerStrength(): Float {
