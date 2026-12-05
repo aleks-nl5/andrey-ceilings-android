@@ -177,7 +177,11 @@ internal fun Nav3ObjectsSceneProbe(
                 }
             }
     }
-    val scene = rememberSceneState(entries, SinglePaneSceneStrategy(), onBack = {})
+    val scene = rememberSceneState(
+        entries,
+        listOf(SinglePaneSceneStrategy<Nav3ObjectsKey>()),
+        onBack = {},
+    )
     val eventState = rememberNavigationEventState(
         currentInfo = SceneInfo(scene.currentScene),
         backInfo = scene.previousScenes.map { SceneInfo(it) },

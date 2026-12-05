@@ -38,6 +38,8 @@ Initial baseline QUICK #492 SUCCESS on `e0cd49fde8fa988a3b7ff50b3410c0407e7db18b
 
 ## N0 single system Back owner / visual event bridge (05.12.2026)
 
+- QUICK #497 FAILED on `b72a09f0`: all three platform compile jobs report the same source error at `Nav3ObjectsSceneProbe.kt:180`. The selected `rememberSceneState` overload requires `List<SceneStrategy<Nav3ObjectsKey>>`, not a single `SinglePaneSceneStrategy`. Fixed by passing a typed singleton strategy list. No dependency, CI, or test weakening. New exact-head QUICK required before host wiring.
+
 - QUICK #496 SUCCESS 5/5 on `386e040bcb2ceec61134ed1e22e4fed9e17d41b2`, including Android/JVM, Windows and iOS. This proves compile/QUICK scope, not runtime or full verification. #495 Android/Windows success but iOS cancelled.
 - Replace the convenience NavDisplay overload in the unmounted scene with explicit saveable-state decorated entries, SceneState and NavigationEventState. An independent root NavigationEventDispatcher/DirectNavigationEventInput receives only events forwarded by the future existing host Back handler; its visual NavigationBackHandler has no pop/exit/write callback. Only that handler is under the private dispatcher owner, not the actual editor/dialog content. AppNavigationState remains the only route authority; no second mutable back stack.
 - API basis: AndroidX NavDisplay source https://android.googlesource.com/platform/frameworks/support/+/a557182b6c7a3fd2e1d4e4a2f09d97b5eb048dc5/navigation3/navigation3-ui/src/commonMain/kotlin/androidx/navigation3/ui/NavDisplay.kt and NavigationEvent public API https://developer.android.com/reference/kotlin/androidx/navigationevent/DirectNavigationEventInput . These APIs must compile on the selected CMP artifacts; no new dependency/version forced.
