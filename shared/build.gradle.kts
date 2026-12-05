@@ -37,7 +37,10 @@ kotlin {
             implementation(compose.materialIconsExtended)
             implementation(compose.ui)
             // N0 isolated compile probe; no production host uses NavDisplay yet.
+            // JetBrains CMP UI remains 1.2.0 until a newer stable port is published.
             implementation("org.jetbrains.androidx.navigation3:navigation3-ui:1.2.0")
+            // Owner-selected latest stable upstream Runtime; shared across targets.
+            implementation("androidx.navigation3:navigation3-runtime:1.2.2")
             implementation("app.cash.sqldelight:runtime:2.4.1")
             implementation("app.cash.sqldelight:coroutines-extensions:2.4.1")
             // Portable, strict JSON handling for the public monobank API/cache.
@@ -51,6 +54,9 @@ kotlin {
         }
 
         androidMain.dependencies {
+            // The JetBrains Android UI variant delegates to upstream AndroidX UI.
+            // Request the 1.2.2 interruption fix on Android without replacing CMP UI.
+            implementation("androidx.navigation3:navigation3-ui:1.2.2")
             implementation("app.cash.sqldelight:android-driver:2.4.1")
             // Reuse the app's established SQLCipher implementation for the Android spike.
             implementation("net.zetetic:sqlcipher-android:4.19.1")
