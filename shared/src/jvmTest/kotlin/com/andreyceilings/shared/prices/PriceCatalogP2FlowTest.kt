@@ -103,18 +103,28 @@ class PriceCatalogP2FlowTest {
             val store = PriceCatalogStore(repository) { 500L }
             val group = store.saveGroup(null, PriceGroupDraft("Validation group"))
             val draft = ConfiguredPriceDraft("Title", group, "шт.", "10")
-            store.saveConfigured(null, draft)
-            val before = store.items.first().single()
+            val id = store.saveConfigured(null, draft)
+            // Production initialization includes the starter catalog. Identify
+            // the new row by its ID and verify all rows, not just that item.
+            val beforeItems = store.items.first()
+            val beforeGroups = store.groups.first()
+            val before = beforeItems.single { it.id == id }
+            fun assertUnchanged(items: List<PriceCatalogItem>, groups: List<PriceCatalogGroup>) {
+                assertEquals(beforeItems, items)
+                assertEquals(beforeGroups, groups)
+            }
             assertEquals(CatalogValidation.GROUP_NAME, assertFailsWith<CatalogValidationFailure> {
                 store.saveGroup(null, PriceGroupDraft())
             }.problem)
+            assertUnchanged(store.items.first(), store.groups.first())
             assertEquals(CatalogValidation.AREA_UNIT, assertFailsWith<CatalogValidationFailure> {
                 store.saveConfigured(before, draft.copy(quantityMode = QuantityMode.CEILING_AREA))
             }.problem)
+            assertUnchanged(store.items.first(), store.groups.first())
             assertEquals(CatalogValidation.AMOUNT, assertFailsWith<CatalogValidationFailure> {
                 store.quickPrice(before, "2,")
             }.problem)
-            assertEquals(before, store.items.first().single())
+            assertUnchanged(store.items.first(), store.groups.first())
         }
     }
 
