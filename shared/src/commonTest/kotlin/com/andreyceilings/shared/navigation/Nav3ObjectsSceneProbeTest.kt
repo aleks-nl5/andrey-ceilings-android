@@ -64,6 +64,23 @@ class Nav3ObjectsSceneProbeTest {
         assertEquals(false, nav3ObjectsSceneMatches(AppNavigationState(), null, null, false, false))
     }
 
+    @Test fun projectOperationAdmissionRejectsOverlapAndStaleRelease() {
+        val gate = N0ProjectOperationGate()
+        val first = assertNotNull(gate.tryAcquire())
+        assertTrue(gate.busy)
+        assertNull(gate.tryAcquire())
+        assertEquals(first, gate.revision)
+        gate.release(first)
+        assertEquals(false, gate.busy)
+        val second = assertNotNull(gate.tryAcquire())
+        assertTrue(second > first)
+        gate.release(first)
+        assertTrue(gate.busy)
+        gate.release(second)
+        assertEquals(false, gate.busy)
+        assertEquals(second, gate.revision)
+    }
+
     @Test fun retainedCallbacksCannotRegainOwnershipAfterSameKeyReopen() {
         val key = Nav3ObjectsKey.Project(7)
         assertTrue(nav3OwnsGeneration(project, 1, key, 1))

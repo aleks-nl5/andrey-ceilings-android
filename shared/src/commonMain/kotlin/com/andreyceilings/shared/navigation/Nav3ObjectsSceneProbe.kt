@@ -108,6 +108,7 @@ internal class Nav3ObjectsExperiment(
     private val currentRoute: State<() -> AppNavigationState?>,
     private val currentGeneration: State<() -> Long>,
     val previewBridge: Nav3ObjectsPreviewBridge,
+    val projectOperations: N0ProjectOperationGate,
 ) {
     val state get() = route.value
     val onGuardedBack get() = back.value
@@ -122,6 +123,25 @@ internal fun nav3OwnsGeneration(
     key: Nav3ObjectsKey, capturedGeneration: Long,
 ): Boolean = currentGeneration == capturedGeneration &&
     currentRoute?.let(::nav3ObjectsKeys)?.lastOrNull() == key
+
+/** Main-thread-only admission for the narrow N0 project writes. */
+class N0ProjectOperationGate {
+    private var active by mutableStateOf<Long?>(null)
+    var revision by mutableLongStateOf(0L)
+        private set
+    val busy: Boolean get() = active != null
+
+    internal fun tryAcquire(): Long? {
+        if (busy) return null
+        revision++
+        active = revision
+        return revision
+    }
+
+    internal fun release(token: Long?) {
+        if (token != null && active == token) active = null
+    }
+}
 
 internal val LocalNav3ObjectsExperiment = staticCompositionLocalOf<Nav3ObjectsExperiment?> { null }
 

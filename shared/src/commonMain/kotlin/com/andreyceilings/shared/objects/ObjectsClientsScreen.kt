@@ -618,6 +618,7 @@ fun ObjectsClientsScreen(
             onHeaderProgress = { if (projectOwnsInput()) onProjectHeaderProgress(it) },
             active = active,
             nav3Ownership = ownsInteraction,
+            nav3ProjectOperations = scene?.projectOperations,
             swipeState = projectSwipe,
             onOpenMeasurement = { if (projectOwnsInput()) onOpenMeasurement(projectId, it) },
             onCreateMeasurement = { if (projectOwnsInput()) onCreateMeasurement(projectId) },

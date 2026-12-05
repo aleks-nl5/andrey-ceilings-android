@@ -46,14 +46,17 @@ class AndroidNav3ObjectsProbe internal constructor(private val bridge: Nav3Objec
         currentRoute: () -> AppNavigationState?,
         currentGeneration: () -> Long,
         onGuardedBack: (AppNavigationState) -> Unit,
+        projectOperations: N0ProjectOperationGate? = null,
         content: @Composable () -> Unit,
     ) {
         val latestRoute = rememberUpdatedState(state)
         val latestBack = rememberUpdatedState(onGuardedBack)
         val latestCurrentRoute = rememberUpdatedState(currentRoute)
         val latestGeneration = rememberUpdatedState(currentGeneration)
-        val experiment = remember(bridge) {
-            Nav3ObjectsExperiment(latestRoute, latestBack, latestCurrentRoute, latestGeneration, bridge)
+        val fallbackOperations = remember { N0ProjectOperationGate() }
+        val operations = projectOperations ?: fallbackOperations
+        val experiment = remember(bridge, operations) {
+            Nav3ObjectsExperiment(latestRoute, latestBack, latestCurrentRoute, latestGeneration, bridge, operations)
         }
         CompositionLocalProvider(
             LocalNav3ObjectsExperiment provides experiment,

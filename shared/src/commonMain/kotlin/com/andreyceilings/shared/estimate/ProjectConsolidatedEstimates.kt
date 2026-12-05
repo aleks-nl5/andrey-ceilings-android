@@ -35,6 +35,7 @@ internal fun ProjectConsolidatedEstimates(
     operationBusy: MutableState<Boolean>? = null,
     operationError: MutableState<Boolean>? = null,
     operationScope: CoroutineScope? = null,
+    operationGate: com.andreyceilings.shared.navigation.N0ProjectOperationGate? = null,
 ) {
     val localBusy = remember(store, projectId) { mutableStateOf(false) }
     val localError = remember(store, projectId) { mutableStateOf(false) }
@@ -101,15 +102,21 @@ internal fun ProjectConsolidatedEstimates(
     if (interactive) confirming?.let { expected ->
         ConsolidatedDeleteDialog(true, onClose = { confirming = null }) {
             if (!canInteract() || confirming != expected) return@ConsolidatedDeleteDialog
+            val token = operationGate?.tryAcquire()
+            if (operationGate != null && token == null) return@ConsolidatedDeleteDialog
             confirming = null
             busy = true
             error = false
             deleteError = false
-            scope.launch {
-                try { deleteError = !elements.deleteConsolidated(projectId, expected, true) }
+            scope.launch(start = if (token != null) kotlinx.coroutines.CoroutineStart.UNDISPATCHED else kotlinx.coroutines.CoroutineStart.DEFAULT) {
+                try {
+                    val deleted = elements.deleteConsolidated(projectId, expected, true)
+                    // The gate is still held; the result belongs to this project scope.
+                    deleteError = !deleted
+                }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { deleteError = true }
-                finally { busy = false }
+                finally { busy = false; operationGate?.release(token) }
             }
         }
     }

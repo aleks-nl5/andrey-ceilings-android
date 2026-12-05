@@ -201,6 +201,7 @@ internal fun ProjectDetailsScreen(
     onCalendarEdit: ((CalendarEditorRoute) -> Unit)? = null,
     onProjectCalendar: ((String) -> Unit)? = null,
     nav3Ownership: (() -> Boolean)? = null,
+    nav3ProjectOperations: com.andreyceilings.shared.navigation.N0ProjectOperationGate? = null,
 ) {
     val nav3Scene = nav3Ownership != null
     val interactive = !nav3Scene || active
@@ -260,7 +261,7 @@ internal fun ProjectDetailsScreen(
     val consolidatedBusy = remember(store, projectId) { mutableStateOf(false) }
     val consolidatedDeleteError = remember(store, projectId) { mutableStateOf(false) }
     fun canStartProjectAction() = ownsInteraction() && (!nav3Scene ||
-        (!updatingStatus && !deletingBusy && !consolidatedBusy.value))
+        (!updatingStatus && !deletingBusy && !consolidatedBusy.value && nav3ProjectOperations?.busy != true))
     LaunchedEffect(detailsListState, active, composer) {
         if (!ownsInteraction()) return@LaunchedEffect
         openCeilingSwipe = null
@@ -394,21 +395,24 @@ internal fun ProjectDetailsScreen(
             dismissButton = {
                 TextButton(enabled = !deletingBusy, onClick = {
                     if (!canStartProjectAction() || deletingBusy || deletingCeiling != target) return@TextButton
+                    val token = nav3ProjectOperations?.tryAcquire()
+                    if (nav3ProjectOperations != null && token == null) return@TextButton
                     deletingBusy = true
                     deleteError = null
-                    scope.launch {
+                    scope.launch(start = if (token != null) kotlinx.coroutines.CoroutineStart.UNDISPATCHED else kotlinx.coroutines.CoroutineStart.DEFAULT) {
                         try {
                             checkNotNull(store).deleteCeiling(projectId, target.id, target.uuid, calendarImpact)
-                            deletingCeiling = null
+                            if (ownsInteraction()) deletingCeiling = null
                         } catch (cancelled: CancellationException) {
                             throw cancelled
-                        } catch (confirmation: CalendarDeletionConfirmationRequired) { calendarImpact = confirmation.impact }
+                        } catch (confirmation: CalendarDeletionConfirmationRequired) { if (ownsInteraction()) calendarImpact = confirmation.impact }
                         catch (_: CeilingHasApprovedQuote) {
-                            deleteError = approvedDeleteError
+                            if (ownsInteraction()) deleteError = approvedDeleteError
                         } catch (_: Exception) {
-                            deleteError = generalDeleteError
+                            if (ownsInteraction()) deleteError = generalDeleteError
                         } finally {
                             deletingBusy = false
+                            nav3ProjectOperations?.release(token)
                         }
                     }
                 }) { Text(stringResource(Res.string.p6a_delete_ceiling), color = MaterialTheme.colorScheme.error) }
@@ -423,11 +427,13 @@ internal fun ProjectDetailsScreen(
 
     // Update only the selected field; never rebuild an entire object draft from
     // possibly stale UI values. One operation at a time and no optimistic fake status.
-    val updateStatus: (InlineStatusKind, String) -> Unit = { kind, value ->
+    val updateStatus: (InlineStatusKind, String) -> Unit = update@{ kind, value ->
         if (canStartProjectAction() && !updatingStatus) {
+            val token = nav3ProjectOperations?.tryAcquire()
+            if (nav3ProjectOperations != null && token == null) return@update
             updatingStatus = true
             statusError = null
-            scope.launch {
+            scope.launch(start = if (token != null) kotlinx.coroutines.CoroutineStart.UNDISPATCHED else kotlinx.coroutines.CoroutineStart.DEFAULT) {
                 try {
                     val activeStore = checkNotNull(store) { "Захищена база недоступна." }
                     withContext(Dispatchers.Default) {
@@ -441,9 +447,10 @@ internal fun ProjectDetailsScreen(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    statusError = statusSaveFailed
+                    if (ownsInteraction()) statusError = statusSaveFailed
                 } finally {
                     updatingStatus = false
+                    nav3ProjectOperations?.release(token)
                 }
             }
         }
@@ -704,7 +711,8 @@ internal fun ProjectDetailsScreen(
                                 if (nav3Scene) ::canStartProjectAction else null,
                                 operationBusy = consolidatedBusy.takeIf { nav3Scene },
                                 operationError = consolidatedDeleteError.takeIf { nav3Scene },
-                                operationScope = scope.takeIf { nav3Scene })
+                                operationScope = scope.takeIf { nav3Scene },
+                                operationGate = nav3ProjectOperations)
                         }
                     }
                 }

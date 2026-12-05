@@ -187,6 +187,9 @@ private fun CeilingsAppContent(
     LaunchedEffect(navigation, cardSwipes) { cardSwipes.dismiss() }
     val editorSession: MeasurementEditorSession = androidx.lifecycle.viewmodel.compose.viewModel()
     val measurementCreateNavigationGuard = editorSession.navigationGuard
+    val projectOperations = editorSession.nav3ProjectOperations
+    fun nav3ProjectBusy() = nav3Probe != null && projectOperations.busy
+    fun projectOperationRevision() = if (nav3Probe != null) projectOperations.revision else 0L
     SideEffect {
         if (nav3Probe != null && database != null) editorSession.nav3Database = database
         measurementCreateNavigationGuard.quoteSession.navigate(navigation)
@@ -250,8 +253,8 @@ private fun CeilingsAppContent(
     LaunchedEffect(calendarStore, calendarMode, firstWeekday) { calendarStore?.warmCurrentPeriod(calendarMode, firstWeekday) }
     val fallbackCalendarEditor = remember { mutableStateOf<CalendarEditorRoute?>(null) }
     var calendarEditor by (calendarStore?.editorRouteState ?: fallbackCalendarEditor)
-    LaunchedEffect(notificationWork, calendarStore, calendarEditor == null, settingsPlatform.restore.blocksNavigation) {
-        if (!settingsPlatform.restore.blocksNavigation && notificationWork != null && calendarStore != null) {
+    LaunchedEffect(notificationWork, calendarStore, calendarEditor == null, settingsPlatform.restore.blocksNavigation, nav3ProjectBusy()) {
+        if (!nav3ProjectBusy() && !settingsPlatform.restore.blocksNavigation && notificationWork != null && calendarStore != null) {
             if (calendarEditor == null) {
                 calendarEditor = CalendarEditorRoute.Open(notificationWork)
                 onNotificationOpened()
@@ -352,6 +355,7 @@ private fun CeilingsAppContent(
     }
 
     fun applyNavigation(next: AppNavigationState) {
+        if (next != navigation && nav3ProjectBusy()) return
         if (navigation != next) {
             if (nav3Probe != null) editorSession.nav3RouteGeneration++
             val visibleSettings = navigation.takeIf { settingsVisible && !databaseOpening &&
@@ -385,7 +389,7 @@ private fun CeilingsAppContent(
     var pendingSettingsNavigation by remember(database) { mutableStateOf<AppNavigationState?>(null) }
     val imagePicker = rememberIssuerImagePicker()
     fun updateNavigation(proposed: AppNavigationState) {
-        if (databaseOpening || settingsPlatform.restore.blocksNavigation || documentEditsBusy) return
+        if (databaseOpening || settingsPlatform.restore.blocksNavigation || documentEditsBusy || nav3ProjectBusy()) return
         if (settingsVisible && documentEditsDirty &&
             (proposed.current != navigation.current || proposed.settingsPage != navigation.settingsPage || proposed.quickMeasurement)) {
             pendingSettingsNavigation = proposed
@@ -396,7 +400,7 @@ private fun CeilingsAppContent(
         val next = if (nav3Probe != null && origin.measurementEdit != null && nav3Probe.supports(origin)) {
             measurementCreateNavigationGuard.transition(origin, proposed, canApproveDeferred = {
                 navigation == origin && editorSession.nav3RouteGeneration == generation &&
-                    editorSession.nav3Database === database
+                    editorSession.nav3Database === database && !nav3ProjectBusy()
             }, applyApproved = ::applyNavigation)
         } else {
             measurementCreateNavigationGuard.transition(origin, proposed, ::applyNavigation)
@@ -420,7 +424,7 @@ private fun CeilingsAppContent(
     var repeatedSearchRoute by remember { mutableStateOf<AppTab?>(null) }
     val searchRequest = if (tab == repeatedSearchRoute) searchGeneration else 0
     fun navigateTo(target: AppTab, clients: Boolean = false, query: String = "") {
-        if (databaseOpening || settingsPlatform.restore.blocksNavigation || target == tab) return
+        if (databaseOpening || settingsPlatform.restore.blocksNavigation || target == tab || nav3ProjectBusy()) return
         calendarReturnOverlay = null
         if (target == AppTab.OBJECTS) {
             objectsStartInClients = clients
@@ -432,7 +436,7 @@ private fun CeilingsAppContent(
     }
 
     fun openNested(target: AppTab, query: String = "", clients: Boolean = false) {
-        if (databaseOpening || settingsPlatform.restore.blocksNavigation || target == tab) return
+        if (databaseOpening || settingsPlatform.restore.blocksNavigation || target == tab || nav3ProjectBusy()) return
         initialSearch = query
         if (target == AppTab.OBJECTS) {
             objectsStartInClients = clients
@@ -442,8 +446,8 @@ private fun CeilingsAppContent(
         updateNavigation(navigation.navigate(target))
     }
 
-    LaunchedEffect(notificationCalendar, calendarStore, calendarEditor == null, projectCalendar == null, settingsPlatform.restore.blocksNavigation) {
-        if (!settingsPlatform.restore.blocksNavigation && notificationCalendar && calendarStore != null && calendarEditor == null && projectCalendar == null) {
+    LaunchedEffect(notificationCalendar, calendarStore, calendarEditor == null, projectCalendar == null, settingsPlatform.restore.blocksNavigation, nav3ProjectBusy()) {
+        if (!nav3ProjectBusy() && !settingsPlatform.restore.blocksNavigation && notificationCalendar && calendarStore != null && calendarEditor == null && projectCalendar == null) {
             openSearch = false
             openNested(AppTab.CALENDAR)
             onNotificationCalendarOpened()
@@ -452,6 +456,7 @@ private fun CeilingsAppContent(
 
     var checkingProject by remember { mutableStateOf(false) }
     fun startQuickCreate(action: AppQuickCreate) {
+        if (nav3ProjectBusy()) return
         if (action == AppQuickCreate.OBJECT) {
             updateNavigation(navigation.requestQuickCreate(action))
             return
@@ -463,16 +468,21 @@ private fun CeilingsAppContent(
             updateNavigation(origin.requestQuickCreate(action))
             return
         }
+        val originGeneration = editorSession.nav3RouteGeneration
+        val operationRevision = projectOperationRevision()
+        fun stillOrigin() = navigation == origin && (nav3Probe == null ||
+            (editorSession.nav3RouteGeneration == originGeneration && editorSession.nav3Database === database &&
+                projectOperationRevision() == operationRevision && !nav3ProjectBusy()))
         checkingProject = true
         scope.launch {
             try {
                 val active = database?.objectsClientsStore?.isActiveProject(projectId) == true
-                if (navigation == origin) updateNavigation(origin.requestQuickCreate(action,
+                if (stillOrigin()) updateNavigation(origin.requestQuickCreate(action,
                     activeProjectId = projectId.takeIf { active }))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (navigation == origin) updateNavigation(origin.requestQuickCreate(action))
+                if (stillOrigin()) updateNavigation(origin.requestQuickCreate(action))
             } finally {
                 checkingProject = false
             }
@@ -613,8 +623,8 @@ private fun CeilingsAppContent(
     }
 
     fun backRequest() = BackRequest(navigation, navigation.back(), latestSubtab, latestDirty,
-        latestReturnOverlay, latestPreview, backLifecycleGeneration)
-    fun canGoBack() = !navigationBlocked && !latestBackOverlay &&
+        latestReturnOverlay, latestPreview, backLifecycleGeneration, projectOperationRevision())
+    fun canGoBack() = !navigationBlocked && !latestBackOverlay && !nav3ProjectBusy() &&
         !measurementCreateNavigationGuard.blocksExit(navigation)
     // Do not unmount an editor merely because a dialog or IME opens.
     val nav3Mounted = nav3Probe != null && database != null && !databaseOpening &&
@@ -896,7 +906,7 @@ private fun CeilingsAppContent(
                                         val activeDatabase = editorSession.nav3Database ?: lastDatabase
                                         activeDatabase === database
                                     }
-                                }, currentGeneration = { editorSession.nav3RouteGeneration }, onGuardedBack = { origin ->
+                                }, currentGeneration = { editorSession.nav3RouteGeneration }, projectOperations = projectOperations, onGuardedBack = { origin ->
                                     if (navigation == origin && canGoBack()) updateNavigation(origin.back())
                                 }, content = objectsContent)
                             } else objectsContent()
@@ -981,7 +991,7 @@ private fun CeilingsAppContent(
             scrollBehavior = if (isProjectDetailsOpen || navigation.measurementProjectPicker) null else topAppBarScrollBehavior,
             onSettings = { openNested(AppTab.SETTINGS) },
             extraActions = {
-                if (showGlobalSearch) RegistrySearchAction { openSearch = true }
+                if (showGlobalSearch) RegistrySearchAction { if (!nav3ProjectBusy()) openSearch = true }
                 ThemeModeSelector(mode = themeMode, onModeChange = onThemeModeChange, compact = true)
             },
             modifier = Modifier.align(Alignment.TopCenter)
@@ -998,6 +1008,7 @@ private fun CeilingsAppContent(
         )
 
         fun openCalendarRegistryTarget(hit: GlobalRegistryTarget) {
+            if (nav3ProjectBusy()) return
             if (hit is GlobalRegistryTarget.Ceiling && tab == AppTab.OBJECTS && navigation.projectDetails?.projectId == hit.projectId) {
                 updateNavigation(navigation.openLinkedCeiling(hit.projectId, hit.id))
                 return
@@ -1146,11 +1157,13 @@ private data class BackRequest(
     val calendarOverlay: Triple<List<String>, CalendarEditorRoute, String?>?,
     val preview: com.andreyceilings.shared.navigation.AppBackPreview,
     val lifecycleGeneration: Int,
+    val projectOperationRevision: Long,
 )
 
 /** Keep the shared navigation guard attached to an in-flight save across Activity recreation. */
 internal class MeasurementEditorSession : androidx.lifecycle.ViewModel() {
     val navigationGuard = com.andreyceilings.shared.measurement.MeasurementCreateNavigationGuard()
+    val nav3ProjectOperations = com.andreyceilings.shared.navigation.N0ProjectOperationGate()
     var nav3RouteGeneration by mutableLongStateOf(0L)
     var nav3Database by mutableStateOf<CeilingsDatabase?>(null)
     override fun onCleared() { navigationGuard.quoteSession.clear() }
