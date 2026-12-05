@@ -153,6 +153,7 @@ class MainActivity : ComponentActivity() {
             AndroidAppLanguageResources(appLanguage) {
                 val strings = localizedAndroidContext()
                 CeilingsTheme(mode = themeMode.value, palette = themePalette.value, onPaletteChange = ::saveThemePalette) {
+                    N0PerformanceHost(this@MainActivity) {
                     AndroidEstimateDocumentExport {
                         CeilingsApp(
                             databaseOpening = databaseOpening.value,
@@ -174,6 +175,7 @@ class MainActivity : ComponentActivity() {
                                 databaseFailure.value = null
                             }
                         )
+                    }
                     }
                     startupFailure.value?.let { report ->
                         AlertDialog(onDismissRequest = { startupFailure.value = null },
