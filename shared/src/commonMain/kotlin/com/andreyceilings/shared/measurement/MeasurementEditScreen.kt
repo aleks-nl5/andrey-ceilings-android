@@ -63,7 +63,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -103,7 +102,10 @@ private enum class MeasurementEditContext { CONTOUR, ELEMENTS, COST, QUOTES }
 
 // Internal instrumentation hook; null in every ordinary host. Observes actual
 // panel drawing, not merely a retained composition or a semantic node.
-internal val LocalMeasurementPanelDrawObserver = staticCompositionLocalOf<((String, Boolean) -> Unit)?> { null }
+internal val LocalMeasurementPanelDrawObserver =
+    staticCompositionLocalOf<(androidx.compose.ui.graphics.drawscope.DrawScope.(String, Boolean) -> Unit)?> { null }
+internal val LocalMeasurementEditorLifecycleObserver =
+    staticCompositionLocalOf<((String, Boolean) -> Unit)?> { null }
 
 private fun MeasurementEditContext.tabIcon(): ImageVector = when (this) {
     MeasurementEditContext.CONTOUR -> Icons.Default.CropSquare
@@ -250,6 +252,11 @@ private fun MeasurementEditContent(
     var lastDrawingContext by rememberSaveable(measurementUuid) { mutableStateOf(MeasurementEditContext.CONTOUR) }
     val context = if (fullscreen) fullscreenContext else normalContext
     val panelDrawObserver = LocalMeasurementPanelDrawObserver.current
+    val lifecycleObserver = LocalMeasurementEditorLifecycleObserver.current
+    if (lifecycleObserver != null) DisposableEffect(model, lifecycleObserver) {
+        lifecycleObserver(model.token, true)
+        onDispose { lifecycleObserver(model.token, false) }
+    }
     val quotes = remember(model, quoteStore) { WorkspaceQuoteSession() }
     val sourceStale = (draftPricing as? DraftPricingResult.Unavailable)?.reason == PricingProblemCode.STALE_SOURCE
     val quotePresenter = quotes.presenter
@@ -616,9 +623,7 @@ private fun MeasurementEditContent(
     val statusIsProblem = state.error != null || state.uncertain || state.conflict ||
         overlay is PointOverlayState.Missing || overlay is PointOverlayState.Unavailable
     val editorPadding = measurementEditorPadding(contentPadding, systemTopInset)
-    val density = LocalDensity.current
-    var tabRowPx by remember { mutableIntStateOf(0) }
-    val tabRowHeight = if (tabRowPx == 0) 48.dp else with(density) { tabRowPx.toDp() }
+    val tabRowHeight = 48.dp
     val keyboard = if (active) imeInsets ?: WindowInsets.ime else WindowInsets(0, 0, 0, 0)
     val keyboardVisible = keyboard.getBottom(LocalDensity.current) > 0
     val inputFocus = remember(imeInsets) { MeasurementInputFocus(imeInsets) }
@@ -647,7 +652,7 @@ private fun MeasurementEditContent(
         safePadding = editorPadding,
         keyboard = keyboard,
         fullscreen = fullscreen,
-        header = { _ ->
+        header = {
             val inlineKeyboardPanel = inlineKeyboardPanel()
             Column(Modifier.fillMaxWidth().testTag("measurement-edit-header")) {
                 Row(
@@ -1045,7 +1050,7 @@ private fun MeasurementEditContent(
             ).then(if (inlineKeyboardPanel) Modifier.padding(start = 60.dp,
                 end = if (statusIsProblem) 112.dp else 60.dp) else Modifier)) {
                 if (showNormalTabs) Row(
-                    Modifier.fillMaxWidth().onSizeChanged { tabRowPx = it.height }.testTag("measurement-edit-tab-row"),
+                    Modifier.fillMaxWidth().testTag("measurement-edit-tab-row"),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1054,7 +1059,7 @@ private fun MeasurementEditContent(
                         val label = mode.displayLabel()
                         Surface(
                             modifier = (if (active) Modifier.weight(1f) else Modifier.width(48.dp))
-                                .height(48.dp).padding(vertical = 4.dp)
+                                .height(tabRowHeight).padding(vertical = 4.dp)
                                 .testTag("measurement-edit-context-${mode.name.lowercase()}"),
                             color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,

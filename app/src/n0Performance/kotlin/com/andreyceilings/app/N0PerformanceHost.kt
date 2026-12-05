@@ -171,16 +171,49 @@ internal class N0FrameHistogram(private val startNs: Long = Long.MIN_VALUE) {
             "P99 ${percentile(.99)} ms  Deadline miss ${number(pct(missed, deadlineCount))}%"
 }
 
-private data class Sample(val pssKiB: Int?, val thermal: Int?, val hz: Float)
+// App Summary categories follow Debug.MemoryInfo.getMemoryStat; they are not
+// separate PSS buckets. Android may omit protected graphics allocations.
+internal val n0MemorySummaryKeys = listOf("java-heap", "native-heap", "graphics", "code", "stack", "private-other", "system")
+internal data class N0MemorySample(val elapsedMs: Long, val pssKiB: Int, val summaryKiB: List<Int?>) {
+    fun row(): String = (listOf(elapsedMs, pssKiB) + summaryKiB).joinToString(",") { it?.toString() ?: "NA" }
+}
+
+internal class N0MemoryTrace(private val limit: Int = 180) {
+    private val rows = mutableListOf<N0MemorySample>()
+    var first: N0MemorySample? = null
+        private set
+    var last: N0MemorySample? = null
+        private set
+    var peak: N0MemorySample? = null
+        private set
+    private var omitted = 0
+
+    fun add(sample: N0MemorySample) {
+        if (sample.pssKiB <= 0) return
+        if (first == null) first = sample
+        last = sample
+        if (sample.pssKiB > (peak?.pssKiB ?: 0)) peak = sample
+        if (rows.size < limit) rows.add(sample) else omitted++
+    }
+
+    fun report(): String = buildString {
+        appendLine("memory_columns=elapsed_ms,pss_kib," + n0MemorySummaryKeys.joinToString(",") { it.replace('-', '_') + "_kib" })
+        appendLine("memory_first=" + (first?.row() ?: "NA"))
+        appendLine("memory_peak_pss=" + (peak?.row() ?: "NA"))
+        appendLine("memory_last=" + (last?.row() ?: "NA"))
+        appendLine("memory_trace_rows=${rows.size} memory_trace_omitted=$omitted")
+        rows.forEach { appendLine("memory_sample=" + it.row()) }
+    }.trimEnd()
+}
+
+private data class Sample(val memory: N0MemorySample?, val thermal: Int?)
 private class HudRun(val activity: ComponentActivity, val visible: Boolean) {
     private val thread = HandlerThread("n0-frame-metrics").apply { start() }
     private val startedNs = System.nanoTime()
     val stats = N0FrameHistogram(startedNs)
     private val started = SystemClock.elapsedRealtime()
     private val cpuStart = Process.getElapsedCpuTime()
-    private var pssFirst: Int? = null
-    private var pssLast: Int? = null
-    private var pssPeak: Int? = null
+    private val memory = N0MemoryTrace()
     private var thermalFirst: Int? = null
     private var thermalLast: Int? = null
     private var thermalPeak: Int? = null
@@ -224,25 +257,26 @@ private class HudRun(val activity: ComponentActivity, val visible: Boolean) {
 
     // Memory sampling is intentionally infrequent and off the UI/metrics thread.
     suspend fun sample() {
-        val hz = updateHz()
+        updateHz()
         val sample = withContext(Dispatchers.IO) {
-            val pss = runCatching {
+            val snapshot = runCatching {
+                val elapsed = SystemClock.elapsedRealtime() - started
                 val info = Debug.MemoryInfo()
                 Debug.getMemoryInfo(info)
-                info.totalPss.takeIf { it > 0 }
+                info.totalPss.takeIf { it > 0 }?.let { total ->
+                    N0MemorySample(elapsed, total, n0MemorySummaryKeys.map { key ->
+                        info.getMemoryStat("summary.$key")?.toIntOrNull()?.takeIf { it >= 0 }
+                    })
+                }
             }.getOrNull()
             val thermal = runCatching {
                 activity.getSystemService(PowerManager::class.java)?.currentThermalStatus
             }.getOrNull()
-            Sample(pss, thermal, hz)
+            Sample(snapshot, thermal)
         }
         if (closed) return
         samples++
-        sample.pssKiB?.let {
-            if (pssFirst == null) pssFirst = it
-            pssLast = it
-            pssPeak = maxOf(pssPeak ?: it, it)
-        }
+        sample.memory?.let(memory::add)
         sample.thermal?.let {
             if (thermalFirst == null) thermalFirst = it
             thermalLast = it
@@ -263,7 +297,7 @@ private class HudRun(val activity: ComponentActivity, val visible: Boolean) {
             lastTime = now
         }
         return "Samples/s ${number(liveSampleRate)} / ${number(hz.toDouble().takeIf { it > 0 })} Hz\n" +
-            stats.liveText() + "\nCPU* ${number(liveCpu)}%  PSS ${number(pssLast?.div(1024.0))} MiB\n" +
+            stats.liveText() + "\nCPU* ${number(liveCpu)}%  PSS ${number(memory.last?.pssKiB?.div(1024.0))} MiB\n" +
             "Thermal ${thermalLast ?: "—"}  N=${frames}"
     }
 
@@ -279,7 +313,7 @@ private class HudRun(val activity: ComponentActivity, val visible: Boolean) {
         }
         val elapsed = (elapsedNs / 1_000_000L).coerceAtLeast(1)
         return buildString {
-            appendLine("Libellaro N0 HUD v2")
+            appendLine("Libellaro N0 HUD v3")
             appendLine("package=${activity.packageName} version=${BuildConfig.VERSION_NAME} version_code=${BuildConfig.VERSION_CODE}")
             appendLine("source=${BuildConfig.N0_HUD_SOURCE}")
             appendLine("nav3=${BuildConfig.NAV3_N0_PROBE} mode=${if (visible) "visible" else "quiet"} stop=$reason")
@@ -287,7 +321,9 @@ private class HudRun(val activity: ComponentActivity, val visible: Boolean) {
             appendLine("frame_listener_attached=$attached refresh_hz_min=${number(hzMin.toDouble().takeIf { it.isFinite() })} max=${number(hzMax.toDouble().takeIf { it > 0 })}")
             appendLine(stats.snapshotText(elapsedNs))
             appendLine("cpu_process_ms=$cpu cpu_pct_one_core=${number(cpu * 100.0 / elapsed)}")
-            appendLine("pss_first_kib=${pssFirst ?: "NA"} pss_last_kib=${pssLast ?: "NA"} pss_sampled_peak_kib=${pssPeak ?: "NA"} samples=$samples")
+            appendLine("pss_first_kib=${memory.first?.pssKiB ?: "NA"} pss_last_kib=${memory.last?.pssKiB ?: "NA"} pss_sampled_peak_kib=${memory.peak?.pssKiB ?: "NA"} samples=$samples")
+            appendLine(memory.report())
+            appendLine("Memory App Summary: categories are not independent PSS buckets; protected graphics may be unavailable even when reported zero. Peak row is the sample with highest total PSS, not each category maximum.")
             appendLine("thermal_first=${thermalFirst ?: "NA"} thermal_last=${thermalLast ?: "NA"} thermal_max=${thermalPeak ?: "NA"}")
             appendLine("FrameMetrics: main window only; first draws excluded; percentiles upper 1 ms buckets; >1000 means overflow, not an upper bound.")
             appendLine("Rates use recording duration, not compositor FPS. Advancing vsync = strictly increasing actual timestamp, not exact distinct frame count. CPU* = one logical core equivalent.")

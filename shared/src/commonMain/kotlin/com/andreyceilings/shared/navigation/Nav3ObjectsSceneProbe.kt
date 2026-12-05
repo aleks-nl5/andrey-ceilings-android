@@ -1,5 +1,7 @@
 package com.andreyceilings.shared.navigation
 
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -29,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.SceneInfo
 import androidx.navigation3.scene.SinglePaneSceneStrategy
 import androidx.navigation3.scene.rememberSceneState
@@ -109,6 +112,7 @@ internal class Nav3ObjectsExperiment(
     private val currentGeneration: State<() -> Long>,
     val previewBridge: Nav3ObjectsPreviewBridge,
     val projectOperations: N0ProjectOperationGate,
+    val parentChrome: State<(@Composable (Boolean, Float, Boolean, () -> Boolean) -> Unit)?>,
 ) {
     val state get() = route.value
     val onGuardedBack get() = back.value
@@ -275,7 +279,13 @@ internal fun Nav3ObjectsSceneProbe(
     }
     val offsetPx = with(LocalDensity.current) { 24.dp.roundToPx() }
     val forwardOffset = if (LocalLayoutDirection.current == LayoutDirection.Ltr) offsetPx else -offsetPx
-    val predictiveSpec = remember { defaultPredictivePopTransitionSpec<Nav3ObjectsKey>() }
+    val stockPredictiveSpec = remember { defaultPredictivePopTransitionSpec<Nav3ObjectsKey>() }
+    val predictiveSpec: AnimatedContentTransitionScope<Scene<Nav3ObjectsKey>>.(Int) -> ContentTransform = { edge ->
+        val motion = stockPredictiveSpec(edge)
+        // Android's stock scaleOut ends at 70% with full opacity. Keep its
+        // geometry and fade the same live scene during seeking and settling.
+        motion.targetContentEnter togetherWith (motion.initialContentExit + fadeOut())
+    }
     LaunchedEffect(state) {
         previewBridge.clearCompletedUnlessDestination(state)
     }

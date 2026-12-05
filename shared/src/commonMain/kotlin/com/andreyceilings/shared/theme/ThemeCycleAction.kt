@@ -15,7 +15,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /** Same single-tap theme cycle for the app header and Settings. */
 @Composable
-fun ThemeCycleAction(mode: ThemeMode, onChange: (ThemeMode) -> Unit, modifier: Modifier = Modifier) {
+fun ThemeCycleAction(mode: ThemeMode, onChange: (ThemeMode) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val label = stringResource(when (mode) {
         ThemeMode.SYSTEM -> Res.string.language_system
         ThemeMode.LIGHT -> Res.string.p8a_theme_light
@@ -27,6 +27,7 @@ fun ThemeCycleAction(mode: ThemeMode, onChange: (ThemeMode) -> Unit, modifier: M
             ThemeMode.DARK -> ThemeMode.SYSTEM
             ThemeMode.SYSTEM -> ThemeMode.LIGHT
         }) },
+        enabled = enabled,
         modifier = modifier.semantics { stateDescription = label },
     ) {
         Icon(when (mode) {

@@ -50,6 +50,7 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -181,6 +182,9 @@ private sealed interface ProjectFinanceState {
     data class Loaded(val summary: ProjectQuoteSummary) : ProjectFinanceState
 }
 
+internal val LocalProjectDetailsLayoutObserver =
+    androidx.compose.runtime.staticCompositionLocalOf<((Boolean, Int, Int, Int) -> Unit)?> { null }
+
 @Composable
 internal fun ProjectDetailsScreen(
     projectId: Long,
@@ -202,6 +206,7 @@ internal fun ProjectDetailsScreen(
     onProjectCalendar: ((String) -> Unit)? = null,
     nav3Ownership: (() -> Boolean)? = null,
     nav3ProjectOperations: com.andreyceilings.shared.navigation.N0ProjectOperationGate? = null,
+    chrome: @Composable (Float) -> Unit = {},
 ) {
     val nav3Scene = nav3Ownership != null
     val interactive = !nav3Scene || active
@@ -321,8 +326,8 @@ internal fun ProjectDetailsScreen(
     }
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
-    val startPadding = contentPadding.calculateLeftPadding(layoutDirection)
-    val endPadding = contentPadding.calculateRightPadding(layoutDirection)
+    val startPadding = contentPadding.calculateStartPadding(layoutDirection)
+    val endPadding = contentPadding.calculateEndPadding(layoutDirection)
     val initialTopPx = with(density) { contentPadding.calculateTopPadding().roundToPx() }
     val pinnedTopPx = with(density) { systemTopInset.roundToPx() }
     val snapTravelPx = initialTopPx +
@@ -457,7 +462,15 @@ internal fun ProjectDetailsScreen(
             }
         }
     }
+    val layoutObserver = LocalProjectDetailsLayoutObserver.current
     CeilingsScreenScaffold(
+        modifier = if (layoutObserver == null) Modifier else Modifier.drawWithContent {
+            drawContent()
+            val layout = detailsListState.layoutInfo
+            layout.visibleItemsInfo.firstOrNull { it.key == "status" }?.let {
+                layoutObserver(active, layout.beforeContentPadding, layout.afterContentPadding, it.offset)
+            }
+        },
         contentPadding = contentPadding,
         windowInsets = WindowInsets(0, 0, 0, 0),
         topGradient = {}, // Moving title owns its fade; host owns the at-rest header.
@@ -475,6 +488,7 @@ internal fun ProjectDetailsScreen(
                 ownsInteraction = ::ownsInteraction,
                 modifier = Modifier.align(Alignment.TopCenter)
             )
+            chrome(titleProgress)
         }
     ) { listPadding ->
         LazyColumn(

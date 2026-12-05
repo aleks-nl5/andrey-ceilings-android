@@ -129,7 +129,8 @@ fun AppFloatingNavigation(
     onQuickCreate: (String) -> Unit,
     modifier: Modifier = Modifier,
     onFeedback: (NavigationFeedback) -> Unit = {},
-    navigationInset: Dp = 0.dp
+    navigationInset: Dp = 0.dp,
+    interactive: Boolean = true,
 ) {
     val oval = RoundedCornerShape(32.dp)
     val surface = if (darkTheme) {
@@ -164,6 +165,7 @@ fun AppFloatingNavigation(
                 AppFloatingItem(
                     destination = item,
                     selected = !item.actionOnly && selectedId == item.id,
+                    interactive = interactive,
                     onSelect = {
                         onFeedback(NavigationFeedback.TAP)
                         if (item.actionOnly) onQuickCreate(item.id) else onSelect(item.id)
@@ -184,6 +186,7 @@ fun AppFloatingNavigation(
 private fun AppFloatingItem(
     destination: AppDestination,
     selected: Boolean,
+    interactive: Boolean,
     onSelect: () -> Unit,
     onQuickCreate: () -> Unit,
     modifier: Modifier = Modifier
@@ -201,7 +204,7 @@ private fun AppFloatingItem(
         Box(modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
             Box(Modifier.size(54.dp).clip(CircleShape).background(indicatorColor)
                 .combinedClickable(interactionSource = interactions, indication = ripple(bounded = true),
-                    enabled = destination.enabled, role = Role.Button, onClickLabel = destination.title,
+                    enabled = interactive && destination.enabled, role = Role.Button, onClickLabel = destination.title,
                     onClick = onSelect),
                 contentAlignment = Alignment.Center) {
                 Icon(destination.icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(32.dp))
@@ -216,7 +219,7 @@ private fun AppFloatingItem(
             .combinedClickable(
                 interactionSource = interactions,
                 indication = null,
-                enabled = destination.enabled,
+                enabled = interactive && destination.enabled,
                 role = if (destination.actionOnly) Role.Button else Role.Tab,
                 onClickLabel = if (destination.actionOnly) destination.title else stringResource(Res.string.navigate_action, destination.title),
                 onLongClickLabel = destination.quickCreateLabel,
@@ -271,6 +274,7 @@ fun AppHeader(
     scrollBehavior: TopAppBarScrollBehavior? = null,
     onSettings: (() -> Unit)? = null,
     drawGradient: Boolean = true,
+    settingsEnabled: Boolean = true,
     extraActions: @Composable () -> Unit = {}
 ) {
     val fadeColor = MaterialTheme.colorScheme.background
@@ -306,7 +310,7 @@ fun AppHeader(
                 extraActions()
                 if (onSettings != null) {
                     val warning = LocalCalendarIntegrationWarnings.current.any
-                    IconButton(onClick = onSettings) {
+                    IconButton(onClick = onSettings, enabled = settingsEnabled) {
                         Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
                             Icon(Icons.Default.Settings, contentDescription = stringResource(Res.string.settings_action))
                             if (warning) IntegrationWarningDot(Modifier.align(Alignment.TopEnd))

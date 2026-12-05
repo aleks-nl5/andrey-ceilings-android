@@ -47,6 +47,7 @@ class AndroidNav3ObjectsProbe internal constructor(private val bridge: Nav3Objec
         currentGeneration: () -> Long,
         onGuardedBack: (AppNavigationState) -> Unit,
         projectOperations: N0ProjectOperationGate? = null,
+        parentChrome: (@Composable (project: Boolean, titleProgress: Float, interactive: Boolean, ownsInput: () -> Boolean) -> Unit)? = null,
         content: @Composable () -> Unit,
     ) {
         val latestRoute = rememberUpdatedState(state)
@@ -55,8 +56,9 @@ class AndroidNav3ObjectsProbe internal constructor(private val bridge: Nav3Objec
         val latestGeneration = rememberUpdatedState(currentGeneration)
         val fallbackOperations = remember { N0ProjectOperationGate() }
         val operations = projectOperations ?: fallbackOperations
+        val latestParentChrome = rememberUpdatedState(parentChrome)
         val experiment = remember(bridge, operations) {
-            Nav3ObjectsExperiment(latestRoute, latestBack, latestCurrentRoute, latestGeneration, bridge, operations)
+            Nav3ObjectsExperiment(latestRoute, latestBack, latestCurrentRoute, latestGeneration, bridge, operations, latestParentChrome)
         }
         CompositionLocalProvider(
             LocalNav3ObjectsExperiment provides experiment,

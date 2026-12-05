@@ -76,6 +76,23 @@ class N0FrameHistogramTest {
         assertTrue(report.contains("callback_rate_hz=7.0 advancing_vsync_rate_hz=2.0"))
     }
 
+    @Test fun memoryTraceKeepsMatchedPeakAndLastEvenAfterBoundedHistoryFills() {
+        val trace = N0MemoryTrace(limit = 2)
+        val a = N0MemorySample(0, 100, listOf(10, 20, null, 0, 1, 2, 3))
+        val b = N0MemorySample(5000, 300, listOf(50, 60, 70, 0, 1, 2, 3))
+        val c = N0MemorySample(10000, 200, listOf(15, 25, 0, 0, 1, 2, 3))
+        trace.add(a)
+        trace.add(b)
+        trace.add(c)
+        trace.add(c.copy(pssKiB = 0))
+        assertEquals(a, trace.first)
+        assertEquals(b, trace.peak)
+        assertEquals(c, trace.last)
+        assertTrue(trace.report().contains("memory_first=0,100,10,20,NA,0,1,2,3"))
+        assertTrue(trace.report().contains("memory_trace_rows=2 memory_trace_omitted=1"))
+        assertTrue(trace.report().contains("memory_last=10000,200,15,25,0,0,1,2,3"))
+    }
+
     @Test fun missingNativeDeadlineDoesNotBecomeAZeroMissRate() {
         val h = N0FrameHistogram()
         h.add(8_000_000, -1, 8_333_333, false, 0)

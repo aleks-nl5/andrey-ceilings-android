@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   # Bootstrap on the spike only: manual dispatch in the UI requires a
   # workflow on the default branch. Do not merge this experiment to run it.
-  # Later code-only pushes do not trigger this workflow. Final reviewed-runtime A/B diagnostics; not production acceptance.
+  # HUD v3: paired #202 candidate with memory summary and bounded timeline; not production acceptance.
   push:
     branches: [spike/n0-performance-hud]
     paths:
@@ -182,7 +182,7 @@ jobs:
           grep -F "package: name='com.andreyceilings.app'" "$RUNNER_TEMP/normal-badging.txt"
           if grep -q '^application-debuggable' "$RUNNER_TEMP/normal-badging.txt"; then exit 1; fi
           unzip -p "$apk" 'classes*.dex' > "$RUNNER_TEMP/normal-dex.bin"
-          if LC_ALL=C grep -aEq 'N0FrameHistogram|n0-frame-metrics|Libellaro N0 HUD v2' "$RUNNER_TEMP/normal-dex.bin"; then
+          if LC_ALL=C grep -aEq 'N0FrameHistogram|n0-frame-metrics|Libellaro N0 HUD v[23]|N0MemoryTrace' "$RUNNER_TEMP/normal-dex.bin"; then
             echo "Unexpected HUD implementation in ordinary release" >&2; exit 1
           fi
           "$tools/aapt" dump resources "$apk" > "$RUNNER_TEMP/normal-resources.txt"

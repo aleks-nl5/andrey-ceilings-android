@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -207,6 +209,7 @@ fun ObjectsClientsScreen(
     onProjectCalendar: ((String) -> Unit)? = null,
     rowsReadFailed: Boolean = false,
     onRetryRows: (() -> Unit)? = null,
+    editorContentPadding: PaddingValues = contentPadding,
 ) {
     // Internal N0 opt-in only; ordinary Android/Desktop hosts never provide it.
     val experiment = LocalNav3ObjectsExperiment.current
@@ -398,8 +401,8 @@ fun ObjectsClientsScreen(
         headerVisibleFraction.coerceIn(0f, 1f)
     val layoutDirection = LocalLayoutDirection.current
     val baseListPadding = PaddingValues(
-        start = contentPadding.calculateLeftPadding(layoutDirection),
-        end = contentPadding.calculateRightPadding(layoutDirection),
+        start = contentPadding.calculateStartPadding(layoutDirection),
+        end = contentPadding.calculateEndPadding(layoutDirection),
         bottom = maxOf(contentPadding.calculateBottomPadding(), CeilingsCreateFabBottomInset + ObjectsCreateFabExtent + 8.dp)
     )
 
@@ -609,9 +612,9 @@ fun ObjectsClientsScreen(
         ProjectDetailsScreen(
             projectId = projectId, store = detailsStore, clients = rows.clients,
             contentPadding = PaddingValues(
-                start = contentPadding.calculateLeftPadding(layoutDirection),
-                end = contentPadding.calculateRightPadding(layoutDirection),
-                top = (headerSpace - 24.dp).coerceAtLeast(0.dp),
+                start = contentPadding.calculateStartPadding(layoutDirection),
+                end = contentPadding.calculateEndPadding(layoutDirection),
+                top = (contentPadding.calculateTopPadding() - 24.dp).coerceAtLeast(0.dp),
                 bottom = contentPadding.calculateBottomPadding()
             ),
             systemTopInset = systemTopInset,
@@ -619,6 +622,13 @@ fun ObjectsClientsScreen(
             active = active,
             nav3Ownership = ownsInteraction,
             nav3ProjectOperations = scene?.projectOperations,
+            chrome = { titleProgress ->
+                // The project shares chrome with the registry. When a ceiling owns
+                // the route, only its own project scene may carry that chrome.
+                if (scene != null && (active || scene.state.measurementEdit?.projectId == projectId)) {
+                    scene.parentChrome.value?.invoke(true, titleProgress, active, ::projectOwnsInput)
+                }
+            },
             swipeState = projectSwipe,
             onOpenMeasurement = { if (projectOwnsInput()) onOpenMeasurement(projectId, it) },
             onCreateMeasurement = { if (projectOwnsInput()) onCreateMeasurement(projectId) },
@@ -639,11 +649,16 @@ fun ObjectsClientsScreen(
             state = probe.state,
             store = checkNotNull(detailsStore),
             guard = checkNotNull(measurementCreateNavigationGuard),
-            contentPadding = contentPadding,
-            systemTopInset = systemTopInset,
+            contentPadding = editorContentPadding,
+            systemTopInset = editorContentPadding.calculateTopPadding(),
             onGuardedBack = probe.onGuardedBack,
             experiment = probe,
-            registryContent = { registryContent() },
+            registryContent = { role ->
+                registryContent()
+                if (role == Nav3ObjectsRole.FOREGROUND) {
+                    probe.parentChrome.value?.invoke(false, 0f, true, ::registryOwnsInput)
+                }
+            },
             projectContent = { id, role -> projectContent(id, role == Nav3ObjectsRole.FOREGROUND, probe) },
         )
         }
@@ -665,13 +680,13 @@ fun ObjectsClientsScreen(
         }
         if (edit != null) com.andreyceilings.shared.measurement.MeasurementEditScreen(
             projectId = edit.projectId, measurementId = edit.measurementId, store = detailsStore?.measurementEdit,
-            contentPadding = contentPadding, systemTopInset = systemTopInset,
+            contentPadding = editorContentPadding, systemTopInset = editorContentPadding.calculateTopPadding(),
             onBack = onCloseMeasurement,
             navigationGuard = measurementCreateNavigationGuard, quoteStore = detailsStore?.measurementDetails?.elements
         )
         if (create != null) com.andreyceilings.shared.measurement.MeasurementCreateWorkspace(
             projectId = create.projectId, precision = measurementPrecision, store = detailsStore?.measurementEdit,
-            contentPadding = contentPadding, systemTopInset = systemTopInset,
+            contentPadding = editorContentPadding, systemTopInset = editorContentPadding.calculateTopPadding(),
             onBack = onCloseMeasurement, onSaved = { onMeasurementCreated(create.projectId, it) },
             navigationGuard = measurementCreateNavigationGuard, quoteStore = detailsStore?.measurementDetails?.elements
         )
