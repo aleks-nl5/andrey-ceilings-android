@@ -15,6 +15,20 @@ android {
     val nav3N0Probe = providers.gradleProperty("nav3N0Probe").orNull == "true"
     val nav3N0Baseline = providers.gradleProperty("nav3N0Baseline").orNull == "true"
     require(!nav3N0Probe || !nav3N0Baseline) { "Select N0 or baseline, not both" }
+    // Explicit, isolated release-mode experiment; regular release/QUICK
+    // must keep the original identity, signing policy and disabled probe.
+    val nav3N0ReleaseProbe = providers.gradleProperty("nav3N0ReleaseProbe").orNull == "true"
+    val nav3N0ReleaseBaseline = providers.gradleProperty("nav3N0ReleaseBaseline").orNull == "true"
+    val nav3N0ReleaseTest = nav3N0ReleaseProbe || nav3N0ReleaseBaseline
+    require(listOf(nav3N0Probe, nav3N0Baseline, nav3N0ReleaseProbe, nav3N0ReleaseBaseline).count { it } <= 1) {
+        "Select only one N0 experiment mode"
+    }
+    if (nav3N0ReleaseTest) {
+        require(!productionReleaseSmoke && !quickUnsignedRelease &&
+            System.getenv("ANDROID_KEYSTORE_FILE").isNullOrBlank()) {
+            "N0 release-mode tests must not use production signing or production/QUICK workflows"
+        }
+    }
     testBuildType = if(productionReleaseSmoke) "release" else "debug"
     namespace = "com.andreyceilings.app"
     compileSdk = 37
@@ -76,7 +90,22 @@ android {
         getByName("release") {
             signingConfig = if (quickUnsignedRelease) null else signingConfigs.getByName("release")
             isMinifyEnabled = false
+            if (nav3N0ReleaseTest) {
+                // Use the actual release variant (not a debuggable approximation).
+                // Both packages use the same test key, never the production key.
+                signingConfig = signingConfigs.getByName("debug")
+                isDebuggable = false
+                buildConfigField("boolean", "NAV3_N0_PROBE", nav3N0ReleaseProbe.toString())
+                applicationIdSuffix = if (nav3N0ReleaseProbe) ".nav3n0release" else ".nav3n0releasebaseline"
+                versionNameSuffix = if (nav3N0ReleaseProbe) "-nav3-n0-release" else "-nav3-n0-release-baseline"
+                manifestPlaceholders["n0ReleaseLauncherLabel"] =
+                    if (nav3N0ReleaseProbe) "Libellaro N0 Release" else "Libellaro N0 Release Baseline"
+            }
         }
+    }
+
+    if (nav3N0ReleaseTest) {
+        sourceSets.getByName("release").manifest.srcFile("src/n0Release/AndroidManifest.xml")
     }
 
     compileOptions {

@@ -19,10 +19,10 @@ concurrency:
 
 jobs:
   build:
-    name: Isolated Nav3 N0 debug APK (not FULL)
+    name: Isolated Nav3 N0 release-mode pair (not FULL)
     if: github.ref == 'refs/heads/spike/nav3-n0'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout exact experimental source
         uses: actions/checkout@v7
@@ -68,69 +68,84 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/nav3-n0-artifact"
-          gradle --no-daemon -Pnav3N0Probe=true :app:dependencyInsight --configuration debugRuntimeClasspath --dependency navigation3 --console=plain | tee "$RUNNER_TEMP/nav3-n0-artifact/navigation3-dependencies.txt"
-          gradle --no-daemon -Pnav3N0Probe=true :app:dependencyInsight --configuration debugRuntimeClasspath --dependency navigationevent --console=plain | tee "$RUNNER_TEMP/nav3-n0-artifact/navigationevent-dependencies.txt"
+          gradle --no-daemon -Pnav3N0ReleaseProbe=true :app:dependencyInsight --configuration releaseRuntimeClasspath --dependency navigation3 --console=plain | tee "$RUNNER_TEMP/nav3-n0-artifact/navigation3-dependencies.txt"
+          gradle --no-daemon -Pnav3N0ReleaseProbe=true :app:dependencyInsight --configuration releaseRuntimeClasspath --dependency navigationevent --console=plain | tee "$RUNNER_TEMP/nav3-n0-artifact/navigationevent-dependencies.txt"
 
-      - name: Build opt-in debug APK without production signing
-        run: gradle --no-daemon -Pnav3N0Probe=true :app:assembleDebug --stacktrace --warning-mode all
+      - name: Build opt-in release-mode APK without production signing
+        run: gradle --no-daemon -Pnav3N0ReleaseProbe=true :app:assembleRelease --stacktrace --warning-mode all
 
       - name: Verify enabled experiment and isolated APK
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          build_config="$(find app/build/generated -path '*/debug/*' -name BuildConfig.java -print -quit)"
+          build_config="$(find app/build/generated -path '*/release/*' -name BuildConfig.java -print -quit)"
           test -n "$build_config"
           grep -Eq 'boolean NAV3_N0_PROBE = true;' "$build_config"
+          grep -Eq 'boolean DEBUG = false;' "$build_config"
           artifact="$RUNNER_TEMP/nav3-n0-artifact"
-          apk="$artifact/libellaro-n0.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "$apk"
+          apk="$artifact/libellaro-n0-release.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/aapt" dump badging "$apk" > "$artifact/apk-badging.txt"
-          grep -F "package: name='com.andreyceilings.app.nav3n0'" "$artifact/apk-badging.txt"
-          grep -F "application-label:'Libellaro N0'" "$artifact/apk-badging.txt"
-          grep -Eq "versionName='[^']*-nav3-n0'" "$artifact/apk-badging.txt"
+          grep -F "package: name='com.andreyceilings.app.nav3n0release'" "$artifact/apk-badging.txt"
+          grep -F "application-label:'Libellaro N0 Release'" "$artifact/apk-badging.txt"
+          grep -Eq "versionName='[^']*-nav3-n0-release'" "$artifact/apk-badging.txt"
+          if grep -q '^application-debuggable' "$artifact/apk-badging.txt"; then
+            echo "Unexpected debuggable N0 APK" >&2; exit 1
+          fi
           "$tools/apksigner" verify --verbose --print-certs "$apk" > "$artifact/signature.txt"
           (
             cd "$artifact"
-            sha256sum libellaro-n0.apk > SHA256SUMS
+            sha256sum libellaro-n0-release.apk > SHA256SUMS
           )
           {
             echo "Source SHA: $GITHUB_SHA"
             echo "Source ref: $GITHUB_REF"
             echo "Run ID: $GITHUB_RUN_ID"
-            echo "NAV3_N0_PROBE=true"
-            echo "Package: com.andreyceilings.app.nav3n0"
-            echo "Signing: ordinary debug; not production"
+            echo "NAV3_N0_PROBE=true; DEBUG=false; minify=false; release variant"
+            echo "Package: com.andreyceilings.app.nav3n0release"
+            echo "Signing: ephemeral test key from debug signing config; not production"
             echo "Scope: experimental build only; not QUICK/FULL/runtime acceptance"
           } > "$artifact/receipt.txt"
           cat "$artifact/receipt.txt" >> "$GITHUB_STEP_SUMMARY"
           cat "$artifact/SHA256SUMS" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Build matching baseline debug APK (Nav3 disabled)
-        run: gradle --no-daemon -Pnav3N0Baseline=true :app:assembleDebug --stacktrace --warning-mode all
+      - name: Build matching baseline release-mode APK (Nav3 disabled)
+        run: gradle --no-daemon -Pnav3N0ReleaseBaseline=true :app:assembleRelease --stacktrace --warning-mode all
 
       - name: Verify baseline and record checksum
         shell: bash
         run: |
           set -euo pipefail
           artifact="$RUNNER_TEMP/nav3-n0-artifact"
-          build_config="$(find app/build/generated -path '*/debug/*' -name BuildConfig.java -print -quit)"
+          build_config="$(find app/build/generated -path '*/release/*' -name BuildConfig.java -print -quit)"
           test -n "$build_config"
           grep -Eq 'boolean NAV3_N0_PROBE = false;' "$build_config"
-          cp app/build/outputs/apk/debug/app-debug.apk "$artifact/libellaro-n0-baseline.apk"
+          grep -Eq 'boolean DEBUG = false;' "$build_config"
+          cp app/build/outputs/apk/release/app-release.apk "$artifact/libellaro-n0-release-baseline.apk"
           tools="$ANDROID_HOME/build-tools/36.0.0"
-          "$tools/aapt" dump badging "$artifact/libellaro-n0-baseline.apk" > "$artifact/baseline-badging.txt"
-          grep -F "package: name='com.andreyceilings.app.nav3n0baseline'" "$artifact/baseline-badging.txt"
-          grep -F "application-label:'Libellaro N0 Baseline'" "$artifact/baseline-badging.txt"
-          "$tools/apksigner" verify --verbose --print-certs "$artifact/libellaro-n0-baseline.apk" > "$artifact/baseline-signature.txt"
-          (cd "$artifact"; sha256sum libellaro-n0-baseline.apk >> SHA256SUMS)
-          echo "Baseline: NAV3_N0_PROBE=false; same source SHA, debug build, independent sandbox" >> "$artifact/receipt.txt"
+          "$tools/aapt" dump badging "$artifact/libellaro-n0-release-baseline.apk" > "$artifact/baseline-badging.txt"
+          grep -F "package: name='com.andreyceilings.app.nav3n0releasebaseline'" "$artifact/baseline-badging.txt"
+          grep -F "application-label:'Libellaro N0 Release Baseline'" "$artifact/baseline-badging.txt"
+          grep -Eq "versionName='[^']*-nav3-n0-release-baseline'" "$artifact/baseline-badging.txt"
+          if grep -q '^application-debuggable' "$artifact/baseline-badging.txt"; then
+            echo "Unexpected debuggable baseline APK" >&2; exit 1
+          fi
+          "$tools/apksigner" verify --verbose --print-certs "$artifact/libellaro-n0-release-baseline.apk" > "$artifact/baseline-signature.txt"
+          # Both artifacts must have the same test certificate.
+          grep -F 'certificate SHA-256 digest:' "$artifact/signature.txt" > "$artifact/test-cert-digest.txt"
+          grep -F 'certificate SHA-256 digest:' "$artifact/baseline-signature.txt" > "$artifact/baseline-cert-digest.txt"
+          diff -u "$artifact/test-cert-digest.txt" "$artifact/baseline-cert-digest.txt"
+          (cd "$artifact"; sha256sum libellaro-n0-release-baseline.apk >> SHA256SUMS)
+          echo "Baseline: NAV3_N0_PROBE=false; same source SHA, non-debuggable release build, independent sandbox" >> "$artifact/receipt.txt"
+          cat "$artifact/receipt.txt" >> "$GITHUB_STEP_SUMMARY"
+          cat "$artifact/SHA256SUMS" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload isolated N0 APK and dependency evidence
         uses: actions/upload-artifact@v7
         with:
-          name: libellaro-nav3-n0-test-apk-${{ github.sha }}
+          name: libellaro-nav3-n0-release-pair-${{ github.sha }}
           path: ${{ runner.temp }}/nav3-n0-artifact/
           if-no-files-found: error
           retention-days: 7
