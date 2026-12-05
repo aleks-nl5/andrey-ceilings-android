@@ -10,6 +10,15 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.navigation3.runtime.rememberDecoratedNavEntries
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.scene.SceneInfo
+import androidx.navigation3.scene.SinglePaneSceneStrategy
+import androidx.navigation3.scene.rememberSceneState
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.unit.Dp
@@ -74,6 +83,7 @@ internal fun nav3ObjectsSceneMatches(
 internal class Nav3ObjectsExperiment(
     val state: AppNavigationState,
     val onGuardedBack: (AppNavigationState) -> Unit,
+    val previewBridge: Nav3ObjectsPreviewBridge,
 )
 
 internal val LocalNav3ObjectsExperiment = staticCompositionLocalOf<Nav3ObjectsExperiment?> { null }
@@ -112,9 +122,9 @@ internal fun nav3ObjectsRole(
  * The wrapper consumes pointer events and clears semantics for non-foreground
  * entries; keyboard/focus, popup behavior and in-flight work still need runtime proof.
  *
- * The future host must bind one Back owner, revalidate the gesture origin and
- * database generation and invoke its existing exit guard. onBack here only
- * requests Back; it never pops a stack or authorizes a dirty editor exit.
+ * A private visual dispatcher receives forwarded events only; the future host
+ * remains the sole system Back owner and must validate the gesture origin and
+ * invoke the existing exit guard. UI Back requests still go through the host.
  * No Android/Desktop host may provide the experimental context until those gates are implemented.
  */
 @Composable
@@ -125,6 +135,7 @@ internal fun Nav3ObjectsSceneProbe(
     contentPadding: PaddingValues,
     systemTopInset: Dp,
     onGuardedBack: (AppNavigationState) -> Unit,
+    previewBridge: Nav3ObjectsPreviewBridge,
     registryContent: @Composable (Nav3ObjectsRole) -> Unit,
     projectContent: @Composable (Long, Nav3ObjectsRole) -> Unit,
 ) {
@@ -135,10 +146,9 @@ internal fun Nav3ObjectsSceneProbe(
     val latestRegistry by rememberUpdatedState(registryContent)
     val latestProject by rememberUpdatedState(projectContent)
 
-    NavDisplay(
-        backStack = keys,
-        onBack = { latestBack(latestState) },
-        entryProvider = { key ->
+    val entries = rememberDecoratedNavEntries(
+        keys, listOf(rememberSaveableStateHolderNavEntryDecorator()),
+    ) { key ->
             NavEntry(key) {
                 val role = nav3ObjectsRole(latestKeys, key)
                 when (key) {
@@ -166,6 +176,20 @@ internal fun Nav3ObjectsSceneProbe(
                     }
                 }
             }
-        },
+    }
+    val scene = rememberSceneState(entries, SinglePaneSceneStrategy(), onBack = {})
+    val eventState = rememberNavigationEventState(
+        currentInfo = SceneInfo(scene.currentScene),
+        backInfo = scene.previousScenes.map { SceneInfo(it) },
     )
+    // Only the visual handler sees the isolated dispatcher. Entry content keeps
+    // its original platform owner for actual dialogs, IME and editor handlers.
+    CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides previewBridge) {
+        NavigationBackHandler(
+            eventState,
+            isBackEnabled = keys.size > 1,
+            onBackCompleted = {},
+        )
+    }
+    NavDisplay(scene, eventState)
 }

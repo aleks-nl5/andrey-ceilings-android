@@ -334,8 +334,19 @@ fun MeasurementEditScreen(
             }
         }
     }
+    // Conservative N0 visual eligibility, not another exit policy. Keep the
+    // normal surfaceBack/quoteRouteExit/model.requestExit path authoritative.
+    val surfaceCanPreview by rememberUpdatedState<() -> Boolean>({
+        context == MeasurementEditContext.CONTOUR && !fullscreen && !showAdd &&
+            !pointToolActive && !lineToolActive && !areaToolActive &&
+            currentEditorState.lineProperties == null && currentEditorState.area.properties == null &&
+            currentEditorState.mountingInput == null && currentSelectedWork == null &&
+            currentEditorState.selectedPointUuid == null && currentEditorState.selectedLineUuid == null &&
+            currentEditorState.area.selected == null && quotes.presenter == null && quotes.opened == null &&
+            pendingQuoteExit == null && !statusDetails && !saveBlockOpen && pendingShape == null && !reloadConfirm
+    })
     DisposableEffect(model, navigationGuard, quoteRouteExit) {
-        navigationGuard?.bindEdit(model); navigationGuard?.bindSurface(surfaceBack)
+        navigationGuard?.bindEdit(model); navigationGuard?.bindSurface(surfaceBack) { surfaceCanPreview() }
         navigationGuard?.bindQuoteExit(quoteRouteExit)
         onDispose {
             model.cancelPointDrag(); model.cancelLineDrag(); model.cancelAreaDrag()

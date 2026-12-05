@@ -18,12 +18,35 @@ class MeasurementCreateNavigationGuard {
     private var edit: MeasurementEditModel? = null
     private var quoteExit: ((() -> Unit) -> Boolean)? = null
     private var surfaceBack: (() -> Boolean)? = null
+    private var surfaceCanPreview: (() -> Boolean)? = null
     fun bindEdit(model: MeasurementEditModel) { edit = model }
     fun unbindEdit(model: MeasurementEditModel) {
         if (edit === model && !model.state.value.saving && !model.state.value.checking && !model.state.value.saved && !model.state.value.exitReady) edit = null
     }
-    fun bindSurface(back: () -> Boolean) { surfaceBack = back }
-    fun unbindSurface(back: () -> Boolean) { if (surfaceBack === back) surfaceBack = null }
+    fun bindSurface(back: () -> Boolean) = bindSurface(back, null)
+    fun bindSurface(back: () -> Boolean, canPreview: (() -> Boolean)?) {
+        surfaceBack = back
+        surfaceCanPreview = canPreview
+    }
+    fun unbindSurface(back: () -> Boolean) {
+        if (surfaceBack === back) {
+            surfaceBack = null
+            surfaceCanPreview = null
+        }
+    }
+
+    /** Read-only N0 eligibility. Never invoke surfaceBack/requestExit to inspect a gesture. */
+    fun canPreviewExistingEditorBack(current: AppNavigationState): Boolean {
+        val route = current.measurementEdit ?: return false
+        val state = edit?.state?.value ?: return false
+        return route.projectId == state.draft.projectId &&
+            route.measurementId == state.original.measurementId &&
+            !quoteSaving && !fullscreen.value && !state.creating &&
+            !state.dirty && !state.uncertain && !state.conflict &&
+            !state.saving && !state.checking && !state.saved && !state.exitReady &&
+            !state.exitRequested && state.drag == null && state.lineDrag == null &&
+            state.area.drag == null && surfaceCanPreview?.invoke() == true
+    }
     internal fun bindQuoteExit(handler: (() -> Unit) -> Boolean) { quoteExit = handler }
     internal fun unbindQuoteExit(handler: (() -> Unit) -> Boolean) {
         if (quoteExit === handler) quoteExit = null

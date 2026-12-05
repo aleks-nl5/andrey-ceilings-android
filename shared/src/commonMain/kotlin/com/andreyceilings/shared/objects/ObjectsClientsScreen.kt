@@ -629,6 +629,7 @@ fun ObjectsClientsScreen(
             contentPadding = contentPadding,
             systemTopInset = systemTopInset,
             onGuardedBack = probe.onGuardedBack,
+            previewBridge = probe.previewBridge,
             registryContent = { registryContent() },
             projectContent = { id, role -> projectContent(id, role == Nav3ObjectsRole.FOREGROUND, true) },
         )
