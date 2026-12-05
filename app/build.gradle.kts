@@ -57,6 +57,12 @@ android {
     buildTypes {
         getByName("debug") {
             buildConfigField("boolean", "NAV3_N0_PROBE", nav3N0Probe.toString())
+            // The N0 APK must install beside, never over, the regular app.
+            manifestPlaceholders["debugLauncherLabel"] = if (nav3N0Probe) "Libellaro N0" else "@string/app_launcher_name"
+            if (nav3N0Probe) {
+                applicationIdSuffix = ".nav3n0"
+                versionNameSuffix = "-nav3-n0"
+            }
         }
         getByName("release") {
             signingConfig = if (quickUnsignedRelease) null else signingConfigs.getByName("release")

@@ -1,16 +1,17 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application android:label="${debugLauncherLabel}" tools:replace="android:label">
         <!-- Debug/instrumented-test only; isolated process guarantees no prior JNI load. -->
         <provider
             android:name="com.andreyceilings.app.data.db.LegacyMigrationProbeProvider"
-            android:authorities="com.andreyceilings.app.migrationprobe"
+            android:authorities="${applicationId}.migrationprobe"
             android:exported="false"
             android:process=":legacy_migration_probe" />
         <!-- Android instrumentation only: deliberately terminates this *separate*
              process during an import to prove cold-start SQLCipher recovery. -->
         <provider
             android:name="com.andreyceilings.app.data.security.RestoreCrashProbeProvider"
-            android:authorities="com.andreyceilings.app.restorecrashprobe"
+            android:authorities="${applicationId}.restorecrashprobe"
             android:exported="false"
             android:process=":restore_crash_probe" />
     </application>
