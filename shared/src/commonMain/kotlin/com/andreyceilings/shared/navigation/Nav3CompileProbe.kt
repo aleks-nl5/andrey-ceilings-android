@@ -23,10 +23,19 @@ internal fun nav3ProbeKeys(
     state: AppNavigationState,
     available: Set<AppRoute> = AppRoute.entries.toSet()
 ): List<Nav3ProbeKey>? {
+    if (available.isEmpty()) return null
     var cursor = state.copy(pendingQuickCreate = null)
     val reversed = mutableListOf<Nav3ProbeKey>()
     val seen = mutableSetOf<Nav3ProbeKey>()
     repeat(64) {
+        if (cursor.current !in available) return null
+        // The outer restore preserves a calendar return token verbatim. Validate
+        // its embedded origin independently so a malformed origin cannot turn
+        // into an unrelated but apparently valid previous entry.
+        cursor.calendarLinkReturn?.let { link ->
+            val origin = AppNavigationState.restore(link.origin, available)
+            if (origin.current !in available || origin.snapshot() != link.origin) return null
+        }
         val key = Nav3ProbeKey(cursor.snapshot())
         if (AppNavigationState.restore(key.routeIds, available) != cursor || !seen.add(key)) return null
         reversed += key
