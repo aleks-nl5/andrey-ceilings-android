@@ -71,8 +71,8 @@ jobs:
           gradle --no-daemon -Pnav3N0ReleaseProbe=true :app:dependencyInsight --configuration releaseRuntimeClasspath --dependency navigation3 --console=plain | tee "$RUNNER_TEMP/nav3-n0-artifact/navigation3-dependencies.txt"
           gradle --no-daemon -Pnav3N0ReleaseProbe=true :app:dependencyInsight --configuration releaseRuntimeClasspath --dependency navigationevent --console=plain | tee "$RUNNER_TEMP/nav3-n0-artifact/navigationevent-dependencies.txt"
 
-      - name: Run isolated HUD statistics unit tests
-        run: gradle --no-daemon -Pnav3N0ReleaseProbe=true :app:testReleaseUnitTest --tests com.andreyceilings.app.N0FrameHistogramTest --stacktrace
+      - name: Run isolated HUD statistics unit tests (existing debug JVM test task)
+        run: gradle --no-daemon -Pnav3N0ReleaseProbe=true :app:testDebugUnitTest --tests com.andreyceilings.app.N0FrameHistogramTest --stacktrace
 
       - name: Build opt-in release-mode APK without production signing
         run: gradle --no-daemon -Pnav3N0ReleaseProbe=true :app:assembleRelease --stacktrace --warning-mode all
