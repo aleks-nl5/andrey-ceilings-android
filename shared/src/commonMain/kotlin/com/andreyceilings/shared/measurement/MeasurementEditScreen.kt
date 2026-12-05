@@ -200,14 +200,14 @@ private fun MeasurementEditContent(
     fun ownsEditor() = latestOwnership?.invoke() != false
     val state by key(model) {
         produceState(model.state.value, active) {
-            if (active) model.state.collect { value = it }
+            if (active && ownsEditor()) model.state.collect { value = it }
         }
     }
     val validation = remember(state.draft) { validateMeasurementCreate(state.draft) }
     val overlay = key(model, state.original) {
         val initial = if (state.creating) PointOverlayState.Loaded(emptyList(), null) else PointOverlayState.Loading
         produceState<PointOverlayState>(initial, active) {
-            if (active) model.observePoints().collect { value = it }
+            if (active && ownsEditor()) model.observePoints().collect { value = it }
         }.value
     }
     if (active) LaunchedEffect(overlay,state.original) {
@@ -223,7 +223,9 @@ private fun MeasurementEditContent(
     val draft = state.draft
     val pricingBasis by key(model, draft.projectId, measurementUuid, state.creating) {
         produceState<DraftPricingBasis?>(null, active) {
-            if (active) model.observeDraftPricingBasis(draft.projectId, measurementUuid, state.creating).collect { value = it }
+            if (active && ownsEditor()) {
+                model.observeDraftPricingBasis(draft.projectId, measurementUuid, state.creating).collect { value = it }
+            }
         }
     }
     val draftPricing = remember(model, state, pricingBasis) {
@@ -287,6 +289,7 @@ private fun MeasurementEditContent(
     }
     var statusDetails by rememberSaveable(measurementUuid) { mutableStateOf(false) }
     var saveBlockOpen by remember { mutableStateOf(false) }
+    var shapePickerOpen by remember { mutableStateOf(false) }
     var pendingShape by rememberSaveable(measurementUuid) { mutableStateOf<String?>(null) }
     fun applyShape(shape: String) {
         if (!ownsEditor()) return
@@ -381,15 +384,24 @@ private fun MeasurementEditContent(
             currentEditorState.selectedPointUuid == null && currentEditorState.selectedLineUuid == null &&
             currentEditorState.area.selected == null && quotes.presenter == null && quotes.opened == null &&
             pendingQuoteExit == null && quoteStartPending == null && !quoteStarting &&
-            !statusDetails && !saveBlockOpen && pendingShape == null && !reloadConfirm
+            !statusDetails && !saveBlockOpen && !shapePickerOpen && pendingShape == null && !reloadConfirm
     val surfaceCanPreview by rememberUpdatedState(contourCanRetire)
     if (active) DisposableEffect(model, navigationGuard, quoteRouteExit) {
-        navigationGuard?.bindEdit(model); navigationGuard?.bindSurface(surfaceBack) { ownsEditor() && surfaceCanPreview }
-        navigationGuard?.bindQuoteExit(quoteRouteExit)
+        val attached = ownsEditor()
+        if (attached) {
+            navigationGuard?.bindEdit(model)
+            navigationGuard?.bindSurface(surfaceBack) { ownsEditor() && surfaceCanPreview }
+            navigationGuard?.bindQuoteExit(quoteRouteExit)
+        }
         onDispose {
-            model.cancelPointDrag(); model.cancelLineDrag(); model.cancelAreaDrag()
-            navigationGuard?.unbindEdit(model); navigationGuard?.unbindSurface(surfaceBack)
-            navigationGuard?.unbindQuoteExit(quoteRouteExit)
+            if (attached) {
+                model.cancelPointDrag()
+                model.cancelLineDrag()
+                model.cancelAreaDrag()
+                navigationGuard?.unbindEdit(model)
+                navigationGuard?.unbindSurface(surfaceBack)
+                navigationGuard?.unbindQuoteExit(quoteRouteExit)
+            }
         }
     }
     if (active) SideEffect { if (ownsEditor()) navigationGuard?.fullscreen?.value = fullscreen }
@@ -866,7 +878,10 @@ private fun MeasurementEditContent(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             when (context) {
                                 MeasurementEditContext.CONTOUR -> {
-                                    MeasurementShapePicker(draft.shape, enabled && active, showDialogs = active) { shape ->
+                                    MeasurementShapePicker(
+                                        draft.shape, enabled && active, showDialogs = active,
+                                        onDialogVisibilityChanged = { if (ownsEditor()) shapePickerOpen = it },
+                                    ) { shape ->
                                         if (ownsEditor() && shape != draft.shape && !model.promptForDirtyElementBeforeNavigation()) {
                                             if (draft.outline.hasEnteredDimensions()) pendingShape = shape
                                             else applyShape(shape)

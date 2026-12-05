@@ -13,6 +13,7 @@ import com.andreyceilings.shared.calculation.MeasurementPrecision
 import com.andreyceilings.shared.db.MeasurementRepository
 import com.andreyceilings.shared.db.ProjectRepository
 import com.andreyceilings.shared.db.PrototypeDatabase
+import com.andreyceilings.shared.db.createEncryptedPrototypeDriver
 import com.andreyceilings.shared.measurement.MeasurementCreateDraft
 import com.andreyceilings.shared.measurement.MeasurementCreateNavigationGuard
 import com.andreyceilings.shared.measurement.MeasurementCreateStore

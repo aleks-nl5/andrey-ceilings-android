@@ -124,7 +124,8 @@ internal fun MeasurementLengthField(value: String, label: String, error: String?
 
 @Composable
 internal fun MeasurementShapePicker(
-    shape: String, enabled: Boolean, showDialogs: Boolean = true, onChange: (String) -> Unit,
+    shape: String, enabled: Boolean, showDialogs: Boolean = true,
+    onDialogVisibilityChanged: (Boolean) -> Unit = {}, onChange: (String) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val options = listOf(
@@ -132,14 +133,18 @@ internal fun MeasurementShapePicker(
         "l_shaped" to stringResource(Res.string.p5c_shape_l),
         "polygon" to stringResource(Res.string.p5c_shape_polygon)
     )
-    OutlinedButton(onClick = { expanded = true }, enabled = enabled,
+    fun showDialog(show: Boolean) {
+        expanded = show
+        onDialogVisibilityChanged(show)
+    }
+    OutlinedButton(onClick = { showDialog(true) }, enabled = enabled,
         modifier = Modifier.fillMaxWidth().testTag("measurement-shape-picker")) {
         Text(stringResource(Res.string.p5b_shape_current,
             options.firstOrNull { it.first == shape }?.second ?: options.last().second),
             maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
     if (showDialogs && expanded) AlertDialog(
-        onDismissRequest = { expanded = false },
+        onDismissRequest = { showDialog(false) },
         modifier = Modifier.testTag("measurement-shape-dialog"),
         title = { Text(stringResource(Res.string.p5b_shape_selection_title)) },
         text = {
@@ -149,7 +154,7 @@ internal fun MeasurementShapePicker(
                     Row(Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                        .clickable { expanded = false; onChange(id) }
+                        .clickable { showDialog(false); onChange(id) }
                         .testTag("measurement-shape-option-$id")
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically) {
