@@ -13,6 +13,8 @@ android {
     // FAST PR builds must not receive the persistent production signing key.
     val quickUnsignedRelease = providers.gradleProperty("quickUnsignedRelease").orNull == "true"
     val nav3N0Probe = providers.gradleProperty("nav3N0Probe").orNull == "true"
+    val nav3N0Baseline = providers.gradleProperty("nav3N0Baseline").orNull == "true"
+    require(!nav3N0Probe || !nav3N0Baseline) { "Select N0 or baseline, not both" }
     testBuildType = if(productionReleaseSmoke) "release" else "debug"
     namespace = "com.andreyceilings.app"
     compileSdk = 37
@@ -58,10 +60,17 @@ android {
         getByName("debug") {
             buildConfigField("boolean", "NAV3_N0_PROBE", nav3N0Probe.toString())
             // The N0 APK must install beside, never over, the regular app.
-            manifestPlaceholders["debugLauncherLabel"] = if (nav3N0Probe) "Libellaro N0" else "@string/app_launcher_name"
+            manifestPlaceholders["debugLauncherLabel"] = when {
+                nav3N0Probe -> "Libellaro N0"
+                nav3N0Baseline -> "Libellaro N0 Baseline"
+                else -> "@string/app_launcher_name"
+            }
             if (nav3N0Probe) {
                 applicationIdSuffix = ".nav3n0"
                 versionNameSuffix = "-nav3-n0"
+            } else if (nav3N0Baseline) {
+                applicationIdSuffix = ".nav3n0baseline"
+                versionNameSuffix = "-nav3-n0-baseline"
             }
         }
         getByName("release") {

@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <application android:label="${debugLauncherLabel}" tools:replace="android:label">
+    <application android:label="${debugLauncherLabel}"
+        android:enableOnBackInvokedCallback="true" tools:replace="android:label">
         <!-- Debug/instrumented-test only; isolated process guarantees no prior JNI load. -->
         <provider
             android:name="com.andreyceilings.app.data.db.LegacyMigrationProbeProvider"

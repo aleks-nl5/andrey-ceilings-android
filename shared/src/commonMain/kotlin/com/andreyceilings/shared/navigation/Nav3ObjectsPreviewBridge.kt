@@ -3,6 +3,9 @@ package com.andreyceilings.shared.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventDispatcher
@@ -38,17 +41,24 @@ internal class Nav3PreviewAttempt(private val origin: Nav3PreviewOrigin, allowed
  * Call on the UI thread, retain a captured gesture origin, and cancel on pause,
  * invalidation, disposal or a denied/locally consumed Back.
  */
+internal data class Nav3VisualCapture(val origin: AppNavigationState, val token: Long, val edge: Int)
+
 internal class Nav3ObjectsPreviewBridge : NavigationEventDispatcherOwner {
     override val navigationEventDispatcher = NavigationEventDispatcher()
     private val input = DirectNavigationEventInput()
     private var attempt: Nav3PreviewAttempt? = null
     private var started = false
     private var disposed = false
+    private var captureSequence = 0L
+    var activeCapture by mutableStateOf<Nav3VisualCapture?>(null)
+        private set
+    var completedCapture by mutableStateOf<Nav3VisualCapture?>(null)
+        private set
 
     init { navigationEventDispatcher.addInput(input) }
 
     fun begin(origin: Nav3PreviewOrigin, allowed: Boolean) {
-        cancel()
+        reset()
         if (!disposed) attempt = Nav3PreviewAttempt(origin, allowed)
     }
 
@@ -65,6 +75,7 @@ internal class Nav3ObjectsPreviewBridge : NavigationEventDispatcherOwner {
         val edge = if (fromLeft) NavigationEvent.EDGE_LEFT else NavigationEvent.EDGE_RIGHT
         if (!started) {
             started = true
+            activeCapture = Nav3VisualCapture(current.route, ++captureSequence, edge)
             input.backStarted(NavigationEvent(swipeEdge = edge, progress = 0f))
         }
         input.backProgressed(NavigationEvent(swipeEdge = edge, progress = progress.coerceIn(0f, 1f)))
@@ -78,6 +89,8 @@ internal class Nav3ObjectsPreviewBridge : NavigationEventDispatcherOwner {
     fun finish(before: Nav3PreviewOrigin, allowed: Boolean, actualDestination: AppNavigationState) {
         val commit = !disposed && attempt?.approved(before, allowed, actualDestination) == true
         attempt = null
+        completedCapture = activeCapture.takeIf { commit }
+        activeCapture = null
         if (started) {
             started = false
             if (commit) input.backCompleted() else input.backCancelled()
@@ -87,15 +100,25 @@ internal class Nav3ObjectsPreviewBridge : NavigationEventDispatcherOwner {
     fun cancel() {
         attempt?.cancel()
         attempt = null
+        activeCapture = null
         if (started) {
             started = false
             input.backCancelled()
         }
     }
 
+    fun clearCompletedUnlessDestination(state: AppNavigationState) {
+        if (completedCapture?.origin?.back() != state) completedCapture = null
+    }
+
+    fun reset() {
+        cancel()
+        completedCapture = null
+    }
+
     fun dispose() {
         if (disposed) return
-        cancel()
+        reset()
         disposed = true
         navigationEventDispatcher.dispose()
     }

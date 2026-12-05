@@ -107,6 +107,26 @@ jobs:
           cat "$artifact/receipt.txt" >> "$GITHUB_STEP_SUMMARY"
           cat "$artifact/SHA256SUMS" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Build matching baseline debug APK (Nav3 disabled)
+        run: gradle --no-daemon -Pnav3N0Baseline=true :app:assembleDebug --stacktrace --warning-mode all
+
+      - name: Verify baseline and record checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          artifact="$RUNNER_TEMP/nav3-n0-artifact"
+          build_config="$(find app/build/generated -path '*/debug/*' -name BuildConfig.java -print -quit)"
+          test -n "$build_config"
+          grep -Eq 'boolean NAV3_N0_PROBE = false;' "$build_config"
+          cp app/build/outputs/apk/debug/app-debug.apk "$artifact/libellaro-n0-baseline.apk"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/aapt" dump badging "$artifact/libellaro-n0-baseline.apk" > "$artifact/baseline-badging.txt"
+          grep -F "package: name='com.andreyceilings.app.nav3n0baseline'" "$artifact/baseline-badging.txt"
+          grep -F "application-label:'Libellaro N0 Baseline'" "$artifact/baseline-badging.txt"
+          "$tools/apksigner" verify --verbose --print-certs "$artifact/libellaro-n0-baseline.apk" > "$artifact/baseline-signature.txt"
+          (cd "$artifact"; sha256sum libellaro-n0-baseline.apk >> SHA256SUMS)
+          echo "Baseline: NAV3_N0_PROBE=false; same source SHA, debug build, independent sandbox" >> "$artifact/receipt.txt"
+
       - name: Upload isolated N0 APK and dependency evidence
         uses: actions/upload-artifact@v7
         with:

@@ -578,7 +578,7 @@ private fun CeilingsAppContent(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) {
                 backLifecycleGeneration++
-                nav3Probe?.cancel()
+                nav3Probe?.reset()
                 backPreview.clear()
                 predictiveBackProgress.floatValue = 0f
             }
@@ -617,7 +617,7 @@ private fun CeilingsAppContent(
         measurementCreateNavigationGuard.canPreviewExistingEditorBack(navigation)
     if (nav3Probe != null) {
         LaunchedEffect(nav3Mounted, database, sessionGeneration, previewSession) {
-            nav3Probe.cancel()
+            nav3Probe.reset()
         }
     }
     PredictiveBackHandler(enabled = tab != AppTab.DASHBOARD || navigation.quickMeasurement) { events ->
@@ -628,8 +628,14 @@ private fun CeilingsAppContent(
             val originSession = sessionGeneration
             val usesNav3 = latestNav3Mounted
             val originDb = latestDb
+            val previewAtStart = usesNav3 && canPreviewNav3()
+            var eventCount = 0
+            var maxProgress = 0f
+            var completed = false
+            if (nav3Probe != null) android.util.Log.d("LibellaroN0",
+                "Back begin api=${android.os.Build.VERSION.SDK_INT} mounted=$usesNav3 editor=${origin.origin.measurementEdit != null} preview=$previewAtStart ime=$latestImeVisible overlay=$latestBackOverlay")
             nav3Probe?.begin(origin.origin, originSession, origin.lifecycleGeneration,
-                originGeneration, usesNav3 && canPreviewNav3())
+                originGeneration, previewAtStart)
             val monitor = launch(start = CoroutineStart.UNDISPATCHED) {
                 snapshotFlow {
                     Triple(backRequest(), canGoBack(), usesNav3 && canPreviewNav3() &&
@@ -645,6 +651,10 @@ private fun CeilingsAppContent(
             }
             try {
                 events.collect { event ->
+                    if (nav3Probe != null) {
+                        eventCount++
+                        maxProgress = maxOf(maxProgress, event.progress)
+                    }
                     predictiveBackFromLeft.value = event.swipeEdge == BackEventCompat.EDGE_LEFT
                     val allowed = gesture.check(backRequest(), canGoBack())
                     if (usesNav3) {
@@ -673,8 +683,11 @@ private fun CeilingsAppContent(
                             originGeneration, previewAllowed, navigation)
                     }
                     lastBackPressTime = 0L
+                    completed = true
                 }
             } finally {
+                if (nav3Probe != null) android.util.Log.d("LibellaroN0",
+                    "Back finish events=$eventCount maxProgress=$maxProgress accepted=$completed changed=${navigation != origin.origin}")
                 monitor.cancel()
                 gesture.cancel()
                 nav3Probe?.cancel()
