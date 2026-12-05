@@ -182,7 +182,11 @@ class FrozenEstimateDocumentAndroidTest {
                     val englishText = (0 until english.count).joinToString(" ") { english.pageText(it) }
                     assertTrue("Work estimate" in englishText, englishText)
                     assertTrue("1376.10" in englishText, englishText)
-                    assertTrue(Regex("""Монтаж\s+декоративного\s+освітлення""").containsMatchIn(englishText), englishText)
+                    // Page text follows drawing order: the unit/quantity/price
+                    // cells can appear between wrapped lines of the same title.
+                    // Verify every occurrence of each original title fragment.
+                    assertEquals(40, Regex("""Монтаж\s+декоративного""").findAll(englishText).count(), englishText)
+                    assertEquals(40, Regex("""освітлення\s+з\s+окремим\s+кріпленням""").findAll(englishText).count(), englishText)
                     assertTrue("Узгоджений текст, рядок 100" in englishText, englishText)
                     assertFalse("2752.20" in englishText, englishText)
 

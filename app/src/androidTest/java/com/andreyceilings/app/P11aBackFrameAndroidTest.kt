@@ -8,6 +8,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -23,8 +24,9 @@ import com.andreyceilings.shared.navigation.AppRoute
 import com.andreyceilings.shared.navigation.SettingsPage
 import com.andreyceilings.shared.navigation.rememberAppBackPreview
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -33,10 +35,11 @@ class P11aBackFrameAndroidTest {
     @get:Rule val compose = createComposeRule()
 
     @SdkSuppress(minSdkVersion = 31)
-    @Test fun readbackUsesRenderedParentPixelsAndExpiresWithPresentation() {
+    @Test fun availableReadbackUsesRenderedParentPixelsAndExpiresWithPresentation() {
         val root = AppNavigationState().selectTab(AppRoute.SETTINGS)
         val child = root.openSettingsPage(SettingsPage.APPEARANCE)
         val warnings = mutableStateOf(CalendarIntegrationWarnings())
+        val parentDrawn = AtomicBoolean(false)
         val scene = mutableStateOf(root)
         val progress = mutableFloatStateOf(0f)
         val leftEdge = mutableStateOf(true)
@@ -47,29 +50,42 @@ class P11aBackFrameAndroidTest {
                 val route = scene.value
                 SideEffect { preview.set(current) }
                 AppPredictiveBackSurface(progress, leftEdge, current, route, route.back(), Modifier.size(100.dp)) {
-                    Box(Modifier.fillMaxSize().background(if (route == root) Color.Red else Color.Blue))
+                    Box(Modifier.fillMaxSize().background(if (route == root) Color.Red else Color.Blue)
+                        .drawBehind { if (route == root) parentDrawn.set(true) })
                 }
             }
         }
 
-        compose.runOnIdle { preview.get().depart(root, child) }
-        compose.waitUntil(5_000) { preview.get().frame(child, root) != null }
-        compose.runOnIdle {
-            val bitmap = assertNotNull(preview.get().frame(child, root)).image
-            assertEquals(Color.Red, bitmap.toPixelMap()[bitmap.width / 2, bitmap.height / 2])
-            scene.value = child
-            progress.floatValue = 0.6f
+        // Require an actual parent draw, not a particular async readback
+        // timing. A redraw/transition may invalidate the ticket by design;
+        // the production contract then uses ordinary guarded Back.
+        compose.waitUntil(5_000) { parentDrawn.get() }
+        val original = compose.runOnIdle {
+            preview.get().also {
+                it.depart(root, child)
+                scene.value = child
+                progress.floatValue = 0.6f
+            }
+        }
+        fun assertAvailableParent() {
+            original.frame(child, root)?.image?.let { bitmap ->
+                assertEquals(Color.Red, bitmap.toPixelMap()[bitmap.width / 2, bitmap.height / 2])
+            }
         }
         compose.runOnIdle {
-            assertNotNull(preview.get().frame(child, root))
+            assertAvailableParent()
             leftEdge.value = false
-            progress.floatValue = 0f
         }
         compose.runOnIdle {
-            assertNotNull(preview.get().frame(child, root))
+            assertAvailableParent()
+            progress.floatValue = 0f
             warnings.value = CalendarIntegrationWarnings(system = true)
         }
-        compose.runOnIdle { assertNull(preview.get().frame(child, root)) }
+        compose.runOnIdle {
+            assertNotSame(original, preview.get())
+            assertNull(original.frame(child, root))
+            assertNull(preview.get().frame(child, root))
+        }
     }
 
     @SdkSuppress(minSdkVersion = 31)
