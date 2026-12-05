@@ -476,14 +476,16 @@ private fun MeasurementEditContent(
             ?: stringResource(Res.string.p5b_save_check_elements)
         else -> null
     }
+    fun canStartEditorAction() = ownsEditor() && (ownsEntry == null || !quotes.listBusy)
     fun save(exit: Boolean = false) {
-        if (!ownsEditor()) return
+        if (!canStartEditorAction()) return
         focus.clearFocus(); model.commitInput()
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             if (exit) model.saveAndExit() else model.saveInWorkspace()
         }
     }
     fun openContext(mode: MeasurementEditContext, extent: MeasurementSheet = MeasurementSheet.COMPACT) {
+        if (!canStartEditorAction()) return
         if (mode == MeasurementEditContext.CONTOUR || mode == MeasurementEditContext.ELEMENTS) lastDrawingContext = mode
         if (fullscreen) {
             if (fullscreenContext != mode) focus.clearFocus()
@@ -496,11 +498,11 @@ private fun MeasurementEditContent(
     var quoteSeriesBlocked by remember { mutableStateOf(false) }
     var quoteActionError by remember { mutableStateOf(false) }
     fun prepareQuote(opened: SavedIndividualQuote?, refresh: Boolean = false) {
-        if (!ownsEditor() || quoteStore == null || quoteStarting || model.promptForDirtyElementBeforeNavigation()) return
+        if (!canStartEditorAction() || quoteStore == null || quoteStarting || model.promptForDirtyElementBeforeNavigation()) return
         val current = model.state.value
         val needsSave = current.creating || current.dirty || current.uncertain
         val proceed: () -> Unit = proceed@{
-            if (!ownsEditor()) return@proceed
+            if (!canStartEditorAction() || quoteStarting) return@proceed
             quoteStarting = true
             quoteActionError = false
             quoteSeriesBlocked = false

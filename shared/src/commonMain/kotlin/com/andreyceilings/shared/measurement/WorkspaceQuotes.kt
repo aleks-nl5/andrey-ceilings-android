@@ -110,6 +110,7 @@ internal fun WorkspaceQuotes(
     var rows by remember(store, route) { mutableStateOf<List<SavedIndividualQuote>?>(null) }
     var error by remember(store, route) { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    fun canStartListAction() = ownsList() && !busy && (!protectListExit || !session.listBusy)
     var removing by remember { mutableStateOf<List<SavedIndividualQuote>?>(null) }
     var removingSeries by remember { mutableStateOf(false) }
     val scope = if (surfaceActive) rememberCoroutineScope() else null
@@ -138,7 +139,7 @@ internal fun WorkspaceQuotes(
     fun changeStatus(target: SavedIndividualQuote, status: EstimateWorkflowStatus, confirmed: List<SavedIndividualQuote>) {
         val operationScope = scope ?: return
         val change = changeLinkedStatus ?: return
-        if (!ownsList() || store == null || busy) return
+        if (!canStartListAction() || store == null) return
         busy = true
         if (protectListExit) session.listBusy = true
         error = false
@@ -171,8 +172,10 @@ internal fun WorkspaceQuotes(
         } else if (opened != null && store != null) {
             WorkspaceFrozenQuote(store, session, opened, approved, busy, ::changeStatus, onStart,
                 onDelete = {
-                    removingSeries = false
-                    removing = listOf(opened)
+                    if (!protectListExit || canStartListAction()) {
+                        removingSeries = false
+                        removing = listOf(opened)
+                    }
                 })
         } else {
             WorkspaceFinancialSummary {
@@ -181,7 +184,7 @@ internal fun WorkspaceQuotes(
                     style = MaterialTheme.typography.titleLarge)
                 if (approved.size > 1) WorkspaceCostHelp(stringResource(Res.string.p5d_approval_conflict), kind = ContextFeedbackKind.ERROR,
                     surfaceActive = surfaceActive, ownsInput = ::ownsList)
-                IconButton(enabled = surfaceActive && store != null && !busy && !edit.saving && !edit.checking, onClick = { if (ownsList()) onStart(null) }) {
+                IconButton(enabled = surfaceActive && store != null && !busy && !edit.saving && !edit.checking, onClick = { if (canStartListAction()) onStart(null) }) {
                     Icon(Icons.Default.Add, stringResource(Res.string.p5d_new_quote))
                 }
             }
@@ -203,7 +206,7 @@ internal fun WorkspaceQuotes(
                             if (!eligible) WorkspaceCostHelp(stringResource(Res.string.p5d_delete_protected),
                                 surfaceActive = surfaceActive, ownsInput = ::ownsList)
                             WorkspaceTrash(surfaceActive && eligible && !busy, Res.string.p5d_delete_series) {
-                                if (ownsList() && !busy) {
+                                if (canStartListAction()) {
                                     removingSeries = true
                                     removing = versions.toList()
                                 }
@@ -216,7 +219,7 @@ internal fun WorkspaceQuotes(
                             WorkspaceQuoteStatusIcon(quote, approved, surfaceActive && !busy, ::changeStatus,
                                 surfaceActive = surfaceActive, ownsInput = ::ownsList)
                             Row(Modifier.weight(1f).defaultMinSize(minHeight = 56.dp)
-                                .clickable(enabled = surfaceActive) { if (ownsList() && (!protectListExit || !busy)) session.opened = quote }.padding(start = 4.dp, end = 8.dp),
+                                .clickable(enabled = surfaceActive) { if (ownsList() && (!protectListExit || canStartListAction())) session.opened = quote }.padding(start = 4.dp, end = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 if (quote.status == EstimateWorkflowStatus.APPROVED) {
                                     val savedBasis = (pricingBasis as? DraftPricingBasis.Saved)?.read
@@ -244,7 +247,7 @@ internal fun WorkspaceQuotes(
     if (surfaceActive) removing?.let { versions ->
         WorkspaceQuoteDeleteDialog(versions, removingSeries, { removing = null }) {
             val operationScope = scope ?: return@WorkspaceQuoteDeleteDialog
-            if (!ownsList() || busy || store == null || removing != versions) return@WorkspaceQuoteDeleteDialog
+            if (!canStartListAction() || store == null || removing != versions) return@WorkspaceQuoteDeleteDialog
             removing = null
             val quote = versions.first()
             val series = removingSeries

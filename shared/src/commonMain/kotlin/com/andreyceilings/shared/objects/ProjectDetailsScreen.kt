@@ -383,7 +383,7 @@ internal fun ProjectDetailsScreen(
     if (interactive) deletingCeiling?.let { target ->
         var calendarImpact by remember(target) { mutableStateOf<CalendarDeletionImpact?>(null) }
         AlertDialog(
-            onDismissRequest = { if (!deletingBusy) deletingCeiling = null },
+            onDismissRequest = { if (ownsInteraction() && !deletingBusy && deletingCeiling == target) deletingCeiling = null },
             title = { Text(stringResource(Res.string.p6a_delete_ceiling)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -418,7 +418,9 @@ internal fun ProjectDetailsScreen(
                 }) { Text(stringResource(Res.string.p6a_delete_ceiling), color = MaterialTheme.colorScheme.error) }
             },
             confirmButton = {
-                TextButton(enabled = !deletingBusy, onClick = { deletingCeiling = null }) {
+                TextButton(enabled = !deletingBusy, onClick = {
+                    if (ownsInteraction() && !deletingBusy && deletingCeiling == target) deletingCeiling = null
+                }) {
                     Text(stringResource(Res.string.p5d_cancel))
                 }
             }

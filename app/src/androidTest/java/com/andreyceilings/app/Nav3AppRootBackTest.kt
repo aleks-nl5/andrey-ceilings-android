@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.core.app.ApplicationProvider
+import androidx.lifecycle.ViewModelProvider
 import com.andreyceilings.app.data.db.CeilingsDatabase
 import com.andreyceilings.app.ui.theme.CeilingsTheme
 import com.andreyceilings.app.ui.theme.ThemeMode
@@ -69,6 +70,29 @@ class Nav3AppRootBackTest {
                     }
                 }
                 try {
+                    // Exercise the real host admission check independently of
+                    // repository scheduling. This holds the exact shared gate,
+                    // not a fake navigation flag; it is not a real write test.
+                    if (BuildConfig.NAV3_N0_PROBE) {
+                        compose.waitUntil(10_000) {
+                            compose.onAllNodesWithText("N0 ceiling").fetchSemanticsNodes().isNotEmpty()
+                        }
+                        val gate = compose.runOnIdle {
+                            ViewModelProvider(compose.activity)[MeasurementEditorSession::class.java].nav3ProjectOperations
+                        }
+                        val token = compose.runOnIdle { checkNotNull(gate.tryAcquire()) }
+                        try {
+                            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                            compose.waitForIdle()
+                            compose.runOnIdle { assertEquals(project, route.value) }
+                            compose.onNodeWithText("N0 ceiling").performClick()
+                            compose.waitForIdle()
+                            compose.runOnIdle { assertEquals(project, route.value) }
+                            assertEquals(original, repository.find(ceilingId))
+                        } finally {
+                            compose.runOnIdle { gate.release(token) }
+                        }
+                    }
                     for (panel in listOf("CONTOUR", "ELEMENTS", "COST", "QUOTES")) {
                         compose.waitUntil(10_000) {
                             compose.onAllNodesWithText("N0 ceiling").fetchSemanticsNodes().isNotEmpty()
