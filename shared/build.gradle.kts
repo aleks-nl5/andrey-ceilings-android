@@ -36,6 +36,8 @@ kotlin {
             implementation(compose.material3)
             implementation(compose.materialIconsExtended)
             implementation(compose.ui)
+            // N0 isolated compile probe; no production host uses NavDisplay yet.
+            implementation("org.jetbrains.androidx.navigation3:navigation3-ui:1.2.0")
             implementation("app.cash.sqldelight:runtime:2.4.1")
             implementation("app.cash.sqldelight:coroutines-extensions:2.4.1")
             // Portable, strict JSON handling for the public monobank API/cache.
