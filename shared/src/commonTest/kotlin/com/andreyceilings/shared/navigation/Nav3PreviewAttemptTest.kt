@@ -17,6 +17,16 @@ class Nav3PreviewAttemptTest {
         assertFalse(Nav3PreviewAttempt(origin, true).approved(origin, false, project))
     }
 
+    @Test fun completionConsumesTheAttemptExactlyOnce() {
+        val accepted = Nav3PreviewAttempt(origin, true)
+        assertTrue(accepted.approved(origin, true, project))
+        assertFalse(accepted.approved(origin, true, project))
+
+        val denied = Nav3PreviewAttempt(origin, true)
+        assertFalse(denied.approved(origin, true, registry))
+        assertFalse(denied.approved(origin, true, project))
+    }
+
     @Test fun anyDenialOrChangeStaysCancelledEvenIfOriginalReturns() {
         for (changed in listOf(
             origin.copy(route = project),

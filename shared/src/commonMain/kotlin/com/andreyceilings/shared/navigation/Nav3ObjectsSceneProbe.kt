@@ -1,9 +1,11 @@
 package com.andreyceilings.shared.navigation
 
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,16 +20,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.first
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.SceneInfo
@@ -38,13 +37,17 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigation3.ui.defaultPredictivePopTransitionSpec
 import com.andreyceilings.shared.measurement.MeasurementCreateNavigationGuard
-import com.andreyceilings.shared.measurement.MeasurementEditScreen
+import com.andreyceilings.shared.measurement.ExistingMeasurementEditEntry
 import com.andreyceilings.shared.objects.ObjectsClientsStore
 import kotlinx.serialization.Serializable
 
@@ -102,10 +105,16 @@ internal fun nav3ObjectsSceneMatches(
 internal class Nav3ObjectsExperiment(
     private val route: State<AppNavigationState>,
     private val back: State<(AppNavigationState) -> Unit>,
+    private val currentRoute: State<() -> AppNavigationState?>,
+    private val currentGeneration: State<() -> Long>,
     val previewBridge: Nav3ObjectsPreviewBridge,
 ) {
     val state get() = route.value
     val onGuardedBack get() = back.value
+    val generation get() = currentGeneration.value()
+
+    fun owns(key: Nav3ObjectsKey): Boolean =
+        currentRoute.value()?.let(::nav3ObjectsKeys)?.lastOrNull() == key
 }
 
 internal val LocalNav3ObjectsExperiment = staticCompositionLocalOf<Nav3ObjectsExperiment?> { null }
@@ -125,13 +134,17 @@ private fun Nav3ObjectsSurface(role: Nav3ObjectsRole, content: @Composable () ->
     Box(Modifier.fillMaxSize().then(modifier)) { content() }
 }
 
-internal enum class Nav3ObjectsRole { FOREGROUND, NON_FOREGROUND }
+internal enum class Nav3ObjectsRole { FOREGROUND, PREVIEW, OUTGOING }
 
 internal fun nav3ObjectsRole(
     keys: List<Nav3ObjectsKey>,
     key: Nav3ObjectsKey
 ): Nav3ObjectsRole =
-    if (keys.lastOrNull() == key) Nav3ObjectsRole.FOREGROUND else Nav3ObjectsRole.NON_FOREGROUND
+    when {
+        keys.lastOrNull() == key -> Nav3ObjectsRole.FOREGROUND
+        key in keys -> Nav3ObjectsRole.PREVIEW
+        else -> Nav3ObjectsRole.OUTGOING
+    }
 
 /**
  * Debug-gated prototype for the narrow Objects flow. The real ceiling
@@ -147,7 +160,7 @@ internal fun nav3ObjectsRole(
  * A private visual dispatcher receives forwarded events only; the future host
  * remains the sole system Back owner and must validate the gesture origin and
  * invoke the existing exit guard. UI Back requests still go through the host.
- * Only the explicit N0 Android debug host may provide this context; runtime acceptance remains open.
+ * Only the explicit N0 Android test variants provide this context.
  */
 @Composable
 internal fun Nav3ObjectsSceneProbe(
@@ -157,10 +170,11 @@ internal fun Nav3ObjectsSceneProbe(
     contentPadding: PaddingValues,
     systemTopInset: Dp,
     onGuardedBack: (AppNavigationState) -> Unit,
-    previewBridge: Nav3ObjectsPreviewBridge,
+    experiment: Nav3ObjectsExperiment,
     registryContent: @Composable (Nav3ObjectsRole) -> Unit,
     projectContent: @Composable (Long, Nav3ObjectsRole) -> Unit,
 ) {
+    val previewBridge = experiment.previewBridge
     val keys = remember(state) { nav3ObjectsKeys(state) } ?: return
     val latestKeys by rememberUpdatedState(keys)
     val latestState by rememberUpdatedState(state)
@@ -174,7 +188,7 @@ internal fun Nav3ObjectsSceneProbe(
     val decorators = remember(decorator) { listOf(decorator) }
     val strategies = remember { listOf(SinglePaneSceneStrategy<Nav3ObjectsKey>()) }
     // A changing header/scroll lambda must not rebuild NavEntry identity.
-    val entryProvider: (Nav3ObjectsKey) -> NavEntry<Nav3ObjectsKey> = remember(store, guard, previewBridge) {
+    val entryProvider: (Nav3ObjectsKey) -> NavEntry<Nav3ObjectsKey> = remember(store, guard, experiment) {
         { key ->
             NavEntry(key) {
                 val role = nav3ObjectsRole(latestKeys, key)
@@ -182,21 +196,36 @@ internal fun Nav3ObjectsSceneProbe(
                     Nav3ObjectsKey.Registry -> Nav3ObjectsSurface(role) { latestRegistry(role) }
                     is Nav3ObjectsKey.Project -> Nav3ObjectsSurface(role) { latestProject(key.projectId, role) }
                     is Nav3ObjectsKey.Ceiling -> {
-                        // Only the foreground can own a writable editor.
-                        Nav3OutgoingEditorVisual(key, role, previewBridge) {
-                            MeasurementEditScreen(
-                                projectId = key.projectId,
-                                measurementId = key.measurementId,
-                                store = store.measurementEdit,
-                                contentPadding = latestPadding,
-                                systemTopInset = latestTopInset,
-                                onBack = {
-                                    if (nav3ObjectsRole(latestKeys, key) == Nav3ObjectsRole.FOREGROUND)
-                                        latestBack(latestState)
-                                },
-                                navigationGuard = guard,
-                                quoteStore = store.measurementDetails.elements,
-                            )
+                        val active = role == Nav3ObjectsRole.FOREGROUND
+                        Nav3ObjectsSurface(role) {
+                            var hasOwnedEntry by remember { mutableStateOf(false) }
+                            if (!active && !hasOwnedEntry) return@Nav3ObjectsSurface
+                            var boundGeneration by remember { mutableLongStateOf(experiment.generation) }
+                            var incarnation by rememberSaveable { mutableIntStateOf(0) }
+                            val generation = if (active) experiment.generation else boundGeneration
+                            // A rapid pop/reopen can reuse a NavEntry with the same typed key.
+                            // The new route must open a new editor, even if Nav3 retained the old visual.
+                            val currentIncarnation = if (generation == boundGeneration) incarnation else incarnation + 1
+                            if (active) SideEffect {
+                                hasOwnedEntry = true
+                                boundGeneration = generation
+                                incarnation = currentIncarnation
+                            }
+                            androidx.compose.runtime.key(currentIncarnation) {
+                                fun ownsEditor() = experiment.owns(key) && experiment.generation == generation
+                                ExistingMeasurementEditEntry(
+                                    projectId = key.projectId,
+                                    measurementId = key.measurementId,
+                                    store = store.measurementEdit,
+                                    contentPadding = latestPadding,
+                                    systemTopInset = latestTopInset,
+                                    onBack = { if (ownsEditor()) latestBack(latestState) },
+                                    navigationGuard = guard,
+                                    quoteStore = store.measurementDetails.elements,
+                                    active = active,
+                                    ownsEntry = ::ownsEditor,
+                                )
+                            }
                         }
                     }
                 }
@@ -218,6 +247,8 @@ internal fun Nav3ObjectsSceneProbe(
             onBackCompleted = {},
         )
     }
+    val offsetPx = with(LocalDensity.current) { 24.dp.roundToPx() }
+    val forwardOffset = if (LocalLayoutDirection.current == LayoutDirection.Ltr) offsetPx else -offsetPx
     val predictiveSpec = remember { defaultPredictivePopTransitionSpec<Nav3ObjectsKey>() }
     LaunchedEffect(state) {
         previewBridge.clearCompletedUnlessDestination(state)
@@ -225,74 +256,19 @@ internal fun Nav3ObjectsSceneProbe(
     NavDisplay(
         scene,
         eventState,
-        // Existing ordinary navigation was immediate. Do not introduce the
-        // default fade merely because the display also handles live gestures.
-        transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+        transitionSpec = { objectsSharedAxis(forwardOffset) },
         popTransitionSpec = {
-            val capture = previewBridge.completedCapture
-            if (capture != null && latestState == capture.origin.back()) {
+            val completion = previewBridge.completedTransition
+            if (completion != null && latestState == completion.origin.back()) {
                 // Preserve the same transform as the finger-controlled phase
                 // even after the NavigationEvent state becomes Idle.
-                predictiveSpec(capture.edge)
-            } else EnterTransition.None togetherWith ExitTransition.None
+                predictiveSpec(completion.edge)
+            } else objectsSharedAxis(-forwardOffset)
         },
         predictivePopTransitionSpec = predictiveSpec,
     )
 }
 
-/**
- * N0 visual-only experiment: take one outgoing frame after a real predictive
- * gesture begins. No continuous frame capture during scrolling/ordinary use.
- * The previous project remains a live CMP scene. A quick commit with no ready
- * image falls back to the existing empty outgoing surface; never delay a
- * guarded route commit or retain a second writable editor to get an image.
- */
-@Composable
-private fun Nav3OutgoingEditorVisual(
-    key: Nav3ObjectsKey.Ceiling,
-    role: Nav3ObjectsRole,
-    bridge: Nav3ObjectsPreviewBridge,
-    content: @Composable () -> Unit,
-) {
-    val layer = rememberGraphicsLayer()
-    val identity = MeasurementEdit(key.projectId, key.measurementId)
-    val activeToken = bridge.activeCapture?.takeIf { it.origin.measurementEdit == identity }?.token
-    val completedToken = bridge.completedCapture?.takeIf { it.origin.measurementEdit == identity }?.token
-    var recordedToken by remember(key) { mutableStateOf<Long?>(null) }
-    var frozen by remember(key) { mutableStateOf<Pair<Long, ImageBitmap>?>(null) }
-    LaunchedEffect(activeToken, completedToken) {
-        if (activeToken == null) {
-            if (completedToken == null) frozen = null
-            return@LaunchedEffect
-        }
-        frozen = null
-        snapshotFlow { recordedToken }.first { it == activeToken }
-        val bitmap = try {
-            layer.toImageBitmap()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: IllegalStateException) {
-            return@LaunchedEffect
-        } catch (_: UnsupportedOperationException) {
-            return@LaunchedEffect
-        }
-        if (bridge.activeCapture?.token == activeToken) frozen = activeToken to bitmap
-    }
-    if (role == Nav3ObjectsRole.FOREGROUND) {
-        Box(Modifier.fillMaxSize().drawWithContent {
-            val token = bridge.activeCapture?.takeIf { it.origin.measurementEdit == identity }?.token
-            if (token != null && recordedToken != token &&
-                size.width.toLong() * size.height.toLong() <= 8_000_000L) {
-                layer.record { this@drawWithContent.drawContent() }
-                drawLayer(layer)
-                recordedToken = token
-            } else drawContent()
-        }) { content() }
-    } else {
-        Canvas(Modifier.fillMaxSize().clearAndSetSemantics {}) {
-            val image = frozen?.takeIf { it.first == completedToken }?.second
-            if (image != null && size.width == image.width.toFloat() &&
-                size.height == image.height.toFloat()) drawImage(image)
-        }
-    }
-}
+private fun objectsSharedAxis(offset: Int) =
+    (fadeIn(tween(225)) + slideInHorizontally(tween(225)) { offset }) togetherWith
+        (fadeOut(tween(225)) + slideOutHorizontally(tween(225)) { -offset })

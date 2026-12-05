@@ -123,7 +123,9 @@ internal fun MeasurementLengthField(value: String, label: String, error: String?
 }
 
 @Composable
-internal fun MeasurementShapePicker(shape: String, enabled: Boolean, onChange: (String) -> Unit) {
+internal fun MeasurementShapePicker(
+    shape: String, enabled: Boolean, showDialogs: Boolean = true, onChange: (String) -> Unit,
+) {
     var expanded by remember { mutableStateOf(false) }
     val options = listOf(
         "rectangle" to stringResource(Res.string.p5c_shape_rectangle),
@@ -136,7 +138,7 @@ internal fun MeasurementShapePicker(shape: String, enabled: Boolean, onChange: (
             options.firstOrNull { it.first == shape }?.second ?: options.last().second),
             maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
-    if (expanded) AlertDialog(
+    if (showDialogs && expanded) AlertDialog(
         onDismissRequest = { expanded = false },
         modifier = Modifier.testTag("measurement-shape-dialog"),
         title = { Text(stringResource(Res.string.p5b_shape_selection_title)) },

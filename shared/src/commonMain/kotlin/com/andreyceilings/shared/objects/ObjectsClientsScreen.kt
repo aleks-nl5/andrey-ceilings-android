@@ -62,6 +62,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import com.andreyceilings.shared.navigation.rememberRegistryScroll
 import com.andreyceilings.shared.navigation.LocalNav3ObjectsExperiment
 import com.andreyceilings.shared.navigation.Nav3ObjectsSceneProbe
+import com.andreyceilings.shared.navigation.Nav3ObjectsExperiment
+import com.andreyceilings.shared.navigation.Nav3ObjectsKey
 import com.andreyceilings.shared.navigation.Nav3ObjectsRole
 import com.andreyceilings.shared.navigation.nav3ObjectsSceneMatches
 import androidx.compose.ui.layout.layout
@@ -214,7 +216,8 @@ fun ObjectsClientsScreen(
             requestCreateProject || requestedClientId != null,
         ) && detailsStore != null && measurementCreateNavigationGuard != null
     }
-    val registryInteractive by rememberUpdatedState(probe == null || detailsProjectId == null)
+    val registryInteractive = probe == null || detailsProjectId == null
+    fun registryOwnsInput() = probe?.owns(Nav3ObjectsKey.Registry) != false
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -333,16 +336,18 @@ fun ObjectsClientsScreen(
             }
         }
     }
-    LaunchedEffect(fabScrollEvents, listState) {
+    LaunchedEffect(fabScrollEvents, listState, registryInteractive) {
+        if (!registryInteractive) return@LaunchedEffect
         fabScrollEvents.receiveAsFlow().collectLatest {
             delay(120L) // Wait for a quiet moment after the final scroll delta.
             snapshotFlow { listState.isScrollInProgress }.first { !it }
-            fabVisible = true
+            if (registryOwnsInput()) fabVisible = true
         }
     }
-    LaunchedEffect(listState) {
+    LaunchedEffect(listState, registryInteractive) {
+        if (!registryInteractive) return@LaunchedEffect
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-            if (scrolling) {
+            if (scrolling && registryOwnsInput()) {
                 fabVisible = false
                 fabScrollEvents.trySend(Unit)
                 openSwipe = null
@@ -430,18 +435,19 @@ fun ObjectsClientsScreen(
                     ) {
                         ObjectsTabButton(stringResource(Res.string.p6c_objects), selectedTab == ObjectsClientsTab.PROJECTS,
                             Modifier.weight(1f)) {
-                            if (registryInteractive) { dismissSearchFocus(); switchListTab(ObjectsClientsTab.PROJECTS) }
+                            if (registryOwnsInput()) { dismissSearchFocus(); switchListTab(ObjectsClientsTab.PROJECTS) }
                         }
                         ObjectsTabButton(stringResource(Res.string.p6c_clients), selectedTab == ObjectsClientsTab.CLIENTS,
                             Modifier.weight(1f)) {
-                            if (registryInteractive) { dismissSearchFocus(); switchListTab(ObjectsClientsTab.CLIENTS) }
+                            if (registryOwnsInput()) { dismissSearchFocus(); switchListTab(ObjectsClientsTab.CLIENTS) }
                         }
                     }
                     CompactObjectsSearchField(
                         value = search,
-                        onChange = { if (registryInteractive) { search = it; openSwipe = null } },
-                        onClear = { if (registryInteractive) { search = ""; openSwipe = null } },
-                        onFocusChange = { if (registryInteractive) { searchFocused = it; if (it) cardSwipes.dismiss() } }
+                        onChange = { if (registryOwnsInput()) { search = it; openSwipe = null } },
+                        onClear = { if (registryOwnsInput()) { search = ""; openSwipe = null } },
+                        onFocusChange = { if (registryOwnsInput()) { searchFocused = it; if (it) cardSwipes.dismiss() } },
+                        enabled = registryInteractive,
                     )
                 }
             },
@@ -457,21 +463,21 @@ fun ObjectsClientsScreen(
                         maxPanelHeight = (viewportHeight - measuredPadding.calculateTopPadding())
                             .coerceAtLeast(0.dp).coerceAtMost(320.dp),
                         onProject = { project ->
-                            if (registryInteractive) {
+                            if (registryOwnsInput()) {
                                 dismissSearchFocus()
                                 openSwipe = null
                                 onOpenProject(project.id)
                             }
                         },
                         onClient = { client ->
-                            if (registryInteractive) {
+                            if (registryOwnsInput()) {
                                 dismissSearchFocus()
                                 switchListTab(ObjectsClientsTab.CLIENTS)
                                 message = null
                                 viewedClientId = client.id
                             }
                         },
-                        onDismiss = { if (registryInteractive) dismissSearchFocus() },
+                        onDismiss = { if (registryOwnsInput()) dismissSearchFocus() },
                         modifier = Modifier.align(Alignment.TopCenter)
                             .padding(horizontal = horizontalOverlayInset)
                             .offset(y = measuredPadding.calculateTopPadding())
@@ -487,7 +493,7 @@ fun ObjectsClientsScreen(
                     modifier = Modifier.align(Alignment.BottomEnd)
                         .padding(end = CeilingsCreateFabEndInset, bottom = CeilingsCreateFabBottomInset),
                     onClick = {
-                        if (registryInteractive) {
+                        if (registryOwnsInput()) {
                         dismissSearchFocus()
                         message = null
                         openSwipe = null
@@ -505,7 +511,7 @@ fun ObjectsClientsScreen(
                     .pointerInput(Unit) {
                         // A tap on unused list space dismisses the keyboard;
                         // children with their own clickable actions do likewise.
-                        detectTapGestures(onTap = { if (registryInteractive) dismissSearchFocus() })
+                        detectTapGestures(onTap = { if (registryOwnsInput()) dismissSearchFocus() })
                     },
                 state = listState,
                 contentPadding = listPadding,
@@ -514,7 +520,7 @@ fun ObjectsClientsScreen(
             if (rowsReadFailed || !databaseAvailable) {
                 item(key = "rows-unavailable") {
                     Text(stringResource(Res.string.p6c_unavailable), color = MaterialTheme.colorScheme.error)
-                    onRetryRows?.let { retry -> TextButton(onClick = { if (registryInteractive) retry() }) { Text(stringResource(Res.string.p6c_retry)) } }
+                    onRetryRows?.let { retry -> TextButton(onClick = { if (registryOwnsInput()) retry() }) { Text(stringResource(Res.string.p6c_retry)) } }
                 }
             } else if (!rowsReady) {
                 item(key = "rows-loading") { CeilingsLoadingBar() }
@@ -525,19 +531,19 @@ fun ObjectsClientsScreen(
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 item {
                                     CompactObjectsChip(stringResource(Res.string.p6c_all), selectedWork == null) {
-                                        if (registryInteractive) { dismissSearchFocus(); selectedWork = null; openSwipe = null }
+                                        if (registryOwnsInput()) { dismissSearchFocus(); selectedWork = null; openSwipe = null }
                                     }
                                 }
                                 items(ProjectWorkStage.entries, key = { it.wireId }) { stage ->
                                     CompactObjectsChip(localizedWorkStage(stage.wireId), selectedWork == stage.wireId) {
-                                        if (registryInteractive) { dismissSearchFocus(); selectedWork = stage.wireId.takeIf { selectedWork != it }; openSwipe = null }
+                                        if (registryOwnsInput()) { dismissSearchFocus(); selectedWork = stage.wireId.takeIf { selectedWork != it }; openSwipe = null }
                                     }
                                 }
                             }
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 items(ProjectPaymentStatus.entries, key = { it.wireId }) { payment ->
                                     CompactObjectsChip(localizedPayment(payment.wireId), selectedPayment == payment.wireId) {
-                                        if (registryInteractive) { dismissSearchFocus(); selectedPayment = payment.wireId.takeIf { selectedPayment != it }; openSwipe = null }
+                                        if (registryOwnsInput()) { dismissSearchFocus(); selectedPayment = payment.wireId.takeIf { selectedPayment != it }; openSwipe = null }
                                     }
                                 }
                             }
@@ -551,15 +557,15 @@ fun ObjectsClientsScreen(
                         }
                     } else items(projects, key = { "p-${it.id}" }) { row ->
                         ProjectCard(row,
-                            onOpen = { if (registryInteractive) { dismissSearchFocus(); openSwipe = null; onOpenProject(row.id) } },
-                            onDelete = { if (registryInteractive) { dismissSearchFocus(); openSwipe = null; deleting = DeletionTarget.Project(row) } },
+                            onOpen = { if (registryOwnsInput()) { dismissSearchFocus(); openSwipe = null; onOpenProject(row.id) } },
+                            onDelete = { if (registryOwnsInput()) { dismissSearchFocus(); openSwipe = null; deleting = DeletionTarget.Project(row) } },
                             onExternalAction = { action, value ->
-                                if (registryInteractive) { dismissSearchFocus(); onExternalAction(action, value) }
+                                if (registryOwnsInput()) { dismissSearchFocus(); onExternalAction(action, value) }
                             },
                             openSwipe = openSwipe,
-                            onSwipeOpen = { if (registryInteractive) { dismissSearchFocus(); openSwipe = it } },
-                            onSwipeClose = { if (registryInteractive) openSwipe = null },
-                            onAnyInteraction = { if (registryInteractive) { dismissSearchFocus(); cardSwipes.dismiss() } })
+                            onSwipeOpen = { if (registryOwnsInput()) { dismissSearchFocus(); openSwipe = it } },
+                            onSwipeClose = { if (registryOwnsInput()) openSwipe = null },
+                            onAnyInteraction = { if (registryOwnsInput()) { dismissSearchFocus(); cardSwipes.dismiss() } })
                     }
                 } else {
                     if (clients.isEmpty()) {
@@ -570,16 +576,16 @@ fun ObjectsClientsScreen(
                         }
                     } else items(clients, key = { "c-${it.id}" }) { row ->
                         ClientCard(row,
-                            onOpen = { if (registryInteractive) { dismissSearchFocus(); openSwipe = null; message = null; viewedClientId = row.id } },
-                            onDelete = { if (registryInteractive) { dismissSearchFocus(); openSwipe = null; deleting = DeletionTarget.Client(row) } },
-                            onDial = { phone -> if (registryInteractive) { dismissSearchFocus(); onDial(phone) } },
+                            onOpen = { if (registryOwnsInput()) { dismissSearchFocus(); openSwipe = null; message = null; viewedClientId = row.id } },
+                            onDelete = { if (registryOwnsInput()) { dismissSearchFocus(); openSwipe = null; deleting = DeletionTarget.Client(row) } },
+                            onDial = { phone -> if (registryOwnsInput()) { dismissSearchFocus(); onDial(phone) } },
                             onExternalAction = { action, value ->
-                                if (registryInteractive) { dismissSearchFocus(); onExternalAction(action, value) }
+                                if (registryOwnsInput()) { dismissSearchFocus(); onExternalAction(action, value) }
                             },
                             openSwipe = openSwipe,
-                            onSwipeOpen = { if (registryInteractive) { dismissSearchFocus(); openSwipe = it } },
-                            onSwipeClose = { if (registryInteractive) openSwipe = null },
-                            onAnyInteraction = { if (registryInteractive) { dismissSearchFocus(); cardSwipes.dismiss() } })
+                            onSwipeOpen = { if (registryOwnsInput()) { dismissSearchFocus(); openSwipe = it } },
+                            onSwipeClose = { if (registryOwnsInput()) openSwipe = null },
+                            onAnyInteraction = { if (registryOwnsInput()) { dismissSearchFocus(); cardSwipes.dismiss() } })
                     }
                 }
                 if (message != null) item(key = "message") {
@@ -591,9 +597,10 @@ fun ObjectsClientsScreen(
     }
     }
 
-    val projectContent: @Composable (Long, Boolean, Boolean) -> Unit = { projectId, active, inProbe ->
-        val latestProjectActive by rememberUpdatedState(active)
-        val projectSwipe = if (inProbe) remember { CardSwipeState() } else cardSwipes
+    val projectContent: @Composable (Long, Boolean, Nav3ObjectsExperiment?) -> Unit = { projectId, active, scene ->
+        val ownsInteraction: (() -> Boolean)? = scene?.let { { it.owns(Nav3ObjectsKey.Project(projectId)) } }
+        fun projectOwnsInput() = ownsInteraction?.invoke() != false
+        val projectSwipe = if (scene != null) remember { CardSwipeState() } else cardSwipes
         ProjectDetailsScreen(
             projectId = projectId, store = detailsStore, clients = rows.clients,
             contentPadding = PaddingValues(
@@ -603,19 +610,19 @@ fun ObjectsClientsScreen(
                 bottom = contentPadding.calculateBottomPadding()
             ),
             systemTopInset = systemTopInset,
-            onHeaderProgress = { if (!inProbe || latestProjectActive) onProjectHeaderProgress(it) },
+            onHeaderProgress = { if (projectOwnsInput()) onProjectHeaderProgress(it) },
             active = active,
-            nav3Scene = inProbe,
+            nav3Ownership = ownsInteraction,
             swipeState = projectSwipe,
-            onOpenMeasurement = { if (!inProbe || latestProjectActive) onOpenMeasurement(projectId, it) },
-            onCreateMeasurement = { if (!inProbe || latestProjectActive) onCreateMeasurement(projectId) },
-            onOpenCeilingRegistry = onOpenCeilingRegistry?.let { action -> { if (!inProbe || latestProjectActive) action() } },
-            onCalendarEdit = onCalendarEdit?.let { action -> { route: CalendarEditorRoute -> if (!inProbe || latestProjectActive) action(route) } },
-            onProjectCalendar = onProjectCalendar?.let { action -> { uuid: String -> if (!inProbe || latestProjectActive) action(uuid) } },
-            onDial = { if (!inProbe || latestProjectActive) onProjectDial(it) },
-            onOpenClient = { client -> if (!inProbe || latestProjectActive) { message = null; viewedClientId = client.id } },
-            onBack = { if (!inProbe || latestProjectActive) onCloseProject() },
-            onEdit = { project -> if (!inProbe || latestProjectActive) { message = null; editor = EditorTarget.Project(project) } }
+            onOpenMeasurement = { if (projectOwnsInput()) onOpenMeasurement(projectId, it) },
+            onCreateMeasurement = { if (projectOwnsInput()) onCreateMeasurement(projectId) },
+            onOpenCeilingRegistry = onOpenCeilingRegistry?.let { action -> { if (projectOwnsInput()) action() } },
+            onCalendarEdit = onCalendarEdit?.let { action -> { route: CalendarEditorRoute -> if (projectOwnsInput()) action(route) } },
+            onProjectCalendar = onProjectCalendar?.let { action -> { uuid: String -> if (projectOwnsInput()) action(uuid) } },
+            onDial = { if (projectOwnsInput()) onProjectDial(it) },
+            onOpenClient = { client -> if (projectOwnsInput()) { message = null; viewedClientId = client.id } },
+            onBack = { if (projectOwnsInput()) onCloseProject() },
+            onEdit = { project -> if (projectOwnsInput()) { message = null; editor = EditorTarget.Project(project) } }
         )
     }
 
@@ -629,9 +636,9 @@ fun ObjectsClientsScreen(
             contentPadding = contentPadding,
             systemTopInset = systemTopInset,
             onGuardedBack = probe.onGuardedBack,
-            previewBridge = probe.previewBridge,
+            experiment = probe,
             registryContent = { registryContent() },
-            projectContent = { id, role -> projectContent(id, role == Nav3ObjectsRole.FOREGROUND, true) },
+            projectContent = { id, role -> projectContent(id, role == Nav3ObjectsRole.FOREGROUND, probe) },
         )
         }
     } else {
@@ -648,7 +655,7 @@ fun ObjectsClientsScreen(
                 if (create == null && edit == null) placeable.place(0, 0)
             }
         }) {
-        projectContent(detailsProjectId, create == null && edit == null, false)
+        projectContent(detailsProjectId, create == null && edit == null, null)
         }
         if (edit != null) com.andreyceilings.shared.measurement.MeasurementEditScreen(
             projectId = edit.projectId, measurementId = edit.measurementId, store = detailsStore?.measurementEdit,
@@ -876,7 +883,8 @@ internal fun CompactObjectsSearchField(
     placeholder: String = stringResource(Res.string.p6c_objects_clients_search),
     clearLabel: String = stringResource(Res.string.p6c_clear_search),
     modifier: Modifier = Modifier,
-    inputModifier: Modifier = Modifier
+    inputModifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(15.dp)
@@ -893,6 +901,7 @@ internal fun CompactObjectsSearchField(
         BasicTextField(
             value = value,
             onValueChange = onChange,
+            enabled = enabled,
             singleLine = true,
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
@@ -913,7 +922,7 @@ internal fun CompactObjectsSearchField(
             }
         )
         if (value.isNotEmpty()) {
-            IconButton(onClick = onClear, modifier = Modifier.size(36.dp)) {
+            IconButton(onClick = onClear, enabled = enabled, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.Default.Close, contentDescription = clearLabel,
                     tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
             }

@@ -4,10 +4,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import com.andreyceilings.shared.objects.ObjectsClientsStore
 
 /** Narrow, Android debug-only N0 host boundary; no independent route stack. */
 class AndroidNav3ObjectsProbe internal constructor(private val bridge: Nav3ObjectsPreviewBridge) {
     fun supports(state: AppNavigationState): Boolean = nav3ObjectsKeys(state) != null
+
+    fun hasLoadedParent(state: AppNavigationState, store: ObjectsClientsStore?): Boolean {
+        val projectId = state.projectDetails?.projectId ?: return false
+        return store?.cachedProjectDetails(projectId)?.project != null
+    }
 
     fun revalidate(state: AppNavigationState, session: Int, lifecycle: Int, generation: Long, allowed: Boolean) {
         bridge.revalidate(Nav3PreviewOrigin(state, session, lifecycle, generation), allowed)
@@ -35,10 +41,20 @@ class AndroidNav3ObjectsProbe internal constructor(private val bridge: Nav3Objec
     fun reset() = bridge.reset()
 
     @Composable
-    fun Provide(state: AppNavigationState, onGuardedBack: (AppNavigationState) -> Unit, content: @Composable () -> Unit) {
+    fun Provide(
+        state: AppNavigationState,
+        currentRoute: () -> AppNavigationState?,
+        currentGeneration: () -> Long,
+        onGuardedBack: (AppNavigationState) -> Unit,
+        content: @Composable () -> Unit,
+    ) {
         val latestRoute = rememberUpdatedState(state)
         val latestBack = rememberUpdatedState(onGuardedBack)
-        val experiment = remember(bridge) { Nav3ObjectsExperiment(latestRoute, latestBack, bridge) }
+        val latestCurrentRoute = rememberUpdatedState(currentRoute)
+        val latestGeneration = rememberUpdatedState(currentGeneration)
+        val experiment = remember(bridge) {
+            Nav3ObjectsExperiment(latestRoute, latestBack, latestCurrentRoute, latestGeneration, bridge)
+        }
         CompositionLocalProvider(
             LocalNav3ObjectsExperiment provides experiment,
             content = content,

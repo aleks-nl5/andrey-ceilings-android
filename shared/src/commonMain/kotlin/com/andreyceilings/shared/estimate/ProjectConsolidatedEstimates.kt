@@ -25,15 +25,29 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun ProjectConsolidatedEstimates(store: ObjectsClientsStore, elements: MeasurementElementsStore, projectId: Long, interactive: Boolean = true) {
-    val canInteract by rememberUpdatedState(interactive)
+internal fun ProjectConsolidatedEstimates(
+    store: ObjectsClientsStore,
+    elements: MeasurementElementsStore,
+    projectId: Long,
+    interactive: Boolean = true,
+    nav3Ownership: (() -> Boolean)? = null,
+) {
+    val latestInteractive by rememberUpdatedState(interactive)
+    val latestOwnership by rememberUpdatedState(nav3Ownership)
+    fun canInteract() = latestInteractive && latestOwnership?.invoke() != false
     var error by remember(store, projectId) { mutableStateOf(false) }
     var busy by remember(store, projectId) { mutableStateOf(false) }
     var confirming by remember(store, projectId) { mutableStateOf<Map<String, Long>?>(null) }
-    val flow = remember(store, projectId) {
-        store.observeConsolidatedVersions(projectId).catch { error = true }
+    val nav3Scene = nav3Ownership != null
+    val versions by key(store, projectId) {
+        val cached = if (nav3Scene) store.cachedConsolidatedVersions(projectId) else null
+        produceState(cached, interactive) {
+            if (interactive) {
+                store.observeConsolidatedVersions(projectId, retainForPreview = nav3Scene)
+                    .catch { error = true }.collect { value = it }
+            }
+        }
     }
-    val versions by flow.collectAsState(initial = null)
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -42,7 +56,7 @@ internal fun ProjectConsolidatedEstimates(store: ObjectsClientsStore, elements: 
                 val reason = stringResource(Res.string.p6b_failed)
                 ContextFeedbackIcon(reason, reason, ContextFeedbackKind.ERROR)
             }
-            IconButton(onClick = { if (canInteract) elements.openConsolidatedComposer(projectId) }, enabled = interactive && !busy) {
+            IconButton(onClick = { if (canInteract()) elements.openConsolidatedComposer(projectId) }, enabled = interactive && !busy) {
                 Icon(Icons.Default.Add, stringResource(Res.string.p6b_new))
             }
         }
@@ -57,13 +71,13 @@ internal fun ProjectConsolidatedEstimates(store: ObjectsClientsStore, elements: 
                         ContextFeedbackIcon(reason, reason)
                     }
                     WorkspaceTrash(interactive && !protected && !busy, Res.string.p5d_delete_series) {
-                        if (canInteract) confirming = rows.associate { it.revisionUuid to it.version }
+                        if (canInteract()) confirming = rows.associate { it.revisionUuid to it.version }
                     }
                 }
                 rows.forEach { row ->
                     HorizontalDivider()
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = interactive && !busy) {
-                        if (canInteract) elements.openConsolidatedComposer(projectId, revisionUuid = row.revisionUuid)
+                        if (canInteract()) elements.openConsolidatedComposer(projectId, revisionUuid = row.revisionUuid)
                     }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(Res.string.p5d_version, row.versionNumber), style = MaterialTheme.typography.labelLarge)
                         Text(row.title, Modifier.weight(1f).padding(horizontal = 8.dp),
@@ -79,7 +93,7 @@ internal fun ProjectConsolidatedEstimates(store: ObjectsClientsStore, elements: 
     }
     if (interactive) confirming?.let { expected ->
         ConsolidatedDeleteDialog(true, onClose = { confirming = null }) {
-            if (!canInteract) return@ConsolidatedDeleteDialog
+            if (!canInteract()) return@ConsolidatedDeleteDialog
             confirming = null
             busy = true
             error = false

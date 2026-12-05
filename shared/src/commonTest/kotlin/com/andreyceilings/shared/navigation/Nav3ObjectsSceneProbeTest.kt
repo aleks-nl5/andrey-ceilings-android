@@ -31,10 +31,10 @@ class Nav3ObjectsSceneProbeTest {
 
     @Test fun onlyAuthoritativeLastEntryIsForeground() {
         val keys = assertNotNull(nav3ObjectsKeys(ceiling))
-        assertEquals(listOf(Nav3ObjectsRole.NON_FOREGROUND, Nav3ObjectsRole.NON_FOREGROUND,
+        assertEquals(listOf(Nav3ObjectsRole.PREVIEW, Nav3ObjectsRole.PREVIEW,
             Nav3ObjectsRole.FOREGROUND), keys.map { nav3ObjectsRole(keys, it) })
         val afterBack = assertNotNull(nav3ObjectsKeys(ceiling.back()))
-        assertEquals(Nav3ObjectsRole.NON_FOREGROUND, nav3ObjectsRole(afterBack, keys.last()))
+        assertEquals(Nav3ObjectsRole.OUTGOING, nav3ObjectsRole(afterBack, keys.last()))
         assertEquals(Nav3ObjectsRole.FOREGROUND, nav3ObjectsRole(afterBack, keys[1]))
         assertTrue(keys.count { nav3ObjectsRole(keys, it) == Nav3ObjectsRole.FOREGROUND } == 1)
     }
