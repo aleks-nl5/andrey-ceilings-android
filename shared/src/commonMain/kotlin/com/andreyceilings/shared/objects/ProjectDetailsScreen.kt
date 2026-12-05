@@ -458,6 +458,8 @@ internal fun ProjectDetailsScreen(
                 endPadding = endPadding,
                 onBack = onBack,
                 onEdit = { onEdit(visibleProject) },
+                interactive = interactive,
+                ownsInteraction = ::ownsInteraction,
                 modifier = Modifier.align(Alignment.TopCenter)
             )
         }
@@ -606,7 +608,7 @@ internal fun ProjectDetailsScreen(
                         }
                         item(key = "client") {
                             val client = clients.firstOrNull { it.id == project.clientId }
-                            ProjectDetailsClient(client, project.clientName, onOpenClient, onDial) {
+                            ProjectDetailsClient(client, project.clientName, onOpenClient, onDial, interactive, ::ownsInteraction) {
                                 if (ownsInteraction()) uriHandler.openUri("mailto:${it.trim()}")
                             }
                         }
@@ -715,6 +717,8 @@ private fun ProjectDetailsMovingTitle(
     endPadding: androidx.compose.ui.unit.Dp,
     onBack: () -> Unit,
     onEdit: () -> Unit,
+    interactive: Boolean,
+    ownsInteraction: () -> Boolean,
     modifier: Modifier = Modifier
 ) {
     val p = motion.progress
@@ -765,6 +769,7 @@ private fun ProjectDetailsMovingTitle(
 
         CeilingsFab(
             onClick = onBack,
+            enabled = interactive,
             actionLabel = stringResource(Res.string.oc_back_to_list),
             modifier = Modifier.offset { IntOffset(startPx, backY) },
             profile = CeilingsFabProfile.COMPACT,
@@ -797,8 +802,8 @@ private fun ProjectDetailsMovingTitle(
                             )
                         )
                     }
-                    .combinedClickable(onClick = {}, onLongClickLabel = copyLabel, onLongClick = {
-                        clipboard.setText(AnnotatedString(project.address.ifBlank { project.title }))
+                    .combinedClickable(enabled = interactive, onClick = {}, onLongClickLabel = copyLabel, onLongClick = {
+                        if (ownsInteraction()) clipboard.setText(AnnotatedString(project.address.ifBlank { project.title }))
                     })
                     .onSizeChanged {
                         measuredTitleWidth = it.width
@@ -818,6 +823,7 @@ private fun ProjectDetailsMovingTitle(
 
         CeilingsFab(
             onClick = onEdit,
+            enabled = interactive,
             actionLabel = stringResource(Res.string.oc_edit_project),
             modifier = Modifier.offset { IntOffset(editX, backY) },
             profile = CeilingsFabProfile.COMPACT,
@@ -1059,13 +1065,17 @@ private fun ProjectDetailsClient(
     clientName: String,
     onOpenClient: (ClientListEntry) -> Unit,
     onDial: (String) -> Unit,
+    interactive: Boolean,
+    ownsInteraction: () -> Boolean,
     onEmail: (String) -> Unit
 ) {
     var error by remember(client) { mutableStateOf<StringResource?>(null) }
     val openClientLabel = stringResource(Res.string.p6a_open_client)
     val nameModifier = if (client == null) Modifier else Modifier
         .heightIn(min = 48.dp)
-        .clickable(role = Role.Button, onClickLabel = openClientLabel) { onOpenClient(client) }
+        .clickable(enabled = interactive, role = Role.Button, onClickLabel = openClientLabel) {
+            if (ownsInteraction()) onOpenClient(client)
+        }
     DetailsCard(stringResource(Res.string.p6a_client)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f).then(nameModifier), contentAlignment = Alignment.CenterStart) {
@@ -1076,19 +1086,24 @@ private fun ProjectDetailsClient(
             }
             client?.phone?.takeIf { it.isNotBlank() }?.let { number ->
                 val failure = Res.string.p6a_call_unavailable
-                IconButton(onClick = { error = if (runCatching { onDial(number) }.isFailure) failure else null }) {
+                IconButton(enabled = interactive, onClick = {
+                    if (ownsInteraction()) error = if (runCatching { onDial(number) }.isFailure) failure else null
+                }) {
                     Icon(Icons.Default.Phone, stringResource(Res.string.p6a_call_client))
                 }
             }
             client?.email?.takeIf { it.isNotBlank() }?.let { address ->
                 val failure = Res.string.p6a_email_unavailable
-                IconButton(onClick = { error = if (runCatching { onEmail(address) }.isFailure) failure else null }) {
+                IconButton(enabled = interactive, onClick = {
+                    if (ownsInteraction()) error = if (runCatching { onEmail(address) }.isFailure) failure else null
+                }) {
                     Icon(Icons.Default.Email, stringResource(Res.string.p6a_email_client))
                 }
             }
         }
         client?.notes?.takeIf { it.isNotBlank() }?.let {
-            SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            if (interactive) SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            else Text(it, style = MaterialTheme.typography.bodyMedium)
         }
         error?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     }

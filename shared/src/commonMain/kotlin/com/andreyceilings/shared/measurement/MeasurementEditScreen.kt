@@ -428,7 +428,7 @@ private fun MeasurementEditContent(
     if (!active && !contourCanRetire) return
 
     val quoteSaving = active && quotes.presenter?.saveState?.collectAsState()?.value?.saving == true
-    val canLeaveSurface = !quoteSaving && !state.saving && !state.checking && !state.saved && !state.exitReady
+    val canLeaveSurface = active && !quoteSaving && !state.saving && !state.checking && !state.saved && !state.exitReady
     val enabled = canLeaveSurface && !state.uncertain
     val saveConfirmed = savedFeedback && !state.dirty && !state.saving
     val parentReady = creationParent == null || creationParent is MeasurementCreateParent.Active
@@ -752,6 +752,7 @@ private fun MeasurementEditContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         MeasurementIconAction(stringResource(Res.string.measurement_show_message), Icons.Default.Info,
+                            enabled = active,
                             modifier = Modifier.testTag("measurement-edit-status").semantics {
                                 stateDescription = status
                                 liveRegion = LiveRegionMode.Polite
@@ -1509,7 +1510,7 @@ private fun MeasurementSelectedFields(
                 Text(drawingLengthLabel(it, LocalRegionalFormat.current, stringResource(Res.string.unit_meter)),
                     style = MaterialTheme.typography.titleSmall)
             }
-            if (dependent) MeasurementIconAction(stringResource(Res.string.measurement_side_formula), Icons.Default.Info) { if (ownsEditor()) showRelation = true }
+            if (dependent) MeasurementIconAction(stringResource(Res.string.measurement_side_formula), Icons.Default.Info, enabled = showDialogs) { if (ownsEditor()) showRelation = true }
         }
         if (dependent) {
             if (showDialogs && showRelation) AlertDialog(onDismissRequest = { showRelation = false },
@@ -1566,7 +1567,7 @@ private fun MeasurementSelectedFields(
     }
     val outline = draft.outline as? MeasurementOutlineDraft.Orthogonal
     if (outline != null) {
-        MeasurementDisclosure(stringResource(Res.string.measurement_advanced), topology) { if (ownsEditor()) topology = !topology }
+        MeasurementDisclosure(stringResource(Res.string.measurement_advanced), topology, enabled = showDialogs) { if (ownsEditor()) topology = !topology }
         if (topology) {
             val labels = measurementSideLabels(outline.sides.size)
             outline.sides.forEachIndexed { i, side ->
