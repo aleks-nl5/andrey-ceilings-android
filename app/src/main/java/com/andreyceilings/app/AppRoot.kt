@@ -777,6 +777,77 @@ private fun CeilingsAppContent(
         label = "Top app bar gradient opacity"
     )
 
+    @Composable
+    fun BoxScope.RenderHeader(
+        project: Boolean,
+        titleProgress: Float,
+        picker: Boolean,
+        showSearch: Boolean,
+        interactive: Boolean = true,
+        ownsInput: () -> Boolean = { true },
+    ) {
+        AppHeader(
+            collapsedFraction = if (project || picker) 0f
+                else topAppBarScrollBehavior.state.collapsedFraction,
+            // The objects/clients sticky glass reaches the screen's top edge.
+            // Keep the Android system-bar fade at the same 50% translucency,
+            // rather than covering it with the 93% collapsed-header shade.
+            shadeOpacity = if (picker || tab == AppTab.OBJECTS && !project)
+                0.50f else headerShadeOpacity,
+            drawGradient = !picker && (tab != AppTab.OBJECTS || project) &&
+                !(tab == AppTab.CALCULATOR || tab == AppTab.ESTIMATES || tab == AppTab.MEASUREMENTS),
+            statusBarHeight = statusBarInset,
+            windowInsets = WindowInsets.statusBarsIgnoringVisibility,
+            scrollBehavior = if (project || picker) null else topAppBarScrollBehavior,
+            onSettings = { if (ownsInput()) openNested(AppTab.SETTINGS) },
+            settingsEnabled = interactive,
+            extraActions = {
+                if (showSearch) RegistrySearchAction(enabled = interactive) { if (ownsInput() && !nav3ProjectBusy()) openSearch = true }
+                ThemeModeSelector(mode = themeMode, onModeChange = { if (ownsInput()) onThemeModeChange(it) },
+                    compact = true, enabled = interactive)
+            },
+            modifier = Modifier.align(Alignment.TopCenter)
+                .alpha(when {
+                    picker -> (1f - pickerTitleProgress) * (1f - pickerTitleProgress)
+                    project -> (1f - titleProgress) * (1f - titleProgress)
+                    else -> 1f
+                })
+        )
+    }
+
+    @Composable
+    fun BoxScope.BottomFade() {
+        CeilingsEdgeGradient(
+            edge = CeilingsEdge.BOTTOM,
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .height(navigationBarInset + systemPanelGradientHeight)
+        )
+    }
+
+    @Composable
+    fun BoxScope.RenderBottomBar(interactive: Boolean = true, ownsInput: () -> Boolean = { true }) {
+        FloatingNavigationBar(
+            selectedTab = tab,
+            darkTheme = useDarkTheme,
+            onSelect = { if (ownsInput()) navigateTo(it) },
+            interactive = interactive,
+            onQuickCreate = { target ->
+                if (!ownsInput() || databaseOpening || settingsPlatform.restore.blocksNavigation) {
+                    Unit
+                } else if (database == null) {
+                    Toast.makeText(context, context.appLanguageContext().getString(R.string.database_unavailable), Toast.LENGTH_SHORT).show()
+                } else {
+                    when (target) {
+                        AppTab.OBJECTS -> startQuickCreate(AppQuickCreate.OBJECT)
+                        AppTab.MEASUREMENTS -> startQuickCreate(AppQuickCreate.MEASUREMENT)
+                        else -> navigateTo(target)
+                    }
+                }
+            },
+            modifier = Modifier.align(Alignment.BottomCenter).testTag("global-bottom-navigation")
+        )
+    }
+
     // Overlay the app bars on a full-screen content layer. The screen can scroll
     // underneath the transparent bars, while its initial content respects their insets.
     pendingSettingsNavigation?.let { destination ->
@@ -895,8 +966,7 @@ private fun CeilingsAppContent(
                                 topAppBarScrollBehavior.state.contentOffset = 0f
                                 contentScrolledPx.floatValue = 0f
                             },
-                            headerVisibleFraction = if (isProjectDetailsOpen) 1f
-                                else 1f - topAppBarScrollBehavior.state.collapsedFraction,
+                            headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
                             openCreateProject = navigation.pendingQuickCreate == AppQuickCreate.OBJECT,
                             onCreateProjectConsumed = { updateNavigation(navigation.consumeQuickCreate(AppQuickCreate.OBJECT)) }
                         ) }
@@ -908,6 +978,15 @@ private fun CeilingsAppContent(
                                     }
                                 }, currentGeneration = { editorSession.nav3RouteGeneration }, projectOperations = projectOperations, onGuardedBack = { origin ->
                                     if (navigation == origin && canGoBack()) updateNavigation(origin.back())
+                                }, parentChrome = { project, titleProgress, interactive, ownsInput ->
+                                    Box(Modifier.fillMaxSize()) {
+                                        if (!project || titleProgress < 0.95f) {
+                                            RenderHeader(project, titleProgress, picker = false, showSearch = project,
+                                                interactive = interactive, ownsInput = ownsInput)
+                                        }
+                                        BottomFade()
+                                        RenderBottomBar(interactive, ownsInput)
+                                    }
                                 }, content = objectsContent)
                             } else objectsContent()
                         }
@@ -975,37 +1054,13 @@ private fun CeilingsAppContent(
 
         // As the original address moves into the top safe area, it takes the
         // place of СтеляПро. On a true return to the top, the chrome reappears.
-        if (!settingsVisible && tab != AppTab.PRICES && !isMeasurementDetailsOpen && (!isProjectDetailsOpen || projectTitleProgress < 0.95f) &&
-            (!navigation.measurementProjectPicker || pickerTitleProgress < 0.95f)) AppHeader(
-            collapsedFraction = if (isProjectDetailsOpen || navigation.measurementProjectPicker) 0f
-                else topAppBarScrollBehavior.state.collapsedFraction,
-            // The objects/clients sticky glass reaches the screen's top edge.
-            // Keep the Android system-bar fade at the same 50% translucency,
-            // rather than covering it with the 93% collapsed-header shade.
-            shadeOpacity = if (navigation.measurementProjectPicker || tab == AppTab.OBJECTS && !isProjectDetailsOpen)
-                0.50f else headerShadeOpacity,
-            drawGradient = !navigation.measurementProjectPicker && (tab != AppTab.OBJECTS || isProjectDetailsOpen) &&
-                !(tab == AppTab.CALCULATOR || tab == AppTab.ESTIMATES || tab == AppTab.MEASUREMENTS),
-            statusBarHeight = statusBarInset,
-            windowInsets = WindowInsets.statusBarsIgnoringVisibility,
-            scrollBehavior = if (isProjectDetailsOpen || navigation.measurementProjectPicker) null else topAppBarScrollBehavior,
-            onSettings = { openNested(AppTab.SETTINGS) },
-            extraActions = {
-                if (showGlobalSearch) RegistrySearchAction { if (!nav3ProjectBusy()) openSearch = true }
-                ThemeModeSelector(mode = themeMode, onModeChange = onThemeModeChange, compact = true)
-            },
-            modifier = Modifier.align(Alignment.TopCenter)
-                .alpha(when {
-                    navigation.measurementProjectPicker -> (1f - pickerTitleProgress) * (1f - pickerTitleProgress)
-                    isProjectDetailsOpen -> (1f - projectTitleProgress) * (1f - projectTitleProgress)
-                    else -> 1f
-                })
-        )
-        if (!isMeasurementEditOpen) CeilingsEdgeGradient(
-            edge = CeilingsEdge.BOTTOM,
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .height(navigationBarInset + systemPanelGradientHeight)
-        )
+        if (!nav3Mounted) {
+            if (!settingsVisible && tab != AppTab.PRICES && !isMeasurementDetailsOpen &&
+                (!isProjectDetailsOpen || projectTitleProgress < 0.95f) &&
+                (!navigation.measurementProjectPicker || pickerTitleProgress < 0.95f)
+            ) RenderHeader(isProjectDetailsOpen, projectTitleProgress, navigation.measurementProjectPicker, showGlobalSearch)
+            if (!isMeasurementEditOpen) BottomFade()
+        }
 
         fun openCalendarRegistryTarget(hit: GlobalRegistryTarget) {
             if (nav3ProjectBusy()) return
@@ -1126,25 +1181,9 @@ private fun CeilingsAppContent(
                 })
         }
 
-        if (!isMeasurementEditOpen && !measurementFullscreen && !navigation.measurementProjectPicker) FloatingNavigationBar(
-            selectedTab = tab,
-            darkTheme = useDarkTheme,
-            onSelect = { navigateTo(it) },
-            onQuickCreate = { target ->
-                if (databaseOpening || settingsPlatform.restore.blocksNavigation) {
-                    Unit
-                } else if (database == null) {
-                    Toast.makeText(context, context.appLanguageContext().getString(R.string.database_unavailable), Toast.LENGTH_SHORT).show()
-                } else {
-                    when (target) {
-                        AppTab.OBJECTS -> startQuickCreate(AppQuickCreate.OBJECT)
-                        AppTab.MEASUREMENTS -> startQuickCreate(AppQuickCreate.MEASUREMENT)
-                        else -> navigateTo(target)
-                    }
-                }
-            },
-            modifier = Modifier.align(Alignment.BottomCenter).testTag("global-bottom-navigation")
-        )
+        if (!nav3Mounted && !isMeasurementEditOpen && !measurementFullscreen && !navigation.measurementProjectPicker) {
+            RenderBottomBar()
+        }
     }
     }
 }

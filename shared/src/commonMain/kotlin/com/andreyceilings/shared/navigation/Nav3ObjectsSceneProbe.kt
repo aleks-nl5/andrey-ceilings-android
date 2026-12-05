@@ -109,6 +109,7 @@ internal class Nav3ObjectsExperiment(
     private val currentGeneration: State<() -> Long>,
     val previewBridge: Nav3ObjectsPreviewBridge,
     val projectOperations: N0ProjectOperationGate,
+    val parentChrome: State<(@Composable (Boolean, Float, Boolean, () -> Boolean) -> Unit)?>,
 ) {
     val state get() = route.value
     val onGuardedBack get() = back.value

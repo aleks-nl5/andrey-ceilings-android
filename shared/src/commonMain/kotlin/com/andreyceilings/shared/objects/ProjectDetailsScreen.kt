@@ -202,6 +202,7 @@ internal fun ProjectDetailsScreen(
     onProjectCalendar: ((String) -> Unit)? = null,
     nav3Ownership: (() -> Boolean)? = null,
     nav3ProjectOperations: com.andreyceilings.shared.navigation.N0ProjectOperationGate? = null,
+    chrome: @Composable (Float) -> Unit = {},
 ) {
     val nav3Scene = nav3Ownership != null
     val interactive = !nav3Scene || active
@@ -321,8 +322,8 @@ internal fun ProjectDetailsScreen(
     }
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
-    val startPadding = contentPadding.calculateLeftPadding(layoutDirection)
-    val endPadding = contentPadding.calculateRightPadding(layoutDirection)
+    val startPadding = contentPadding.calculateStartPadding(layoutDirection)
+    val endPadding = contentPadding.calculateEndPadding(layoutDirection)
     val initialTopPx = with(density) { contentPadding.calculateTopPadding().roundToPx() }
     val pinnedTopPx = with(density) { systemTopInset.roundToPx() }
     val snapTravelPx = initialTopPx +
@@ -475,6 +476,7 @@ internal fun ProjectDetailsScreen(
                 ownsInteraction = ::ownsInteraction,
                 modifier = Modifier.align(Alignment.TopCenter)
             )
+            chrome(titleProgress)
         }
     ) { listPadding ->
         LazyColumn(
