@@ -153,27 +153,29 @@ class MainActivity : ComponentActivity() {
             AndroidAppLanguageResources(appLanguage) {
                 val strings = localizedAndroidContext()
                 CeilingsTheme(mode = themeMode.value, palette = themePalette.value, onPaletteChange = ::saveThemePalette) {
-                    AndroidEstimateDocumentExport {
-                        CeilingsApp(
-                            databaseOpening = databaseOpening.value,
-                            appLanguage = appLanguage,
-                            navigationState = navigationSession.state,
-                            themeMode = themeMode.value,
-                            onThemeModeChange = ::saveThemeMode,
-                            databaseStatus = databaseFailure.value?.localizedStatus(strings) ?: strings.getString(
-                                if (databaseOpening.value) R.string.database_opening else R.string.database_active
-                            ),
-                            database = databaseState.value,
-                            notificationWork = notificationWork.value,
-                            onNotificationOpened = { notificationWork.value = null },
-                            notificationCalendar = notificationCalendar.value,
-                            onNotificationCalendarOpened = { notificationCalendar.value = false },
-                            onDatabaseReplaced = { refreshed ->
-                                databaseState.value = refreshed
-                                startupFailure.value = null
-                                databaseFailure.value = null
-                            }
-                        )
+                    N0PerformanceHost(this@MainActivity) {
+                        AndroidEstimateDocumentExport {
+                            CeilingsApp(
+                                databaseOpening = databaseOpening.value,
+                                appLanguage = appLanguage,
+                                navigationState = navigationSession.state,
+                                themeMode = themeMode.value,
+                                onThemeModeChange = ::saveThemeMode,
+                                databaseStatus = databaseFailure.value?.localizedStatus(strings) ?: strings.getString(
+                                    if (databaseOpening.value) R.string.database_opening else R.string.database_active
+                                ),
+                                database = databaseState.value,
+                                notificationWork = notificationWork.value,
+                                onNotificationOpened = { notificationWork.value = null },
+                                notificationCalendar = notificationCalendar.value,
+                                onNotificationCalendarOpened = { notificationCalendar.value = false },
+                                onDatabaseReplaced = { refreshed ->
+                                    databaseState.value = refreshed
+                                    startupFailure.value = null
+                                    databaseFailure.value = null
+                                }
+                            )
+                        }
                     }
                     startupFailure.value?.let { report ->
                         AlertDialog(onDismissRequest = { startupFailure.value = null },

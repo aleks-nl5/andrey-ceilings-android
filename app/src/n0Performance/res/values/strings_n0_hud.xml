@@ -1,0 +1,8 @@
+<resources>
+    <string name="n0_hud_live">Видимі лічильники</string>
+    <string name="n0_hud_quiet">Тихий запис</string>
+    <string name="n0_hud_stop">■ Стоп</string>
+    <string name="n0_hud_share">Поширити звіт</string>
+    <string name="n0_hud_move">Змінити кут</string>
+    <string name="n0_hud_hide">Згорнути</string>
+</resources>

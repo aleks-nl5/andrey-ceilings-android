@@ -39,6 +39,11 @@ android {
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "NAV3_N0_PROBE", "false")
+        buildConfigField("boolean", "N0_PERFORMANCE_HUD", nav3N0ReleaseTest.toString())
+        if (nav3N0ReleaseTest) {
+            val sourceSha = System.getenv("GITHUB_SHA")?.takeIf { it.matches(Regex("[a-f0-9]{40}")) } ?: "local-unknown"
+            buildConfigField("String", "N0_HUD_SOURCE", "\"$sourceSha\"")
+        }
         // GitHub run numbers are per workflow. Both quick PR and post-merge
         // release builds need globally increasing codes for safe in-place updates.
         val actionsRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
@@ -104,7 +109,12 @@ android {
         }
     }
 
+    sourceSets.getByName("main").kotlin.directories.add(
+        if (nav3N0ReleaseTest) "src/n0Performance/kotlin" else "src/noPerformance/kotlin"
+    )
     if (nav3N0ReleaseTest) {
+        sourceSets.getByName("main").res.srcDir("src/n0Performance/res")
+        sourceSets.getByName("test").kotlin.directories.add("src/n0PerformanceTest/kotlin")
         sourceSets.getByName("release").manifest.srcFile("src/n0Release/AndroidManifest.xml")
     }
 

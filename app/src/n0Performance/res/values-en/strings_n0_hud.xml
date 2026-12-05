@@ -1,0 +1,8 @@
+<resources>
+    <string name="n0_hud_live">Live counters</string>
+    <string name="n0_hud_quiet">Quiet recording</string>
+    <string name="n0_hud_stop">■ Stop</string>
+    <string name="n0_hud_share">Share report</string>
+    <string name="n0_hud_move">Switch corner</string>
+    <string name="n0_hud_hide">Collapse</string>
+</resources>
