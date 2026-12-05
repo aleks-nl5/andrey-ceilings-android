@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   # Bootstrap on the spike only: manual dispatch in the UI requires a
   # workflow on the default branch. Do not merge this experiment to run it.
-  # Later code-only pushes do not trigger this workflow.
+  # Later code-only pushes do not trigger this workflow. HUD v2 validation build only; not final architecture acceptance.
   push:
     branches: [spike/n0-performance-hud]
     paths:

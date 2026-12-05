@@ -34,44 +34,90 @@ import kotlin.math.ceil
 
 private fun number(v: Double?) = v?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "—"
 
-private data class FrameSummary(
-    val count: Long, val durationMs: Double?, val p95: Double?, val p99: Double?,
-    val missed: Long, val deadlineCount: Long, val estimated: Long,
-    val firstDraw: Long, val dropped: Long, val invalid: Long,
-) {
-    val jank get() = if (deadlineCount > 0) 100.0 * missed / deadlineCount else null
-}
-
-// Bounded histogram: 1 ms buckets, last bucket >= 1000 ms. No per-frame allocations.
-internal class N0FrameHistogram {
+// Main-window samples only; no allocations on the callback path.
+internal class N0FrameHistogram(private val startNs: Long = Long.MIN_VALUE) {
     private val buckets = LongArray(1001)
     private var sumNs = 0.0
     private var count = 0L
+    private var callbacks = 0L
     private var missed = 0L
     private var deadlineCount = 0L
-    private var estimated = 0L
+    private var deadlineZero = 0L
+    private var deadlineNegative = 0L
+    private var deadlineMin = Long.MAX_VALUE
+    private var deadlineMax = 0L
+    private var deadlineSum = 0.0
+    private var deadlineOverSecond = 0L
+    private var proxyCount = 0L
+    private var proxySlow = 0L
     private var firstDraw = 0L
     private var dropped = 0L
     private var invalid = 0L
+    private var beforeStart = 0L
+    private var futureVsync = 0L
+    private var actualMissing = 0L
+    private var intendedMissing = 0L
+    private var intendedAfterActual = 0L
+    private var intendedBeforeActual = 0L
+    private var advancing = 0L
+    private var duplicates = 0L
+    private var nonmonotonic = 0L
+    private var lastVsync = 0L
+    private var firstVsync = 0L
     private var frozen = false
 
     @Synchronized
     internal fun freeze() { frozen = true }
 
     @Synchronized
-    internal fun add(ns: Long, deadline: Long, estimate: Long, first: Boolean, lost: Int) {
+    internal fun add(
+        ns: Long, deadline: Long, estimate: Long, first: Boolean, lost: Int,
+        actual: Long = -1L, intended: Long = -1L, callbackNs: Long = Long.MAX_VALUE,
+    ) {
         if (frozen) return
+        callbacks++
         dropped += lost.coerceAtLeast(0)
         if (first) { firstDraw++; return }
         if (ns <= 0) { invalid++; return }
+        if (actual > 0 && actual < startNs) { beforeStart++; return }
+        if (actual > 0 && actual > callbackNs) { futureVsync++; return }
         count++
         sumNs += ns
-        buckets[(ns / 1_000_000L).coerceAtMost(1000).toInt()]++
-        val budget = if (deadline > 0) deadline else estimate
-        if (budget > 0) {
-            deadlineCount++
-            if (deadline <= 0) estimated++
-            if (ns >= budget) missed++
+        buckets[((ns - 1) / 1_000_000L).coerceAtMost(1000).toInt()]++
+        when {
+            deadline > 0 -> {
+                deadlineCount++
+                deadlineMin = minOf(deadlineMin, deadline)
+                deadlineMax = maxOf(deadlineMax, deadline)
+                deadlineSum += deadline
+                if (deadline > 1_000_000_000L) deadlineOverSecond++
+                if (ns >= deadline) missed++
+            }
+            deadline == 0L -> deadlineZero++
+            else -> deadlineNegative++
+        }
+        // Display-period proxy on every API, independent of the platform deadline.
+        if (estimate > 0) {
+            proxyCount++
+            if (ns >= estimate) proxySlow++
+        }
+        if (intended <= 0) intendedMissing++
+        if (actual <= 0) {
+            actualMissing++
+        } else {
+            if (intended > 0) {
+                if (intended > actual) intendedAfterActual++
+                if (intended < actual) intendedBeforeActual++
+            }
+            when {
+                actual > lastVsync -> {
+                    if (advancing == 0L) firstVsync = actual
+                    advancing++
+                    lastVsync = actual
+                }
+                actual == lastVsync -> duplicates++
+                else -> nonmonotonic++
+            }
         }
     }
 
@@ -86,31 +132,47 @@ internal class N0FrameHistogram {
         return null
     }
 
+    private fun pct(n: Long, total: Long) = if (total > 0) 100.0 * n / total else null
+    private fun mean() = if (count > 0) sumNs / count / 1_000_000.0 else null
+
     @Synchronized
-    private fun summary() = FrameSummary(count, if (count > 0) sumNs / count / 1_000_000.0 else null,
-        percentile(.95), percentile(.99), missed, deadlineCount, estimated, firstDraw, dropped, invalid)
+    internal fun counts(): LongArray = longArrayOf(
+        count, missed, deadlineCount, proxyCount, firstDraw, dropped, invalid,
+    )
 
-    // Kept private to this implementation except for a numeric test-facing view.
-    internal fun counts(): LongArray = synchronized(this) {
-        longArrayOf(count, missed, deadlineCount, estimated, firstDraw, dropped, invalid)
+    @Synchronized
+    internal fun snapshotText(elapsedNs: Long = 0L): String = buildString {
+        appendLine("frames=$count mean_ms=${number(mean())} p95_upper_ms=${number(percentile(.95))} " +
+            "p99_upper_ms=${number(percentile(.99))} callback_count=$callbacks")
+        appendLine("deadline_miss_pct=${number(pct(missed, deadlineCount))} deadline_misses=$missed " +
+            "deadline_samples=$deadlineCount deadline_zero=$deadlineZero deadline_negative=$deadlineNegative " +
+            "deadline_over_1s=$deadlineOverSecond")
+        appendLine("deadline_min_ns=${if (deadlineCount > 0) deadlineMin else "NA"} " +
+            "deadline_max_ns=${if (deadlineCount > 0) deadlineMax else "NA"} " +
+            "deadline_mean_ms=${number(if (deadlineCount > 0) deadlineSum / deadlineCount / 1_000_000.0 else null)}")
+        appendLine("refresh_proxy_samples=$proxyCount refresh_proxy_slow=$proxySlow " +
+            "refresh_proxy_slow_pct=${number(pct(proxySlow, proxyCount))}")
+        appendLine("first_draw_excluded=$firstDraw callback_drops=$dropped invalid_frames=$invalid " +
+            "pre_start_excluded=$beforeStart future_vsync_excluded=$futureVsync")
+        appendLine("actual_vsync_missing=$actualMissing intended_vsync_missing=$intendedMissing " +
+            "intended_after_actual=$intendedAfterActual intended_before_actual=$intendedBeforeActual")
+        appendLine("advancing_actual_vsync=$advancing repeated_highwater_vsync=$duplicates nonmonotonic_vsync=$nonmonotonic " +
+            "actual_vsync_span_ns=${if (advancing > 1) lastVsync - firstVsync else "NA"}")
+        append("callback_rate_hz=${number(if (elapsedNs > 0) callbacks * 1e9 / elapsedNs else null)} " +
+            "advancing_vsync_rate_hz=${number(if (elapsedNs > 0 && advancing > 0) advancing * 1e9 / elapsedNs else null)}")
     }
 
-    internal fun snapshotText(): String = summary().let {
-        "frames=${it.count} mean_ms=${number(it.durationMs)} p95_upper_ms=${number(it.p95)} " +
-            "p99_upper_ms=${number(it.p99)} deadline_miss_pct=${number(it.jank)} " +
-            "deadline_samples=${it.deadlineCount} estimated_deadlines=${it.estimated} " +
-            "first_draw_excluded=${it.firstDraw} callback_drops=${it.dropped} invalid_frames=${it.invalid}"
-    }
-
-    internal fun liveText(): String = summary().let {
-        "Frame ${number(it.durationMs)} ms  P95 ${number(it.p95)}\nP99 ${number(it.p99)} ms  Jank ${number(it.jank)}%"
-    }
+    @Synchronized
+    internal fun liveText(): String =
+        "Frame ${number(mean())} ms  P95 ${number(percentile(.95))}\n" +
+            "P99 ${number(percentile(.99))} ms  Deadline miss ${number(pct(missed, deadlineCount))}%"
 }
 
 private data class Sample(val pssKiB: Int?, val thermal: Int?, val hz: Float)
 private class HudRun(val activity: ComponentActivity, val visible: Boolean) {
-    val stats = N0FrameHistogram()
     private val thread = HandlerThread("n0-frame-metrics").apply { start() }
+    private val startedNs = System.nanoTime()
+    val stats = N0FrameHistogram(startedNs)
     private val started = SystemClock.elapsedRealtime()
     private val cpuStart = Process.getElapsedCpuTime()
     private var pssFirst: Int? = null
@@ -134,7 +196,9 @@ private class HudRun(val activity: ComponentActivity, val visible: Boolean) {
     private val listener = Window.OnFrameMetricsAvailableListener { _, metrics, lost ->
         stats.add(metrics.getMetric(FrameMetrics.TOTAL_DURATION),
             if (Build.VERSION.SDK_INT >= 31) metrics.getMetric(FrameMetrics.DEADLINE) else -1L,
-            estimatedBudget, metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L, lost)
+            estimatedBudget, metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L, lost,
+            metrics.getMetric(FrameMetrics.VSYNC_TIMESTAMP),
+            metrics.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP), System.nanoTime())
     }
 
     init {
@@ -149,9 +213,9 @@ private class HudRun(val activity: ComponentActivity, val visible: Boolean) {
         if (hz > 0 && hz.isFinite()) {
             hzMin = minOf(hzMin, hz)
             hzMax = maxOf(hzMax, hz)
-            // API30 only: current display rate is a proxy, not a frame deadline.
-            estimatedBudget = if (Build.VERSION.SDK_INT == 30) (1_000_000_000.0 / hz).toLong() else 0L
-        }
+            // Sampled display period is a proxy on every API, never a native deadline.
+            estimatedBudget = (1_000_000_000.0 / hz).toLong()
+        } else estimatedBudget = 0L
         return hz
     }
 
@@ -195,36 +259,37 @@ private class HudRun(val activity: ComponentActivity, val visible: Boolean) {
             lastCpu = cpu
             lastTime = now
         }
-        return "FPS* ${number(liveFps)} / ${number(hz.toDouble().takeIf { it > 0 })} Hz\n" +
+        return "Samples/s ${number(liveFps)} / ${number(hz.toDouble().takeIf { it > 0 })} Hz\n" +
             stats.liveText() + "\nCPU* ${number(liveCpu)}%  PSS ${number(pssLast?.div(1024.0))} MiB\n" +
             "Thermal ${thermalLast ?: "—"}  N=${frames}"
     }
 
     // Always invoked on main. Stop listener before report, never keep a recorder in background.
     fun stop(reason: String): String {
+        val elapsedNs = (System.nanoTime() - startedNs).coerceAtLeast(1L)
+        val cpu = Process.getElapsedCpuTime() - cpuStart
         if (!closed) {
             closed = true
             stats.freeze()
             if (attached) activity.window.removeOnFrameMetricsAvailableListener(listener)
             thread.quitSafely()
         }
-        val elapsed = (SystemClock.elapsedRealtime() - started).coerceAtLeast(1)
-        val cpu = Process.getElapsedCpuTime() - cpuStart
+        val elapsed = (elapsedNs / 1_000_000L).coerceAtLeast(1)
         return buildString {
-            appendLine("Libellaro N0 HUD v1")
+            appendLine("Libellaro N0 HUD v2")
             appendLine("package=${activity.packageName} version=${BuildConfig.VERSION_NAME} version_code=${BuildConfig.VERSION_CODE}")
             appendLine("source=${BuildConfig.N0_HUD_SOURCE}")
             appendLine("nav3=${BuildConfig.NAV3_N0_PROBE} mode=${if (visible) "visible" else "quiet"} stop=$reason")
             appendLine("device=${Build.MANUFACTURER} ${Build.MODEL} api=${Build.VERSION.SDK_INT} elapsed_ms=$elapsed")
             appendLine("frame_listener_attached=$attached refresh_hz_min=${number(hzMin.toDouble().takeIf { it.isFinite() })} max=${number(hzMax.toDouble().takeIf { it > 0 })}")
-            appendLine(stats.snapshotText())
+            appendLine(stats.snapshotText(elapsedNs))
             appendLine("cpu_process_ms=$cpu cpu_pct_one_core=${number(cpu * 100.0 / elapsed)}")
             appendLine("pss_first_kib=${pssFirst ?: "NA"} pss_last_kib=${pssLast ?: "NA"} pss_sampled_peak_kib=${pssPeak ?: "NA"} samples=$samples")
             appendLine("thermal_first=${thermalFirst ?: "NA"} thermal_last=${thermalLast ?: "NA"} thermal_max=${thermalPeak ?: "NA"}")
-            appendLine("FrameMetrics: main window only; first draws excluded; percentiles upper 1 ms buckets, 1000 means >=1000 ms.")
-            appendLine("FPS* = recorded non-first-draw frames/s, not compositor FPS; CPU* = one logical core equivalent, may exceed 100%.")
+            appendLine("FrameMetrics: main window only; first draws excluded; percentiles upper 1 ms buckets, 1000 is a capped value (>=1000 ms).")
+            appendLine("Rates use recording duration, not compositor FPS. Advancing vsync = strictly increasing actual timestamp, not exact distinct frame count. CPU* = one logical core equivalent.")
             appendLine("PSS sampled ~5s; not exact peak or final snapshot. HUD overhead included; quiet preferred. Pending callbacks after Stop are excluded.")
-            appendLine("Thermal Android status 0–6; NA = unavailable. Callback drops or missing deadlines reduce confidence.")
+            appendLine("Thermal Android status 0–6; NA = unavailable. Native deadline and sampled refresh-period proxy are separate. Missing, anomalous timestamps, callback drops or suspect deadlines reduce confidence.")
         }
     }
 }
