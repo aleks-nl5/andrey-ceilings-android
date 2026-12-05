@@ -53,6 +53,17 @@ class Nav3ObjectsSceneProbeTest {
         assertNull(nav3ObjectsKeys(AppNavigationState()))
     }
 
+    @Test fun sharedHostMustMatchTheAuthoritativeSceneExactly() {
+        assertTrue(nav3ObjectsSceneMatches(registry, null, null, false, false))
+        assertTrue(nav3ObjectsSceneMatches(project, 7, null, false, false))
+        assertTrue(nav3ObjectsSceneMatches(ceiling, 7, MeasurementEdit(7, 42), false, false))
+        assertEquals(false, nav3ObjectsSceneMatches(ceiling, 8, MeasurementEdit(7, 42), false, false))
+        assertEquals(false, nav3ObjectsSceneMatches(ceiling, 7, MeasurementEdit(7, 43), false, false))
+        assertEquals(false, nav3ObjectsSceneMatches(project, 7, null, true, false))
+        assertEquals(false, nav3ObjectsSceneMatches(project, 7, null, false, true))
+        assertEquals(false, nav3ObjectsSceneMatches(AppNavigationState(), null, null, false, false))
+    }
+
     @Test fun differentCeilingOrProjectIsNeverTheSameKey() {
         val a = assertNotNull(nav3ObjectsKeys(ceiling))
         val b = assertNotNull(nav3ObjectsKeys(project.openCeilingWorkspace(7, 43)))

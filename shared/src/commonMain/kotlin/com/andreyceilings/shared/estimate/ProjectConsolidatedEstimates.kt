@@ -25,7 +25,8 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun ProjectConsolidatedEstimates(store: ObjectsClientsStore, elements: MeasurementElementsStore, projectId: Long) {
+internal fun ProjectConsolidatedEstimates(store: ObjectsClientsStore, elements: MeasurementElementsStore, projectId: Long, interactive: Boolean = true) {
+    val canInteract by rememberUpdatedState(interactive)
     var error by remember(store, projectId) { mutableStateOf(false) }
     var busy by remember(store, projectId) { mutableStateOf(false) }
     var confirming by remember(store, projectId) { mutableStateOf<Map<String, Long>?>(null) }
@@ -41,7 +42,7 @@ internal fun ProjectConsolidatedEstimates(store: ObjectsClientsStore, elements: 
                 val reason = stringResource(Res.string.p6b_failed)
                 ContextFeedbackIcon(reason, reason, ContextFeedbackKind.ERROR)
             }
-            IconButton(onClick = { elements.openConsolidatedComposer(projectId) }, enabled = !busy) {
+            IconButton(onClick = { if (canInteract) elements.openConsolidatedComposer(projectId) }, enabled = interactive && !busy) {
                 Icon(Icons.Default.Add, stringResource(Res.string.p6b_new))
             }
         }
@@ -55,14 +56,14 @@ internal fun ProjectConsolidatedEstimates(store: ObjectsClientsStore, elements: 
                         val reason = stringResource(Res.string.p5d_delete_protected)
                         ContextFeedbackIcon(reason, reason)
                     }
-                    WorkspaceTrash(!protected && !busy, Res.string.p5d_delete_series) {
-                        confirming = rows.associate { it.revisionUuid to it.version }
+                    WorkspaceTrash(interactive && !protected && !busy, Res.string.p5d_delete_series) {
+                        if (canInteract) confirming = rows.associate { it.revisionUuid to it.version }
                     }
                 }
                 rows.forEach { row ->
                     HorizontalDivider()
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = !busy) {
-                        elements.openConsolidatedComposer(projectId, revisionUuid = row.revisionUuid)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = interactive && !busy) {
+                        if (canInteract) elements.openConsolidatedComposer(projectId, revisionUuid = row.revisionUuid)
                     }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(Res.string.p5d_version, row.versionNumber), style = MaterialTheme.typography.labelLarge)
                         Text(row.title, Modifier.weight(1f).padding(horizontal = 8.dp),
@@ -76,8 +77,9 @@ internal fun ProjectConsolidatedEstimates(store: ObjectsClientsStore, elements: 
             }
         }
     }
-    confirming?.let { expected ->
+    if (interactive) confirming?.let { expected ->
         ConsolidatedDeleteDialog(true, onClose = { confirming = null }) {
+            if (!canInteract) return@ConsolidatedDeleteDialog
             confirming = null
             busy = true
             error = false

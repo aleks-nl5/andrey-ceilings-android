@@ -1,6 +1,14 @@
 package com.andreyceilings.shared.navigation
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -49,6 +57,42 @@ internal fun nav3ObjectsKeys(state: AppNavigationState): List<Nav3ObjectsKey>? {
     return projectKeys + Nav3ObjectsKey.Ceiling(projectId, edit.measurementId)
 }
 
+/** Verify the host is supplying the exact same narrow route, not a shadow route. */
+internal fun nav3ObjectsSceneMatches(
+    state: AppNavigationState,
+    detailsProjectId: Long?,
+    measurementEdit: MeasurementEdit?,
+    hasCreate: Boolean,
+    hasPendingCommand: Boolean,
+): Boolean =
+    !hasCreate && !hasPendingCommand &&
+        nav3ObjectsKeys(state) != null &&
+        state.projectDetails?.projectId == detailsProjectId &&
+        state.measurementEdit == measurementEdit
+
+// No Android or Desktop host provides this experimental context yet.
+internal class Nav3ObjectsExperiment(
+    val state: AppNavigationState,
+    val onGuardedBack: (AppNavigationState) -> Unit,
+)
+
+internal val LocalNav3ObjectsExperiment = staticCompositionLocalOf<Nav3ObjectsExperiment?> { null }
+
+@Composable
+private fun Nav3ObjectsSurface(role: Nav3ObjectsRole, content: @Composable () -> Unit) {
+    val modifier = if (role == Nav3ObjectsRole.FOREGROUND) Modifier else Modifier
+        .clearAndSetSemantics { }
+        .focusProperties { canFocus = false }
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                }
+            }
+        }
+    Box(Modifier.fillMaxSize().then(modifier)) { content() }
+}
+
 internal enum class Nav3ObjectsRole { FOREGROUND, NON_FOREGROUND }
 
 internal fun nav3ObjectsRole(
@@ -61,16 +105,17 @@ internal fun nav3ObjectsRole(
  * Unmounted compile prototype for the narrow Objects flow. The real ceiling
  * workspace is wired, but only the authoritative foreground key may own it.
  *
- * Registry and project slots must be bound to the existing shared screen
- * content by one host, not to independent ObjectsClientsHost instances.
+ * Registry and project slots use the existing shared screen content from
+ * one ObjectsClientsScreen owner, not independent ObjectsClientsHost instances.
  * Their non-foreground path must be read-only and must not consume commands,
  * launch dialogs, clear shared sessions, or own duplicate subscriptions.
- * The role is a contract, not an input/semantics shield by itself.
+ * The wrapper consumes pointer events and clears semantics for non-foreground
+ * entries; keyboard/focus, popup behavior and in-flight work still need runtime proof.
  *
  * The future host must bind one Back owner, revalidate the gesture origin and
  * database generation and invoke its existing exit guard. onBack here only
  * requests Back; it never pops a stack or authorizes a dirty editor exit.
- * No production caller is allowed until those gates are implemented.
+ * No Android/Desktop host may provide the experimental context until those gates are implemented.
  */
 @Composable
 internal fun Nav3ObjectsSceneProbe(
@@ -97,8 +142,8 @@ internal fun Nav3ObjectsSceneProbe(
             NavEntry(key) {
                 val role = nav3ObjectsRole(latestKeys, key)
                 when (key) {
-                    Nav3ObjectsKey.Registry -> latestRegistry(role)
-                    is Nav3ObjectsKey.Project -> latestProject(key.projectId, role)
+                    Nav3ObjectsKey.Registry -> Nav3ObjectsSurface(role) { latestRegistry(role) }
+                    is Nav3ObjectsKey.Project -> Nav3ObjectsSurface(role) { latestProject(key.projectId, role) }
                     is Nav3ObjectsKey.Ceiling -> {
                         // Never recreate/retain a writable outgoing editor just
                         // for animation. Outgoing editor visuals are a remaining

@@ -200,7 +200,9 @@ internal fun ProjectDetailsScreen(
     swipeState: CardSwipeState = remember { CardSwipeState() },
     onCalendarEdit: ((CalendarEditorRoute) -> Unit)? = null,
     onProjectCalendar: ((String) -> Unit)? = null,
+    nav3Scene: Boolean = false,
 ) {
+    val interactive by rememberUpdatedState(!nav3Scene || active)
     val flow = remember(store, projectId) {
         store?.observeProjectDetails(projectId)?.map<ProjectDetailsData, DetailsState> { DetailsState.Loaded(it) }
             ?.catch { emit(DetailsState.Unavailable) }
@@ -213,7 +215,8 @@ internal fun ProjectDetailsScreen(
     val visibleProject = (state as? DetailsState.Loaded)?.data?.project
     val elements = store?.measurementDetails?.elements
     val composer = elements?.consolidatedSession?.collectAsState()?.value
-    LaunchedEffect(active, composer, projectId, visibleProject?.id) {
+    LaunchedEffect(active, composer, projectId, visibleProject?.id, nav3Scene) {
+        if (nav3Scene && !active) return@LaunchedEffect
         if (elements != null && composer != null) {
             val belongsHere = composer.projectId == projectId
             if ((active && !belongsHere) ||
@@ -246,8 +249,9 @@ internal fun ProjectDetailsScreen(
         }
     }
     var financeRetry by remember(store, projectId) { mutableIntStateOf(0) }
-    val finance = if (visibleProject == null) ProjectFinanceState.Loading else key(store, projectId, active, financeRetry) {
-        val financeFlow = remember(store, projectId, active, financeRetry) {
+    val financeOwner = if (nav3Scene) true else active
+    val finance = if (visibleProject == null) ProjectFinanceState.Loading else key(store, projectId, financeOwner, financeRetry) {
+        val financeFlow = remember(store, projectId, financeOwner, financeRetry) {
             store?.observeProjectQuoteSummary(projectId)
                 ?.map<ProjectQuoteSummary?, ProjectFinanceState> {
                     if (it == null) ProjectFinanceState.Unavailable else ProjectFinanceState.Loaded(it)
@@ -346,7 +350,7 @@ internal fun ProjectDetailsScreen(
         }
     }
     DisposableEffect(projectId) {
-        onDispose { progressCallback(0f) }
+        onDispose { if (!nav3Scene) progressCallback(0f) }
     }
     val statusSaveFailed = Res.string.oc_status_failed
     var statusError by remember(projectId) { mutableStateOf<StringResource?>(null) }
@@ -354,7 +358,7 @@ internal fun ProjectDetailsScreen(
     val scope = rememberCoroutineScope()
     val approvedDeleteError = Res.string.p6a_delete_ceiling_approved
     val generalDeleteError = Res.string.p6a_delete_ceiling_failed
-    deletingCeiling?.let { target ->
+    if (interactive) deletingCeiling?.let { target ->
         var calendarImpact by remember(target) { mutableStateOf<CalendarDeletionImpact?>(null) }
         AlertDialog(
             onDismissRequest = { if (!deletingBusy) deletingCeiling = null },
@@ -368,6 +372,7 @@ internal fun ProjectDetailsScreen(
             },
             dismissButton = {
                 TextButton(enabled = !deletingBusy, onClick = {
+                    if (!interactive) return@TextButton
                     deletingBusy = true
                     deleteError = null
                     scope.launch {
@@ -398,7 +403,7 @@ internal fun ProjectDetailsScreen(
     // Update only the selected field; never rebuild an entire object draft from
     // possibly stale UI values. One operation at a time and no optimistic fake status.
     val updateStatus: (InlineStatusKind, String) -> Unit = { kind, value ->
-        if (!updatingStatus) {
+        if (interactive && !updatingStatus) {
             updatingStatus = true
             statusError = null
             scope.launch {
@@ -548,7 +553,7 @@ internal fun ProjectDetailsScreen(
                     if (project == null) item { Text(stringResource(Res.string.oc_project_missing)) }
                     else {
                         item(key = "project-summary") {
-                            ProjectDetailsSummary(state.data.measurements, finance) { financeRetry++ }
+                            ProjectDetailsSummary(state.data.measurements, finance) { if (interactive) financeRetry++ }
                         }
                         item(key = "status") {
                             DetailsCard {
@@ -561,14 +566,14 @@ internal fun ProjectDetailsScreen(
                                         WorkStagePicker(
                                             projectId = projectId,
                                             status = project.workStatus,
-                                            enabled = !updatingStatus && store != null,
+                                            enabled = interactive && !updatingStatus && store != null,
                                             onSelect = { updateStatus(InlineStatusKind.WORK, it) }
                                         )
                                     }
                                     PaymentStatusPicker(
                                         projectId = projectId,
                                         status = project.paymentStatus,
-                                        enabled = !updatingStatus && store != null,
+                                        enabled = interactive && !updatingStatus && store != null,
                                         onSelect = { updateStatus(InlineStatusKind.PAYMENT, it) }
                                     )
                                 }
@@ -584,7 +589,7 @@ internal fun ProjectDetailsScreen(
                         item(key = "client") {
                             val client = clients.firstOrNull { it.id == project.clientId }
                             ProjectDetailsClient(client, project.clientName, onOpenClient, onDial) {
-                                uriHandler.openUri("mailto:${it.trim()}")
+                                if (interactive) uriHandler.openUri("mailto:${it.trim()}")
                             }
                         }
                         if (project.notes.isNotBlank()) item(key = "notes") {
@@ -623,9 +628,11 @@ internal fun ProjectDetailsScreen(
                             val rowWasOpen = openCeilingSwipe?.id == swipeId
                             val deleteLabel = stringResource(Res.string.p6a_delete_swipe)
                             val requestDelete = {
-                                openCeilingSwipe = null
-                                deleteError = null
-                                deletingCeiling = measurement
+                                if (interactive) {
+                                    openCeilingSwipe = null
+                                    deleteError = null
+                                    deletingCeiling = measurement
+                                }
                             }
                             SwipeActionsSurface(
                                 id = swipeId,
@@ -661,7 +668,7 @@ internal fun ProjectDetailsScreen(
                             }
                         }
                         if (elements != null && store != null) item(key = "consolidated-estimate") {
-                            ProjectConsolidatedEstimates(store, elements, projectId)
+                            ProjectConsolidatedEstimates(store, elements, projectId, interactive = interactive)
                         }
                     }
                 }
