@@ -52,15 +52,19 @@ class MeasurementCreateNavigationGuard {
         if (quoteExit === handler) quoteExit = null
     }
 
-    private fun requestEditExit(close: () -> Unit) {
+    private fun requestEditExit(canRequest: () -> Boolean = { true }, close: () -> Unit) {
         val model = edit
-        val finish = { if (model == null) close() else model.requestExit(close) }
+        val finish = {
+            if (canRequest()) {
+                if (model == null) close() else model.requestExit(close)
+            }
+        }
         if (quoteExit?.invoke(finish) != true) finish()
     }
 
     fun requestClose(close: () -> Unit) {
         if (quoteSaving) return
-        if (edit != null) requestEditExit(close)
+        if (edit != null) requestEditExit(close = close)
         else close()
     }
 
@@ -95,7 +99,13 @@ class MeasurementCreateNavigationGuard {
     }
 
     fun transition(current: AppNavigationState, proposed: AppNavigationState,
-        applyApproved: (AppNavigationState) -> Unit = {}): AppNavigationState {
+        applyApproved: (AppNavigationState) -> Unit = {}): AppNavigationState =
+        transition(current, proposed, canApproveDeferred = null, applyApproved = applyApproved)
+
+    /** Check the host origin before a deferred approval can touch the guard or request editor exit. */
+    fun transition(current: AppNavigationState, proposed: AppNavigationState,
+        canApproveDeferred: (() -> Boolean)?,
+        applyApproved: (AppNavigationState) -> Unit): AppNavigationState {
         if (proposed == current || quoteSaving) return current
         val editModel = edit
         val editState = editModel?.state?.value
@@ -111,9 +121,14 @@ class MeasurementCreateNavigationGuard {
             if (editState != null && (quoteExit != null || editState.dirty || editState.uncertain)) {
                 var next = current
                 var synchronous = true
-                requestEditExit {
-                    val destination = approved(proposed)
-                    if (synchronous) next = destination else applyApproved(destination)
+                val originStillOwnsExit = {
+                    synchronous || canApproveDeferred == null || canApproveDeferred() && edit === editModel
+                }
+                requestEditExit(canRequest = originStillOwnsExit) {
+                    if (originStillOwnsExit()) {
+                        val destination = approved(proposed)
+                        if (synchronous) next = destination else applyApproved(destination)
+                    }
                 }
                 synchronous = false
                 return next
