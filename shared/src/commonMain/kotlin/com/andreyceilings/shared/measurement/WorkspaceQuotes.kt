@@ -51,6 +51,8 @@ internal class WorkspaceQuoteSession {
     var expanded by mutableStateOf(false)
     var discardPending by mutableStateOf(false)
     var refresh by mutableIntStateOf(0)
+    // N0 uses this to keep a busy list out of visual retirement.
+    var listBusy by mutableStateOf(false)
 
     fun closeView() {
         opened = null
@@ -96,8 +98,12 @@ internal fun WorkspaceQuotes(
     currentSource: Boolean,
     pricingBasis: DraftPricingBasis?,
     onStart: (SavedIndividualQuote?) -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    surfaceActive: Boolean = true,
+    ownsInput: () -> Boolean = { true },
+    protectListExit: Boolean = false,
 ) {
+    fun ownsList() = surfaceActive && ownsInput()
     val route = remember(edit.original) {
         edit.original.takeUnless { edit.creating }?.let { ElementRoute(it.draft.projectId, it.measurementId, it.draft.recordUuid) }
     }
@@ -106,40 +112,48 @@ internal fun WorkspaceQuotes(
     var busy by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<List<SavedIndividualQuote>?>(null) }
     var removingSeries by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val shareResult = store?.quoteShareResult?.collectAsState()?.value
-    LaunchedEffect(store, route, session.refresh, shareResult) {
+    val scope = if (surfaceActive) rememberCoroutineScope() else null
+    val shareResult = if (surfaceActive) store?.quoteShareResult?.collectAsState()?.value else null
+    if (surfaceActive) LaunchedEffect(store, route, session.refresh, shareResult) {
+        if (!ownsList()) return@LaunchedEffect
         if (route == null || store == null) {
             rows = emptyList()
             return@LaunchedEffect
         }
         try {
-            rows = store.savedQuotes(route.projectId, route.measurementUuid)
+            val loaded = store.savedQuotes(route.projectId, route.measurementUuid)
+            if (!ownsList()) return@LaunchedEffect
+            rows = loaded
             session.opened?.let { opened -> session.opened = rows?.firstOrNull { it.revisionUuid == opened.revisionUuid } }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            error = true
+            if (ownsList()) error = true
         }
     }
-    val changeLinkedStatus = linkedQuoteStatusChange()
+    val changeLinkedStatus = if (surfaceActive) linkedQuoteStatusChange(::ownsList) else null
     val presenter = session.presenter
     val opened = session.opened
     val approved = rows.orEmpty().filter { it.status == EstimateWorkflowStatus.APPROVED }
     fun changeStatus(target: SavedIndividualQuote, status: EstimateWorkflowStatus, confirmed: List<SavedIndividualQuote>) {
-        if (store == null || busy) return
+        val operationScope = scope ?: return
+        val change = changeLinkedStatus ?: return
+        if (!ownsList() || store == null || busy) return
         busy = true
+        if (protectListExit) session.listBusy = true
         error = false
-        scope.launch {
+        operationScope.launch(start = if (protectListExit) kotlinx.coroutines.CoroutineStart.UNDISPATCHED else kotlinx.coroutines.CoroutineStart.DEFAULT) {
             try {
-                error = !changeLinkedStatus(store, target, status, confirmed)
+                val changed = change(store, target, status, confirmed)
+                if (ownsList()) error = !changed
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                error = true
+                if (ownsList()) error = true
             } finally {
                 busy = false
-                session.refresh++
+                if (protectListExit) session.listBusy = false
+                if (ownsList()) session.refresh++
             }
         }
     }
@@ -147,7 +161,7 @@ internal fun WorkspaceQuotes(
         if (error) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(Res.string.p5d_quote_failed), Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { error = false; session.refresh++ }) { Text(stringResource(Res.string.p5d_retry)) }
+                TextButton(enabled = surfaceActive, onClick = { if (ownsList()) { error = false; session.refresh++ } }) { Text(stringResource(Res.string.p5d_retry)) }
             }
         }
         if (presenter != null && route != null && store != null) {
@@ -165,15 +179,16 @@ internal fun WorkspaceQuotes(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(Res.string.p5d_quotes), Modifier.weight(1f).padding(start = 8.dp),
                     style = MaterialTheme.typography.titleLarge)
-                if (approved.size > 1) WorkspaceCostHelp(stringResource(Res.string.p5d_approval_conflict), kind = ContextFeedbackKind.ERROR)
-                IconButton(enabled = store != null && !busy && !edit.saving && !edit.checking, onClick = { onStart(null) }) {
+                if (approved.size > 1) WorkspaceCostHelp(stringResource(Res.string.p5d_approval_conflict), kind = ContextFeedbackKind.ERROR,
+                    surfaceActive = surfaceActive, ownsInput = ::ownsList)
+                IconButton(enabled = surfaceActive && store != null && !busy && !edit.saving && !edit.checking, onClick = { if (ownsList()) onStart(null) }) {
                     Icon(Icons.Default.Add, stringResource(Res.string.p5d_new_quote))
                 }
             }
             }
             WorkspacePanelDivider()
             if (rows == null && !error) LinearProgressIndicator(Modifier.fillMaxWidth())
-            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), userScrollEnabled = surfaceActive) {
                 if (rows?.isEmpty() == true) item { Text(stringResource(Res.string.p5d_no_quotes), Modifier.padding(8.dp)) }
                 rows.orEmpty().groupBy { it.seriesUuid }.forEach { (series, versions) ->
                     item(key = series) {
@@ -185,26 +200,32 @@ internal fun WorkspaceQuotes(
                                 Text(head.frozen.publicNumber, style = MaterialTheme.typography.labelSmall)
                             }
                             val eligible = versions.all { it.canDeleteQuote }
-                            if (!eligible) WorkspaceCostHelp(stringResource(Res.string.p5d_delete_protected))
-                            WorkspaceTrash(eligible && !busy, Res.string.p5d_delete_series) {
-                                removingSeries = true
-                                removing = versions.toList()
+                            if (!eligible) WorkspaceCostHelp(stringResource(Res.string.p5d_delete_protected),
+                                surfaceActive = surfaceActive, ownsInput = ::ownsList)
+                            WorkspaceTrash(surfaceActive && eligible && !busy, Res.string.p5d_delete_series) {
+                                if (ownsList() && !busy) {
+                                    removingSeries = true
+                                    removing = versions.toList()
+                                }
                             }
                         }
                     }
                     itemsIndexed(versions, key = { _, it -> it.revisionUuid }) { index, quote ->
                         WorkspaceListRow(index) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            WorkspaceQuoteStatusIcon(quote, approved, !busy, ::changeStatus)
+                            WorkspaceQuoteStatusIcon(quote, approved, surfaceActive && !busy, ::changeStatus,
+                                surfaceActive = surfaceActive, ownsInput = ::ownsList)
                             Row(Modifier.weight(1f).defaultMinSize(minHeight = 56.dp)
-                                .clickable { session.opened = quote }.padding(start = 4.dp, end = 8.dp),
+                                .clickable(enabled = surfaceActive) { if (ownsList() && (!protectListExit || !busy)) session.opened = quote }.padding(start = 4.dp, end = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 if (quote.status == EstimateWorkflowStatus.APPROVED) {
                                     val savedBasis = (pricingBasis as? DraftPricingBasis.Saved)?.read
                                     val show = savedBasis?.let { quote.frozen.hasPricingDrift(it) }
-                                    if (show == true) WorkspaceCostHelp(stringResource(Res.string.p5d_drift), kind = ContextFeedbackKind.WARNING)
+                                    if (show == true) WorkspaceCostHelp(stringResource(Res.string.p5d_drift), kind = ContextFeedbackKind.WARNING,
+                                        surfaceActive = surfaceActive, ownsInput = ::ownsList)
                                     else if (pricingBasis is DraftPricingBasis.Unavailable)
-                                        WorkspaceCostHelp(stringResource(Res.string.p5d_drift_unavailable), kind = ContextFeedbackKind.WARNING)
+                                        WorkspaceCostHelp(stringResource(Res.string.p5d_drift_unavailable), kind = ContextFeedbackKind.WARNING,
+                                            surfaceActive = surfaceActive, ownsInput = ::ownsList)
                                 }
                                 Column(Modifier.weight(1f)) {
                                     Text(stringResource(Res.string.p5d_version, quote.versionNumber), style = MaterialTheme.typography.bodyMedium)
@@ -220,28 +241,33 @@ internal fun WorkspaceQuotes(
             }
         }
     }
-    removing?.let { versions ->
+    if (surfaceActive) removing?.let { versions ->
         WorkspaceQuoteDeleteDialog(versions, removingSeries, { removing = null }) {
+            val operationScope = scope ?: return@WorkspaceQuoteDeleteDialog
+            if (!ownsList() || busy || store == null || removing != versions) return@WorkspaceQuoteDeleteDialog
             removing = null
             val quote = versions.first()
-            if (busy || store == null) return@WorkspaceQuoteDeleteDialog
             val series = removingSeries
             busy = true
+            if (protectListExit) session.listBusy = true
             error = false
-            scope.launch {
+            operationScope.launch(start = if (protectListExit) kotlinx.coroutines.CoroutineStart.UNDISPATCHED else kotlinx.coroutines.CoroutineStart.DEFAULT) {
                 try {
                     val deleted = if (series) store.deleteQuoteSeries(quote.seriesUuid,
                         versions.associate { it.revisionUuid to it.statusVersion })
                     else store.deleteQuoteRevision(quote.seriesUuid, quote.revisionUuid, quote.statusVersion)
-                    error = !deleted
-                    if (deleted) session.closeView()
+                    if (ownsList()) {
+                        error = !deleted
+                        if (deleted) session.closeView()
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    error = true
+                    if (ownsList()) error = true
                 } finally {
                     busy = false
-                    session.refresh++
+                    if (protectListExit) session.listBusy = false
+                    if (ownsList()) session.refresh++
                 }
             }
         }
@@ -650,16 +676,18 @@ internal fun WorkspaceQuoteStatusIcon(
     quote: SavedIndividualQuote,
     approved: List<SavedIndividualQuote>,
     enabled: Boolean,
-    onStatus: (SavedIndividualQuote, EstimateWorkflowStatus, List<SavedIndividualQuote>) -> Unit
+    onStatus: (SavedIndividualQuote, EstimateWorkflowStatus, List<SavedIndividualQuote>) -> Unit,
+    surfaceActive: Boolean = true,
+    ownsInput: () -> Boolean = { true },
 ) {
     var menu by remember(quote.revisionUuid) { mutableStateOf(false) }
     var confirmation by remember(quote.revisionUuid) { mutableStateOf<List<SavedIndividualQuote>?>(null) }
     Box {
-        IconButton(enabled = enabled, onClick = { menu = true }) {
+        IconButton(enabled = enabled && surfaceActive, onClick = { if (ownsInput()) menu = true }) {
             val (icon, tint) = workspaceStatusAppearance(quote.status)
             Icon(icon, stringResource(Res.string.p5d_status_change, workspaceStatusLabel(quote.status)), tint = tint)
         }
-        CeilingsPopupMenu(menu, onDismissRequest = { menu = false }) {
+        CeilingsPopupMenu(surfaceActive && menu, onDismissRequest = { menu = false }) {
             EstimateWorkflowStatus.entries.forEach { status ->
                 val otherApprovals = approved.filter { it.revisionUuid != quote.revisionUuid }
                 DropdownMenuItem(text = { Text(workspaceStatusLabel(status)) }, leadingIcon = {
@@ -668,6 +696,7 @@ internal fun WorkspaceQuoteStatusIcon(
                 },
                     enabled = status != quote.status || (status == EstimateWorkflowStatus.APPROVED && otherApprovals.isNotEmpty()),
                     onClick = {
+                        if (!ownsInput()) return@DropdownMenuItem
                         menu = false
                         if (status == EstimateWorkflowStatus.APPROVED && otherApprovals.isNotEmpty()) confirmation = approved.toList()
                         else onStatus(quote, status, emptyList())
@@ -675,7 +704,7 @@ internal fun WorkspaceQuoteStatusIcon(
             }
         }
     }
-    confirmation?.let { versions ->
+    if (surfaceActive) confirmation?.let { versions ->
         AlertDialog(onDismissRequest = { confirmation = null },
             title = { Text(stringResource(Res.string.p5d_replace_approval)) },
             text = {
@@ -687,7 +716,7 @@ internal fun WorkspaceQuoteStatusIcon(
             dismissButton = { TextButton(onClick = { confirmation = null }) { Text(stringResource(Res.string.p5d_cancel)) } },
             confirmButton = { TextButton(onClick = {
                 confirmation = null
-                onStatus(quote, EstimateWorkflowStatus.APPROVED, versions)
+                if (ownsInput()) onStatus(quote, EstimateWorkflowStatus.APPROVED, versions)
             }) { Text(stringResource(Res.string.p5d_replace_approval_action)) } })
     }
 }

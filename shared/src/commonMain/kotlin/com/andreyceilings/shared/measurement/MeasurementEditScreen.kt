@@ -261,7 +261,8 @@ private fun MeasurementEditContent(
     var pendingQuoteExit by remember(quotes) { mutableStateOf<(() -> Unit)?>(null) }
     val quoteRouteExit = remember(quotes) {
         { proceed: () -> Unit ->
-            if (quotes.presenter?.hasUserChanges == true) {
+            if (ownsEntry != null && quotes.listBusy) true
+            else if (quotes.presenter?.hasUserChanges == true) {
                 if (pendingQuoteExit == null) pendingQuoteExit = proceed
                 true
             } else false
@@ -269,6 +270,7 @@ private fun MeasurementEditContent(
     }
     val handleQuoteBack by rememberUpdatedState<() -> Boolean>({
         when {
+            ownsEntry != null && quotes.listBusy -> true
             context != MeasurementEditContext.QUOTES -> false
             quotes.presenter?.saveState?.value?.saving == true -> true
             quotes.presenter != null -> {
@@ -382,11 +384,12 @@ private fun MeasurementEditContent(
             currentEditorState.mountingInput == null && currentSelectedWork == null &&
             currentEditorState.selectedPointUuid == null && currentEditorState.selectedLineUuid == null &&
             currentEditorState.area.selected == null && quotes.presenter == null && quotes.opened == null &&
+            !quotes.expanded && !quotes.listBusy &&
             pendingQuoteExit == null && quoteStartPending == null && !quoteStarting &&
             !statusDetails && !saveBlockOpen && !shapePickerOpen && pendingShape == null && !reloadConfirm
     // Expand ordinary outgoing continuity independently of predictive eligibility.
     val contourCanPreview = context == MeasurementEditContext.CONTOUR && surfaceQuiescent
-    val surfaceCanRetire = surfaceQuiescent && context != MeasurementEditContext.QUOTES
+    val surfaceCanRetire = surfaceQuiescent
     val surfaceCanPreview by rememberUpdatedState(contourCanPreview)
     if (active) DisposableEffect(model, navigationGuard, quoteRouteExit) {
         val attached = ownsEditor()
@@ -425,12 +428,12 @@ private fun MeasurementEditContent(
             savedFeedback = false
         }
     }
-    // Retain quiescent contour, elements and cost panels only. Quote sessions
-    // and active tools/dialogs still require their own inert retirement path.
+    // Retain quiescent panels, including the saved quote list. Active quote
+    // sessions, tools and dialogs still require their own inert retirement path.
     if (!active && !surfaceCanRetire) return
 
     val quoteSaving = active && quotes.presenter?.saveState?.collectAsState()?.value?.saving == true
-    val canLeaveSurface = active && !quoteSaving && !state.saving && !state.checking && !state.saved && !state.exitReady
+    val canLeaveSurface = active && !quoteSaving && (ownsEntry == null || !quotes.listBusy) && !state.saving && !state.checking && !state.saved && !state.exitReady
     val enabled = canLeaveSurface && !state.uncertain
     val saveConfirmed = savedFeedback && !state.dirty && !state.saving
     val parentReady = creationParent == null || creationParent is MeasurementCreateParent.Active
@@ -803,7 +806,9 @@ private fun MeasurementEditContent(
                                 color = MaterialTheme.colorScheme.error)
                             if (quoteStarting) LinearProgressIndicator(Modifier.fillMaxWidth())
                             WorkspaceQuotes(quoteStore, quotes, state, Modifier.weight(1f, fill = false),
-                                normalNavigationUnderlay, currentSource = !sourceStale, pricingBasis = pricingBasis, onStart = { prepareQuote(it) }, onRefresh = { prepareQuote(null, refresh = true) })
+                                normalNavigationUnderlay, currentSource = !sourceStale, pricingBasis = pricingBasis,
+                                onStart = { prepareQuote(it) }, onRefresh = { prepareQuote(null, refresh = true) },
+                                surfaceActive = active, ownsInput = ::ownsEditor, protectListExit = ownsEntry != null)
                         }
                         return@SaveableStateProvider
                     }
