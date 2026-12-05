@@ -13,7 +13,6 @@ import com.andreyceilings.shared.profile.IssuerProfile
 import com.andreyceilings.shared.resources.*
 import com.andreyceilings.shared.settings.PdfDefaults
 import com.andreyceilings.shared.settings.bitmap
-import org.jetbrains.compose.resources.stringResource
 
 /** Allowed preliminary document data. Independent of quote, revision and numbering models. */
 internal data class QuickPdfIssuer(
@@ -56,14 +55,13 @@ internal fun QuickCalculation.toPdfDocument(issuer: QuickPdfIssuer, includeDrawi
 
 @Composable
 internal fun QuickPdfPreview(snapshot: QuickPdfSnapshot, onDismiss: () -> Unit) {
-    val labels = quickTextLabels()
-    val title = stringResource(Res.string.quick_pdf_title)
-    val notice = stringResource(Res.string.quick_pdf_notice)
     CompositionLocalProvider(LocalEstimateMoneyFormat provides snapshot.appearance.moneyFormat) {
         EstimateDocumentPreviewDialog(
             load = { snapshot.document },
             layout = { document, options, measurer ->
-                layoutQuickPdf(document, options, measurer, labels, title, notice)
+                val strings = PdfStrings(options.language)
+                layoutQuickPdf(document, options, measurer, strings.quickLabels(),
+                    strings.text(Res.string.quick_pdf_title), strings.text(Res.string.quick_pdf_notice))
             },
             onClose = onDismiss,
             editRoomSections = false,

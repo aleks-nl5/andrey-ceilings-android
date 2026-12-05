@@ -1,5 +1,6 @@
 package com.andreyceilings.app.ui.settings
 
+import com.andreyceilings.shared.localization.appLanguageContext
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
@@ -52,7 +53,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         private set
     var portablePhase by mutableStateOf<BackupPhase?>(null)
         private set
-    var portableStatus by mutableStateOf<String?>(null)
+    var portableStatus by mutableStateOf<SettingsMessage?>(null)
         private set
     var portableReady by mutableStateOf(false)
         private set
@@ -65,7 +66,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     val blocksNavigation: Boolean get() = replacingDatabase || reopenedDatabase != null
     var restorePhase by mutableStateOf<BackupPhase?>(null)
         private set
-    var restoreStatus by mutableStateOf<String?>(null)
+    var restoreStatus by mutableStateOf<SettingsMessage?>(null)
         private set
     private var restoreAction: RestoreAction? = null
     private var restorePickerVisit: Int? = null
@@ -90,7 +91,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         private set
     var passwordSaved by mutableStateOf(false)
         private set
-    var automaticStatus by mutableStateOf<String?>(null)
+    var automaticStatus by mutableStateOf<SettingsMessage?>(null)
         private set
     var automaticBusy by mutableStateOf(false)
         private set
@@ -99,15 +100,15 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     private var folderPickerOpen = false
     private var folderPickerVisit: Int? = null
 
-    var databaseCheckResult by mutableStateOf<String?>(null)
+    var databaseCheckResult by mutableStateOf<SettingsMessage?>(null)
         private set
     var databaseCheckBusy by mutableStateOf(false)
         private set
-    private var lastWalCheckpoint: String? = null
+    private var lastWalCheckpoint: SettingsMessage? = null
 
     var databaseDumpBusy by mutableStateOf(false)
         private set
-    var databaseDumpStatus by mutableStateOf<String?>(null)
+    var databaseDumpStatus by mutableStateOf<SettingsMessage?>(null)
         private set
     var databaseDumpReady by mutableStateOf(false)
         private set
@@ -116,7 +117,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
 
     var performanceEnabled by mutableStateOf(false)
         private set
-    var performanceStatus by mutableStateOf<String?>(null)
+    var performanceStatus by mutableStateOf<SettingsMessage?>(null)
         private set
     var performanceBusy by mutableStateOf(false)
         private set
@@ -177,7 +178,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         if (page != SettingsPage.BACKUP || portableBusy || value.length < 10) return
         portableBusy = true
         portablePhase = BackupPhase.SNAPSHOT
-        portableStatus = context.getString(R.string.p8a_native_portable_work)
+        portableStatus = SettingsMessage(R.string.p8a_native_portable_work)
         val secret = value.toCharArray()
         val visit = pageVisit
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -193,11 +194,11 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                 bytes = null
                 portableReady = true
                 portablePhase = BackupPhase.CHOOSING_DESTINATION
-                portableStatus = context.getString(R.string.p8a_native_portable_ready)
+                portableStatus = SettingsMessage(R.string.p8a_native_portable_ready)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (isVisit(SettingsPage.BACKUP, visit)) portableStatus = context.getString(R.string.p8a_native_portable_create_error)
+                if (isVisit(SettingsPage.BACKUP, visit)) portableStatus = SettingsMessage(R.string.p8a_native_portable_create_error)
             } finally {
                 secret.fill(Char.MIN_VALUE)
                 bytes?.fill(0)
@@ -215,7 +216,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
             clearPortable()
             portableBusy = false
             portablePhase = null
-            portableStatus = context.getString(R.string.p8a_native_picker_output_error)
+            portableStatus = SettingsMessage(R.string.p8a_native_picker_output_error)
         }
     }
 
@@ -228,7 +229,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
             bytes?.fill(0)
             portableBusy = false
             portablePhase = null
-            if (isVisit(SettingsPage.BACKUP, visit)) portableStatus = context.getString(R.string.p8a_native_portable_cancelled)
+            if (isVisit(SettingsPage.BACKUP, visit)) portableStatus = SettingsMessage(R.string.p8a_native_portable_cancelled)
             return
         }
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -239,11 +240,11 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                         openOutput(destination) { it.write(bytes) }
                     }
                 }
-                if (isVisit(SettingsPage.BACKUP, visit)) portableStatus = context.getString(R.string.p8a_native_portable_saved)
+                if (isVisit(SettingsPage.BACKUP, visit)) portableStatus = SettingsMessage(R.string.p8a_native_portable_saved)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (isVisit(SettingsPage.BACKUP, visit)) portableStatus = context.getString(R.string.p8a_native_portable_save_error)
+                if (isVisit(SettingsPage.BACKUP, visit)) portableStatus = SettingsMessage(R.string.p8a_native_portable_save_error)
             } finally {
                 bytes.fill(0)
                 portableBusy = false
@@ -265,7 +266,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
             clearRestorePassword()
             restoreBusy = false
             restorePhase = null
-            restoreStatus = context.getString(R.string.p8a_native_restore_picker_error)
+            restoreStatus = SettingsMessage(R.string.p8a_native_restore_picker_error)
         }
     }
 
@@ -281,11 +282,11 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
             restoreBusy = false
             restorePhase = null
             if (isVisit(SettingsPage.RESTORE, visit) && password != null && action != null) {
-                restoreStatus = context.getString(R.string.p8a_native_restore_cancelled)
+                restoreStatus = SettingsMessage(R.string.p8a_native_restore_cancelled)
             }
             return
         }
-        restoreStatus = context.getString(R.string.p8a_native_restore_verifying)
+        restoreStatus = SettingsMessage(R.string.p8a_native_restore_verifying)
         restorePhase = BackupPhase.READING
         restoreValidationJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             var verified: PortableBackupPayload.Contents? = null
@@ -309,7 +310,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                     }
                 }
                 if (page == SettingsPage.RESTORE && pageVisit == visit) {
-                    restoreStatus = context.getString(R.string.p8a_native_restore_verified)
+                    restoreStatus = SettingsMessage(R.string.p8a_native_restore_verified)
                     if (action == RestoreAction.RESTORE) {
                         pendingRestore = verified
                         verified = null
@@ -321,8 +322,8 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                 if (page == SettingsPage.RESTORE && pageVisit == visit) {
                     val version = generateSequence<Throwable>(failure) { it.cause }.take(12)
                         .filterIsInstance<UnsupportedDatabaseVersion>().firstOrNull()
-                    restoreStatus = if (version == null) context.getString(R.string.p8a_native_restore_invalid)
-                        else context.getString(R.string.p8a_native_restore_schema, version.found, version.minimum, version.maximum)
+                    restoreStatus = if (version == null) SettingsMessage(R.string.p8a_native_restore_invalid)
+                        else SettingsMessage(R.string.p8a_native_restore_schema, version.found, version.minimum, version.maximum)
                 }
             } finally {
                 password.fill(Char.MIN_VALUE)
@@ -350,7 +351,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         restorePhase = BackupPhase.PREPARING_RESTORE
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                restoreStatus = context.getString(R.string.p8a_native_restore_running)
+                restoreStatus = SettingsMessage(R.string.p8a_native_restore_running)
                 val restored = try {
                     withContext(Dispatchers.IO) {
                         timedBackup("restore", { phase -> viewModelScope.launch { if (replacingDatabase) restorePhase = phase } }) { phase ->
@@ -363,18 +364,24 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                 } catch (failure: Exception) {
                     reopenedDatabase = withContext(Dispatchers.IO) { runCatching { CeilingsDatabase.get(context) }.getOrNull() }
                     val diagnostic = DatabaseStartupDiagnostics.report(failure)
-                    restoreStatus = context.getString(R.string.p8a_native_restore_failed, diagnostic.code)
+                    restoreStatus = SettingsMessage(R.string.p8a_native_restore_failed, diagnostic.code)
                     return@launch
                 }
                 reopenedDatabase = restored
-                restoreStatus = context.getString(R.string.p8a_native_restore_ok)
+                restoreStatus = SettingsMessage(R.string.p8a_native_restore_ok)
                 restoreStatus = withContext(Dispatchers.IO) {
                     runCatching {
-                        context.getString(R.string.p8a_native_restore_ok) + "\n" + context.getString(
-                            R.string.p8a_native_counts, restored.clients().count(), restored.projects().count(),
-                            restored.measurements().count(), restored.activeEstimateCount(), restored.priceItems().count(),
+                        SettingsMessage.join(
+                            listOf(
+                                SettingsMessage(R.string.p8a_native_restore_ok),
+                                SettingsMessage(
+                                    R.string.p8a_native_counts, restored.clients().count(), restored.projects().count(),
+                                    restored.measurements().count(), restored.activeEstimateCount(), restored.priceItems().count(),
+                                ),
+                            ),
+                            "\n",
                         )
-                    }.getOrElse { context.getString(R.string.p8a_native_restore_counts_error) }
+                    }.getOrElse { SettingsMessage(R.string.p8a_native_restore_counts_error) }
                 }
             } finally {
                 contents.wipe()
@@ -394,7 +401,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         runCatching(launch).onFailure {
             folderPickerOpen = false
             folderPickerVisit = null
-            automaticStatus = context.getString(R.string.p8a_native_folder_picker_error)
+            automaticStatus = SettingsMessage(R.string.p8a_native_folder_picker_error)
         }
     }
 
@@ -404,7 +411,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         folderPickerOpen = false
         if (!isVisit(SettingsPage.BACKUP, visit) || automaticBusy) return
         if (uri == null) {
-            automaticStatus = context.getString(R.string.p8a_native_folder_cancelled)
+            automaticStatus = SettingsMessage(R.string.p8a_native_folder_cancelled)
             return
         }
         runCatching {
@@ -414,8 +421,8 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
             BackupPasswordStore.setFolder(context, uri)
             automaticBackupPublication.invalidate()
             folderLabel = folderName(uri)
-            automaticStatus = context.getString(R.string.p8a_native_folder_saved)
-        }.onFailure { automaticStatus = context.getString(R.string.p8a_native_folder_error) }
+            automaticStatus = SettingsMessage(R.string.p8a_native_folder_saved)
+        }.onFailure { automaticStatus = SettingsMessage(R.string.p8a_native_folder_error) }
     }
 
     fun saveAutomaticPassword(value: String) {
@@ -425,9 +432,9 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
             BackupPasswordStore.savePassword(context, secret)
             automaticBackupPublication.invalidate()
             passwordSaved = true
-            automaticStatus = context.getString(R.string.p8a_native_password_saved)
+            automaticStatus = SettingsMessage(R.string.p8a_native_password_saved)
         } catch (_: Exception) {
-            automaticStatus = context.getString(R.string.p8a_native_password_error)
+            automaticStatus = SettingsMessage(R.string.p8a_native_password_error)
         } finally {
             secret.fill(Char.MIN_VALUE)
         }
@@ -473,19 +480,19 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     private fun enableAutomatic(enable: () -> Unit) {
         try {
             if (BackupPasswordStore.folder(context) == null) {
-                automaticStatus = context.getString(R.string.p8a_native_requires_folder)
+                automaticStatus = SettingsMessage(R.string.p8a_native_requires_folder)
                 return
             }
             val saved = BackupPasswordStore.readPassword(context)
             if (saved == null) {
-                automaticStatus = context.getString(R.string.p8a_native_requires_password)
+                automaticStatus = SettingsMessage(R.string.p8a_native_requires_password)
                 return
             }
             saved.fill(Char.MIN_VALUE)
             enable()
             automaticStatus = null
         } catch (_: Exception) {
-            automaticStatus = context.getString(R.string.p8a_native_automatic_error)
+            automaticStatus = SettingsMessage(R.string.p8a_native_automatic_error)
         }
     }
 
@@ -511,7 +518,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         automaticBackupPublication.invalidate()
         periodic = false
         background = false
-        automaticStatus = context.getString(R.string.p8a_native_disable_running)
+        automaticStatus = SettingsMessage(R.string.p8a_native_disable_running)
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 withContext(NonCancellable + Dispatchers.IO) {
@@ -526,11 +533,11 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                         }
                     }
                 }
-                if (isVisit(SettingsPage.BACKUP, visit)) automaticStatus = context.getString(R.string.p8a_native_automatic_disabled)
+                if (isVisit(SettingsPage.BACKUP, visit)) automaticStatus = SettingsMessage(R.string.p8a_native_automatic_disabled)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (isVisit(SettingsPage.BACKUP, visit)) automaticStatus = context.getString(R.string.p8a_native_disable_error)
+                if (isVisit(SettingsPage.BACKUP, visit)) automaticStatus = SettingsMessage(R.string.p8a_native_disable_error)
             } finally {
                 automaticBusy = false
             }
@@ -598,7 +605,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
 
     private fun readPortableEnvelope(uri: Uri, checkActive: () -> Unit): ByteArray {
         val descriptor = context.contentResolver.openAssetFileDescriptor(uri, "r")
-            ?: error(context.getString(R.string.p8a_native_read_error))
+            ?: error(context.appLanguageContext().getString(R.string.p8a_native_read_error))
         descriptor.use { asset ->
             val length = asset.length
             val statSize = asset.parcelFileDescriptor.statSize
@@ -615,7 +622,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
 
     private fun openOutput(uri: Uri, write: (java.io.OutputStream) -> Unit) {
         context.contentResolver.openOutputStream(uri, "w")?.use(write)
-            ?: error(context.getString(R.string.p8a_native_write_error))
+            ?: error(context.appLanguageContext().getString(R.string.p8a_native_write_error))
     }
 
     override fun onCleared() {
@@ -627,7 +634,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
 
     fun inspectDatabase(db: CeilingsDatabase) {
         val previousCheckpoint = lastWalCheckpoint
-        checkDatabase(db, R.string.p8a_native_db_check_error, { inspectDatabase(context, db, previousCheckpoint) }) {
+        checkDatabase(db, R.string.p8a_native_db_check_error, { inspectDatabase(db, previousCheckpoint) }) {
             databaseCheckResult = it
         }
     }
@@ -635,8 +642,8 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     fun checkpoint(db: CeilingsDatabase) {
         checkDatabase(db, R.string.p8a_native_checkpoint_error, { db.checkpoint(CeilingsDatabase.WalMode.PASSIVE) }) { status ->
             val args = arrayOf(status.busy, status.frames, status.checkpointed)
-            lastWalCheckpoint = context.getString(R.string.p8a_native_checkpoint_short, *args)
-            databaseCheckResult = context.getString(R.string.p8a_native_checkpoint, *args)
+            lastWalCheckpoint = SettingsMessage(R.string.p8a_native_checkpoint_short, *args)
+            databaseCheckResult = SettingsMessage(R.string.p8a_native_checkpoint, *args)
         }
     }
 
@@ -657,7 +664,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                 throw cancelled
             } catch (_: Exception) {
                 if (database === db && page == SettingsPage.DATABASE && pageVisit == visit) {
-                    databaseCheckResult = context.getString(errorMessage)
+                    databaseCheckResult = SettingsMessage(errorMessage)
                 }
             } finally {
                 databaseCheckBusy = false
@@ -677,12 +684,12 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                 pendingDatabaseDump = snapshot
                 snapshot = null
                 databaseDumpReady = true
-                databaseDumpStatus = context.getString(R.string.p8a_native_dump_ready)
+                databaseDumpStatus = SettingsMessage(R.string.p8a_native_dump_ready)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 if (database === db && isDiagnosticsVisit(visit)) {
-                    databaseDumpStatus = context.getString(R.string.p8a_native_dump_prepare_error)
+                    databaseDumpStatus = SettingsMessage(R.string.p8a_native_dump_prepare_error)
                 }
             } finally {
                 snapshot?.delete()
@@ -699,7 +706,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
             databaseDumpPickerVisit = null
             clearDatabaseDump()
             databaseDumpBusy = false
-            databaseDumpStatus = context.getString(R.string.p8a_native_picker_output_error)
+            databaseDumpStatus = SettingsMessage(R.string.p8a_native_picker_output_error)
         }
     }
 
@@ -712,8 +719,8 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
             source?.delete()
             databaseDumpBusy = false
             if (isDiagnosticsVisit(visit)) {
-                databaseDumpStatus = if (source == null) context.getString(R.string.p8a_native_dump_cancelled)
-                    else context.getString(R.string.p8a_native_dump_verified_cancelled)
+                databaseDumpStatus = if (source == null) SettingsMessage(R.string.p8a_native_dump_cancelled)
+                    else SettingsMessage(R.string.p8a_native_dump_verified_cancelled)
             }
             return
         }
@@ -722,11 +729,11 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                 withContext(Dispatchers.IO) {
                     openOutput(destination) { output -> source.inputStream().use { it.copyTo(output) } }
                 }
-                if (isDiagnosticsVisit(visit)) databaseDumpStatus = context.getString(R.string.p8a_native_dump_saved)
+                if (isDiagnosticsVisit(visit)) databaseDumpStatus = SettingsMessage(R.string.p8a_native_dump_saved)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (isDiagnosticsVisit(visit)) databaseDumpStatus = context.getString(R.string.p8a_native_dump_error)
+                if (isDiagnosticsVisit(visit)) databaseDumpStatus = SettingsMessage(R.string.p8a_native_dump_error)
             } finally {
                 source.delete()
                 databaseDumpBusy = false
@@ -752,8 +759,8 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
 
     fun clearPerformanceLog() {
         if (!BuildConfig.DEBUG) return
-        performanceStatus = if (PerformanceDiagnosticsLog.clear(context)) context.getString(R.string.p8a_native_perf_cleared)
-            else context.getString(R.string.p8a_native_perf_clear_error)
+        performanceStatus = if (PerformanceDiagnosticsLog.clear(context)) SettingsMessage(R.string.p8a_native_perf_cleared)
+            else SettingsMessage(R.string.p8a_native_perf_clear_error)
     }
 
     fun launchPerformanceLog(launch: () -> Unit) {
@@ -763,7 +770,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         runCatching(launch).onFailure {
             performancePickerVisit = null
             performanceBusy = false
-            performanceStatus = context.getString(R.string.p8a_native_picker_output_error)
+            performanceStatus = SettingsMessage(R.string.p8a_native_picker_output_error)
         }
     }
 
@@ -772,7 +779,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         val visit = performancePickerVisit ?: return
         performancePickerVisit = null
         if (destination == null || !isDiagnosticsVisit(visit)) {
-            if (isDiagnosticsVisit(visit)) performanceStatus = context.getString(R.string.p8a_native_perf_cancelled)
+            if (isDiagnosticsVisit(visit)) performanceStatus = SettingsMessage(R.string.p8a_native_perf_cancelled)
             performanceBusy = false
             return
         }
@@ -781,10 +788,10 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                 val status = withContext(Dispatchers.IO) {
                     val bytes = PerformanceDiagnosticsLog.readForExport(context)
                     try {
-                        if (bytes.isEmpty()) context.getString(R.string.p8a_native_perf_empty)
+                        if (bytes.isEmpty()) SettingsMessage(R.string.p8a_native_perf_empty)
                         else {
                             openOutput(destination) { it.write(bytes) }
-                            context.getString(R.string.p8a_native_perf_saved)
+                            SettingsMessage(R.string.p8a_native_perf_saved)
                         }
                     } finally {
                         bytes.fill(0)
@@ -794,7 +801,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (isDiagnosticsVisit(visit)) performanceStatus = context.getString(R.string.p8a_native_perf_error)
+                if (isDiagnosticsVisit(visit)) performanceStatus = SettingsMessage(R.string.p8a_native_perf_error)
             } finally {
                 performanceBusy = false
             }

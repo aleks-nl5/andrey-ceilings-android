@@ -1,5 +1,8 @@
 package com.andreyceilings.shared.measurement
 
+import com.andreyceilings.shared.localization.LocalRegionalFormat
+import com.andreyceilings.shared.input.MeasurementInputFocus
+import com.andreyceilings.shared.input.LocalMeasurementInputFocus
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
@@ -369,7 +372,7 @@ fun MeasurementEditScreen(
         state.conflict -> stringResource(Res.string.p5b_save_conflict)
         creationParent == MeasurementCreateParent.Loading -> stringResource(Res.string.p5c_parent_loading)
         !parentReady -> stringResource(Res.string.p5c_parent_unavailable)
-        validation.nameError != null -> stringResource(Res.string.p5c_name_required)
+        validation.nameMissing -> stringResource(Res.string.p5c_name_required)
         !validation.canSave -> stringResource(Res.string.p5b_save_invalid_contour)
         state.lineProperties?.dirty == true -> {
             val input = state.lineProperties
@@ -391,8 +394,8 @@ fun MeasurementEditScreen(
             (state.area.tool != null && (state.area.vertices.isNotEmpty() || state.area.diameter.isNotBlank())) ->
                 stringResource(Res.string.p5b_save_finish_placement)
         overlay !is PointOverlayState.Loaded -> stringResource(Res.string.p5b_save_wait_points)
-        !model.canSaveMountingDraft() -> model.lineCapacityError()
-            ?: model.areaCapacityError()
+        !model.canSaveMountingDraft() -> model.lineCapacityProblem()?.displayText()
+            ?: model.areaCapacityProblem()?.displayText()
             ?: stringResource(Res.string.p5b_save_check_elements)
         else -> null
     }
@@ -501,6 +504,11 @@ fun MeasurementEditScreen(
         if (!fullscreen) showElements()
     }
 
+    val expandPanelLabel = stringResource(Res.string.measurement_expand_panel)
+    val panelOpenLabel = stringResource(Res.string.measurement_panel_open)
+    val panelClosedLabel = stringResource(Res.string.measurement_panel_closed)
+    val panelFullLabel = stringResource(Res.string.measurement_panel_full)
+    val panelCompactLabel = stringResource(Res.string.measurement_panel_compact)
     val selectedFeature = state.selectedPointUuid ?: state.selectedLineUuid ?: state.area.selected
     val activeElementControls = selectedFeature ?: state.pointElementUuid ?: state.lineElementUuid ?: state.area.tool?.name
     val geometry = validation.geometry
@@ -512,14 +520,15 @@ fun MeasurementEditScreen(
     val problemWalls = remember(draft.outline, issues) { draft.problemWalls(issues) }
     val contourDescription = if (diagnostic == null) null else stringResource(
         if (contourError) Res.string.p5c_contour_invalid else Res.string.p5c_contour_incomplete)
+    val problem = state.problem
     val status = when {
-        state.checking -> "Перевірка стану заміру. Дочекайтеся результату."
-        state.error != null -> state.error
-        state.uncertain -> "Результат збереження невідомий."
-        state.conflict -> "Збережений замір змінився. Перезавантажте запис."
-        overlay is PointOverlayState.Missing -> "Замір або об'єкт недоступний."
-        overlay is PointOverlayState.Unavailable -> "Позначки недоступні: захищена база заблокована або помилка читання."
-        overlay is PointOverlayState.Loading -> "Завантаження збережених позначок…"
+        state.checking -> stringResource(Res.string.measurement_checking)
+        problem != null -> problem.displayText()
+        state.uncertain -> stringResource(Res.string.measurement_save_uncertain)
+        state.conflict -> stringResource(Res.string.measurement_conflict)
+        overlay is PointOverlayState.Missing -> stringResource(Res.string.measurement_missing)
+        overlay is PointOverlayState.Unavailable -> stringResource(Res.string.measurement_marks_unavailable)
+        overlay is PointOverlayState.Loading -> stringResource(Res.string.measurement_marks_loading)
         else -> null
     }
     val statusIsProblem = state.error != null || state.uncertain || state.conflict ||
@@ -579,16 +588,16 @@ fun MeasurementEditScreen(
                             overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                     }
                     if (!inlineKeyboardPanel) {
-                        MeasurementIconAction("Скасувати дію", Icons.AutoMirrored.Filled.Undo, enabled && state.canUndo) {
+                        MeasurementIconAction(stringResource(Res.string.measurement_undo), Icons.AutoMirrored.Filled.Undo, enabled && state.canUndo) {
                             focus.clearFocus()
                             model.undo()
                         }
-                        MeasurementIconAction("Повторити", Icons.AutoMirrored.Filled.Redo, enabled && state.canRedo) {
+                        MeasurementIconAction(stringResource(Res.string.measurement_redo), Icons.AutoMirrored.Filled.Redo, enabled && state.canRedo) {
                             focus.clearFocus()
                             model.redo()
                         }
                         MeasurementIconAction(
-                            if (fullscreen) "Згорнути" else "На весь екран",
+                            if (fullscreen) stringResource(Res.string.measurement_exit_fullscreen) else stringResource(Res.string.measurement_fullscreen),
                             if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
                             canLeaveSurface
                         ) {
@@ -642,12 +651,18 @@ fun MeasurementEditScreen(
                     )
                 }
                 val live = (draftPricing as? DraftPricingResult.Loaded)?.preview
+                val catalogCurrency = when (val basis = pricingBasis) {
+                    is DraftPricingBasis.Created -> basis.catalog.currency
+                    is DraftPricingBasis.Saved -> basis.read.catalog.currency
+                    else -> com.andreyceilings.shared.money.LocalBaseEstimateCurrency.current
+                }
                 MeasurementGeometrySummary(frozenGeometry ?: validation.geometry,
                     if (visibleQuote != null) visibleQuote.frozen.amounts.finalCents else live?.bucketAmount(PricingBucket.CONFIRMED),
                     visibleQuote == null && live?.let {
                         it.mandatoryProblems.isNotEmpty() || it.unresolvedItems.any { row -> row.bucket == PricingBucket.CONFIRMED }
                     } == true,
-                    historical = visibleQuote != null)
+                    historical = visibleQuote != null,
+                    currency = visibleQuote?.frozen?.currency ?: catalogCurrency)
 
             }
         },
@@ -663,7 +678,7 @@ fun MeasurementEditScreen(
                             MaterialTheme.colorScheme.errorContainer, CircleShape).padding(end = 8.dp) else Modifier,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        MeasurementIconAction("Показати повне повідомлення", Icons.Default.Info,
+                        MeasurementIconAction(stringResource(Res.string.measurement_show_message), Icons.Default.Info,
                             modifier = Modifier.testTag("measurement-edit-status").semantics {
                                 stateDescription = status
                                 liveRegion = LiveRegionMode.Polite
@@ -804,17 +819,17 @@ fun MeasurementEditScreen(
                                         { model.accept(MeasurementCreateIntent.Name(it), grouped = true) },
                                         label = stringResource(Res.string.p5b_measurement_name),
                                         enabled = enabled,
-                                        modifier = measurementFieldFocusModifier().fillMaxWidth()
+                                        modifier = Modifier.fillMaxWidth()
                                             .testTag("measurement-edit-contour-name").focusRequester(nameFocus)
                                             .onFocusChanged { if (it.isFocused) model.beginInput() else model.commitInput() },
                                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                                         keyboardActions = KeyboardActions(onNext = { notesFocus.requestFocus() }),
-                                        isError = validation.nameError != null)
+                                        isError = validation.nameMissing)
                                     CompactOutlinedStringField(draft.notes,
                                         { model.accept(MeasurementCreateIntent.Notes(it), grouped = true) },
                                         label = stringResource(Res.string.p5b_measurement_notes),
                                         enabled = enabled, maxLines = 3,
-                                        modifier = measurementFieldFocusModifier().fillMaxWidth()
+                                        modifier = Modifier.fillMaxWidth()
                                             .testTag("measurement-edit-contour-notes").focusRequester(notesFocus)
                                             .onFocusChanged { if (it.isFocused) model.beginInput() else model.commitInput() })
                                 }
@@ -968,8 +983,8 @@ fun MeasurementEditScreen(
                                 modifier = Modifier.testTag("measurement-edit-context-${mode.name.lowercase()}")
                                     .measurementSheetDrag(onUp = { openContext(mode, MeasurementSheet.EXPANDED) }, onDown = ::closeSheet)
                                     .semantics {
-                                        stateDescription = if (expanded) "Панель відкрита" else "Панель закрита"
-                                        customActions = listOf(CustomAccessibilityAction("Розгорнути панель") {
+                                        stateDescription = if (expanded) panelOpenLabel else panelClosedLabel
+                                        customActions = listOf(CustomAccessibilityAction(expandPanelLabel) {
                                             openContext(mode, MeasurementSheet.EXPANDED); true
                                         })
                                     }
@@ -1002,8 +1017,8 @@ fun MeasurementEditScreen(
                                             onDown = ::closeSheet
                                         )
                                         .semantics {
-                                            stateDescription = if (visibleSheet == MeasurementSheet.EXPANDED) "Повна панель" else "Компактна панель"
-                                            customActions = listOf(CustomAccessibilityAction("Розгорнути панель") {
+                                            stateDescription = if (visibleSheet == MeasurementSheet.EXPANDED) panelFullLabel else panelCompactLabel
+                                            customActions = listOf(CustomAccessibilityAction(expandPanelLabel) {
                                                 sheet = MeasurementSheet.EXPANDED; true
                                             })
                                         },
@@ -1011,7 +1026,7 @@ fun MeasurementEditScreen(
                                 ) {
                                     Box(Modifier.size(40.dp, 24.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
                                         contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Закрити панель",
+                                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = stringResource(Res.string.measurement_close_panel),
                                             modifier = Modifier.size(20.dp))
                                     }
                                 }
@@ -1199,16 +1214,16 @@ fun MeasurementEditScreen(
     if (statusDetails && status != null) {
         AlertDialog(
             onDismissRequest = { statusDetails = false },
-            title = { Text("Стан заміру") },
+            title = { Text(stringResource(Res.string.measurement_status)) },
             text = { Text(status, Modifier.verticalScroll(rememberScrollState()).testTag("measurement-edit-status-details")) },
-            confirmButton = { TextButton(onClick = { statusDetails = false }) { Text("Закрити") } },
+            confirmButton = { TextButton(onClick = { statusDetails = false }) { Text(stringResource(Res.string.oc_close)) } },
             dismissButton = {
                 FlowRow {
                     if (state.uncertain) TextButton(onClick = { statusDetails = false; save(exit = state.exitRequested) }) {
-                        Text("Повторити ту саму спробу")
+                        Text(stringResource(Res.string.measurement_retry_same_save))
                     }
                     if (state.uncertain || state.conflict) TextButton(onClick = { statusDetails = false; reloadConfirm = true }) {
-                        Text("Перезавантажити запис")
+                        Text(stringResource(Res.string.measurement_reload_record))
                     }
                 }
             }
@@ -1236,7 +1251,7 @@ fun MeasurementEditScreen(
         title = { Text(stringResource(Res.string.p5b_exit_title), style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(state.error ?: stringResource(if (canSave) Res.string.p5b_exit_question
+                Text(state.problem?.displayText() ?: stringResource(if (canSave) Res.string.p5b_exit_question
                     else Res.string.p5b_exit_blocked), style = MaterialTheme.typography.bodyMedium)
                 if (!canSave && saveBlockedReason != null)
                     Text(saveBlockedReason, style = MaterialTheme.typography.bodySmall,
@@ -1262,10 +1277,10 @@ fun MeasurementEditScreen(
                 }
             }
         })
-    if (reloadConfirm) AlertDialog(onDismissRequest = { reloadConfirm = false }, title = { Text("Перезавантажити замір?") },
-        text = { Text("Незбережені зміни буде відхилено. Відкриються поточні дані з бази.") },
-        confirmButton = { TextButton(onClick = { reloadConfirm = false; scope.launch { model.reload() } }) { Text("Перезавантажити") } },
-        dismissButton = { TextButton(onClick = { reloadConfirm = false }) { Text("Продовжити редагування") } })
+    if (reloadConfirm) AlertDialog(onDismissRequest = { reloadConfirm = false }, title = { Text(stringResource(Res.string.measurement_reload_title)) },
+        text = { Text(stringResource(Res.string.measurement_reload_body)) },
+        confirmButton = { TextButton(onClick = { reloadConfirm = false; scope.launch { model.reload() } }) { Text(stringResource(Res.string.work_reload)) } },
+        dismissButton = { TextButton(onClick = { reloadConfirm = false }) { Text(stringResource(Res.string.price_continue_edit)) } })
 }
 
 @Composable
@@ -1355,8 +1370,9 @@ private fun MeasurementDisclosure(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val disclosureState = stringResource(if (expanded) Res.string.p8a_expanded else Res.string.p8a_collapsed)
     TextButton(onClick, modifier.heightIn(min = 48.dp).semantics {
-        stateDescription = if (expanded) "Розгорнуто" else "Згорнуто"
+        stateDescription = disclosureState
     }, enabled = enabled) {
         Text(label)
         Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
@@ -1390,23 +1406,26 @@ private fun MeasurementSelectedFields(
             ?.namedSideLabels?.getOrNull(side)
         val dependent = draft.shape == "l_shaped" && measurementWallParameter(draft.shape, side) == null
         if (label != null || dependent) Row(verticalAlignment = Alignment.CenterVertically) {
-            label?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
-            if (dependent) MeasurementIconAction("Як обчислюється сторона", Icons.Default.Info) { showRelation = true }
+            label?.let {
+                Text(drawingLengthLabel(it, LocalRegionalFormat.current, stringResource(Res.string.unit_meter)),
+                    style = MaterialTheme.typography.titleSmall)
+            }
+            if (dependent) MeasurementIconAction(stringResource(Res.string.measurement_side_formula), Icons.Default.Info) { showRelation = true }
         }
         if (dependent) {
             if (showRelation) AlertDialog(onDismissRequest = { showRelation = false },
-                title = { Text("Залежні сторони") },
-                text = { Text(measurementWallRelation(side)) },
-                confirmButton = { TextButton(onClick = { showRelation = false }) { Text("Закрити") } })
+                title = { Text(stringResource(Res.string.measurement_dependent_sides)) },
+                text = { Text(measurementWallRelationResource(side)?.let { stringResource(it) }.orEmpty()) },
+                confirmButton = { TextButton(onClick = { showRelation = false }) { Text(stringResource(Res.string.oc_close)) } })
         }
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val columns = if (maxWidth < 240.dp || density.fontScale >= 1.45f) 1 else 2
         when (val outline = draft.outline) {
             is MeasurementOutlineDraft.Captured -> Column {
-                Text("Контур за вершинами · виміряних сторін немає", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(Res.string.measurement_vertices_only), style = MaterialTheme.typography.bodySmall)
                 TextButton(enabled = enabled, onClick = { model.accept(MeasurementCreateIntent.ReplaceCapturedWithSides) }) {
-                    Text("Задати виміряні сторони")
+                    Text(stringResource(Res.string.measurement_enter_measured_sides))
                 }
             }
             is MeasurementOutlineDraft.Template -> {
@@ -1414,13 +1433,7 @@ private fun MeasurementSelectedFields(
                 val requesters = remember(keys) { List(keys.size) { FocusRequester() } }
                 MeasurementDimensionRows(keys.size, columns) { index, cell ->
                     val key = keys[index]
-                    val wall = when (outline.shape to key) {
-                        "rectangle" to "length", "l_shaped" to "A" -> "AB"
-                        "rectangle" to "width", "l_shaped" to "D" -> "BC"
-                        "l_shaped" to "B" -> "BC+DE"
-                        "l_shaped" to "C" -> "EF"
-                        else -> key
-                    }
+                    val wall = measurementTemplateWallLabel(outline.shape, key)
                     MeasurementLengthField(outline.fields.getValue(key), stringResource(Res.string.p5c_wall_metres, wall), fieldError(key), enabled,
                         modifier = cell.focusRequester(requesters[index]),
                         onNext = (requesters.getOrNull(index + 1) ?: followingField)?.let { next -> { next.requestFocus() } },
@@ -1454,7 +1467,7 @@ private fun MeasurementSelectedFields(
     }
     val outline = draft.outline as? MeasurementOutlineDraft.Orthogonal
     if (outline != null) {
-        MeasurementDisclosure("Додатково", topology) { topology = !topology }
+        MeasurementDisclosure(stringResource(Res.string.measurement_advanced), topology) { topology = !topology }
         if (topology) {
             val labels = measurementSideLabels(outline.sides.size)
             outline.sides.forEachIndexed { i, side ->
@@ -1469,13 +1482,13 @@ private fun MeasurementSelectedFields(
                     TextButton(onClick = {
                         focus.clearFocus()
                         model.accept(MeasurementCreateIntent.RemoveSide(i))
-                    }, enabled = enabled && outline.sides.size > 4) { Text("Видалити ${labels[i]}") }
+                    }, enabled = enabled && outline.sides.size > 4) { Text(stringResource(Res.string.measurement_delete_side, labels[i])) }
                 }
             }
             TextButton(onClick = {
                 focus.clearFocus()
                 model.accept(MeasurementCreateIntent.AddSide)
-            }, enabled = enabled && outline.sides.size < CeilingPolygonCalculator.MAX_VERTICES) { Text("Додати сторону") }
+            }, enabled = enabled && outline.sides.size < CeilingPolygonCalculator.MAX_VERTICES) { Text(stringResource(Res.string.quick_add_wall)) }
         }
     }
 }
@@ -1495,9 +1508,16 @@ private fun MeasurementDimensionRows(count: Int, columns: Int, field: @Composabl
 }
 
 @Composable
-private fun MeasurementGeometrySummary(geometry: FrozenPolygonGeometry?, cents: Long?, incomplete: Boolean, historical: Boolean = false) {
-    val area = geometry?.let { formatMeasurementAreaCompact(it.areaSquareMeters) }.orEmpty()
-    val perimeter = geometry?.let { formatMeasurementLengthCompact(it.perimeterMeters) }.orEmpty()
+private fun MeasurementGeometrySummary(
+    geometry: FrozenPolygonGeometry?,
+    cents: Long?,
+    incomplete: Boolean,
+    historical: Boolean,
+    currency: String,
+) {
+    val region = LocalRegionalFormat.current
+    val area = geometry?.let { region.decimal(formatMeasurementAreaCompact(it.areaSquareMeters)) }.orEmpty()
+    val perimeter = geometry?.let { region.decimal(formatMeasurementLengthCompact(it.perimeterMeters)) }.orEmpty()
     val areaValue = if (geometry == null) stringResource(Res.string.p5b_live_area_unavailable)
         else stringResource(Res.string.p5b_live_area_value, area)
     val perimeterValue = if (geometry == null) stringResource(Res.string.p5b_live_perimeter_unavailable)
@@ -1515,7 +1535,7 @@ private fun MeasurementGeometrySummary(geometry: FrozenPolygonGeometry?, cents: 
         MeasurementGeometryMetric(Icons.Default.Straighten, perimeterValue, stringResource(
             if (geometry == null) Res.string.p5b_live_perimeter_invalid_label else Res.string.p5b_live_perimeter_label, perimeterValue),
             color, "measurement-live-perimeter")
-        val value = cents?.let(::measurementMoney) ?: stringResource(Res.string.p5d_unknown)
+        val value = cents?.let { com.andreyceilings.shared.money.displayMoney(it, currency) } ?: stringResource(Res.string.p5d_unknown)
         val costLabel = when {
             historical -> stringResource(Res.string.p5d_frozen_total, value)
             cents == null -> stringResource(Res.string.p5d_amount_unavailable)

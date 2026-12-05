@@ -7,38 +7,14 @@ import app.cash.sqldelight.coroutines.asFlow
 import com.andreyceilings.shared.prices.*
 import kotlinx.coroutines.*
 import kotlinx.datetime.TimeZone
-import com.andreyceilings.shared.resources.Res
-import com.andreyceilings.shared.resources.estimate_number_collision_error
-import com.andreyceilings.shared.resources.estimate_number_exhausted_error
-import com.andreyceilings.shared.resources.estimate_number_policy_error
-import org.jetbrains.compose.resources.getString
 import kotlinx.coroutines.flow.*
 import kotlin.coroutines.CoroutineContext
 
 /** Price-free picker projection. Catalog CRUD and price calculation stay in their existing boundaries. */
 data class ElementCatalogItem(val uuid: String, val groupUuid: String, val title: String,
     val code: String, val unit: String, val mode: QuantityMode, val placementKind: PlacementKind)
-data class ElementCatalogGroup(val uuid: String, val name: String)
-sealed interface ElementCatalogState {
-    data object Loading : ElementCatalogState
-    data object Unavailable : ElementCatalogState
-    data class Loaded(val groups: List<ElementCatalogGroup>, val items: List<ElementCatalogItem>) : ElementCatalogState
-}
-fun ElementCatalogState.Loaded.filtered(query: String, groupUuid: String?): List<ElementCatalogItem> {
-    val term = normalizedNameKey(query)
-    return items.filter { (groupUuid == null || it.groupUuid == groupUuid) &&
-        (term.isEmpty() || normalizedNameKey(it.title).contains(term) || normalizedNameKey(it.code).contains(term)) }
-}
-
 data class ElementRoute(val projectId: Long, val measurementId: Long, val measurementUuid: String)
-sealed interface MeasurementElementsState {
-    data object Loading : MeasurementElementsState
-    data object Unavailable : MeasurementElementsState
-    data object Missing : MeasurementElementsState
-    data class Loaded(val items: List<MeasurementElement>) : MeasurementElementsState
-}
-
-/** One registry per unlocked DB session. Drafts never enter Android saved state or route snapshots. */
+/** Quote/revision session registry and accepted database operations for an unlocked session. */
 class MeasurementElementsStore(private val database: PrototypeDatabase, private val nowMillis: () -> Long,
     private val modelDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate) {
     private val quotePresenters = MutableStateFlow<Set<TransientQuotePresenter>>(emptySet())
@@ -71,12 +47,8 @@ class MeasurementElementsStore(private val database: PrototypeDatabase, private 
     }
     val savingQuote: Boolean get() = quotePresenters.value.any { it.saveState.value.saving }
     private val pricingReader = LivePricingReader(database)
-    private val repository = MeasurementElementRepository(database)
-    private val points = PointPlacementRepository(database)
     private val measurements = MeasurementRepository(database)
     private val projects = ProjectRepository(database)
-    private val prices = PriceCatalogStore(PriceRepository(database), nowMillis)
-    private var active: MeasurementElementsModel? = null
     // Registration and shutdown share one atomic state: closing cannot miss a Save
     // that was accepted synchronously but has not reached SQLDelight yet.
     private data class SessionWrites(
@@ -448,7 +420,10 @@ class MeasurementElementsStore(private val database: PrototypeDatabase, private 
     fun submitQuote(presenter: TransientQuotePresenter, projectId: Long) {
         val command = presenter.beginSave(projectId) ?: return
         val completion = beginWrite()
-        if (completion == null) { presenter.saveFailed("Захищена база недоступна."); return }
+        if (completion == null) {
+            presenter.saveFailed(QuoteSaveProblem.Rejected(IndividualEstimateSaveFailure.Reason.UNAVAILABLE))
+            return
+        }
         CoroutineScope(SupervisorJob() + modelDispatcher).launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 val result = withContext(NonCancellable + Dispatchers.Default) {
@@ -463,16 +438,10 @@ class MeasurementElementsStore(private val database: PrototypeDatabase, private 
                 }
                 presenter.saved(result.seriesUuid, result.initialRevisionUuid)
             } catch (failure: IndividualEstimateSaveFailure) {
-                presenter.saveFailed(when (failure.reason) {
-                    IndividualEstimateSaveFailure.Reason.STALE_SOURCE, IndividualEstimateSaveFailure.Reason.STALE_CATALOG -> "Замір або прайс змінився. Перевірте оновлений розрахунок."
-                    IndividualEstimateSaveFailure.Reason.STALE_REVISION, IndividualEstimateSaveFailure.Reason.STALE_STATUS -> "Версію або статус уже змінено. Відкрийте новий розрахунок із поточної версії."
-                    IndividualEstimateSaveFailure.Reason.VERSION_EXHAUSTED -> "Ліміт версій вичерпано."
-                    IndividualEstimateSaveFailure.Reason.NUMBER_POLICY -> getString(Res.string.estimate_number_policy_error)
-                    IndividualEstimateSaveFailure.Reason.NUMBER_COLLISION -> getString(Res.string.estimate_number_collision_error)
-                    IndividualEstimateSaveFailure.Reason.SEQUENCE_EXHAUSTED -> getString(Res.string.estimate_number_exhausted_error)
-                    else -> "Кошторис не збережено. Перевірте склад і доступність бази."
-                }, failure.reason)
-            } catch (_: Exception) { presenter.saveFailed("Не вдалося підтвердити збереження. Повторіть ту саму дію або перевірте список кошторисів.") }
+                presenter.saveFailed(QuoteSaveProblem.Rejected(failure.reason))
+            } catch (_: Exception) {
+                presenter.saveFailed(QuoteSaveProblem.Uncertain)
+            }
         }
     }
 
@@ -496,22 +465,10 @@ class MeasurementElementsStore(private val database: PrototypeDatabase, private 
         return pending.toList()
     }
 
-    fun model(route: ElementRoute): MeasurementElementsModel {
-        if (closed) return MeasurementElementsModel(this, route, modelDispatcher).also { it.close() }
-        active?.takeIf { it.route == route }?.let { return it }
-        active?.close()
-        return MeasurementElementsModel(this, route, modelDispatcher).also {
-            active = it
-            // DB close may run on a platform worker while the UI acquires its route model.
-            if (closed) { it.close(); active = null }
-        }
-    }
     fun close() {
         pricingReader.closeAdmission()
         stopAcceptingWrites()
         closeQuotes()
-        active?.close()
-        active = null
     }
 
     /** Desktop must drain scheduled AND active writes before closing its JDBC driver.
@@ -521,8 +478,6 @@ class MeasurementElementsStore(private val database: PrototypeDatabase, private 
     suspend fun closeAndAwaitWrites() {
         val inFlight = stopAcceptingWrites()
         closeQuotes()
-        active?.close()
-        active = null
         pricingReader.closeReads()
         inFlight.forEach { it.await() }
     }
@@ -557,110 +512,4 @@ class MeasurementElementsStore(private val database: PrototypeDatabase, private 
             emit(PricingReadResult.Unavailable(PricingProblemCode.DATABASE_UNAVAILABLE))
         }.flowOn(Dispatchers.Default)
 
-    internal fun observePricing(route: ElementRoute): Flow<MeasurementPricingState> = observeQuotePricing(route).map { result ->
-        when (result) {
-            null -> MeasurementPricingState.Loading
-            is PricingReadResult.Loaded -> MeasurementPricingState.Loaded(result.buildPreview(),
-                result.source.versions["measurementUpdatedAt"]?.toLongOrNull(),
-                result.source.elements.associate { it.uuid to it.updatedAt })
-            is PricingReadResult.Unavailable -> MeasurementPricingState.Unavailable(result.problem)
-        }
-    }
-
-    internal fun observe(route: ElementRoute): Flow<MeasurementElementsState> = combine(
-        projects.observeById(route.projectId), measurements.observeById(route.measurementId),
-        repository.observeForMeasurement(route.measurementUuid)
-    ) { project, measurement, items ->
-        if (project == null || measurement == null || measurement.projectId != route.projectId ||
-            measurement.uuid != route.measurementUuid) MeasurementElementsState.Missing
-        else MeasurementElementsState.Loaded(items)
-    }.onStart<MeasurementElementsState> { emit(MeasurementElementsState.Loading) }
-        .catch { emit(MeasurementElementsState.Unavailable) }.flowOn(Dispatchers.Default)
-
-    internal fun observeAreas(route:ElementRoute) = combine(projects.observeById(route.projectId),measurements.observeById(route.measurementId),
-        AreaFeatureRepository(database).observeForMeasurement(route.measurementUuid)) {project,measurement,areas ->
-        if(project==null || measurement?.uuid!=route.measurementUuid || measurement.projectId!=route.projectId)emptyList() else areas
-    }.flowOn(Dispatchers.Default)
-
-    internal fun observeLines(route:ElementRoute) = combine(projects.observeById(route.projectId),measurements.observeById(route.measurementId),
-        LinePlacementRepository(database).observeForMeasurement(route.measurementUuid)) {project,measurement,lines ->
-        if(project==null || measurement?.uuid!=route.measurementUuid || measurement.projectId!=route.projectId) emptyList() else lines
-    }.flowOn(Dispatchers.Default)
-
-    internal fun catalog(): Flow<ElementCatalogState> = combine(prices.groups, prices.items) { groups, items ->
-        ElementCatalogState.Loaded(groups.map { ElementCatalogGroup(it.uuid, it.name) },
-            items.filter { item -> groups.any { it.uuid == item.groupUuid } }.map {
-                ElementCatalogItem(it.uuid, it.groupUuid, it.title, it.code, it.unit, it.quantityMode, it.placementKind)
-            })
-    }.onStart<ElementCatalogState> { emit(ElementCatalogState.Loading) }
-        .catch { emit(ElementCatalogState.Unavailable) }.flowOn(Dispatchers.Default)
-
-    internal fun observePoints(route: ElementRoute) = points.observeForMeasurement(route.measurementUuid)
-
-    internal fun savePoint(route: ElementRoute, command: PointCommand): PointMoveResult = database.transactionWithResult {
-        database.measurementElementsQueries.claimElementWrite(command.element.uuid)
-        checkParent(route)
-        if (command.element.measurementUuid != route.measurementUuid) throw PointPlacementFailure.ParentUnavailable()
-        val point = when (command) {
-            is PointCommand.Add -> points.addPoint(command.element, command.contourUpdatedAt,
-                command.xMm, command.yMm, nowMillis(), command.uuid)
-            is PointCommand.Remove -> points.removePoint(command.element, command.point, nowMillis())
-            is PointCommand.Move -> return@transactionWithResult points.movePoint(command.element, command.point,
-                command.contourUpdatedAt, command.xMm, command.yMm, command.precision, nowMillis(), command.uuid)
-        }
-        PointMoveResult(point, checkNotNull(repository.find(command.element.uuid)))
-    }
-
-    internal fun reloadPosition(route: ElementRoute, uuid: String): PointPositionDraft = database.transactionWithResult {
-        checkParent(route)
-        val point = points.find(uuid)?.takeIf { it.deletedAt == null } ?: throw PointPlacementFailure.StaleVersion()
-        val element = reload(route, point.elementUuid)
-        val row = checkNotNull(measurements.find(route.measurementId))
-        val geometry = (measurementGeometryForViewing(row.shape, row.drawingJson, row.lengthMeters, row.widthMeters)
-            as? MeasurementGeometryView.Captured)?.geometry ?: throw PointPlacementFailure.InvalidContour()
-        PointPositionDraft(point, element.version, row.updatedAt, geometry).wallRelativeInput()
-    }
-
-    internal fun save(route: ElementRoute, draft: ElementEditorDraft): MeasurementElement = database.transactionWithResult {
-        // Take the same writer lock before checking the displayed picker metadata. The repository
-        // repeats UUID/active checks and CAS in its nested transaction; no schema/API changes.
-        database.measurementElementsQueries.claimElementWrite(draft.uuid)
-        checkParent(route)
-        val original = draft.original
-        if (draft.action == ElementEditorAction.LINK ||
-            draft.action == ElementEditorAction.CREATE_CATALOG && repository.find(draft.uuid) == null) {
-            val selected = draft.selection ?: throw MeasurementElementFailure.InvalidInput()
-            val item = database.measurementElementsQueries.selectActiveCatalogItem(selected.uuid).executeAsOneOrNull()
-                ?: throw MeasurementElementFailure.CatalogUnavailable()
-            if (item.title != selected.title || item.code != selected.code || item.unit != selected.unit ||
-                item.quantityMode != selected.mode.value || item.groupUuid != selected.groupUuid ||
-                item.placementKind != selected.placementKind.value)
-                throw MeasurementElementFailure.CatalogUnavailable()
-        }
-        when (draft.action) {
-            ElementEditorAction.CREATE_WISH -> repository.createWish(route.measurementUuid, draft.label, nowMillis(),
-                draft.uuid, draft.note, draft.approval, draft.unit.takeIf { it.isNotBlank() }?.trim(), checkNotNull(draft.quantity()))
-            ElementEditorAction.CREATE_CATALOG -> repository.createCatalogSelection(route.measurementUuid,
-                checkNotNull(draft.selection).uuid, checkNotNull(draft.quantity()), nowMillis(), draft.uuid, draft.note, draft.approval, draft.businessRole ?: throw MeasurementElementFailure.RoleRequired())
-            ElementEditorAction.EDIT -> repository.edit(checkNotNull(original).version, draft.note, draft.approval,
-                checkNotNull(draft.quantity()), nowMillis(), draft.unitChange(),
-                wishLabel = draft.label.takeIf { original.source == ElementSource.Wish }, businessRole = draft.businessRole)
-            ElementEditorAction.LINK -> repository.linkWishToCatalog(checkNotNull(original).version,
-                checkNotNull(draft.selection).uuid,
-                if (draft.replaceQuantity) LinkQuantity.Replace(checkNotNull(draft.quantity())) else LinkQuantity.Keep, nowMillis(), draft.businessRole ?: throw MeasurementElementFailure.RoleRequired())
-            ElementEditorAction.DELETE -> repository.delete(checkNotNull(original).version, nowMillis())
-            ElementEditorAction.CHOOSE -> throw MeasurementElementFailure.InvalidInput()
-        }
-    }
-    private fun checkParent(route: ElementRoute) {
-        if (closed) throw MeasurementElementFailure.DatabaseUnavailable(IllegalStateException("Session closed"))
-        val row = measurements.find(route.measurementId)
-        if (projects.find(route.projectId) == null || row?.projectId != route.projectId || row.uuid != route.measurementUuid)
-            throw MeasurementElementFailure.ParentUnavailable()
-    }
-    internal fun reload(route: ElementRoute, uuid: String): MeasurementElement {
-        checkParent(route)
-        return repository.find(uuid)?.takeIf { it.deletedAt == null && it.measurementUuid == route.measurementUuid }
-            ?: throw MeasurementElementFailure.StaleVersion()
-    }
 }

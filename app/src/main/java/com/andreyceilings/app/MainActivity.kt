@@ -1,5 +1,9 @@
 package com.andreyceilings.app
 
+import com.andreyceilings.shared.localization.AndroidAppLanguageResources
+import com.andreyceilings.shared.localization.AndroidAppLanguageStorage
+import com.andreyceilings.shared.localization.AppLanguageState
+import com.andreyceilings.shared.localization.localizedAndroidContext
 import android.os.Bundle
 import android.content.Intent
 import com.andreyceilings.shared.calendar.WorkOccurrenceKey
@@ -32,11 +36,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-    private val databaseStatus = mutableStateOf("Перевірка зашифрованої бази…")
+    private val databaseFailure = mutableStateOf<DatabaseStartupDiagnostics.Report?>(null)
     private val databaseState = mutableStateOf<CeilingsDatabase?>(null)
     private val databaseOpening = mutableStateOf(true)
     private val navigationSession by lazy { ViewModelProvider(this)[MainNavigationSession::class.java] }
-    private val storageWarning = mutableStateOf<String?>(null)
+    private val storageWarning = mutableStateOf<StorageSpaceGuard.StartupWarning?>(null)
     private val themeMode = mutableStateOf(ThemeMode.SYSTEM)
     private val themePalette = mutableStateOf(ThemePalette.LIBELLARO)
     private val notificationWork = mutableStateOf<WorkOccurrenceKey?>(null)
@@ -118,7 +122,7 @@ class MainActivity : ComponentActivity() {
                     // SQLCipher. It is only advisory; normal reads stay usable.
                     runCatching { com.andreyceilings.app.ui.screens.pruneExpiredEstimatePdfCache(applicationContext) }
                     runCatching { com.andreyceilings.app.ui.screens.pruneExpiredPriceCsvShareCache(applicationContext) }
-                    val warning = StorageSpaceGuard.startupWarning(applicationContext)
+                    val warning = StorageSpaceGuard.startupWarningData(applicationContext)
                     val databaseOpenStartedAt = SystemClock.elapsedRealtime()
                     val database = CeilingsDatabase.get(applicationContext)
                     val databaseOpenedAt = SystemClock.elapsedRealtime()
@@ -132,60 +136,66 @@ class MainActivity : ComponentActivity() {
                 databaseState.value = db
                 if (savedInstanceState == null) handleCalendarIntent(intent)
                 storageWarning.value = warning
-                databaseStatus.value = "Зашифрована база даних активна"
                 databaseOpening.value = false
             } catch (cancelled: CancellationException) {
                 // Activity cancellation is not a database-open failure.
                 throw cancelled
             } catch (failure: Exception) {
                 val report = DatabaseStartupDiagnostics.report(failure)
-                databaseStatus.value = report.status
+                databaseFailure.value = report
                 startupFailure.value = report
                 databaseOpening.value = false
                 if (BuildConfig.DEBUG) android.util.Log.e("CeilingsDatabaseOpen",report.debugTrace)
             }
         }
+        val appLanguage = AppLanguageState(AndroidAppLanguageStorage(this))
         setContent {
-            CeilingsTheme(mode = themeMode.value, palette = themePalette.value, onPaletteChange = ::saveThemePalette) {
-                AndroidEstimateDocumentExport {
-                    CeilingsApp(
-                        databaseOpening = databaseOpening.value,
-                        navigationState = navigationSession.state,
-                        themeMode = themeMode.value,
-                        onThemeModeChange = ::saveThemeMode,
-                        databaseStatus = databaseStatus.value,
-                        database = databaseState.value,
-                        notificationWork = notificationWork.value,
-                        onNotificationOpened = { notificationWork.value = null },
-                        notificationCalendar = notificationCalendar.value,
-                        onNotificationCalendarOpened = { notificationCalendar.value = false },
-                        onDatabaseReplaced = { refreshed ->
-                            databaseState.value = refreshed
-                            startupFailure.value = null
-                            databaseStatus.value = "Зашифрована база даних активна"
-                        }
-                    )
-                }
-                startupFailure.value?.let { report ->
-                    AlertDialog(onDismissRequest = { startupFailure.value = null },
-                        title = { Text("База даних недоступна") }, text = { Text(report.status) },
-                        confirmButton = { TextButton(onClick = {
-                            val clipboard = getSystemService(android.content.ClipboardManager::class.java)
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Код помилки БД",report.code))
-                        }) { Text("Скопіювати код") } },
-                        dismissButton = { TextButton(onClick = { startupFailure.value = null }) { Text("Зрозуміло") } })
-                }
-                storageWarning.value?.let { warning ->
-                    AlertDialog(
-                        onDismissRequest = { storageWarning.value = null },
-                        title = { Text("Мало вільного місця") },
-                        text = { Text(warning) },
-                        confirmButton = {
-                            TextButton(onClick = { storageWarning.value = null }) {
-                                Text("Зрозуміло")
+            AndroidAppLanguageResources(appLanguage) {
+                val strings = localizedAndroidContext()
+                CeilingsTheme(mode = themeMode.value, palette = themePalette.value, onPaletteChange = ::saveThemePalette) {
+                    AndroidEstimateDocumentExport {
+                        CeilingsApp(
+                            databaseOpening = databaseOpening.value,
+                            appLanguage = appLanguage,
+                            navigationState = navigationSession.state,
+                            themeMode = themeMode.value,
+                            onThemeModeChange = ::saveThemeMode,
+                            databaseStatus = databaseFailure.value?.localizedStatus(strings) ?: strings.getString(
+                                if (databaseOpening.value) R.string.database_opening else R.string.database_active
+                            ),
+                            database = databaseState.value,
+                            notificationWork = notificationWork.value,
+                            onNotificationOpened = { notificationWork.value = null },
+                            notificationCalendar = notificationCalendar.value,
+                            onNotificationCalendarOpened = { notificationCalendar.value = false },
+                            onDatabaseReplaced = { refreshed ->
+                                databaseState.value = refreshed
+                                startupFailure.value = null
+                                databaseFailure.value = null
                             }
-                        }
-                    )
+                        )
+                    }
+                    startupFailure.value?.let { report ->
+                        AlertDialog(onDismissRequest = { startupFailure.value = null },
+                            title = { Text(strings.getString(R.string.database_unavailable_title)) }, text = { Text(report.localizedStatus(strings)) },
+                            confirmButton = { TextButton(onClick = {
+                                val clipboard = getSystemService(android.content.ClipboardManager::class.java)
+                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText(strings.getString(R.string.database_error_code),report.code))
+                            }) { Text(strings.getString(R.string.copy_error_code)) } },
+                            dismissButton = { TextButton(onClick = { startupFailure.value = null }) { Text(strings.getString(R.string.dialog_ok)) } })
+                    }
+                    storageWarning.value?.let { warning ->
+                        AlertDialog(
+                            onDismissRequest = { storageWarning.value = null },
+                            title = { Text(strings.getString(R.string.storage_low)) },
+                            text = { Text(warning.localizedText(strings)) },
+                            confirmButton = {
+                                TextButton(onClick = { storageWarning.value = null }) {
+                                    Text(strings.getString(R.string.dialog_ok))
+                                }
+                            }
+                        )
+                    }
                 }
             }
         }

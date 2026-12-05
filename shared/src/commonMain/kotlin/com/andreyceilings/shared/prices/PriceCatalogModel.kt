@@ -83,15 +83,6 @@ object PriceCatalogRules {
             ?.takeIf { it.isFinite() && it >= 0.0 }
     }
 
-    fun validate(title: String, category: String, unit: String, salePrice: String): String? =
-        when {
-            title.isBlank() -> "Вкажіть назву позиції."
-            category.isBlank() -> "Вкажіть категорію."
-            unit.isBlank() -> "Вкажіть одиницю вимірювання."
-            parseSalePrice(salePrice) == null -> "Вкажіть ціну продажу від 0 до 999 999 999,99 (до 2 знаків після коми)."
-            else -> null
-        }
-
     fun categories(items: List<PriceCatalogItem>): List<String> =
         items.map { it.category.trim() }.filter { it.isNotEmpty() }
             .distinctBy(::normalizedNameKey).sortedBy(::normalizedNameKey)

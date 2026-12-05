@@ -7,6 +7,7 @@ package com.andreyceilings.shared.localization
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import org.jetbrains.compose.resources.ComposeEnvironment
 import org.jetbrains.compose.resources.DensityQualifier
 import org.jetbrains.compose.resources.InternalResourceApi
@@ -24,6 +25,8 @@ internal fun appLanguageResourceEnvironment(
     density: DensityQualifier
 ): ResourceEnvironment =
     ResourceEnvironment(LanguageQualifier(language.tag), ScriptQualifier(""), RegionQualifier(""), theme, density)
+
+internal val LocalEffectiveAppLanguage = staticCompositionLocalOf { AppLanguage.UKRAINIAN }
 
 /** Updates the resource environment without keying the content or modifying platform locale. */
 @OptIn(InternalResourceApi::class)
@@ -46,5 +49,6 @@ fun AppLanguageResources(
             }
         }
     }
-    CompositionLocalProvider(LocalComposeEnvironment provides environment, content = content)
+    CompositionLocalProvider(LocalComposeEnvironment provides environment,
+        LocalEffectiveAppLanguage provides language, content = content)
 }

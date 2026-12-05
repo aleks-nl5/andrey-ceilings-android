@@ -55,6 +55,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.andreyceilings.shared.resources.Res
+import com.andreyceilings.shared.resources.route_create_object
+import com.andreyceilings.shared.resources.route_calendar
+import com.andreyceilings.shared.resources.route_prices
+import com.andreyceilings.shared.resources.route_estimates
+import com.andreyceilings.shared.resources.route_objects
+import com.andreyceilings.shared.resources.route_dashboard
 import com.andreyceilings.shared.resources.app_name
 import com.andreyceilings.shared.resources.app_tagline
 import com.andreyceilings.shared.resources.navigate_action
@@ -87,11 +93,19 @@ fun appRouteDisplayTitle(route: AppRoute): String =
     when (route) {
         AppRoute.MEASUREMENTS -> stringResource(Res.string.p6c_ceilings)
         AppRoute.CALCULATOR -> stringResource(Res.string.quick_calculator)
-        else -> route.title
+        AppRoute.DASHBOARD -> stringResource(Res.string.route_dashboard)
+        AppRoute.OBJECTS -> stringResource(Res.string.route_objects)
+        AppRoute.ESTIMATES -> stringResource(Res.string.route_estimates)
+        AppRoute.PRICES -> stringResource(Res.string.route_prices)
+        AppRoute.SETTINGS -> stringResource(Res.string.settings_action)
+        AppRoute.CALENDAR -> stringResource(Res.string.route_calendar)
     }
 
 @Composable
 fun calculatorNavigationCaption(): String = stringResource(Res.string.quick_calculator_short)
+
+@Composable
+fun objectQuickCreateLabel(): String = stringResource(Res.string.route_create_object)
 
 @Composable
 fun measurementQuickCreateLabel(): String = stringResource(Res.string.p6c_new_measurement)

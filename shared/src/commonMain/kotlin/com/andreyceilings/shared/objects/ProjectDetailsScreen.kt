@@ -94,6 +94,7 @@ import com.andreyceilings.shared.resources.p6a_no_approved_quotes
 import com.andreyceilings.shared.resources.p6a_no_ceilings
 import com.andreyceilings.shared.resources.p6a_no_client
 import com.andreyceilings.shared.resources.p6a_open_client
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import com.andreyceilings.shared.resources.p6c_open_ceilings
 import androidx.compose.material.icons.filled.Search
@@ -237,7 +238,7 @@ internal fun ProjectDetailsScreen(
     var openCeilingSwipe by swipeState.opened
     var deletingCeiling by remember(store, projectId) { mutableStateOf<ProjectMeasurement?>(null) }
     var deletingBusy by remember(store, projectId) { mutableStateOf(false) }
-    var deleteError by remember(store, projectId) { mutableStateOf<String?>(null) }
+    var deleteError by remember(store, projectId) { mutableStateOf<StringResource?>(null) }
     LaunchedEffect(detailsListState, active, composer) {
         openCeilingSwipe = null
         snapshotFlow { detailsListState.isScrollInProgress }.collect { scrolling ->
@@ -347,11 +348,12 @@ internal fun ProjectDetailsScreen(
     DisposableEffect(projectId) {
         onDispose { progressCallback(0f) }
     }
-    var statusError by remember(projectId) { mutableStateOf<String?>(null) }
+    val statusSaveFailed = Res.string.oc_status_failed
+    var statusError by remember(projectId) { mutableStateOf<StringResource?>(null) }
     var updatingStatus by remember(projectId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val approvedDeleteError = stringResource(Res.string.p6a_delete_ceiling_approved)
-    val generalDeleteError = stringResource(Res.string.p6a_delete_ceiling_failed)
+    val approvedDeleteError = Res.string.p6a_delete_ceiling_approved
+    val generalDeleteError = Res.string.p6a_delete_ceiling_failed
     deletingCeiling?.let { target ->
         var calendarImpact by remember(target) { mutableStateOf<CalendarDeletionImpact?>(null) }
         AlertDialog(
@@ -361,7 +363,7 @@ internal fun ProjectDetailsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(Res.string.p6a_delete_ceiling_confirm, target.name))
                     if (calendarImpact != null) Text(stringResource(Res.string.work_deletion_ceiling))
-                    deleteError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    deleteError?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
                 }
             },
             dismissButton = {
@@ -413,7 +415,7 @@ internal fun ProjectDetailsScreen(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    statusError = error.message ?: "Не вдалося зберегти статус."
+                    statusError = statusSaveFailed
                 } finally {
                     updatingStatus = false
                 }
@@ -508,7 +510,7 @@ internal fun ProjectDetailsScreen(
                             // the first status card from touching a wrapped address.
                             Text(
                                 project.address.ifBlank {
-                                    project.title.ifBlank { "Адреса не вказана" }
+                                    project.title.ifBlank { stringResource(Res.string.oc_address_missing) }
                                 },
                                 modifier = Modifier.weight(1f).alpha(0f),
                                 style = MaterialTheme.typography.titleLarge,
@@ -540,10 +542,10 @@ internal fun ProjectDetailsScreen(
             }
             when (state) {
                 DetailsState.Loading -> item { CeilingsLoadingBar() }
-                DetailsState.Unavailable -> item { Text("Захищена база недоступна або заблокована.") }
+                DetailsState.Unavailable -> item { Text(stringResource(Res.string.oc_protected_unavailable)) }
                 is DetailsState.Loaded -> {
                     val project = state.data.project
-                    if (project == null) item { Text("Об'єкт не знайдено або його видалено.") }
+                    if (project == null) item { Text(stringResource(Res.string.oc_project_missing)) }
                     else {
                         item(key = "project-summary") {
                             ProjectDetailsSummary(state.data.measurements, finance) { financeRetry++ }
@@ -572,7 +574,7 @@ internal fun ProjectDetailsScreen(
                                 }
                                 statusError?.let { error ->
                                     Text(
-                                        error,
+                                        stringResource(error),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.error
                                     )
@@ -586,7 +588,7 @@ internal fun ProjectDetailsScreen(
                             }
                         }
                         if (project.notes.isNotBlank()) item(key = "notes") {
-                            DetailsCard("Примітки") { SelectionContainer { Text(project.notes, style = MaterialTheme.typography.bodyMedium) } }
+                            DetailsCard(stringResource(Res.string.oc_notes)) { SelectionContainer { Text(project.notes, style = MaterialTheme.typography.bodyMedium) } }
                         }
                         if (store != null && onCalendarEdit != null && onProjectCalendar != null) item(key = "calendar-works") {
                             val uuid by produceState<String?>(null, store, projectId) {
@@ -732,7 +734,7 @@ private fun ProjectDetailsMovingTitle(
 
         CeilingsFab(
             onClick = onBack,
-            actionLabel = "До списку",
+            actionLabel = stringResource(Res.string.oc_back_to_list),
             modifier = Modifier.offset { IntOffset(startPx, backY) },
             profile = CeilingsFabProfile.COMPACT,
             progress = p,
@@ -752,7 +754,7 @@ private fun ProjectDetailsMovingTitle(
         ) {
             Text(
                 project.address.ifBlank {
-                    project.title.ifBlank { "Адреса не вказана" }
+                    project.title.ifBlank { stringResource(Res.string.oc_address_missing) }
                 },
                 modifier = Modifier
                     .offset {
@@ -785,7 +787,7 @@ private fun ProjectDetailsMovingTitle(
 
         CeilingsFab(
             onClick = onEdit,
-            actionLabel = "Редагувати об'єкт",
+            actionLabel = stringResource(Res.string.oc_edit_project),
             modifier = Modifier.offset { IntOffset(editX, backY) },
             profile = CeilingsFabProfile.COMPACT,
             progress = p,
@@ -1028,7 +1030,7 @@ private fun ProjectDetailsClient(
     onDial: (String) -> Unit,
     onEmail: (String) -> Unit
 ) {
-    var error by remember(client) { mutableStateOf<String?>(null) }
+    var error by remember(client) { mutableStateOf<StringResource?>(null) }
     val openClientLabel = stringResource(Res.string.p6a_open_client)
     val nameModifier = if (client == null) Modifier else Modifier
         .heightIn(min = 48.dp)
@@ -1042,13 +1044,13 @@ private fun ProjectDetailsClient(
                 )
             }
             client?.phone?.takeIf { it.isNotBlank() }?.let { number ->
-                val failure = stringResource(Res.string.p6a_call_unavailable)
+                val failure = Res.string.p6a_call_unavailable
                 IconButton(onClick = { error = if (runCatching { onDial(number) }.isFailure) failure else null }) {
                     Icon(Icons.Default.Phone, stringResource(Res.string.p6a_call_client))
                 }
             }
             client?.email?.takeIf { it.isNotBlank() }?.let { address ->
-                val failure = stringResource(Res.string.p6a_email_unavailable)
+                val failure = Res.string.p6a_email_unavailable
                 IconButton(onClick = { error = if (runCatching { onEmail(address) }.isFailure) failure else null }) {
                     Icon(Icons.Default.Email, stringResource(Res.string.p6a_email_client))
                 }
@@ -1057,6 +1059,6 @@ private fun ProjectDetailsClient(
         client?.notes?.takeIf { it.isNotBlank() }?.let {
             SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium) }
         }
-        error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        error?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     }
 }

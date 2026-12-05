@@ -33,6 +33,15 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import com.andreyceilings.shared.localization.AppLanguageResources
+import com.andreyceilings.shared.localization.AppRegionFormats
+import com.andreyceilings.shared.localization.AppRegionState
+import com.andreyceilings.shared.localization.LocalRegionalFormat
+import com.andreyceilings.shared.localization.AppLanguageSettings
+import com.andreyceilings.shared.localization.desktopShellText
+import com.andreyceilings.shared.localization.DesktopAppearanceDialog
+import com.andreyceilings.shared.localization.RegionalFormat
+import com.andreyceilings.shared.localization.APP_REGION_KEY
+import com.andreyceilings.shared.localization.desktopWindowTitle
 import com.andreyceilings.shared.localization.AppLanguageState
 import com.andreyceilings.shared.localization.DesktopAppLanguageStorage
 import java.util.Locale
@@ -67,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import com.andreyceilings.shared.navigation.AppDestination
+import com.andreyceilings.shared.navigation.appRouteDisplayTitle
 import com.andreyceilings.shared.navigation.AppRoute
 import com.andreyceilings.shared.navigation.AppNavigationState
 import com.andreyceilings.shared.navigation.AppFloatingNavigation
@@ -95,6 +105,10 @@ fun main() = application {
     val appLanguage = remember {
         AppLanguageState(DesktopAppLanguageStorage(Preferences.userNodeForPackage(DesktopAppLanguageStorage::class.java)))
     }
+    val appRegion = remember {
+        val preferences = Preferences.userNodeForPackage(DesktopAppLanguageStorage::class.java)
+        AppRegionState({ preferences.get(APP_REGION_KEY, null) }) { preferences.put(APP_REGION_KEY, it) }
+    }
     var navigation by remember { mutableStateOf(AppNavigationState()) }
     val availableRoutes = remember { setOf(AppRoute.DASHBOARD, AppRoute.PRICES, AppRoute.OBJECTS, AppRoute.MEASUREMENTS, AppRoute.ESTIMATES) }
     val measurementCreateNavigationGuard = remember { com.andreyceilings.shared.measurement.MeasurementCreateNavigationGuard() }
@@ -103,30 +117,43 @@ fun main() = application {
     fun updateNavigation(proposed: AppNavigationState) {
         applyNavigation(measurementCreateNavigationGuard.transition(navigation, proposed, ::applyNavigation))
     }
-    Window(
-        onCloseRequest = { measurementCreateNavigationGuard.requestClose { exitApplication() } },
-        title = "СтеляПро",
-        // Bubble after editor/dialog handlers so Escape closes an active modal first.
-        onKeyEvent = { event ->
-            handleNavigationKeyEvent(event, navigation, availableRoutes, measurementCreateNavigationGuard, ::updateNavigation)
-        }
-    ) {
-        AppLanguageResources(appLanguage.preference, Locale.getDefault().toLanguageTag()) {
-            PriceCatalogTheme(
-                darkTheme = isSystemInDarkTheme(),
-                typography = remember { ceilingsTypography() }
-            ) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    DesktopPriceHost(
-                        navigation = navigation,
-                        availableRoutes = availableRoutes,
-                        onNavigate = ::updateNavigation,
-                        measurementCreateNavigationGuard = measurementCreateNavigationGuard
-                    )
+    AppLanguageResources(appLanguage.preference, Locale.getDefault().toLanguageTag()) {
+        Window(
+            onCloseRequest = { measurementCreateNavigationGuard.requestClose { exitApplication() } },
+            title = desktopWindowTitle(),
+            // Bubble after editor/dialog handlers so Escape closes an active modal first.
+            onKeyEvent = { event ->
+                handleNavigationKeyEvent(event, navigation, availableRoutes, measurementCreateNavigationGuard, ::updateNavigation)
+            }
+        ) {
+            AppRegionFormats(appRegion, desktopRegionalFormat()) {
+                PriceCatalogTheme(
+                    darkTheme = isSystemInDarkTheme(),
+                    typography = remember { ceilingsTypography() }
+                ) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        DesktopPriceHost(
+                            navigation = navigation,
+                            appLanguage = appLanguage,
+                            availableRoutes = availableRoutes,
+                            onNavigate = ::updateNavigation,
+                            measurementCreateNavigationGuard = measurementCreateNavigationGuard
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+private fun desktopRegionalFormat(): RegionalFormat {
+    val locale = Locale.getDefault(Locale.Category.FORMAT)
+    val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT, locale) as? java.text.SimpleDateFormat
+    val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, locale) as? java.text.SimpleDateFormat
+    val currency = java.text.NumberFormat.getCurrencyInstance(locale) as? java.text.DecimalFormat
+    val periods = java.text.DateFormatSymbols.getInstance(locale).amPmStrings
+    return RegionalFormat.system(java.text.DecimalFormatSymbols.getInstance(locale).decimalSeparator,
+        date?.toPattern().orEmpty(), currency?.toPattern().orEmpty(), time?.toPattern()?.contains('a') == true, periods[0], periods[1])
 }
 
 /** Native key adapter; the shared guard owns whether the current editor may leave. */
@@ -150,19 +177,26 @@ internal fun handleNavigationKeyEvent(
  * Each user unlocks a local encrypted SQLCipher catalog with their own password.
  * Full OS-keystore integration, backup and desktop packaging remain in issue #42.
  */
+private enum class DesktopExternalError { UNAVAILABLE, PHONE }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DesktopPriceHost(
     navigation: AppNavigationState,
+    appLanguage: AppLanguageState,
     availableRoutes: Set<AppRoute>,
     onNavigate: (AppNavigationState) -> Unit,
     measurementCreateNavigationGuard: com.andreyceilings.shared.measurement.MeasurementCreateNavigationGuard
 ) {
+    val text = desktopShellText()
+    var appearanceOpen by remember { mutableStateOf(false) }
+    if (appearanceOpen) DesktopAppearanceDialog { appearanceOpen = false }
+    val region = LocalRegionalFormat.current
     val measurementFullscreen by measurementCreateNavigationGuard.fullscreen.collectAsState()
     val scope = rememberCoroutineScope()
     var session by remember { mutableStateOf<DesktopPriceDatabase?>(null) }
     var password by remember { mutableStateOf("") }
-    var unlockError by remember { mutableStateOf<String?>(null) }
+    var unlockFailed by remember { mutableStateOf(false) }
     var unlocking by remember { mutableStateOf(false) }
 
     // Close the exact previous session, never a newly assigned replacement.
@@ -182,7 +216,7 @@ private fun DesktopPriceHost(
         val objectsStore = remember(database) { database.objects }
         SideEffect { measurementCreateNavigationGuard.bindQuotes(objectsStore.measurementDetails.elements) }
         val objectRows by objectsStore.rows.collectAsState(initial = objectsStore.cachedRows)
-        var externalError by remember { mutableStateOf<String?>(null) }
+        var externalError by remember { mutableStateOf<DesktopExternalError?>(null) }
         val calendar = remember(database) { objectsStore.calendar }
         var calendarOpen by remember(database) { mutableStateOf(false) }
         var calendarProject by remember(database) { mutableStateOf<String?>(null) }
@@ -213,19 +247,15 @@ private fun DesktopPriceHost(
         var completedProject by remember(database) { mutableStateOf<Pair<String, WorkOccurrenceKey>?>(null) }
         var detachedWork by remember(database) { mutableStateOf(0) }
         fun openExternalLinks(urls: List<String>) {
-            var lastFailure: Throwable? = null
             for (url in urls) {
                 val result = runCatching {
                     check(Desktop.isDesktopSupported() &&
-                        Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-                        "Немає застосунку для зовнішнього посилання."
-                    }
+                        Desktop.getDesktop().isSupported(Desktop.Action.BROWSE))
                     Desktop.getDesktop().browse(URI(url))
                 }
                 if (result.isSuccess) return
-                lastFailure = result.exceptionOrNull()
             }
-            externalError = lastFailure?.message ?: "Не вдалося відкрити посилання."
+            externalError = DesktopExternalError.UNAVAILABLE
         }
         fun openExternal(url: String) = openExternalLinks(listOf(url))
         val currencyGateway = remember(database) {
@@ -246,12 +276,16 @@ private fun DesktopPriceHost(
         val selectedTab = navigation.current
         // Same commonMain navigation chrome as Android. Windows exposes only
         // the destinations implemented by its present encrypted desktop host.
-        val navItems = remember {
+        val dashboardTitle = appRouteDisplayTitle(AppRoute.DASHBOARD)
+        val pricesTitle = appRouteDisplayTitle(AppRoute.PRICES)
+        val objectsTitle = appRouteDisplayTitle(AppRoute.OBJECTS)
+        val estimatesTitle = appRouteDisplayTitle(AppRoute.ESTIMATES)
+        val navItems = remember(dashboardTitle, pricesTitle, objectsTitle, estimatesTitle) {
             listOf(
-                AppDestination(AppRoute.DASHBOARD.name, "Панель", "Панель", Icons.Default.Dashboard),
-                AppDestination(AppRoute.PRICES.name, "Прайс", "Прайс", Icons.Default.ReceiptLong),
-                AppDestination(AppRoute.OBJECTS.name, "Об'єкти", "Об'єкти", Icons.Default.Business),
-                AppDestination(AppRoute.ESTIMATES.name, "Кошториси", "Кошториси", Icons.Default.ReceiptLong)
+                AppDestination(AppRoute.DASHBOARD.name, dashboardTitle, dashboardTitle, Icons.Default.Dashboard),
+                AppDestination(AppRoute.PRICES.name, pricesTitle, pricesTitle, Icons.Default.ReceiptLong),
+                AppDestination(AppRoute.OBJECTS.name, objectsTitle, objectsTitle, Icons.Default.Business),
+                AppDestination(AppRoute.ESTIMATES.name, estimatesTitle, estimatesTitle, Icons.Default.ReceiptLong)
             )
         }
         val topScrollBehavior = key(selectedTab) {
@@ -303,7 +337,7 @@ private fun DesktopPriceHost(
                             onCalendar = { calendarStates.removeState("main"); calendarProject = null; calendarOpen = true },
                             calendar = calendar,
                             onCalendarEdit = { calendarEditor = it },
-                            todayLabel = dashboardTodayLabel(currencyState.nowMillis),
+                            todayLabel = dashboardTodayLabel(currencyState.nowMillis, region = region),
                             nowMillis = currencyState.nowMillis,
                             currencyRates = currencyState,
                             onCurrencyRefresh = { scope.launch { currencyStore.refresh() } },
@@ -317,7 +351,7 @@ private fun DesktopPriceHost(
                                     }
                                 }
                             },
-                            formatCurrencyDate = { millis -> currencyLocalDateTimeLabel(millis) }
+                            formatCurrencyDate = { millis -> currencyLocalDateTimeLabel(millis, region = region) }
                         )
                     }
                 }
@@ -386,7 +420,7 @@ private fun DesktopPriceHost(
                             else -> messengerLinks(action, raw)
                         }
                         if (links.isNotEmpty()) openExternalLinks(links)
-                        else externalError = "Вкажіть телефон із міжнародним кодом країни."
+                        else externalError = DesktopExternalError.PHONE
                     }
                 )
                 AppRoute.MEASUREMENTS -> com.andreyceilings.shared.measurement.MeasurementsScreen(
@@ -477,7 +511,7 @@ private fun DesktopPriceHost(
             if (externalError != null) {
                 TextButton(onClick = { externalError = null },
                     modifier = Modifier.align(Alignment.TopEnd).padding(top = AppHeaderHeight)) {
-                    Text(externalError.orEmpty(), color = MaterialTheme.colorScheme.error)
+                    Text(if (externalError == DesktopExternalError.PHONE) text.externalPhoneRequired else text.externalFailed, color = MaterialTheme.colorScheme.error)
                 }
             }
             }
@@ -486,6 +520,8 @@ private fun DesktopPriceHost(
                     else topScrollBehavior.state.collapsedFraction,
                 shadeOpacity = 0.50f + 0.43f * topScrollBehavior.state.collapsedFraction,
                 drawGradient = selectedTab != AppRoute.OBJECTS || isProjectDetailsOpen,
+                extraActions = { AppLanguageSettings(appLanguage) },
+                onSettings = { appearanceOpen = true },
                 statusBarHeight = 0.dp,
                 windowInsets = WindowInsets(0, 0, 0, 0),
                 scrollBehavior = if (isProjectDetailsOpen) null else topScrollBehavior,
@@ -510,35 +546,32 @@ private fun DesktopPriceHost(
         }
     } else {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.align(Alignment.TopEnd)) { AppLanguageSettings(appLanguage) }
             Column(
                 modifier = Modifier.fillMaxWidth(0.66f),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Прайс-лист", style = MaterialTheme.typography.headlineMedium)
-                Text(
-                    "Введіть пароль для відкриття захищеного локального прайсу Windows. " +
-                        "Якщо його ще немає, буде створено новий зашифрований каталог. " +
-                        "Збережіть пароль: без нього відновити цей каталог неможливо."
-                )
+                Text(text.priceList, style = MaterialTheme.typography.headlineMedium)
+                Text(text.unlockHelp)
                 if (!System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
-                    Text("Шифрований Windows-драйвер доступний лише у збірці Windows.",
+                    Text(text.driverUnavailable,
                         color = MaterialTheme.colorScheme.error)
                 } else {
                     OutlinedTextField(
                         value = password, onValueChange = { password = it },
-                        label = { Text("Пароль локальної БД (від 10 символів)") },
+                        label = { Text(text.password) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         enabled = !unlocking,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    unlockError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    if (unlockFailed) Text(text.unlockFailed, color = MaterialTheme.colorScheme.error)
                     Button(
                         enabled = password.length >= 10 && !unlocking,
                         onClick = {
                             if (!unlocking) {
                                 unlocking = true
-                                unlockError = null
+                                unlockFailed = false
                                 val secret = password.toCharArray()
                                 password = ""
                                 scope.launch {
@@ -549,9 +582,7 @@ private fun DesktopPriceHost(
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
                                     } catch (_: Exception) {
-                                        unlockError = "Не вдалося відкрити зашифрований прайс. " +
-                                            "Перевірте пароль, доступ до файлів і стан БД. " +
-                                            "Нова порожня БД замість існуючої не створюється."
+                                        unlockFailed = true
                                     } finally {
                                         secret.fill('\u0000')
                                         unlocking = false
@@ -559,7 +590,7 @@ private fun DesktopPriceHost(
                                 }
                             }
                         }
-                    ) { Text(if (unlocking) "Відкриття…" else "Відкрити прайс") }
+                    ) { Text(if (unlocking) text.unlocking else text.unlock) }
                 }
             }
         }

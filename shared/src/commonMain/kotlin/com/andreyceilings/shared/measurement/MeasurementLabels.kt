@@ -22,16 +22,11 @@ fun measurementSideLabels(vertexCount: Int): List<String> {
     }
 }
 
-/** Template parameters retain their domain keys; labels refer to the same ordered contour. */
-fun measurementTemplateFieldLabel(shape: String, key: String): String {
-    val labels = measurementSideLabels(if (shape == "l_shaped") 6 else 4)
-    return when (shape to key) {
-        "rectangle" to "length" -> "Сторона ${labels[0]} (= ${labels[2]}), м"
-        "rectangle" to "width" -> "Сторона ${labels[1]} (= ${labels[3]}), м"
-        "l_shaped" to "A" -> "Сторона ${labels[0]}, м"
-        "l_shaped" to "B" -> "Загальна ширина ${labels[1]} + ${labels[3]}, м"
-        "l_shaped" to "C" -> "Сторона ${labels[4]}, м"
-        "l_shaped" to "D" -> "Сторона ${labels[1]}, м"
-        else -> key
-    }
+/** Language-neutral wall references; the UI adds localized labels and units. */
+internal fun measurementTemplateWallLabel(shape: String, key: String): String = when (shape to key) {
+    "rectangle" to "length", "l_shaped" to "A" -> "AB"
+    "rectangle" to "width", "l_shaped" to "D" -> "BC"
+    "l_shaped" to "B" -> "BC+DE"
+    "l_shaped" to "C" -> "EF"
+    else -> key
 }

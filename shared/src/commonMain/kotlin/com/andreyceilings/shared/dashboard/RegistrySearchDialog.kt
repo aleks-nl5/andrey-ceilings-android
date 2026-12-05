@@ -27,6 +27,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.andreyceilings.shared.domain.ProjectSearchLabels
+import com.andreyceilings.shared.objects.localizedProjectSearchLabels
 import com.andreyceilings.shared.objects.CompactObjectsSearchField
 import com.andreyceilings.shared.objects.ObjectsClientsStore
 import com.andreyceilings.shared.objects.SearchResultRow
@@ -67,13 +69,16 @@ fun RegistrySearchDialog(store: ObjectsClientsStore?, onClose: () -> Unit,
     val quotes = (quoteRead as? RegistryRead.Ready)?.data
     val loading = listOf(objectsRead, ceilingRead, financeRead, quoteRead).any { it is RegistryRead.Loading }
     val unavailable = listOf(objectsRead, ceilingRead, financeRead, quoteRead).any { it is RegistryRead.Unavailable }
-    val matches by produceState<Pair<String, GlobalRegistryMatches>?>(null, query, objects, ceilings, finance, quotes) {
+    val projectLabels = localizedProjectSearchLabels()
+    val matches by produceState<Triple<String, ProjectSearchLabels, GlobalRegistryMatches>?>(
+        null, query, objects, ceilings, finance, quotes, projectLabels
+    ) {
         val requested = query
-        value = requested to withContext(Dispatchers.Default) {
-            globalRegistryMatches(requested, objects, ceilings, finance, quotes)
-        }
+        value = Triple(requested, projectLabels, withContext(Dispatchers.Default) {
+            globalRegistryMatches(requested, objects, ceilings, finance, quotes, projectLabels)
+        })
     }
-    val current = matches?.takeIf { it.first == query }?.second
+    val current = matches?.takeIf { it.first == query && it.second == projectLabels }?.third
     Dialog(onDismissRequest = onClose, properties = properties) {
         val focusRequester = remember { FocusRequester() }
         val keyboard = LocalSoftwareKeyboardController.current
@@ -122,7 +127,7 @@ fun RegistrySearchDialog(store: ObjectsClientsStore?, onClose: () -> Unit,
                                 }
                                 items(matchingWorks, key = { "work/${it.key.rootUuid}/${it.key.originalDate}" }) { work ->
                                     SearchResultRow(Icons.Default.CalendarMonth, work.draft.title,
-                                        listOfNotNull(work.draft.date.shortDate(), work.projectLabel, work.contact.address)
+                                        listOfNotNull(work.draft.date.displayDate(), work.projectLabel, work.contact.address)
                                             .joinToString(" · "), { onWork?.invoke(work.key) })
                                 }
                                 if (current != null) {

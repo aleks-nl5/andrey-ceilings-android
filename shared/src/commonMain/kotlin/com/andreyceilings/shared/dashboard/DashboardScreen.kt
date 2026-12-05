@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.dashboard
 
+import com.andreyceilings.shared.localization.LocalRegionalFormat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -85,7 +86,7 @@ fun DashboardScreen(
         val end = next.interval?.endExclusive ?: next.date.shift(1).atStartOfDayIn(eventZone)
         UpcomingWorkEvent("${work.key.rootUuid}/${work.key.originalDate}", start.toEpochMilliseconds(),
             dashboardWorkDate(next.date), if (work.draft.schedule.mode == WorkTimeMode.TIMED)
-                start.toLocalDateTime(eventZone).time.shortTime() else stringResource(work.draft.schedule.mode.label()),
+                start.toLocalDateTime(eventZone).time.displayTime() else stringResource(work.draft.schedule.mode.label()),
             work.draft.title, work.projectLabel ?: work.contact.address.orEmpty(), work.contact.name,
             endsAtMillis = end.toEpochMilliseconds(), key = work.key)
     }
@@ -96,7 +97,9 @@ fun DashboardScreen(
     val financeFlow = remember(store, financeVisible) { if (financeVisible) store?.approvedFinance() else null }
     val finance = registryRead(financeFlow)
     val countText = (count as? RegistryRead.Ready)?.data?.toString()
-    val area = stats?.let { dashboardAreaLabel(it.area) }
+    val region = LocalRegionalFormat.current
+    val areaUnit = stringResource(Res.string.unit_square_meter)
+    val area = stats?.let { dashboardAreaLabel(it.area, region, areaUnit) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         preferences.rows().forEach { blocks ->
             when (blocks.singleOrNull()) {
@@ -189,4 +192,4 @@ internal fun DashboardBlock.label() = when (this) {
 
 @Composable
 private fun dashboardWorkDate(date: kotlinx.datetime.LocalDate): String =
-    stringResource(date.dayOfWeek.label()) + " " + date.day.toString().padStart(2, '0') + "." + date.monthNumber.toString().padStart(2, '0')
+    stringResource(date.dayOfWeek.label()) + " " + LocalRegionalFormat.current.dayMonth(date)

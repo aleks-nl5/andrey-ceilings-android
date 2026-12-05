@@ -1,0 +1,28 @@
+<resources>
+    <string name="measurement_problem_conflict">The measurement changed in another editor, was deleted, or its project is unavailable. Reload the record. The draft was not saved.</string>
+    <string name="measurement_problem_rejected">The changes were not saved. Check the outline, wall anchors and offsets, then try again. Your draft is still open.</string>
+    <string name="measurement_problem_reload_unavailable">The record is unavailable. Your draft is still open.</string>
+    <string name="measurement_problem_invalid_for_save">Check the outline, wall anchors and offsets. Invalid data was not written. Your draft is still open.</string>
+    <string name="measurement_problem_save_uncertain">The save could not be confirmed. Retry the same save or reload the record. Your draft is still open.</string>
+    <string name="measurement_problem_placements_changed">Another editor changed the markers. Reload the current record. Your draft is still open.</string>
+    <string name="measurement_problem_point_outside">Place the marker inside the outline, away from the walls. The draft position stayed the same.</string>
+    <string name="measurement_problem_anchors_required">This position is provisional. Enter valid measured offsets to resolve the marker and save the draft.</string>
+    <string name="measurement_problem_vertex_invalid">The measured vertex would make the shape invalid. Keep the whole shape inside the ceiling without intersections.</string>
+    <string name="measurement_problem_point_tap_outside">Tap inside the outline. Points on or outside the wall are not saved.</string>
+    <string name="measurement_problem_point_retry_conflict">This attempt already has different data, or the marker was deleted. Check the drawing.</string>
+    <string name="measurement_problem_line_unsupported">A line requires a price list item with line placement, linear meters and manual or entered length.</string>
+    <string name="measurement_problem_line_invalid">A line must have a length and lie entirely inside the outline without touching the walls.</string>
+    <string name="measurement_problem_line_capacity">Total line length including reserved lengths exceeds the declared amount. Update the quantity.</string>
+    <string name="measurement_problem_line_anchors">Enter measured anchors for both ends and confirm the placement.</string>
+    <string name="measurement_problem_line_transfer_stale">The drawing length changed. Use the total line length from the drawing again or undo the transfer.</string>
+    <string name="measurement_problem_area_transfer_stale">The drawing changed. Use the quantity from the drawing again or undo the transfer.</string>
+    <string name="measurement_problem_area_capacity">The area or quantity including unresolved shapes exceeds the declared amount.</string>
+    <string name="measurement_problem_area_point_outside">The point must lie inside the ceiling.</string>
+    <string name="measurement_problem_area_invalid">The entire shape must lie inside the ceiling, without crossing itself or touching the walls.</string>
+    <string name="measurement_problem_area_remeasure">Measure the unresolved shape again using wall anchors. Dragging leaves the saved position intact.</string>
+    <string name="measurement_problem_area_move_invalid">The shape crosses a wall or intersects itself. Its position stayed the same.</string>
+    <string name="measurement_problem_area_confirm_remeasure">Measure every vertex or the center and radius again, then confirm.</string>
+    <string name="measurement_problem_recovery_uncertain">The save could not be confirmed. Retry the same save or reload the record.</string>
+    <string name="measurement_problem_recovery_conflict">This attempt could not be confirmed. Reload the current record before saving again. Your draft is still open.</string>
+    <string name="measurement_problem_recovery_unavailable">The record is unavailable, so the save could not be checked. Reload the record before saving again.</string>
+</resources>

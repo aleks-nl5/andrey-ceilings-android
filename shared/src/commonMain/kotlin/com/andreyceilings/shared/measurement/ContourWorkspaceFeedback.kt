@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.andreyceilings.shared.calculation.MeasurementPrecision
+import com.andreyceilings.shared.localization.LocalRegionalFormat
 import com.andreyceilings.shared.resources.*
 import com.andreyceilings.shared.ui.ContextFeedbackIcon
 import com.andreyceilings.shared.ui.ContextFeedbackKind
@@ -33,7 +34,8 @@ internal fun MeasurementContourIssue.displayMessage(precision: MeasurementPrecis
     MeasurementContourIssueCode.MISSING -> stringResource(Res.string.p5c_missing_dimensions)
     MeasurementContourIssueCode.LENGTH -> stringResource(Res.string.p5c_length_invalid)
     MeasurementContourIssueCode.PRECISION -> stringResource(Res.string.p5c_length_precision,
-        stringResource(Res.string.p5c_metres, formatPointMetres((precision.stepMeters * 1000).toLong())))
+        stringResource(Res.string.p5c_metres,
+            LocalRegionalFormat.current.decimal(formatPointMetres((precision.stepMeters * 1000).toLong()))))
     MeasurementContourIssueCode.RECTANGLE_MINIMUM -> stringResource(Res.string.p5c_rectangle_minimum)
     MeasurementContourIssueCode.CUTOUT_LENGTH -> stringResource(Res.string.p5c_cutout_length)
     MeasurementContourIssueCode.CUTOUT_WIDTH -> stringResource(Res.string.p5c_cutout_width)

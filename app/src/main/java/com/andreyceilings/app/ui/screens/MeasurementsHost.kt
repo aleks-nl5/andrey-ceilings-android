@@ -18,7 +18,8 @@ internal fun MeasurementsHost(
     onNavigate: (AppNavigationState) -> Unit,
     initialSearch: String = "",
     searchRequest: Int = 0,
-    headerVisibleFraction: Float = 1f
+    headerVisibleFraction: Float = 1f,
+    onPickerHeaderProgress: (Float) -> Unit = {},
 ) {
     val fullscreen by navigationGuard.fullscreen.collectAsState()
     MeasurementsScreen(database?.objectsClientsStore,
@@ -28,7 +29,8 @@ internal fun MeasurementsHost(
             top = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding() + 72.dp,
             bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + if (fullscreen) 0.dp else 84.dp),
         systemTopInset = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding(),
-        navigationGuard = navigationGuard, onNavigate = onNavigate, initialSearch = initialSearch, searchRequest = searchRequest, headerVisibleFraction = headerVisibleFraction)
+        navigationGuard = navigationGuard, onNavigate = onNavigate, initialSearch = initialSearch, searchRequest = searchRequest, headerVisibleFraction = headerVisibleFraction,
+        onPickerHeaderProgress = onPickerHeaderProgress)
 }
 
 /** The editor supplies its own chrome and applies the keyboard inset after consuming system bars. */

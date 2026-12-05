@@ -2,11 +2,30 @@ package com.andreyceilings.shared.navigation
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class AppNavigationStateTest {
+
+    @Test
+    fun ordinaryBackUsesTheActualParentWhenDataRoutesHaveNoPredictiveFrame() {
+        val objects = AppNavigationState().selectTab(AppRoute.OBJECTS)
+        val project = objects.openProject(17)
+        val ceiling = project.openCeilingWorkspace(17, 91)
+        assertEquals(project, ceiling.back())
+        assertEquals(objects, project.back())
+        assertEquals(project, project.navigate(AppRoute.MEASUREMENTS).back())
+        assertEquals(objects, objects.requestQuickCreate(AppQuickCreate.MEASUREMENT).back())
+        assertFalse(objects.isBackPreviewSource())
+        assertFalse(project.isBackPreviewSource())
+        assertFalse(ceiling.isBackPreviewSource())
+        val anotherCeiling = project.openCeilingWorkspace(17, 92)
+        kotlin.test.assertNotEquals(ceiling, anotherCeiling)
+        assertFalse(anotherCeiling.isBackPreviewSource())
+    }
+
     @Test fun primaryTabsGoBackToDashboard() {
         val state = AppNavigationState().selectTab(AppRoute.OBJECTS).selectTab(AppRoute.MEASUREMENTS)
         assertEquals(listOf(AppRoute.DASHBOARD), state.backStack)

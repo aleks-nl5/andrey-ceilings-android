@@ -2,6 +2,10 @@ package com.andreyceilings.shared.money
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
+import androidx.compose.runtime.Composable
+import com.andreyceilings.shared.localization.LocalRegionalFormat
+import com.andreyceilings.shared.localization.RegionalFormat
 import kotlin.math.abs
 
 /** Active standard currencies with two minor digits, SIX ISO 4217 List One, 2026-09-17. */
@@ -32,38 +36,40 @@ data class EstimateMoneyFormat(
     val useCode: Boolean = false,
     val placement: CurrencyPlacement = CurrencyPlacement.AUTO,
     val fixedFraction: Boolean = false,
+    @Transient val region: RegionalFormat = RegionalFormat(),
 ) {
     fun format(cents: Long, currency: String, disambiguate: Boolean = false): String {
         require(EstimateCurrency.supports(currency))
         val label = if (useCode || disambiguate) currency else EstimateCurrency.symbol(currency)
-        val value = moneyNumber(cents, fixedFraction)
-        // Ukrainian is the current supported formatting locale. Its money pattern places the
-        // symbol/code after the number, independently of the selected currency.
-        return when (placement) {
-            CurrencyPlacement.BEFORE -> "$label $value"
-            CurrencyPlacement.AUTO, CurrencyPlacement.AFTER -> "$value $label"
-        }
+        val value = moneyNumber(cents, fixedFraction, region.decimalSeparator)
+        val before = placement == CurrencyPlacement.BEFORE ||
+            placement == CurrencyPlacement.AUTO && region.currencyBeforeAmount
+        return if (before) "$label $value" else "$value $label"
     }
 }
 
 val LocalEstimateMoneyFormat = staticCompositionLocalOf { EstimateMoneyFormat() }
 val LocalBaseEstimateCurrency = staticCompositionLocalOf { EstimateCurrency.DEFAULT }
 
-fun moneyNumber(cents: Long, fixedFraction: Boolean = true): String {
+@Composable
+internal fun regionalMoneyFormat(): EstimateMoneyFormat =
+    LocalEstimateMoneyFormat.current.copy(region = LocalRegionalFormat.current)
+
+fun moneyNumber(cents: Long, fixedFraction: Boolean = true, decimalSeparator: Char = ','): String {
     val sign = if (cents < 0) "-" else ""
     val fraction = abs(cents % 100)
     val amount = "$sign${abs(cents / 100)}"
     return if (!fixedFraction && fraction == 0L) amount
-    else "$amount,${fraction.toString().padStart(2, '0')}"
+    else "$amount$decimalSeparator${fraction.toString().padStart(2, '0')}"
 }
 
 @androidx.compose.runtime.Composable
 fun displayMoney(cents: Long, currency: String = LocalBaseEstimateCurrency.current): String =
-    LocalEstimateMoneyFormat.current.format(cents, currency)
+    regionalMoneyFormat().format(cents, currency)
 
 @androidx.compose.runtime.Composable
 internal fun approvedMoney(totals: Map<String, Long>): String {
-    val format = LocalEstimateMoneyFormat.current
+    val format = regionalMoneyFormat()
     return (totals.ifEmpty { mapOf(LocalBaseEstimateCurrency.current to 0L) }).entries
         .joinToString("\n") { (currency, total) -> format.format(total, currency, disambiguate = totals.size > 1) }
 }

@@ -7,11 +7,63 @@ import com.andreyceilings.shared.money.*
 import com.andreyceilings.shared.profile.*
 import com.andreyceilings.shared.settings.DocumentPreferencesRepository
 import com.andreyceilings.shared.settings.PdfDefaults
+import com.andreyceilings.shared.settings.PdfLanguage
+import com.andreyceilings.shared.localization.AppLanguage
+import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import java.util.Base64
 import kotlin.test.*
 
 class DocumentSettingsTest {
+    @Test fun pdfLanguageUsesTheExistingJsonFieldAndRejectsUnknownValues() = database { _, db ->
+        val repository = DocumentPreferencesRepository(db)
+        assertEquals(PdfLanguage.UKRAINIAN, frozenEstimateJson.decodeFromString<PdfDefaults>("{}").language)
+        assertEquals(PdfLanguage.UKRAINIAN,
+            frozenEstimateJson.decodeFromString<PdfDefaults>("""{"language":"uk"}""").language)
+        assertFailsWith<kotlinx.serialization.SerializationException> {
+            frozenEstimateJson.decodeFromString<PdfDefaults>("""{"language":"fr"}""")
+        }
+        for (language in PdfLanguage.entries) {
+            val current = repository.load().pdf
+            assertTrue(repository.savePdf(current, current.copy(language = language)))
+            assertEquals(language, DocumentPreferencesRepository(db).load().pdf.language)
+        }
+    }
+
+    @Test fun previewSettingsResolveTheEditedLanguageAndRegionalFormat() = runBlocking {
+        val original = DocumentPresentationOptions(emptyList(), pdf = PdfDefaults(language = PdfLanguage.UKRAINIAN))
+        val edited = original.copy(pdf = original.pdf.copy(language = PdfLanguage.ENGLISH))
+        val format = EstimateMoneyFormat(region = com.andreyceilings.shared.localization.RegionalFormat.forTag("sv-SE"))
+        val palette = com.andreyceilings.shared.theme.PaletteEnvironment()
+        val resolved = edited.resolvePreviewPresentation(AppLanguage.UKRAINIAN, palette, format)
+        assertEquals(AppLanguage.ENGLISH, resolved.language)
+        assertEquals("Work estimate", PdfStrings(resolved.language).individualLabels().heading)
+        assertEquals(format, resolved.moneyFormat)
+        assertEquals(PdfLanguage.UKRAINIAN, original.pdf.language)
+        val followsUi = edited.copy(pdf = edited.pdf.copy(language = PdfLanguage.INTERFACE))
+        assertEquals(AppLanguage.UKRAINIAN, followsUi.resolvePreviewPresentation(AppLanguage.UKRAINIAN, palette, format).language)
+        assertNotEquals(resolved, edited.resolvePreviewPresentation(AppLanguage.UKRAINIAN, palette, EstimateMoneyFormat()))
+    }
+
+    @Test fun pdfLabelsResolveIndependentlyOfInterfaceLanguage() = runBlocking {
+        val english = PdfLanguage.ENGLISH.resolve(AppLanguage.UKRAINIAN)
+        val ukrainian = PdfLanguage.UKRAINIAN.resolve(AppLanguage.ENGLISH)
+        assertEquals(AppLanguage.ENGLISH, PdfLanguage.INTERFACE.resolve(AppLanguage.ENGLISH))
+        assertEquals("Work estimate", PdfStrings(english).individualLabels().heading)
+        assertEquals("Кошторис робіт", PdfStrings(ukrainian).individualLabels().heading)
+    }
+
+    @Test fun consolidatedDefaultHeadingIsNotRepeatedAcrossPdfLanguages() = runBlocking {
+        for (language in listOf(AppLanguage.UKRAINIAN, AppLanguage.ENGLISH)) {
+            val strings = PdfStrings(language)
+            val labels = strings.consolidatedLabels()
+            assertNull(labels.visibleTitle("Зведений кошторис"))
+            assertNull(labels.visibleTitle("Consolidated estimate"))
+            assertEquals("Custom estimate", labels.visibleTitle("Custom estimate"))
+        }
+        assertEquals("From measurement to masterpiece", PdfStrings(AppLanguage.ENGLISH).individualLabels().brandSlogan)
+    }
+
     @Test fun inlineLogoUsesAbsolutePageCentreAndIndependentTextLanes() {
         for (width in 1..125) {
             val x = centeredHeaderImageX(width)

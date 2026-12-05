@@ -47,7 +47,7 @@ class CurrencyRatesStoreTest {
         store.refresh()
         assertEquals(2, fake.requests)
         assertEquals(2, assertNotNull(store.state.value.snapshot).rows.size)
-        assertTrue(store.state.value.message!!.contains("збережені"))
+        assertEquals(CurrencyRatesMessage.FETCH_FAILED, store.state.value.message)
         assertFalse(store.state.value.loading)
 
         // A failed fetch never replaces the cache and does not start cooldown.

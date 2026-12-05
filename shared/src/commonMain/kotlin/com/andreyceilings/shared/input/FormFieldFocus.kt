@@ -1,4 +1,4 @@
-package com.andreyceilings.shared.measurement
+package com.andreyceilings.shared.input
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -23,11 +23,10 @@ internal val LocalMeasurementInputFocus = compositionLocalOf<MeasurementInputFoc
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun measurementFieldFocusModifier(): Modifier {
-    val focus = LocalMeasurementInputFocus.current ?: return Modifier
+internal fun formFieldFocusModifier(): Modifier {
     // A modal reads the insets of its own window. The override makes this policy
     // exercisable in headless scenes using the same padding as the editor.
-    val keyboard = focus.imeOverride ?: WindowInsets.ime
+    val keyboard = LocalMeasurementInputFocus.current?.imeOverride ?: WindowInsets.ime
     val keyboardBottom = keyboard.getBottom(LocalDensity.current)
     val requester = remember { BringIntoViewRequester() }
     var focused by remember { mutableStateOf(false) }

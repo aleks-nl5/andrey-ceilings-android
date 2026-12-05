@@ -1,5 +1,7 @@
 package com.andreyceilings.shared.settings
 
+import com.andreyceilings.shared.localization.AppLanguage
+import kotlinx.serialization.SerialName
 import com.andreyceilings.shared.db.PrototypeDatabase
 import com.andreyceilings.shared.estimate.frozenEstimateJson
 import com.andreyceilings.shared.estimate.EstimateDocumentSection
@@ -27,8 +29,21 @@ internal const val PDF_TERM_MAX_LENGTH = 4000
 internal data class PdfTermDefaults(val text: String = "", val enabled: Boolean = true)
 
 @Serializable
+internal enum class PdfLanguage {
+    @SerialName("ui") INTERFACE,
+    @SerialName("uk") UKRAINIAN,
+    @SerialName("en") ENGLISH;
+
+    fun resolve(appLanguage: AppLanguage): AppLanguage = when (this) {
+        INTERFACE -> appLanguage
+        UKRAINIAN -> AppLanguage.UKRAINIAN
+        ENGLISH -> AppLanguage.ENGLISH
+    }
+}
+
+@Serializable
 internal data class PdfDefaults(
-    val language: String = "uk",
+    val language: PdfLanguage = PdfLanguage.UKRAINIAN,
     val logo: Boolean = true,
     val person: Boolean = true,
     val company: Boolean = true,
@@ -69,7 +84,7 @@ internal data class PdfDefaults(
     }
 
     fun validate() {
-        require(language == "uk" && accentRgb in 0..0xffffff)
+        require(accentRgb in 0..0xffffff)
         require(terms.all { (section, value) -> section.editable && value.text.length <= PDF_TERM_MAX_LENGTH })
     }
 }

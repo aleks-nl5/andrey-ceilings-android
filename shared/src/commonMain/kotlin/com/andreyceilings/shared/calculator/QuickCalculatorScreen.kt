@@ -1,5 +1,8 @@
 package com.andreyceilings.shared.calculator
 
+import com.andreyceilings.shared.localization.displayUnitLabel
+import com.andreyceilings.shared.input.MeasurementInputFocus
+import com.andreyceilings.shared.input.LocalMeasurementInputFocus
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -140,13 +143,16 @@ fun QuickCalculatorScreen(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val notices = remember { SnackbarHostState() }
-    val changed = stringResource(Res.string.quick_export_changed)
-    val copied = stringResource(Res.string.quick_copied)
-    val failed = stringResource(Res.string.quick_share_failed)
+    val changed by rememberUpdatedState(stringResource(Res.string.quick_export_changed))
+    val copied by rememberUpdatedState(stringResource(Res.string.quick_copied))
+    val failed by rememberUpdatedState(stringResource(Res.string.quick_share_failed))
     val preferencesState = LocalQuickCalculatorPreferences.current
     val prefs = (preferencesState as? QuickCalculatorPreferencesState.Ready)?.value
-    val textLabels = quickTextLabels()
-    val moneyFormat = LocalEstimateMoneyFormat.current
+    val textLabels by rememberUpdatedState(quickTextLabels())
+    val unitLabels = complete?.lines.orEmpty().map { it.item.unit }.distinct().associateWith { displayUnitLabel(it) }
+    val currentUnitLabels by rememberUpdatedState(unitLabels)
+    val savedMoneyFormat = LocalEstimateMoneyFormat.current
+    val moneyFormat = regionalMoneyFormat()
     val currentPrecision by rememberUpdatedState(precision)
     val currentPrefs by rememberUpdatedState(prefs)
     val currentMoneyFormat by rememberUpdatedState(moneyFormat)
@@ -177,9 +183,9 @@ fun QuickCalculatorScreen(
         scope.launch {
             try {
                 val preparedPdf = if (action == QuickAction.PDF)
-                    store.preparePdf(snapshot, prices, exportPrefs, moneyFormat) else null
+                    store.preparePdf(snapshot, prices, exportPrefs, savedMoneyFormat) else null
                 val fresh = if (action == QuickAction.PDF) preparedPdf != null
-                    else store.canExportText(prices, exportPrefs, moneyFormat)
+                    else store.canExportText(prices, exportPrefs, savedMoneyFormat)
                 if (!fresh || store.isRetired || currentStore !== store || store.draft.value != input ||
                     precision != currentPrecision || exportPrefs != currentPrefs || moneyFormat != currentMoneyFormat) {
                     notices.showSnackbar(changed)
@@ -188,7 +194,7 @@ fun QuickCalculatorScreen(
                 when (action) {
                     QuickAction.PDF -> pdf = preparedPdf
                     QuickAction.COPY, QuickAction.SHARE -> {
-                        val text = formatQuickText(snapshot, exportPrefs.detailedText, moneyFormat, textLabels)
+                        val text = formatQuickText(snapshot, exportPrefs.detailedText, moneyFormat, textLabels, currentUnitLabels)
                         if (action == QuickAction.COPY) {
                             if (copyText(text)) notices.showSnackbar(copied) else notices.showSnackbar(failed)
                         } else if (!shareText(text)) notices.showSnackbar(failed)
@@ -332,7 +338,7 @@ fun QuickCalculatorScreen(
                 val label = stringResource(Res.string.p5d_discount)
                 Spacer(Modifier.weight(1f))
                 DecimalInputField(draft.discount, { value -> store.edit { it.copy(discount = value) } },
-                    label, modifier = Modifier.width(96.dp).then(measurementFieldFocusModifier()), compact = true, dense = true,
+                    label, modifier = Modifier.width(96.dp), compact = true, dense = true,
                     centerValue = true, selectAllOnFocus = true,
                     isError = result?.discountInvalid == true,
                     formatUnfocusedValue = if (draft.discountMode == QuoteDiscountMode.PERCENT) ::displayDiscountPercentInput else null)
@@ -427,7 +433,7 @@ private fun QuickLiveHeader(
     modifier: Modifier,
     onReset: () -> Unit,
 ) {
-    val money = LocalEstimateMoneyFormat.current
+    val money = regionalMoneyFormat()
     val resetLabel = stringResource(Res.string.quick_reset)
     val scheme = MaterialTheme.colorScheme
     val progress by animateFloatAsState(if (scrolled) 1f else 0f, tween(180))
@@ -465,8 +471,8 @@ private fun QuickLiveHeader(
                     horizontalAlignment = Alignment.Start,
                     verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically)
                 ) {
-                    val area = stringResource(Res.string.quick_area_value, formatMeasurementAreaCompact(geometry.areaSquareMeters))
-                    val perimeter = stringResource(Res.string.quick_perimeter_value, formatMeasurementLengthCompact(geometry.perimeterMeters))
+                    val area = stringResource(Res.string.quick_area_value, money.region.decimal(formatMeasurementAreaCompact(geometry.areaSquareMeters)))
+                    val perimeter = stringResource(Res.string.quick_perimeter_value, money.region.decimal(formatMeasurementLengthCompact(geometry.perimeterMeters)))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Icon(Icons.Default.CropSquare, stringResource(Res.string.p5b_live_area_label, area),
                             tint = scheme.onSurface, modifier = Modifier.size(18.dp))
@@ -685,9 +691,9 @@ private fun QuickItemEditor(
                     val automaticValue = if (input != null && supportsAutomaticQuantity && geometry != null)
                         capturedPricingQuantity(input.selected.quantityMode.workspaceQuantity(), geometry)?.let(::formatElementMilli)
                     else null
-                    val quantityLabel = stringResource(Res.string.quick_quantity, unit)
+                    val quantityLabel = stringResource(Res.string.quick_quantity, displayUnitLabel(unit))
                     DecimalInputField(input?.quantity ?: automaticValue.orEmpty(), { onQuantity(it) },
-                        unit, modifier = Modifier.width(59.dp).then(measurementFieldFocusModifier())
+                        displayUnitLabel(unit), modifier = Modifier.width(59.dp)
                             .semantics { contentDescription = quantityLabel },
                         enabled = input != null, compact = true, dense = true,
                         centerValue = true, selectAllOnFocus = true, externalFocusRequester = quantityRequester,
@@ -750,7 +756,7 @@ private fun QuickTotals(
 ) {
     val snapshot = result?.complete
     val labels = quickTextLabels()
-    val money = LocalEstimateMoneyFormat.current
+    val money = regionalMoneyFormat()
     fun amount(cents: Long?): String =
         if (cents != null && currency != null && EstimateCurrency.supports(currency)) money.format(cents, currency) else "—"
     val subtotalLabel = if (result != null && snapshot == null) Res.string.quick_partial_label else Res.string.quick_subtotal_label
@@ -774,7 +780,7 @@ private fun QuickTotals(
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 if (line != null && currency != null && EstimateCurrency.supports(currency)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(formatElementMilli(line.quantityMilli) + " " + line.item.unit + " × " +
+                        Text(displayElementMilli(line.quantityMilli) + " " + displayUnitLabel(line.item.unit) + " × " +
                             money.format(line.priceCents, currency), Modifier.weight(1f),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(money.format(line.totalCents, currency), style = MaterialTheme.typography.bodyMedium,
@@ -867,7 +873,7 @@ private fun QuickCatalogPicker(
                     textAlign = TextAlign.Center) }
                 items(entries, key = { it.uuid }) { item ->
                     WorkspaceCatalogRow(item.title,
-                        stringResource(Res.string.p5b_catalog_metadata, stringResource(placementLabel(item.placementKind)), item.unit),
+                        stringResource(Res.string.p5b_catalog_metadata, stringResource(placementLabel(item.placementKind)), displayUnitLabel(item.unit)),
                         Modifier, largeTitle = true) { onSelect(item) }
                 }
             }

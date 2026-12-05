@@ -1,0 +1,26 @@
+<resources>
+    <string name="back_exit">Натисніть «Назад» ще раз, щоб вийти</string>
+    <string name="database_unavailable">Захищена база зараз недоступна</string>
+    <string name="database_opening">Перевірка зашифрованої бази…</string>
+    <string name="database_active">Зашифрована база даних активна</string>
+    <string name="database_error_code">Код помилки БД</string>
+    <string name="copy_error_code">Скопіювати код</string>
+    <string name="dialog_ok">Зрозуміло</string>
+    <string name="storage_low">Мало вільного місця</string>
+    <string name="open_application_failed">Не вдалося відкрити відповідний застосунок.</string>
+    <string name="international_phone_required">Для цього месенджера потрібен міжнародний номер із кодом країни.</string>
+    <string name="pdf_export_failed">Не вдалося сформувати PDF. Спробуйте ще раз.</string>
+    <string name="pdf_save_failed">Не вдалося зберегти PDF.</string>
+    <string name="pdf_save_partial">Не вдалося зберегти PDF. У вибраній папці міг залишитися неповний файл.</string>
+    <string name="pdf_saved">PDF збережено.</string>
+    <string name="pdf_finish_save">Спочатку завершіть збереження PDF.</string>
+    <string name="database_unavailable_title">База даних недоступна</string>
+    <string name="database_open_failed">Не вдалося відкрити захищену базу. Код: %1$s. %2$s Дані не скинуто. Перевірка резервної копії доступна в налаштуваннях.</string>
+    <string name="database_problem_schema">Перевірка сумісності структури відхилила відкриття. Передайте цей код розробнику.</string>
+    <string name="database_problem_encrypted">Збій на етапі відкриття або перевірки структури БД. Передайте цей код розробнику.</string>
+    <string name="database_problem_key">Захищений ключ недоступний. Передайте цей код розробнику; не очищуйте дані застосунку.</string>
+    <string name="database_problem_recovery">Попереднє відновлення потребує безпечного відкату. Передайте цей код розробнику.</string>
+    <string name="database_problem_unknown">Причину не встановлено. Передайте цей код розробнику.</string>
+    <string name="storage_startup_message">У внутрішній пам’яті доступно приблизно %1$d МіБ. Для безпечного резервування та відновлення бажано мати не менше %2$d МіБ вільного місця. Звільніть пам’ять перед імпортом або створенням резервної копії. Доступ до наявних записів залишається відкритим.</string>
+    <string name="app_launcher_name">СтеляПро</string>
+</resources>

@@ -1,5 +1,7 @@
 package com.andreyceilings.shared.measurement
 
+import com.andreyceilings.shared.resources.*
+import com.andreyceilings.shared.localization.LocalRegionalFormat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.focusable
 import androidx.compose.material.icons.Icons
@@ -163,7 +165,7 @@ fun MeasurementDrawing(
     val drawingDescription = stringResource(Res.string.p5b_drawing_canvas_description,
         contour?.points?.size ?: 0, pointPlacements.size, linePlacements.size, areaFeatures.size)
     if (contour == null) {
-        Text("Креслення недоступне: неповна або некоректна геометрія.", modifier,
+        Text(stringResource(Res.string.measurement_drawing_unavailable), modifier,
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
@@ -265,7 +267,9 @@ fun MeasurementDrawing(
 
     val labelStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurface)
     val measurer = rememberTextMeasurer()
-    val labelText = contour.sideLabels
+    val region = LocalRegionalFormat.current
+    val metre = stringResource(Res.string.unit_meter)
+    val labelText = contour.sideLabels.map { drawingLengthLabel(it, region, metre) }
     val textLayouts = labelText.map { measurer.measure(it, labelStyle) }
     val vertexLayouts = contour.vertexNames.map { measurer.measure(it, labelStyle) }
     val labelMargin by rememberUpdatedState(if (workspaceOrientation) DrawingLabelSize(
@@ -396,15 +400,15 @@ fun MeasurementDrawing(
     val warningInk = if (showWorkspaceGrid) MaterialTheme.colorScheme.error else Color(0xFFB3261E)
     val areaWarningInk = if (showWorkspaceGrid) warningInk else Color(0xFFD34C44)
     val snapLayout = snapReason?.let { measurer.measure(it, labelStyle) }
-    val dimensionLayouts = mountingDimensions.map { measurer.measure(it.label,labelStyle) }
+    val dimensionLayouts = mountingDimensions.map { measurer.measure(drawingLengthLabel(it.label, region, metre), labelStyle) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (interactive && !verticalViewControls && !workspaceOrientation) Row {
             TextButton(enabled = !markerGesture, onClick = { fit() }) { Text(fitActionLabel) }
             TextButton(onClick = { move(0f, 0f, 1 / 1.25f) }) { Text("−") }
             TextButton(onClick = { move(0f, 0f, 1.25f) }) { Text("+") }
-        } else if (!interactive) Text("Креслення заміру", style = MaterialTheme.typography.titleSmall)
+        } else if (!interactive) Text(stringResource(Res.string.measurement_drawing), style = MaterialTheme.typography.titleSmall)
         if (contour.historical) Text(
-            "Історичний прямокутник зі збережених розмірів. Точність креслення не збережена.",
+            stringResource(Res.string.measurement_legacy_rectangle),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val inputModifier = if (!interactive) Modifier else Modifier
             .focusRequester(focusRequester).onKeyEvent { event ->
@@ -868,10 +872,10 @@ fun MeasurementDrawing(
             if (interactive && verticalViewControls) {
                 val actions: @Composable () -> Unit = {
                     MeasurementIconAction(fitActionLabel, Icons.Default.CenterFocusStrong, !markerGesture, true, onClick = { fit() })
-                    MeasurementIconAction("Збільшити масштаб", Icons.Default.ZoomIn, !markerGesture, true) {
+                    MeasurementIconAction(stringResource(Res.string.measurement_zoom_in), Icons.Default.ZoomIn, !markerGesture, true) {
                         move(0f, 0f, 1.25f)
                     }
-                    MeasurementIconAction("Зменшити масштаб", Icons.Default.ZoomOut, !markerGesture, true) {
+                    MeasurementIconAction(stringResource(Res.string.measurement_zoom_out), Icons.Default.ZoomOut, !markerGesture, true) {
                         move(0f, 0f, 1 / 1.25f)
                     }
                     if (workspaceOrientation) MeasurementIconAction(
@@ -890,7 +894,7 @@ fun MeasurementDrawing(
             }
         }
         if (showSideLegend) {
-        Text(if (contour.measuredSides) "Виміряні сторони" else "Сторони за збереженим контуром",
+        Text(if (contour.measuredSides) stringResource(Res.string.measurement_measured_sides) else stringResource(Res.string.measurement_outline_sides),
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         // Always include every side in normal wrapping text. Narrow/dense
         // drawings omit colliding inline labels, never measured information.

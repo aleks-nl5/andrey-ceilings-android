@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.calendar
 
+import com.andreyceilings.shared.localization.RegionalFormat
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
@@ -11,10 +12,11 @@ import kotlin.time.Instant
 
 class WorkRecurrenceTest {
     @Test fun displayedCalendarDatesKeepDayMonthAndFourDigitYear() {
-        assertEquals("01.02.2026", LocalDate(2026, 2, 1).shortDate())
-        assertEquals("31.12.2026", LocalDate(2026, 12, 31).shortDate())
-        assertEquals("01.01.2027", LocalDate(2027, 1, 1).shortDate())
-        assertEquals("01.01.0001", LocalDate(1, 1, 1).shortDate())
+        val region = RegionalFormat()
+        assertEquals("01.02.2026", region.date(LocalDate(2026, 2, 1)))
+        assertEquals("31.12.2026", region.date(LocalDate(2026, 12, 31)))
+        assertEquals("01.01.2027", region.date(LocalDate(2027, 1, 1)))
+        assertEquals("01.01.0001", region.date(LocalDate(1, 1, 1)))
     }
 
     @Test fun monthlyClampsAndRetainsOriginalAnchorWithCountOrInclusiveUntil() {

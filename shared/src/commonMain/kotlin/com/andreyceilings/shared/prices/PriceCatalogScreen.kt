@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.prices
 
+import com.andreyceilings.shared.localization.displayUnitLabel
 import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import com.andreyceilings.shared.ui.CeilingsCreateFabEndInset
 import com.andreyceilings.shared.ui.CeilingsCreateFabBottomInset
@@ -34,6 +35,7 @@ import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
@@ -136,7 +138,7 @@ fun PriceCatalogScreen(
     var deletingGroup by remember { mutableStateOf<PriceCatalogGroup?>(null) }
     var deleting by remember { mutableStateOf<PriceCatalogItem?>(null) }
     var pending by remember { mutableStateOf(false) }
-    var editorError by remember { mutableStateOf<String?>(null) }
+    var editorError by remember { mutableStateOf<org.jetbrains.compose.resources.StringResource?>(null) }
     val canWrite = databaseAvailable && rowsReady && !rowsReadFailed && !databaseOpening
     val categories = groups
     LaunchedEffect(groups, rowsReady) {
@@ -352,9 +354,9 @@ fun PriceCatalogScreen(
                     item(key = "columns") {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            Text("Назва", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                            Text("Од.", modifier = Modifier.width(76.dp), fontWeight = FontWeight.SemiBold)
-                            Text("Ціна продажу", modifier = Modifier.width(126.dp),
+                            Text(stringResource(Res.string.price_name), modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(Res.string.price_unit_short), modifier = Modifier.width(76.dp), fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(Res.string.price_amount), modifier = Modifier.width(126.dp),
                                 fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.width(156.dp))
                         }
@@ -362,14 +364,14 @@ fun PriceCatalogScreen(
                 }
                 when {
                     selectedCategory != null && visible.isEmpty() && search.isBlank() -> item(key = "category-empty") {
-                        Text("У цій категорії поки немає позицій", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(Res.string.price_empty_group), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     items.isEmpty() -> item(key = "empty") {
-                        Text("Прайс порожній. Додайте першу позицію.",
+                        Text(stringResource(Res.string.price_empty),
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     visible.isEmpty() -> item(key = "filtered-empty") {
-                        Text("За цими умовами нічого не знайдено.",
+                        Text(stringResource(Res.string.price_empty_search),
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     else -> items(visible, key = { "price-${it.id}" }) { item ->
@@ -397,15 +399,15 @@ fun PriceCatalogScreen(
                                         Text(item.category, style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    Text(item.unit, modifier = Modifier.width(76.dp))
+                                    Text(displayUnitLabel(item.unit), modifier = Modifier.width(76.dp))
                                     TextButton(
                                         onClick = { openEditor(item, PriceEditorMode.QUICK) },
                                         modifier = Modifier.width(126.dp)
                                     ) { Text(com.andreyceilings.shared.money.displayCatalogPrice(item.price)) }
                                     TextButton(onClick = { openEditor(item, PriceEditorMode.FULL) }) {
-                                        Text("Змінити")
+                                        Text(stringResource(Res.string.p8a_price_change))
                                     }
-                                    TextButton(onClick = { editorError = null; deleting = item }) { Text("Видалити") }
+                                    TextButton(onClick = { editorError = null; deleting = item }) { Text(stringResource(Res.string.oc_delete)) }
                                 }
                             } else {
                                 var actionsExpanded by remember(item.id) { mutableStateOf(false) }
@@ -425,7 +427,7 @@ fun PriceCatalogScreen(
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            "${item.category} · ${item.unit}",
+                                            "${item.category} · ${displayUnitLabel(item.unit)}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1
@@ -450,6 +452,7 @@ fun PriceCatalogScreen(
                                         ) {
                                             DropdownMenuItem(
                                                 text = { Text(editLabel) },
+                                                leadingIcon = { Icon(Icons.Default.Edit, null) },
                                                 onClick = {
                                                     actionsExpanded = false
                                                     requestEdit()
@@ -457,6 +460,7 @@ fun PriceCatalogScreen(
                                             )
                                             DropdownMenuItem(
                                                 text = { Text(deleteMenuLabel) },
+                                                leadingIcon = { Icon(Icons.Default.Delete, null) },
                                                 onClick = {
                                                     actionsExpanded = false
                                                     requestDelete()
@@ -500,7 +504,7 @@ fun PriceCatalogScreen(
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 try { action() }
                 catch (cancelled: CancellationException) { throw cancelled }
-                catch (error: Exception) { editorError = catalogErrorMessage(error) }
+                catch (error: Exception) { editorError = catalogErrorResource(error) }
                 finally { pending = false }
             }
         }
@@ -531,11 +535,11 @@ fun PriceCatalogScreen(
         )
         groupToDelete != null -> AlertDialog(
             onDismissRequest = { if (!pending) { deletingGroup = null; editorError = null } },
-            title = { Text("Видалити категорію?") },
+            title = { Text(stringResource(Res.string.price_delete_group_title)) },
             text = { Column {
                 Text(groupToDelete.name)
-                Text("Можна видалити лише категорію без активних позицій.")
-                editorError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Text(stringResource(Res.string.price_delete_group_hint))
+                editorError?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
             } },
             dismissButton = { TextButton(enabled = canWrite && !pending, onClick = {
                 runAction { onDeleteGroup(groupToDelete); deletingGroup = null }
@@ -572,11 +576,11 @@ fun PriceCatalogScreen(
             val item = checkNotNull(deleting)
             AlertDialog(
                 onDismissRequest = { if (!pending) deleting = null },
-                title = { Text("Видалити позицію?") },
+                title = { Text(stringResource(Res.string.price_delete_item_title)) },
                 text = { Column {
                     Text(item.title)
-                    Text("Історичні кошториси залишаться незмінними.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    editorError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    Text(stringResource(Res.string.price_preserve_history), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    editorError?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
                 } },
                 dismissButton = { TextButton(enabled = canWrite && !pending, onClick = {
                     runAction { onDelete(item); deleting = null }
@@ -591,9 +595,11 @@ fun PriceCatalogScreen(
     }
 }
 
-internal fun catalogErrorMessage(error: Exception): String = when (error) {
-    is DuplicateGroupName -> "Категорія з такою назвою вже існує"
-    is DuplicateItemTitle -> "Позиція з такою назвою вже існує"
-    is PriceCatalogConflict, is PriceGroupNotEmpty -> error.message.orEmpty()
-    else -> "Не вдалося зберегти зміни. Перевірте дані та стан БД."
+internal fun catalogErrorResource(error: Exception) = when (error) {
+    is CatalogValidationFailure -> catalogValidationResource(error.problem)
+    is DuplicateGroupName -> Res.string.price_duplicate_group
+    is DuplicateItemTitle -> Res.string.price_duplicate_title
+    is PriceCatalogConflict -> Res.string.price_conflict
+    is PriceGroupNotEmpty -> Res.string.price_group_not_empty
+    else -> Res.string.price_save_failed
 }

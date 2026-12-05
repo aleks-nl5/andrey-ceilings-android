@@ -58,7 +58,7 @@ class PriceCatalogStore(
         PlacementKind.entries.single { it.value == placementKind })
 
     fun saveGroup(original: PriceCatalogGroup?, draft: PriceGroupDraft): String {
-        require(draft.validationError() == null) { draft.validationError().orEmpty() }
+        draft.validationProblem()?.let { throw CatalogValidationFailure(it) }
         val unit = draft.defaultUnit.trim().takeIf { it.isNotEmpty() }
         if (original == null) return groupRepository.create(draft.name, nowMillis(), unit,
             draft.defaultQuantityMode, draft.defaultPlacementKind)
@@ -72,9 +72,12 @@ class PriceCatalogStore(
 
     /** P2 writes explicit parameters to an existing UUID. Never creates a group. */
     fun saveConfigured(original: PriceCatalogItem?, draft: ConfiguredPriceDraft): Long {
-        require(draft.title.isNotBlank() && draft.groupUuid.isNotBlank()) { "Вкажіть назву та категорію." }
-        PriceParameters.validate(draft.unit.trim(), draft.quantityMode)
-        val price = requireNotNull(PriceCatalogRules.parseSalePrice(draft.salePriceText)) { "Неприпустима ціна продажу." }
+        if (draft.title.isBlank()) throw CatalogValidationFailure(CatalogValidation.ITEM_TITLE)
+        if (draft.groupUuid.isBlank()) throw CatalogValidationFailure(CatalogValidation.GROUP)
+        if (draft.unit.isBlank()) throw CatalogValidationFailure(CatalogValidation.UNIT)
+        parameterProblem(draft.unit, draft.quantityMode)?.let { throw CatalogValidationFailure(it) }
+        val price = PriceCatalogRules.parseSalePrice(draft.salePriceText)
+            ?: throw CatalogValidationFailure(CatalogValidation.AMOUNT)
         if (original == null) return repository.createInGroup("custom.${newRecordUuid()}", draft.title,
             draft.groupUuid, price, nowMillis(), draft.unit.trim(), draft.quantityMode, draft.placementKind)
         val current = unchanged(original)
@@ -87,7 +90,8 @@ class PriceCatalogStore(
 
     /** Only price comes from the draft; all other values are the exact CAS-protected row. */
     fun quickPrice(original: PriceCatalogItem, salePriceText: String): Long {
-        val price = requireNotNull(PriceCatalogRules.parseSalePrice(salePriceText)) { "Неприпустима ціна продажу." }
+        val price = PriceCatalogRules.parseSalePrice(salePriceText)
+            ?: throw CatalogValidationFailure(CatalogValidation.AMOUNT)
         val current = unchanged(original)
         return repository.updateSalePrice(current, price, nowMillis())
     }

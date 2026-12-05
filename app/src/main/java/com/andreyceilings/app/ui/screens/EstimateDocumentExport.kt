@@ -1,5 +1,7 @@
 package com.andreyceilings.app.ui.screens
 
+import com.andreyceilings.app.R
+import com.andreyceilings.shared.localization.appLanguageContext
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.ClipData
@@ -33,6 +35,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.andreyceilings.shared.estimate.EstimateDocumentAction
 import com.andreyceilings.shared.estimate.EstimateDocumentExporter
+import com.andreyceilings.shared.estimate.EstimateDocumentExportFailure
 import com.andreyceilings.shared.estimate.EstimateDocumentPages
 import com.andreyceilings.shared.estimate.LocalEstimateDocumentExporter
 import kotlinx.coroutines.CancellationException
@@ -57,14 +60,13 @@ class EstimatePdfFileProvider : FileProvider()
 
 private const val SaveCache = "estimate-pdf-save"
 private const val ShareCache = "estimate-pdf-share"
-private const val ExportFailure = "Не вдалося сформувати PDF. Спробуйте ще раз."
 
 @Composable
 internal fun AndroidEstimateDocumentExport(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pendingSave by rememberSaveable { mutableStateOf<String?>(null) }
-    var saveCompletion by remember { mutableStateOf<((String?) -> Unit)?>(null) }
+    var saveCompletion by remember { mutableStateOf<((EstimateDocumentExportFailure?) -> Unit)?>(null) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         val path = pendingSave
         val completion = saveCompletion
@@ -85,15 +87,17 @@ internal fun AndroidEstimateDocumentExport(content: @Composable () -> Unit) {
                     // The picker returns a new document. Remove an empty or partial output if the provider allows it.
                     val removed = uri != null && runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
                         .getOrDefault(false)
-                    if (removed) "Не вдалося зберегти PDF."
-                    else "Не вдалося зберегти PDF. У вибраній папці міг залишитися неповний файл."
+                    if (removed) EstimateDocumentExportFailure.SAVE else EstimateDocumentExportFailure.PARTIAL_SAVE
                 } finally {
                     staged?.parentFile?.deleteRecursively()
                 }
             }
             if (completion != null) completion(message)
-            else if (message != null) Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-            if (uri != null && message == null) Toast.makeText(context, "PDF збережено.", Toast.LENGTH_SHORT).show()
+            else if (message != null) {
+                val resource = if (message == EstimateDocumentExportFailure.SAVE) R.string.pdf_save_failed else R.string.pdf_save_partial
+                Toast.makeText(context, context.appLanguageContext().getString(resource), Toast.LENGTH_LONG).show()
+            }
+            if (uri != null && message == null) Toast.makeText(context, context.appLanguageContext().getString(R.string.pdf_saved), Toast.LENGTH_SHORT).show()
         }
     }
     var pendingShare by remember { mutableStateOf<PendingEstimateShare?>(null) }
@@ -116,11 +120,11 @@ internal fun AndroidEstimateDocumentExport(content: @Composable () -> Unit) {
     DisposableEffect(context) {
         onDispose { pendingShare?.dispose() }
     }
-    fun exportDocument(pages: EstimateDocumentPages, action: EstimateDocumentAction, complete: (String?) -> Unit, dispatched: () -> Unit) {
+    fun exportDocument(pages: EstimateDocumentPages, action: EstimateDocumentAction, complete: (EstimateDocumentExportFailure?) -> Unit, dispatched: () -> Unit) {
         if (!pages.exportable) {
-            complete(ExportFailure)
+            complete(EstimateDocumentExportFailure.CREATE)
         } else if (pendingSave != null || pendingShare != null) {
-            complete("Спочатку завершіть збереження PDF.")
+            complete(EstimateDocumentExportFailure.ALREADY_EXPORTING)
         } else {
             scope.launch {
                 var staged: File? = null
@@ -128,7 +132,10 @@ internal fun AndroidEstimateDocumentExport(content: @Composable () -> Unit) {
                     when (action) {
                         EstimateDocumentAction.PRINT -> {
                             val manager = context.getSystemService(PrintManager::class.java)
-                            checkNotNull(manager).print(pages.fileName, EstimatePrintAdapter(pages),
+                            val adapter = EstimatePrintAdapter(pages) {
+                                context.appLanguageContext().getString(R.string.pdf_export_failed)
+                            }
+                            checkNotNull(manager).print(pages.fileName, adapter,
                                 PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4)
                                     .setMinMargins(PrintAttributes.Margins.NO_MARGINS).build())
                             complete(null)
@@ -185,23 +192,23 @@ internal fun AndroidEstimateDocumentExport(content: @Composable () -> Unit) {
                     saveCompletion = null
                     pendingShare?.dispose()
                     pendingShare = null
-                    complete(ExportFailure)
+                    complete(EstimateDocumentExportFailure.CREATE)
                 }
             }
         }
     }
     val exporter = object : EstimateDocumentExporter {
-        override fun export(pages: EstimateDocumentPages, action: EstimateDocumentAction, onComplete: (String?) -> Unit) =
+        override fun export(pages: EstimateDocumentPages, action: EstimateDocumentAction, onComplete: (EstimateDocumentExportFailure?) -> Unit) =
             exportDocument(pages, action, onComplete) {}
 
         override fun exportWithShareConfirmation(
-            pages: EstimateDocumentPages, action: EstimateDocumentAction, onComplete: (String?) -> Unit, onShareDispatched: () -> Unit
+            pages: EstimateDocumentPages, action: EstimateDocumentAction, onComplete: (EstimateDocumentExportFailure?) -> Unit, onShareDispatched: () -> Unit
         ) = exportDocument(pages, action, onComplete, onShareDispatched)
     }
     CompositionLocalProvider(LocalEstimateDocumentExporter provides exporter, content = content)
 }
 
-private class PendingEstimateShare(val dispose: () -> Unit, val complete: (String?) -> Unit)
+private class PendingEstimateShare(val dispose: () -> Unit, val complete: (EstimateDocumentExportFailure?) -> Unit)
 
 // Only disposable PDF staging directories; never delete encrypted DB or restore files.
 internal fun pruneExpiredEstimatePdfCache(context: Context) {
@@ -290,7 +297,10 @@ private class CheckedPdfOutput(private val destination: OutputStream) : OutputSt
     }
 }
 
-internal class EstimatePrintAdapter(private val pages: EstimateDocumentPages) : PrintDocumentAdapter() {
+internal class EstimatePrintAdapter(
+    private val pages: EstimateDocumentPages,
+    private val failureMessage: () -> String,
+) : PrintDocumentAdapter() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onFinish() {
@@ -323,7 +333,7 @@ internal class EstimatePrintAdapter(private val pages: EstimateDocumentPages) : 
             when (result) {
                 is PrintWriteResult.Finished -> callback.onWriteFinished(result.pages.toTypedArray())
                 PrintWriteResult.Cancelled -> callback.onWriteCancelled()
-                PrintWriteResult.Failed -> callback.onWriteFailed(ExportFailure)
+                PrintWriteResult.Failed -> callback.onWriteFailed(failureMessage())
             }
         }
     }

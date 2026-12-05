@@ -1,0 +1,28 @@
+<resources>
+    <string name="measurement_problem_conflict">Замір змінено іншим редактором, видалено або об'єкт недоступний. Перезавантажте запис; чернетку не записано.</string>
+    <string name="measurement_problem_rejected">Зміни не записано. Перевірте контур, стінні опори й відступи та повторіть збереження. Чернетку залишено для редагування.</string>
+    <string name="measurement_problem_reload_unavailable">Запис недоступний. Чернетку залишено на екрані.</string>
+    <string name="measurement_problem_invalid_for_save">Перевірте контур, стінні опори й відступи. Чернетку збережено; недопустимі дані не записано.</string>
+    <string name="measurement_problem_save_uncertain">Результат збереження не підтверджено. Повторіть ту саму спробу або перезавантажте запис; чернетку збережено.</string>
+    <string name="measurement_problem_placements_changed">Позначки змінено іншим редактором. Чернетку збережено; перезавантажте актуальні дані.</string>
+    <string name="measurement_problem_point_outside">Позначка має бути строго всередині контуру. Чернетка положення не змінена.</string>
+    <string name="measurement_problem_anchors_required">Це лише попередня позиція. Задайте коректні виміряні відступи, щоб уточнити нерозв'язану позначку й зберегти всю чернетку.</string>
+    <string name="measurement_problem_vertex_invalid">Виміряна вершина утворює недопустиму фігуру. Увесь контур фігури має бути всередині стелі без самоперетинів.</string>
+    <string name="measurement_problem_point_tap_outside">Торкніться всередині контуру. Точки на стіні та зовні не зберігаються.</string>
+    <string name="measurement_problem_point_retry_conflict">Ця спроба вже має інші дані або позначку видалено. Перевірте креслення.</string>
+    <string name="measurement_problem_line_unsupported">Для лінії потрібна каталогова позиція LINE, м.п., ручна або введена довжина.</string>
+    <string name="measurement_problem_line_invalid">Ненульова лінія має повністю лежати всередині контуру, без дотику до стін.</string>
+    <string name="measurement_problem_line_capacity">Довжина ліній разом із зарезервованими перевищує заявлену. Явно виправте кількість.</string>
+    <string name="measurement_problem_line_anchors">Для уточнення задайте виміряні опори обох кінців і підтвердьте розміщення.</string>
+    <string name="measurement_problem_line_transfer_stale">Довжина креслення змінилася. Повторіть явну дію «Взяти довжину з креслення» або скасуйте її через Undo.</string>
+    <string name="measurement_problem_area_transfer_stale">Креслення змінилося. Повторіть «Взяти кількість з креслення» або скасуйте через Undo.</string>
+    <string name="measurement_problem_area_capacity">Площа/кількість разом із нерозв'язаними об'єктами перевищує заявлену.</string>
+    <string name="measurement_problem_area_point_outside">Точка має лежати всередині стелі.</string>
+    <string name="measurement_problem_area_invalid">Уся фігура має лежати всередині стелі, без самоперетинів і дотику до стін.</string>
+    <string name="measurement_problem_area_remeasure">Нерозв’язану фігуру потрібно повторно виміряти за стінними опорами. Перетягування не змінює збережене положення.</string>
+    <string name="measurement_problem_area_move_invalid">Фігура перетинає стіну або себе. Положення не змінено.</string>
+    <string name="measurement_problem_area_confirm_remeasure">Повторно виміряйте всі вершини/центр і радіус, потім підтвердьте.</string>
+    <string name="measurement_problem_recovery_uncertain">Результат збереження не підтверджено. Повторіть ту саму спробу або перезавантажте запис.</string>
+    <string name="measurement_problem_recovery_conflict">Спробу не підтверджено. Чернетку збережено; перезавантажте актуальний запис перед новим Save.</string>
+    <string name="measurement_problem_recovery_unavailable">Перевірте результат збереження: запис зараз недоступний. Перезавантажте його перед новим записом.</string>
+</resources>

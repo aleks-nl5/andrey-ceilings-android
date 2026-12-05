@@ -1,0 +1,8 @@
+<resources>
+    <string name="route_dashboard">Dashboard</string>
+    <string name="route_objects">Projects</string>
+    <string name="route_estimates">Estimates</string>
+    <string name="route_prices">Price list</string>
+    <string name="route_calendar">Calendar</string>
+    <string name="route_create_object">Create a project</string>
+</resources>

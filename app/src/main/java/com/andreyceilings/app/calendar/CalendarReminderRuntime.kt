@@ -1,5 +1,7 @@
 package com.andreyceilings.app.calendar
 
+import com.andreyceilings.shared.localization.appLanguageContext
+import com.andreyceilings.shared.localization.appRegionalFormat
 import android.app.AlarmManager
 import android.app.KeyguardManager
 import android.app.NotificationChannel
@@ -203,8 +205,13 @@ internal object CalendarReminderRuntime {
                 // Present overflow immediately, not after another notification is dismissed.
                 // The summary is the single reserved slot; it exposes no client details.
                 if (overflow.isNotEmpty()) {
-                    postOverflow(context, state, overflow.values.toList(), plan.types,
-                        alert = grouped.isNotEmpty() && !sounded)
+                    val entries = overflow.values.toList()
+                    val payload = overflowPayload(entries, plan.types)
+                    val previousPayload = previousSummary?.extras?.getString(PAYLOAD_EXTRA)
+                    if (grouped.isNotEmpty() || previousSummary?.extras?.getString(OVERFLOW_EXTRA) != overflowToken(overflowIds) ||
+                        previousPayload != null && previousPayload != payload) {
+                        postOverflow(context, state, entries, plan.types, payload, alert = grouped.isNotEmpty() && !sounded)
+                    }
                 } else {
                     updateSummary(context, state, ignoreOverflow = true)
                 }
@@ -301,7 +308,9 @@ internal object CalendarReminderRuntime {
                 }
             } else emptyList()
             if (remaining.isNotEmpty()) {
-                postOverflow(context, state, remaining, types(), alert = false)
+                val availableTypes = types()
+                postOverflow(context, state, remaining, availableTypes,
+                    overflowPayload(remaining, availableTypes), alert = false)
             }
             state.recordDelivery(visible, state.delivered, remaining.mapTo(mutableSetOf()) { it.first })
             updateSummary(context, state)
@@ -355,24 +364,21 @@ internal object CalendarReminderRuntime {
     private fun post(context: Context, state: CalendarDeviceState, work: CalendarWork, id: String,
         settings: CalendarIntegrationSettings, types: List<CalendarWorkType>, quiet: Boolean = false,
         silent: Boolean = quiet) {
+        val localized = context.appLanguageContext()
         val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CALENDAR_REMINDER_CHANNEL, context.getString(R.string.p7b_notification_channel),
+        manager.createNotificationChannel(NotificationChannel(CALENDAR_REMINDER_CHANNEL, localized.getString(R.string.p7b_notification_channel),
             NotificationManager.IMPORTANCE_DEFAULT).apply { enableVibration(true) })
         val day = work.days.zip(work.draft.schedule.days).firstOrNull { it.second.offset == decode(id)?.offset }
             ?: work.days.zip(work.draft.schedule.days).first()
         val zone = work.draft.schedule.zone
+        val region = context.appRegionalFormat()
         val times = day.first.interval?.takeIf { work.draft.schedule.mode == WorkTimeMode.TIMED }?.let {
             val start = it.start.toLocalDateTime(zone)
             val end = it.endExclusive.toLocalDateTime(zone)
-            "${start.time.toString().take(5)}–${end.time.toString().take(5)}"
+            region.timeRange(start, end)
         }
-        val dateTime = listOfNotNull(day.first.date.toString(), times).joinToString(" · ")
-        val type = types.firstOrNull { it.code == work.draft.typeCode }?.label ?: context.getString(when (work.draft.typeCode) {
-            "MEASURE" -> R.string.p7b_measure
-            "INSTALL" -> R.string.p7b_install
-            "DELIVER" -> R.string.p7b_deliver
-            else -> R.string.p7b_other
-        })
+        val dateTime = listOfNotNull(region.date(day.first.date), times).joinToString(" · ")
+        val type = localized.localizedCalendarTypeLabel(types, work.draft.typeCode)
         val key = work.key.deviceKey()
         val public = builder(context, type, dateTime).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).build()
         val notification = builder(context, work.draft.title.ifBlank { type }, dateTime)
@@ -389,11 +395,11 @@ internal object CalendarReminderRuntime {
             })
             .setDeleteIntent(broadcast(context, DISMISS, id, state.generation, PendingIntent.FLAG_UPDATE_CURRENT))
             .setContentIntent(activity(context, id, state.generation, "open"))
-            .addAction(action(context, R.string.p7b_snooze, broadcast(context, SNOOZE, id, state.generation, PendingIntent.FLAG_UPDATE_CURRENT)))
+            .addAction(action(localized, R.string.p7b_snooze, broadcast(context, SNOOZE, id, state.generation, PendingIntent.FLAG_UPDATE_CURRENT)))
         if (!work.contact.address.isNullOrBlank()) notification.addAction(
-            action(context, R.string.p7b_navigate, activity(context, id, state.generation, "navigate")))
+            action(localized, R.string.p7b_navigate, activity(context, id, state.generation, "navigate")))
         if (!work.contact.phone.isNullOrBlank()) {
-            notification.addAction(action(context, R.string.p7b_dial, activity(context, id, state.generation, "dial")))
+            notification.addAction(action(localized, R.string.p7b_dial, activity(context, id, state.generation, "dial")))
 
         }
         manager.notify(key, 1, notification.build())
@@ -401,34 +407,46 @@ internal object CalendarReminderRuntime {
 
     private fun overflowToken(ids: Set<String>) = "$OVERFLOW/${fingerprint(ids.sorted().joinToString("|"))}"
 
+    private fun overflowPayload(entries: List<Pair<String, CalendarWork>>, types: List<CalendarWorkType>): String =
+        fingerprint(entries.sortedBy { it.first }.joinToString("") { (id, work) ->
+            listOf(id, work.draft.typeCode, work.draft.schedule.zone.id,
+                types.firstOrNull { it.code == work.draft.typeCode }?.label.orEmpty()).joinToString("") {
+                "${it.length}:$it"
+            }
+        })
+
     private fun postOverflow(context: Context, state: CalendarDeviceState,
         entries: List<Pair<String, CalendarWork>>, types: List<CalendarWorkType>,
-        alert: Boolean) {
+        contentPayload: String, alert: Boolean) {
         val ids = entries.mapTo(mutableSetOf()) { it.first }
         val token = overflowToken(ids)
-        val title = context.resources.getQuantityString(R.plurals.p7b_overflow_title, entries.size, entries.size)
+        val localized = context.appLanguageContext()
+        val title = localized.resources.getQuantityString(R.plurals.p7b_overflow_title, entries.size, entries.size)
+        val region = context.appRegionalFormat()
         val lines = entries.sortedBy { decode(it.first)?.whenAt }.take(3).map { (id, work) ->
             val day = work.days.getOrNull(work.draft.schedule.days.indexOfFirst { it.offset == decode(id)?.offset })
                 ?: work.days.first()
-            val type = types.firstOrNull { it.code == work.draft.typeCode }?.label
-                ?: context.getString(R.string.p7b_other)
+            val type = localized.localizedCalendarTypeLabel(types, work.draft.typeCode)
             val time = day.interval?.takeIf { work.draft.schedule.mode == WorkTimeMode.TIMED }
-                ?.start?.toLocalDateTime(work.draft.schedule.zone)?.time?.toString()?.take(5)
-            listOfNotNull(type, day.date.toString(), time).joinToString(" · ")
+                ?.start?.toLocalDateTime(work.draft.schedule.zone)?.time?.let(region::time)
+            listOfNotNull(type, region.date(day.date), time).joinToString(" · ")
         }
         val style = NotificationCompat.InboxStyle().setBigContentTitle(title)
         lines.forEach { style.addLine(it) }
-        if (entries.size > lines.size) style.setSummaryText(context.resources.getQuantityString(
+        if (entries.size > lines.size) style.setSummaryText(localized.resources.getQuantityString(
             R.plurals.p7b_overflow_more, entries.size - lines.size, entries.size - lines.size))
         val intent = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java)
             .setAction(OPEN_REMINDER_CALENDAR).setData(payload(token, state.generation, "calendar"))
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         context.getSystemService(NotificationManager::class.java).notify(GROUP_SUMMARY, 1,
-            builder(context, title, context.getString(R.string.p7b_overflow_open))
+            builder(context, title, localized.getString(R.string.p7b_overflow_open))
                 .setStyle(style).setGroupSummary(true).setSilent(!alert).setOnlyAlertOnce(!alert)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setExtras(android.os.Bundle().apply { putString(OVERFLOW_EXTRA, token) })
+                .setExtras(android.os.Bundle().apply {
+                    putString(OVERFLOW_EXTRA, token)
+                    putString(PAYLOAD_EXTRA, contentPayload)
+                })
                 .setContentIntent(intent)
                 .setDeleteIntent(broadcast(context, DISMISS, token, state.generation, PendingIntent.FLAG_UPDATE_CURRENT))
                 .build())
@@ -441,8 +459,13 @@ internal object CalendarReminderRuntime {
         // Cancelling a summary cancels its group children on Android. Retain it until
         // the last child is gone; SystemUI decides whether to render a singleton grouped.
         if (canRemoveReminderSummary(count)) manager.cancel(GROUP_SUMMARY, 1)
-        else manager.notify(GROUP_SUMMARY, 1, builder(context, "Libellaro", context.getString(R.string.p7b_notification_channel))
-            .setGroupSummary(true).setSilent(true).setOnlyAlertOnce(true).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).build())
+        else if (manager.activeNotifications.none { it.tag == GROUP_SUMMARY && it.id == 1 &&
+                it.notification.extras.getString(OVERFLOW_EXTRA) == null }) {
+            val label = context.appLanguageContext().getString(R.string.p7b_notification_channel)
+            manager.notify(GROUP_SUMMARY, 1, builder(context, "Libellaro", label)
+                .setGroupSummary(true).setSilent(true).setOnlyAlertOnce(true)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).build())
+        }
     }
 
     suspend fun openOverflow(context: Context, intent: Intent): Boolean = operations.withLock {

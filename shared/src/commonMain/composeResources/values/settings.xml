@@ -151,4 +151,9 @@
     <string name="p8a_phase_reopening">Відкриття й перевірка бази</string>
     <string name="p8a_phase_finalizing">Завершення операції</string>
     <string name="p8a_phase_recovering">Відновлення початкової бази</string>
+    <string name="precision_ten_centimeters">10 см</string>
+    <string name="precision_one_centimeter">1 см</string>
+    <string name="precision_five_millimeters">5 мм</string>
+    <string name="precision_one_millimeter">1 мм</string>
+    <string name="p11a_release_067">Єдиний редактор нових та наявних замірів.\nУкраїнська та англійська локалізація, незалежний регіональний формат і вибір мови PDF.\nПокращення клавіатури, форм, швидкого вибору об’єкта та інтерфейсу.</string>
 </resources>

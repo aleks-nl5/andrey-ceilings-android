@@ -13,6 +13,7 @@ import com.andreyceilings.app.BuildConfig
 import com.andreyceilings.app.R
 import com.andreyceilings.app.data.db.CeilingsDatabase
 import com.andreyceilings.app.data.backup.BackupFileNames
+import com.andreyceilings.shared.localization.localizedAndroidContext
 import com.andreyceilings.shared.navigation.SettingsPage
 import com.andreyceilings.shared.settings.*
 
@@ -24,6 +25,7 @@ internal fun androidSettingsPlatform(
     databaseStatus: String,
     onDatabaseReplaced: (CeilingsDatabase) -> Unit,
 ): SettingsPlatform {
+    val strings = localizedAndroidContext()
     val context = LocalContext.current.applicationContext
     val operations: AndroidSettingsOperations = viewModel {
         AndroidSettingsOperations(context as Application)
@@ -66,7 +68,7 @@ internal fun androidSettingsPlatform(
     }
     return SettingsPlatform(
         backup = PortableBackupUi(
-            busy = operations.portableBusy, status = operations.portableStatus,
+            busy = operations.portableBusy, status = operations.portableStatus?.text(strings),
             create = { password -> database?.let { operations.createPortable(it, password) } },
             phase = operations.portablePhase,
         ),
@@ -76,7 +78,7 @@ internal fun androidSettingsPlatform(
             period = BackupPeriod.valueOf(operations.schedule.name),
             folder = operations.folderLabel,
             passwordSaved = operations.passwordSaved,
-            status = operations.automaticStatus,
+            status = operations.automaticStatus?.text(strings),
             confirmingDisable = operations.confirmingDisable,
             busy = operations.automaticBusy,
             setPeriodic = operations::changeScheduledBackup,
@@ -91,7 +93,7 @@ internal fun androidSettingsPlatform(
             busy = operations.restoreBusy,
             blocksNavigation = operations.blocksNavigation,
             phase = operations.restorePhase,
-            status = operations.restoreStatus,
+            status = operations.restoreStatus?.text(strings),
             confirming = operations.restoreConfirming,
             clearsPreV22Estimates = operations.clearsPreV22Estimates,
             chooseBackup = { action, password ->
@@ -105,23 +107,23 @@ internal fun androidSettingsPlatform(
         database = DatabaseSettingsUi(
             available = database != null,
             status = databaseStatus,
-            checkResult = operations.databaseCheckResult,
+            checkResult = operations.databaseCheckResult?.text(strings),
             busy = operations.databaseCheckBusy,
             copyStatus = {
                 context.getSystemService(ClipboardManager::class.java)
-                    ?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.p8a_native_clipboard), databaseStatus))
+                    ?.setPrimaryClip(ClipData.newPlainText(strings.getString(R.string.p8a_native_clipboard), databaseStatus))
             },
             inspect = { database?.let(operations::inspectDatabase) },
             checkpoint = { database?.let(operations::checkpoint) },
         ),
         diagnostics = DiagnosticsUi(
-            exportStatus = operations.databaseDumpStatus,
+            exportStatus = operations.databaseDumpStatus?.text(strings),
             exportBusy = operations.databaseDumpBusy,
             exportDatabase = { if (BuildConfig.DEBUG) database?.let(operations::prepareDatabaseDump) },
             testExportAvailable = BuildConfig.DEBUG,
             performance = if (BuildConfig.DEBUG) PerformanceLogUi(
                 enabled = operations.performanceEnabled,
-                status = operations.performanceStatus,
+                status = operations.performanceStatus?.text(strings),
                 exportBusy = operations.performanceBusy,
                 setEnabled = operations::changePerformanceLogging,
                 export = { operations.launchPerformanceLog { log.launch("ceilings-perf.txt") } },

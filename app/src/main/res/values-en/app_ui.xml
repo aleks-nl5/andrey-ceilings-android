@@ -1,0 +1,26 @@
+<resources>
+    <string name="back_exit">Press Back again to exit</string>
+    <string name="database_unavailable">The protected database is currently unavailable</string>
+    <string name="database_opening">Checking encrypted database…</string>
+    <string name="database_active">Encrypted database is active</string>
+    <string name="database_error_code">Database error code</string>
+    <string name="copy_error_code">Copy code</string>
+    <string name="dialog_ok">OK</string>
+    <string name="storage_low">Low storage space</string>
+    <string name="open_application_failed">Could not open the required app.</string>
+    <string name="international_phone_required">This messaging app requires an international phone number with a country code.</string>
+    <string name="pdf_export_failed">Could not create the PDF. Try again.</string>
+    <string name="pdf_save_failed">Could not save the PDF.</string>
+    <string name="pdf_save_partial">Could not save the PDF. The selected folder may contain an incomplete file.</string>
+    <string name="pdf_saved">PDF saved.</string>
+    <string name="pdf_finish_save">Finish saving the PDF first.</string>
+    <string name="database_unavailable_title">Database unavailable</string>
+    <string name="database_open_failed">Could not open the protected database. Code: %1$s. %2$s Your data has been preserved. You can verify a backup in Settings.</string>
+    <string name="database_problem_schema">The schema compatibility check prevented the database from opening. Share this code with the developer.</string>
+    <string name="database_problem_encrypted">Opening or checking the database structure failed. Share this code with the developer.</string>
+    <string name="database_problem_key">The protected key is unavailable. Share this code with the developer and keep the app data intact.</string>
+    <string name="database_problem_recovery">The previous restore needs to be rolled back safely. Share this code with the developer.</string>
+    <string name="database_problem_unknown">The cause is unknown. Share this code with the developer.</string>
+    <string name="storage_startup_message">About %1$d MiB is available in internal storage. Backups and restores need at least %2$d MiB of free space. Free up space before importing or creating a backup. Existing records remain accessible.</string>
+    <string name="app_launcher_name">СтеляПро</string>
+</resources>

@@ -1,5 +1,9 @@
 package com.andreyceilings.shared.estimate
 
+import com.andreyceilings.shared.localization.RegionalFormat
+import com.andreyceilings.shared.measurement.drawingLengthLabel
+import com.andreyceilings.shared.localization.METRE
+import kotlinx.datetime.LocalDate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -178,7 +182,7 @@ internal fun layoutEstimateDocument(
     measurer: TextMeasurer,
     photoProvider: DocumentPhotoProvider? = null
 ): EstimateDocumentPages = DocumentPagination(document.fileName, listOf(document.revisionHeading, document.project).joinToString(" · "), measurer,
-    documentColumns(options, document.currency), options.pdf, requireNotNull(options.documentLabels), exportable = !options.previewOnly).apply {
+    documentColumns(options, document.currency), options.pdf, requireNotNull(options.documentLabels), exportable = !options.previewOnly, region = options.moneyFormat.region, unitLabels = options.unitLabels).apply {
     val labels = requireNotNull(options.documentLabels)
     issuerHeader(document.issuer, options.pdf, labels.heading, document.revisionHeading,
         null)
@@ -194,8 +198,13 @@ internal data class ConsolidatedPdfLabels(
     val address: String,
     val subtotal: String,
     val payable: String,
-    val discount: String
-)
+    val discount: String,
+    val defaultTitles: Set<String> = setOf(heading),
+) {
+    fun visibleTitle(title: String?): String? = title?.takeUnless { value ->
+        defaultTitles.any { value.trim().equals(it.trim(), ignoreCase = true) }
+    }
+}
 
 internal fun layoutConsolidatedEstimateDocument(
     document: ConsolidatedEstimateDocument,
@@ -205,27 +214,28 @@ internal fun layoutConsolidatedEstimateDocument(
 ): EstimateDocumentPages = DocumentPagination(
     document.fileName, listOfNotNull(labels.heading, document.publicNumber?.let { labels.revision.replace("%2\$d", document.version.toString()).replace("%1\$s", it) },
         document.currentProjectTitle).joinToString(" · "), measurer, documentColumns(options, document.currency), options.pdf, requireNotNull(options.documentLabels),
-    exportable = !options.previewOnly && document.publicNumber != null && document.version != null
+    exportable = !options.previewOnly && document.publicNumber != null && document.version != null,
+    region = options.moneyFormat.region, unitLabels = options.unitLabels,
 ).apply {
     val number = document.publicNumber
     val version = document.version
     val roomLabels = requireNotNull(options.documentLabels)
     issuerHeader(document.issuer, options.pdf, labels.heading,
         if (number != null && version != null) labels.revision.replace("%2\$d", version.toString()).replace("%1\$s", number) else null,
-        document.createdOn?.let { roomLabels.date.replace("%1\$s", it) })
-    val title = document.title?.takeUnless { it.trim().equals(labels.heading.trim(), ignoreCase = true) }
+        document.createdOn?.let { roomLabels.date.replace("%1\$s", options.moneyFormat.region.date(LocalDate.parse(it))) })
+    val title = labels.visibleTitle(document.title)
     pairedText(title.orEmpty(), roomLabels.address.replace("%1\$s", document.currentAddress ?: document.currentProjectTitle), leftBold = true)
     fun money(cents: Long) = options.moneyFormat.format(cents, document.currency)
     summaryTable(document.sections.map { section ->
         val room = section.document
-        listOf("${room.room} · ${room.revisionHeading}", room.measuredArea, money(room.amounts.finalCents))
+        listOf("${room.room} · ${room.revisionHeading}", options.moneyFormat.region.decimal(room.measuredArea), money(room.amounts.finalCents))
     }, listOf(roomLabels.summaryRoom.ifBlank { roomLabels.room.substringBefore("%1\$s").trim(' ', '·', ':') },
         roomLabels.summaryArea.ifBlank { roomLabels.area.substringBefore("%1\$s").trim(' ', '·', ':') },
         documentColumns(options, document.currency).total))
     val amounts = document.amounts
     val deductions = if (amounts != null && amounts.discountCents != 0L) {
         val percent = if (amounts.discountMode == com.andreyceilings.shared.livepricing.QuoteDiscountMode.PERCENT) {
-            " · ${com.andreyceilings.shared.livepricing.formatDiscountPercent(amounts.discountBasisPoints)}%"
+            " · ${options.moneyFormat.region.decimal(com.andreyceilings.shared.livepricing.formatDiscountPercent(amounts.discountBasisPoints))}%"
         } else ""
         listOf(roomLabels.subtotal.replace("%1\$s", money(amounts.subtotalCents)),
             "${roomLabels.discount} · −${money(amounts.discountCents)}$percent")
@@ -259,7 +269,7 @@ internal fun layoutQuickPdf(
     val defaults = options.pdf
     val filename = sanitizeEstimateFileStem(title, "_") + ".pdf"
     return DocumentPagination(filename, title, measurer, documentColumns(options, document.currency), defaults,
-        labels, exportable = true).apply {
+        labels, exportable = true, region = options.moneyFormat.region, unitLabels = options.unitLabels).apply {
         val issuer = document.issuer
         val details = buildList {
             if (issuer.person.isNotBlank()) add(DocumentParagraph(issuer.person, 14, true))
@@ -267,7 +277,7 @@ internal fun layoutQuickPdf(
             issuer.contacts.forEach { add(DocumentParagraph(it)) }
         }
         issuerHeader(details, issuer.logo, defaults, title, reference = null, date = null)
-        rightParagraph(com.andreyceilings.shared.calculator.quickGeometryText(document.geometry, text).joinToString("  ·  "))
+        rightParagraph(com.andreyceilings.shared.calculator.quickGeometryText(document.geometry, text, options.moneyFormat.region).joinToString("  ·  "))
         document.drawing?.let { drawingSection(labels.sections.getValue(EstimateDocumentSection.DRAWING), it, compact = true) }
         table(document.rows, "", fixedFraction = options.moneyFormat.fixedFraction)
         val money = options.moneyFormat
@@ -293,9 +303,10 @@ private fun DocumentPagination.roomSection(
 ) {
     val labels = requireNotNull(options.documentLabels)
     fun money(cents: Long) = options.moneyFormat.format(cents, document.currency)
-    val area = labels.area.replace("%1\$s", document.measuredArea)
-    val perimeter = labels.perimeter.replace("%1\$s", document.perimeter)
-    val date = labels.date.replace("%1\$s", document.createdOn)
+    val region = options.moneyFormat.region
+    val area = labels.area.replace("%1\$s", region.decimal(document.measuredArea))
+    val perimeter = labels.perimeter.replace("%1\$s", region.decimal(document.perimeter))
+    val date = labels.date.replace("%1\$s", region.date(LocalDate.parse(document.createdOn)))
     val geometry = listOf(area, perimeter).joinToString("  ·  ")
     if (!compact) {
         val title = document.title.takeUnless { it.trim().equals(document.room.trim(), ignoreCase = true) || it.trim().equals(labels.heading.trim(), ignoreCase = true) }
@@ -315,7 +326,7 @@ private fun DocumentPagination.roomSection(
     table(document.rows, document.measuredArea, fixedFraction = options.moneyFormat.fixedFraction)
 
     val amounts = document.amounts
-    val discountText = com.andreyceilings.shared.livepricing.formatDiscountPercent(amounts.discountBasisPoints)
+    val discountText = options.moneyFormat.region.decimal(com.andreyceilings.shared.livepricing.formatDiscountPercent(amounts.discountBasisPoints))
     val subtotal = labels.subtotal.replace("%1\$s", money(amounts.subtotalCents))
     val discountLine = if (amounts.discountMode == com.andreyceilings.shared.livepricing.QuoteDiscountMode.FIXED) {
         val value = "−${money(amounts.discountCents)}"
@@ -326,7 +337,11 @@ private fun DocumentPagination.roomSection(
 
     if (document.omissions.isNotEmpty()) {
         heading(labels.omissions)
-        document.omissions.forEach { paragraph(it) }
+        document.omissions.forEach { item ->
+            val reasons = if (item.reason == com.andreyceilings.shared.livepricing.ExclusionReason.USER_EXCLUDED)
+                options.excludedAtSaveLabel else item.problems.mapNotNull(options.pricingProblemLabels::get).joinToString()
+            paragraph(listOf(item.title, reasons).filter(String::isNotBlank).joinToString(" · "))
+        }
     }
     options.order.filterNot { it in options.hidden }.forEach { section ->
         when (section) {
@@ -447,7 +462,9 @@ private class DocumentPagination(
     private val moneyColumns: DocumentMoneyColumnLabels,
     private val pdf: PdfDefaults,
     private val labels: IndividualPdfLabels,
-    private val exportable: Boolean = true
+    private val exportable: Boolean = true,
+    private val region: RegionalFormat = RegionalFormat(),
+    private val unitLabels: Map<String, String> = emptyMap(),
 ) {
     private val pages = mutableListOf<MutableList<DocumentMark>>()
     private var marks = mutableListOf<DocumentMark>()
@@ -780,7 +797,11 @@ private class DocumentPagination(
     }
 
     fun drawingSection(title: String, drawing: FrozenEstimateDocument.Drawing, compact: Boolean = false) {
-        val legend = drawing.contour.namedSideLabels.joinToString("  ·  ")
+        val names = com.andreyceilings.shared.measurement.measurementSideLabels(drawing.contour.points.size)
+        val metre = unitLabels[METRE] ?: METRE
+        val legend = drawing.contour.sideLabels.mapIndexed { index, side ->
+            "${names[index]}: ${drawingLengthLabel(side, region, metre)}"
+        }.joinToString("  ·  ")
         val headingGap = if (compact) 4 else 12
         val drawingGap = if (compact) 3 else 10
         val maxHeight = if (compact) QuickDrawingHeight else DrawingHeight
@@ -867,13 +888,13 @@ private class DocumentPagination(
                 append(row.title)
                 row.roundedAreaMilli?.let {
                     appendLine()
-                    appendLine(labels.area.replace("%1\$s", measuredArea))
-                    append(labels.roundedArea.replace("%1\$s", formatElementMilli(it)))
+                    appendLine(labels.area.replace("%1\$s", region.decimal(measuredArea)))
+                    append(labels.roundedArea.replace("%1\$s", region.decimal(formatElementMilli(it))))
                 }
             }
-            val values = listOf(name, row.unit, formatElementMilli(row.quantityMilli),
-                moneyNumber(row.unitPriceCents, fixedFraction),
-                moneyNumber(row.totalCents, fixedFraction))
+            val values = listOf(name, unitLabels[row.unit] ?: row.unit, region.decimal(formatElementMilli(row.quantityMilli)),
+                moneyNumber(row.unitPriceCents, fixedFraction, region.decimalSeparator),
+                moneyNumber(row.totalCents, fixedFraction, region.decimalSeparator))
             val cells = values.mapIndexed { index, text ->
                 val width = widths[index] - 8
                 if (index < 2) lines(text, width, 10) else number(text, width)

@@ -14,9 +14,14 @@ class AppLanguagePreferenceTest {
             assertEquals(ukrainian, AppLanguage.fromTag(tag))
             assertEquals(explicit, AppLanguagePreference.fromStoredValue(tag))
         }
+        val english = AppLanguage.ENGLISH
+        for (tag in listOf("en", "en-US", " EN_gb ", "en-Latn-GB-u-nu-latn")) {
+            assertEquals(english, AppLanguagePreference.System.effectiveLanguage(tag))
+            assertEquals(AppLanguagePreference.Explicit(english), AppLanguagePreference.fromStoredValue(tag))
+        }
         for (tag in listOf(
             null, "", "system", "uk-!", "uk-UA-invalid-too-long-here", "uk-UA-u",
-            "uk-variant-variant", "uk-u-ca-gregory-u-nu-latn", "en-US", "pl"
+            "uk-variant-variant", "uk-u-ca-gregory-u-nu-latn", "pl"
         )) {
             assertNull(AppLanguage.fromTag(tag))
             assertSame(AppLanguagePreference.System, AppLanguagePreference.fromStoredValue(tag))
@@ -36,11 +41,11 @@ class AppLanguagePreferenceTest {
         }
         val state = AppLanguageState(storage)
         assertSame(AppLanguagePreference.System, state.preference)
-        val explicit = AppLanguagePreference.Explicit(AppLanguage.UKRAINIAN)
+        val explicit = AppLanguagePreference.Explicit(AppLanguage.ENGLISH)
         state.select(explicit)
         assertEquals(explicit, state.preference)
         assertEquals(explicit, AppLanguageState(storage).preference)
-        assertEquals("uk", values[APP_LANGUAGE_KEY])
+        assertEquals("en", values[APP_LANGUAGE_KEY])
         state.select(AppLanguagePreference.System)
         assertSame(AppLanguagePreference.System, state.preference)
         assertSame(AppLanguagePreference.System, AppLanguageState(storage).preference)

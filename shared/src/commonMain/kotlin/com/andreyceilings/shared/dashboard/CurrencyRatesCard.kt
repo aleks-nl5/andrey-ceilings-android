@@ -1,5 +1,8 @@
 package com.andreyceilings.shared.dashboard
 
+import com.andreyceilings.shared.resources.*
+import com.andreyceilings.shared.localization.LocalRegionalFormat
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -44,10 +47,11 @@ fun CurrencyRatesCard(
     val refreshEnabled = onRefresh != null && state.canRefresh
     val refreshLabel = when {
         state.loading -> "…"
-        state.remainingMillis > 0L -> ((state.remainingMillis + 59_999L) / 60_000L).toString() + " хв"
-        else -> "Оновити"
+        state.remainingMillis > 0L -> stringResource(Res.string.rate_minutes, (state.remainingMillis + 59_999L) / 60_000L)
+        else -> stringResource(Res.string.rate_refresh)
     }
     val snapshot = state.snapshot
+    val region = LocalRegionalFormat.current
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -60,7 +64,7 @@ fun CurrencyRatesCard(
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "КУРС ВАЛЮТ",
+                    stringResource(Res.string.rate_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -103,7 +107,7 @@ fun CurrencyRatesCard(
                     ) {
                         Icon(
                             Icons.Default.Refresh,
-                            contentDescription = "Оновити курси",
+                            contentDescription = stringResource(Res.string.rate_refresh_action),
                             modifier = Modifier.size(15.dp)
                         )
                         Text(refreshLabel, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
@@ -113,24 +117,24 @@ fun CurrencyRatesCard(
 
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Валюта", Modifier.weight(1.35f),
+                    stringResource(Res.string.rate_currency), Modifier.weight(1.35f),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "Купівля", Modifier.weight(1f), textAlign = TextAlign.End,
+                    stringResource(Res.string.rate_buy), Modifier.weight(1f), textAlign = TextAlign.End,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "Продаж", Modifier.weight(1f), textAlign = TextAlign.End,
+                    stringResource(Res.string.rate_sell), Modifier.weight(1f), textAlign = TextAlign.End,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             if (snapshot?.rows.isNullOrEmpty()) {
                 Text(
-                    if (state.loading) "Завантаження курсів…" else "Курси недоступні. Перевірте інтернет.",
+                    if (state.loading) stringResource(Res.string.rate_loading) else stringResource(Res.string.rate_unavailable),
                     style = MaterialTheme.typography.bodySmall
                 )
             } else {
@@ -174,13 +178,13 @@ fun CurrencyRatesCard(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            formatCurrencyRate(rate.buy, rate.title == "EUR/USD"),
+                            formatCurrencyRate(rate.buy, rate.title == "EUR/USD", region),
                             Modifier.weight(1f), textAlign = TextAlign.End,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold, fontSize = 13.sp
                         )
                         Text(
-                            formatCurrencyRate(rate.sell, rate.title == "EUR/USD"),
+                            formatCurrencyRate(rate.sell, rate.title == "EUR/USD", region),
                             Modifier.weight(1f), textAlign = TextAlign.End,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold, fontSize = 13.sp
@@ -196,13 +200,13 @@ fun CurrencyRatesCard(
             ) {
                 val latestRateDate = snapshot?.rows?.maxOfOrNull { it.setAtSeconds }
                 Text(
-                    "Встановлено: " + if (latestRateDate != null && latestRateDate > 0L)
-                        formatDate(latestRateDate * 1000L) else "—",
+                    stringResource(Res.string.rate_set_at, if (latestRateDate != null && latestRateDate > 0L)
+                        formatDate(latestRateDate * 1000L) else "—"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "Оновлено: " + if (snapshot != null) formatDate(snapshot.fetchedAtMillis) else "—",
+                    stringResource(Res.string.rate_updated_at, if (snapshot != null) formatDate(snapshot.fetchedAtMillis) else "—"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.End
@@ -210,7 +214,12 @@ fun CurrencyRatesCard(
             }
             state.message?.let {
                 Text(
-                    it, style = MaterialTheme.typography.bodySmall,
+                    stringResource(when (it) {
+                        CurrencyRatesMessage.FETCH_FAILED -> Res.string.rate_message_fetch_failed
+                        CurrencyRatesMessage.CACHE_FAILED -> Res.string.rate_message_cache_failed
+                        CurrencyRatesMessage.UPDATED -> Res.string.rate_message_updated
+                        CurrencyRatesMessage.UNCHANGED -> Res.string.rate_message_unchanged
+                    }), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
             }

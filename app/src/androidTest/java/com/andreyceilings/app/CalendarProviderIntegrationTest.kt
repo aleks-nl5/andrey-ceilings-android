@@ -110,7 +110,10 @@ class CalendarProviderIntegrationTest {
         val device = CalendarDeviceState(context, preferences)
         val resolver = context.contentResolver
         val calendarIds = mutableListOf<Long>()
+        val appPreferences = context.getSharedPreferences("app_preferences", Context.MODE_PRIVATE)
+        val previousLanguage = appPreferences.getString("app_language", null)
         try {
+            assertTrue(appPreferences.edit().putString("app_language", "uk").commit())
             CeilingsDatabase.openIsolatedForTesting(context, dbName, key).use { database ->
                 val store = database.objectsClientsStore.calendar
                 val system = AndroidSystemCalendar(context, device, store)
@@ -136,6 +139,13 @@ class CalendarProviderIntegrationTest {
                 }
                 var exported = events().single()
                 assertNotEquals(work.title, exported[1])
+                assertEquals("Замір", exported[1])
+                val originalEventId = exported[0]
+                assertTrue(appPreferences.edit().putString("app_language", "en").commit())
+                system.reconcile()
+                exported = events().single()
+                assertEquals(originalEventId, exported[0])
+                assertEquals("Measurement", exported[1])
                 assertNull(exported[2])
                 val thirdParty = checkNotNull(resolver.insert(Events.CONTENT_URI, ContentValues().apply {
                     put(Events.CALENDAR_ID, id)
@@ -273,6 +283,10 @@ class CalendarProviderIntegrationTest {
                 assertFalse(events(secondId).any { it[0] == originalId })
             }
         } finally {
+            appPreferences.edit().apply {
+                if (previousLanguage == null) remove("app_language")
+                else putString("app_language", previousLanguage)
+            }.commit()
             calendarIds.forEach { id ->
                 val delete = ContentUris.withAppendedId(Calendars.CONTENT_URI, id).buildUpon()
                     .appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")

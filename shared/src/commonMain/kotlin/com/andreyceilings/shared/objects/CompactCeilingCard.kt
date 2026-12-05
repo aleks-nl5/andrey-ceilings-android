@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.objects
 
+import com.andreyceilings.shared.localization.LocalRegionalFormat
 import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -41,7 +42,7 @@ import androidx.compose.ui.text.TextStyle
 import com.andreyceilings.shared.measurement.MeasurementDrawingContour
 import com.andreyceilings.shared.measurement.formatMeasurementAreaCompact
 import com.andreyceilings.shared.measurement.formatMeasurementLengthCompact
-import com.andreyceilings.shared.measurement.formatMeasurementMoneyNumber
+import com.andreyceilings.shared.money.regionalMoneyFormat
 import com.andreyceilings.shared.measurement.measurementDrawingProjection
 import com.andreyceilings.shared.measurement.workspaceStatusAppearance
 import com.andreyceilings.shared.measurement.workspaceStatusLabel
@@ -60,7 +61,7 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun compactQuoteAmount(cents: Long): String =
-    stringResource(Res.string.p6a_amount_uah, formatMeasurementMoneyNumber(cents))
+    regionalMoneyFormat().copy(fixedFraction = true).format(cents, "UAH")
 
 @Composable
 internal fun CompactCeilingCard(
@@ -128,8 +129,9 @@ internal fun CompactMetricsRow(
     trailing: (@Composable () -> Unit)? = null
 ) {
     val unknown = stringResource(Res.string.p5d_unknown)
-    val areaValue = stringResource(Res.string.p5b_live_area_value, area?.let(::formatMeasurementAreaCompact) ?: unknown)
-    val perimeterValue = stringResource(Res.string.p5b_live_perimeter_value, perimeter?.let(::formatMeasurementLengthCompact) ?: unknown)
+    val region = LocalRegionalFormat.current
+    val areaValue = stringResource(Res.string.p5b_live_area_value, area?.let { region.decimal(formatMeasurementAreaCompact(it)) } ?: unknown)
+    val perimeterValue = stringResource(Res.string.p5b_live_perimeter_value, perimeter?.let { region.decimal(formatMeasurementLengthCompact(it)) } ?: unknown)
     Layout(
         modifier = Modifier.fillMaxWidth(),
         content = {

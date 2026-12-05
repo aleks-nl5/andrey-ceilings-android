@@ -1,5 +1,8 @@
 package com.andreyceilings.shared.measurement
 
+import com.andreyceilings.shared.localization.LocalRegionalFormat
+import com.andreyceilings.shared.input.MeasurementInputFocus
+import com.andreyceilings.shared.input.LocalMeasurementInputFocus
 import com.andreyceilings.shared.input.DecimalInputField
 import com.andreyceilings.shared.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -73,7 +76,7 @@ fun WallAnchorEditor(model: MeasurementEditModel, inline: Boolean = false) {
     val fields: @Composable () -> Unit = { Column(
         Modifier.fillMaxWidth().then(if (inline) Modifier else Modifier.verticalScroll(rememberScrollState())),
         verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            if (!inline) Text("Виміряйте відстані від обраних стін до вибраної точки або кінця лінії. Значення у метрах, до 3 знаків після коми або крапки.")
+            if (!inline) Text(stringResource(Res.string.measurement_anchor_help))
             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 FilterChip(input.kind==WallAnchor.Kind.TWO_WALLS,
                     onClick={model.updateMounting { it.copy(kind=WallAnchor.Kind.TWO_WALLS) }},
@@ -112,7 +115,7 @@ fun WallAnchorEditor(model: MeasurementEditModel, inline: Boolean = false) {
                         DecimalInputField(input.secondText,
                             { value -> model.updateMounting { it.copy(secondText = value) } },
                             stringResource(Res.string.p5b_anchor_inward_distance_short),
-                            modifier = measurementFieldFocusModifier().testTag("p5b-second-wall-distance")
+                            modifier = Modifier.testTag("p5b-second-wall-distance")
                                 .focusRequester(secondField).weight(1f),
                             compact = true, isError = invalid)
                     }
@@ -135,28 +138,28 @@ fun WallAnchorEditor(model: MeasurementEditModel, inline: Boolean = false) {
                     } }
                 }
                 DecimalInputField(input.firstText, { value -> model.updateMounting { it.copy(firstText = value) } },
-                    if (input.kind == WallAnchor.Kind.TWO_WALLS) "Від першої стіни, м" else "Від початку вздовж стіни, м",
-                    modifier = measurementFieldFocusModifier(), compact = true,
+                    if (input.kind == WallAnchor.Kind.TWO_WALLS) stringResource(Res.string.measurement_anchor_from_first) else stringResource(Res.string.measurement_anchor_along),
+                    compact = true,
                     onNext = if (editorFocus) ({ secondField.requestFocus() }) else null)
                 DecimalInputField(input.secondText, { value -> model.updateMounting { it.copy(secondText = value) } },
-                    if (input.kind == WallAnchor.Kind.TWO_WALLS) "Від другої стіни, м" else "Відступ усередину, м",
-                    modifier = measurementFieldFocusModifier().focusRequester(secondField), compact = true)
+                    if (input.kind == WallAnchor.Kind.TWO_WALLS) stringResource(Res.string.measurement_anchor_from_second) else stringResource(Res.string.measurement_anchor_inward),
+                    modifier = Modifier.focusRequester(secondField), compact = true)
             }
             // Do not show a large red geometry error before the user has typed both dimensions.
             if (invalid && !inline)
                 WorkspaceFieldError(stringResource(Res.string.p5b_wall_anchor_invalid))
             else if (solution != null && !inline)
                 Text(stringResource(Res.string.p5b_wall_anchor_verified,
-                    formatPointMetres(solution.firstActualMm.roundToLong()),
-                    formatPointMetres(solution.secondActualMm.roundToLong())))
-            state.error?.let {Text(it,color=MaterialTheme.colorScheme.error)}
-            if (!inline) Text("Застосування змінює тільки чернетку. Для запису всієї стелі натисніть «Зберегти».")
+                    LocalRegionalFormat.current.decimal(formatPointMetres(solution.firstActualMm.roundToLong())),
+                    LocalRegionalFormat.current.decimal(formatPointMetres(solution.secondActualMm.roundToLong()))))
+            state.problem?.let {Text(it.displayText(),color=MaterialTheme.colorScheme.error)}
+            if (!inline) Text(stringResource(Res.string.measurement_anchor_draft_help))
         } }
     val apply: @Composable () -> Unit = {
-        TextButton(enabled=solution!=null,onClick=model::applyMounting){Text("Застосувати розміри")}
+        TextButton(enabled=solution!=null,onClick=model::applyMounting){Text(stringResource(Res.string.p5b_apply_dimensions))}
     }
     val cancel: @Composable () -> Unit = {
-        TextButton(onClick=model::dismissMounting){Text("Скасувати")}
+        TextButton(onClick=model::dismissMounting){Text(stringResource(Res.string.p5d_cancel))}
     }
     if (inline) {
         fields()
@@ -169,7 +172,7 @@ fun WallAnchorEditor(model: MeasurementEditModel, inline: Boolean = false) {
                 Icon(Icons.Default.Check, stringResource(Res.string.p5b_apply_dimensions))
             }
         }
-    } else AlertDialog(onDismissRequest=model::dismissMounting,title={Text("Розміри від стін")},
+    } else AlertDialog(onDismissRequest=model::dismissMounting,title={Text(stringResource(Res.string.p5b_wall_distances))},
         text=fields,confirmButton=apply,dismissButton=cancel)
 }
 
@@ -204,7 +207,7 @@ private fun WallAnchorCompactWallRow(
             }
         }
         DecimalInputField(distance, onDistance, fieldLabel,
-            modifier = measurementFieldFocusModifier().testTag(fieldTag).then(
+            modifier = Modifier.testTag(fieldTag).then(
                 if (focus != null) Modifier.focusRequester(focus) else Modifier).weight(1f),
             compact = true, onNext = onNext, isError = invalid)
     }

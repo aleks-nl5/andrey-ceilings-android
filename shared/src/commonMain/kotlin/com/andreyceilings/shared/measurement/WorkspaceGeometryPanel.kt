@@ -1,6 +1,8 @@
 package com.andreyceilings.shared.measurement
 
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
+import com.andreyceilings.shared.localization.LocalRegionalFormat
+import com.andreyceilings.shared.localization.displayUnitLabel
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
@@ -108,7 +110,7 @@ internal fun WorkspacePlacementTools(
         }
         if (state.area.tool == AreaTool.CIRCLE) {
             DecimalInputField(state.area.diameter, model::setAreaDiameter, stringResource(Res.string.p5b_numeric_diameter),
-                modifier = measurementFieldFocusModifier(), enabled = enabled, compact = true)
+                enabled = enabled, compact = true)
         }
     }
 }
@@ -208,10 +210,12 @@ internal fun WorkspaceGeometryPanel(
         else -> Res.string.p5b_area_type
     })
     val detail = when {
-        line != null -> formatMillimetres(line.lengthMm)
+        line != null -> displayMillimetres(line.lengthMm)
         area?.shape is AreaShape.Circle -> stringResource(Res.string.p5b_diameter_value,
-            formatMillimetres((area.shape as AreaShape.Circle).radiusMm * 2))
-        area != null -> formatMeasurementAreaCompact(area.twiceAreaMm2 / 2_000_000.0) + " м²"
+            displayMillimetres((area.shape as AreaShape.Circle).radiusMm * 2))
+        area != null -> LocalRegionalFormat.current.decimal(
+            formatMeasurementAreaCompact(area.twiceAreaMm2 / 2_000_000.0)) + " " +
+            stringResource(Res.string.unit_square_meter)
         else -> null
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -345,12 +349,12 @@ internal fun WorkspaceGeometryPanel(
                     DecimalInputField(input.length.orEmpty(),
                         { model.changeLineProperties(length = it) },
                         stringResource(Res.string.p5b_line_length),
-                        modifier = measurementFieldFocusModifier().weight(1f).testTag("p5b-line-declared-length"),
+                        modifier = Modifier.weight(1f).testTag("p5b-line-declared-length"),
                         isError = !valid && input.valid, compact = true)
                     Spacer(Modifier.width(6.dp))
                     DecimalInputField(input.width, { model.changeLineProperties(width = it) },
                         stringResource(Res.string.p5b_line_size),
-                        modifier = measurementFieldFocusModifier().weight(1f),
+                        modifier = Modifier.weight(1f),
                         allowDecimalSeparator = false, isError = !input.valid, compact = true)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -379,16 +383,16 @@ internal fun WorkspaceGeometryPanel(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         DecimalInputField(input.width, { value -> model.changeAreaProperties { it.copy(width = value) } },
                             stringResource(Res.string.p5b_rectangle_width),
-                            modifier = measurementFieldFocusModifier().weight(1f), isError = !valid, compact = true)
+                            modifier = Modifier.weight(1f), isError = !valid, compact = true)
                         Spacer(Modifier.width(6.dp))
                         DecimalInputField(input.height, { value -> model.changeAreaProperties { it.copy(height = value) } },
                             stringResource(Res.string.p5b_rectangle_height),
-                            modifier = measurementFieldFocusModifier().weight(1f), isError = !valid, compact = true)
+                            modifier = Modifier.weight(1f), isError = !valid, compact = true)
                     }
                 }
                 if (area.shape is AreaShape.Circle) DecimalInputField(input.diameter,
                     { value -> model.changeAreaProperties { it.copy(diameter = value, diameterMeasured = true) } },
-                    stringResource(Res.string.p5b_numeric_diameter), modifier = measurementFieldFocusModifier(), isError = !valid, compact = true)
+                    stringResource(Res.string.p5b_numeric_diameter), isError = !valid, compact = true)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CompactOutlinedStringField(input.note, { value -> model.changeAreaProperties { it.copy(note = value) } },
                         label = stringResource(Res.string.p5b_placement_note),
@@ -463,9 +467,9 @@ internal fun WorkspaceGeometryPanel(
                     Text(stringResource(Res.string.p5b_drawing_quantity_scope),
                         style = MaterialTheme.typography.bodySmall)
                     Text(stringResource(Res.string.p5b_quantity_before,
-                        work?.let { formatElementQuantity(it.quantity, it.unit) } ?: "—"))
+                        work?.let { displayElementQuantity(it.quantity, it.unit) } ?: "—"))
                     Text(stringResource(Res.string.p5b_quantity_after,
-                        work?.let { formatElementQuantity(proposedQuantity, it.unit) } ?: "—"),
+                        work?.let { displayElementQuantity(proposedQuantity, it.unit) } ?: "—"),
                         color = MaterialTheme.colorScheme.primary)
                     if (pendingGeometry) Text(
                         stringResource(Res.string.p5b_quantity_apply_line_first),
@@ -568,9 +572,9 @@ internal fun WorkspaceStandaloneAreaList(
             })
             val size = if (feature.shape is AreaShape.Circle)
                 stringResource(Res.string.p5b_diameter_value,
-                    formatMillimetres(feature.shape.radiusMm * 2))
+                    displayMillimetres(feature.shape.radiusMm * 2))
             else stringResource(Res.string.p5b_annotation_area_value,
-                formatMeasurementAreaCompact(feature.twiceAreaMm2 / 2_000_000.0))
+                LocalRegionalFormat.current.decimal(formatMeasurementAreaCompact(feature.twiceAreaMm2 / 2_000_000.0)))
             Row(Modifier.fillMaxWidth()
                 .then(relocation)
                 .clip(RoundedCornerShape(10.dp))
@@ -768,8 +772,8 @@ internal fun WorkspaceWorkList(
                 Box(Modifier.weight(1f)) {
                     DecimalInputField(quantity, { quantity = it; invalidQuantity = false },
                         if (work.supportsLinePlacement()) stringResource(Res.string.p5b_line_length)
-                        else stringResource(Res.string.p5b_declared_quantity, work.unit.orEmpty()),
-                        modifier = measurementFieldFocusModifier().fillMaxWidth()
+                        else stringResource(Res.string.p5b_declared_quantity, displayUnitLabel(work.unit.orEmpty())),
+                        modifier = Modifier.fillMaxWidth()
                             .testTag("p5b-work-quantity-${work.uuid}"),
                         compact = true, isError = invalidQuantity, allowDecimalSeparator = work.unit != "шт.")
                 }
@@ -807,3 +811,7 @@ internal fun WorkspaceWorkList(
             } })
     }
 }
+
+@Composable
+private fun displayMillimetres(mm: Long): String =
+    drawingLengthLabel(formatMillimetres(mm), LocalRegionalFormat.current, stringResource(Res.string.unit_meter))

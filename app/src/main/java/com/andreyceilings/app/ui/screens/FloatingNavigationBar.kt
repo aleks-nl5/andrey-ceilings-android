@@ -12,8 +12,8 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Add
 import com.andreyceilings.shared.navigation.measurementQuickCreateLabel
+import com.andreyceilings.shared.navigation.objectQuickCreateLabel
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import com.andreyceilings.app.AppTab
@@ -43,21 +43,22 @@ internal fun FloatingNavigationBar(
     val newMeasurement = measurementQuickCreateLabel()
     val calculator = appRouteDisplayTitle(AppTab.CALCULATOR)
     val calculatorShort = calculatorNavigationCaption()
-    val destinations = remember(newMeasurement, calculator, calculatorShort) {
-        listOf(
-            AppDestination(AppTab.DASHBOARD.name, AppTab.DASHBOARD.title, "Панель", Icons.Default.Dashboard),
-            AppDestination(
-                AppTab.OBJECTS.name, AppTab.OBJECTS.title, "Об’єкти", Icons.Default.Business,
-                quickCreateLabel = "Створити новий об’єкт"
-            ),
-            AppDestination(
-                id = "new-measurement", title = newMeasurement, caption = "", icon = Icons.Default.Add,
-                actionOnly = true
-            ),
-            AppDestination(AppTab.CALCULATOR.name, calculator, calculatorShort, Icons.Default.Calculate),
-            AppDestination(AppTab.CALENDAR.name, AppTab.CALENDAR.title, "Календар", Icons.Default.CalendarMonth)
-        )
-    }
+    val dashboard = appRouteDisplayTitle(AppTab.DASHBOARD)
+    val objects = appRouteDisplayTitle(AppTab.OBJECTS)
+    val calendar = appRouteDisplayTitle(AppTab.CALENDAR)
+    val destinations = listOf(
+        AppDestination(AppTab.DASHBOARD.name, dashboard, dashboard, Icons.Default.Dashboard),
+        AppDestination(
+            AppTab.OBJECTS.name, objects, objects, Icons.Default.Business,
+            quickCreateLabel = objectQuickCreateLabel()
+        ),
+        AppDestination(
+            id = "new-measurement", title = newMeasurement, caption = "", icon = Icons.Default.Add,
+            actionOnly = true
+        ),
+        AppDestination(AppTab.CALCULATOR.name, calculator, calculatorShort, Icons.Default.Calculate),
+        AppDestination(AppTab.CALENDAR.name, calendar, calendar, Icons.Default.CalendarMonth)
+    )
 
     AppFloatingNavigation(
         selectedId = selectedTab.name,

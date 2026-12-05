@@ -1,5 +1,7 @@
 package com.andreyceilings.shared.input
 
+import org.jetbrains.compose.resources.stringResource
+import com.andreyceilings.shared.resources.*
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.text.style.TextOverflow
@@ -24,6 +26,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.andreyceilings.shared.localization.LocalRegionalFormat
 
 /** Initial separators gain a display zero; domain validation never rewrites the editor state. */
 @Composable
@@ -54,6 +57,7 @@ fun DecimalInputField(
         field = edited
         if (changed) onValueChange(edited.text)
     }
+    val signLabel = stringResource(Res.string.input_toggle_sign)
     val signIcon: (@Composable () -> Unit)? = if (signed) ({
         IconButton(enabled = enabled, onClick = {
             val removing = field.text.startsWith('-')
@@ -66,7 +70,7 @@ fun DecimalInputField(
                     (range.start + delta).coerceIn(0, text.length),
                     (range.end + delta).coerceIn(0, text.length)) }))
             requester.requestFocus()
-        }, modifier = Modifier.semantics { contentDescription = "Змінити знак" }) { Text("±") }
+        }, modifier = Modifier.semantics { contentDescription = signLabel }) { Text("±") }
     }) else null
     var focused by remember { mutableStateOf(false) }
     val inputModifier = modifier.fillMaxWidth().focusRequester(requester).onFocusChanged {
@@ -80,8 +84,10 @@ fun DecimalInputField(
     }
     // Only the presentation changes: no onValueChange, no draft/fingerprint
     // rewrite and no cursor interference during active input.
-    val transformation = if (!focused && formatUnfocusedValue != null) VisualTransformation { original ->
-        val display = formatUnfocusedValue(original.text)
+    val region = LocalRegionalFormat.current
+    val transformation = if (!focused && (allowDecimalSeparator || formatUnfocusedValue != null)) VisualTransformation { original ->
+        val formatted = formatUnfocusedValue?.invoke(original.text) ?: original.text
+        val display = if (allowDecimalSeparator) region.decimal(formatted) else formatted
         if (display == original.text) TransformedText(original, OffsetMapping.Identity)
         else TransformedText(AnnotatedString(display), object : OffsetMapping {
             override fun originalToTransformed(offset: Int): Int =
@@ -92,7 +98,7 @@ fun DecimalInputField(
     } else VisualTransformation.None
     val options = KeyboardOptions(
         keyboardType = if (allowDecimalSeparator) KeyboardType.Decimal else KeyboardType.Number,
-        imeAction = if (onNext == null) ImeAction.Default else ImeAction.Next
+        imeAction = if (onNext == null) ImeAction.Done else ImeAction.Next
     )
     val actions = KeyboardActions(onNext = onNext?.let { next -> { next() } })
     val valueStyle = MaterialTheme.typography.bodyLarge.let { if (centerValue) it.copy(textAlign = TextAlign.Center) else it }
@@ -103,7 +109,7 @@ fun DecimalInputField(
             horizontalContentPadding = compactHorizontalPadding, visualTransformation = transformation)
     } else {
         OutlinedTextField(field, ::update, label = { Text(label) },
-            modifier = inputModifier, enabled = enabled, singleLine = true,
+            modifier = inputModifier.then(formFieldFocusModifier()), enabled = enabled, singleLine = true,
             isError = isError, keyboardOptions = options, keyboardActions = actions,
             leadingIcon = signIcon, textStyle = if (centerValue) valueStyle else LocalTextStyle.current,
             visualTransformation = transformation)

@@ -1,10 +1,12 @@
 package com.andreyceilings.shared.measurement
 
+import com.andreyceilings.shared.localization.LocalRegionalFormat
+import com.andreyceilings.shared.localization.LocalEffectiveAppLanguage
+import com.andreyceilings.shared.estimate.PdfStrings
 import com.andreyceilings.shared.money.displayMoney
-import com.andreyceilings.shared.money.LocalEstimateMoneyFormat
+import com.andreyceilings.shared.money.regionalMoneyFormat
 import com.andreyceilings.shared.settings.LocalPdfDefaults
 import com.andreyceilings.shared.theme.LocalPaletteEnvironment
-import com.andreyceilings.shared.settings.individualPdfLabels
 
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
 import androidx.compose.foundation.clickable
@@ -37,6 +39,8 @@ import com.andreyceilings.shared.ui.ContextFeedbackIcon
 import com.andreyceilings.shared.ui.ContextFeedbackKind
 import com.andreyceilings.shared.ui.QuoteDiscountModeButton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -65,7 +69,21 @@ internal class WorkspaceQuoteSession {
 internal fun quoteSaveFailureResource(reason: IndividualEstimateSaveFailure.Reason?) = when (reason) {
     IndividualEstimateSaveFailure.Reason.DUPLICATE_CONTENT -> Res.string.p5d_duplicate_quote
     IndividualEstimateSaveFailure.Reason.SERIES_EXISTS -> Res.string.p5d_series_blocked
+    IndividualEstimateSaveFailure.Reason.STALE_SOURCE,
+    IndividualEstimateSaveFailure.Reason.STALE_CATALOG -> Res.string.p5d_quote_stale_source
+    IndividualEstimateSaveFailure.Reason.STALE_REVISION,
+    IndividualEstimateSaveFailure.Reason.STALE_STATUS -> Res.string.p5d_quote_stale_revision
+    IndividualEstimateSaveFailure.Reason.VERSION_EXHAUSTED -> Res.string.p5d_quote_version_exhausted
+    IndividualEstimateSaveFailure.Reason.NUMBER_POLICY -> Res.string.estimate_number_policy_error
+    IndividualEstimateSaveFailure.Reason.NUMBER_COLLISION -> Res.string.estimate_number_collision_error
+    IndividualEstimateSaveFailure.Reason.SEQUENCE_EXHAUSTED -> Res.string.estimate_number_exhausted_error
+    IndividualEstimateSaveFailure.Reason.UNAVAILABLE -> Res.string.p5d_quote_source_unavailable
     else -> null
+}
+
+internal fun quoteSaveProblemResource(problem: QuoteSaveProblem) = when (problem) {
+    is QuoteSaveProblem.Rejected -> quoteSaveFailureResource(problem.reason) ?: Res.string.p5d_quote_failed
+    QuoteSaveProblem.Uncertain -> Res.string.p5d_quote_save_uncertain
 }
 
 @Composable
@@ -290,8 +308,8 @@ internal fun ColumnScope.WorkspaceQuoteComposer(
         }) { Icon(Icons.Default.Save, stringResource(Res.string.p5d_save_quote)) }
     }
     }
-    save.error?.let {
-        Text(stringResource(quoteSaveFailureResource(save.failureReason) ?: Res.string.p5d_quote_failed),
+    save.problem?.let {
+        Text(stringResource(quoteSaveProblemResource(it)),
             color = MaterialTheme.colorScheme.error)
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -351,7 +369,7 @@ internal fun ColumnScope.WorkspaceQuoteComposer(
         if (priorRevision != null && state.source != null && priorRevision.frozen.currency != state.currency) {
             val prior = priorRevision.frozen
             Text(stringResource(Res.string.p8b_compare_currency), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val format = LocalEstimateMoneyFormat.current
+            val format = regionalMoneyFormat()
             Text(stringResource(Res.string.p8b_prior_amount, priorRevision.versionNumber,
                 format.format(prior.amounts.finalCents, prior.currency, disambiguate = true)))
         }
@@ -410,7 +428,7 @@ internal fun ColumnScope.WorkspaceQuoteComposer(
                     }) { Icon(Icons.Default.Edit, stringResource(Res.string.p5d_edit_quantity)) }
                 }
                 if (quantity != null && quantity.confirmed) {
-                    Text(formatElementMilli(line.sourceQuantityMilli), Modifier.padding(start = 52.dp),
+                    Text(displayElementMilli(line.sourceQuantityMilli), Modifier.padding(start = 52.dp),
                         textDecoration = TextDecoration.LineThrough, style = MaterialTheme.typography.labelSmall)
                 }
                 if (id != null && quantity != null && quantityEditor == id && selected && eligible) {
@@ -509,11 +527,9 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
     var drift by remember(quote.revisionUuid, quote.status) { mutableStateOf<Boolean?>(false) }
     val exporter = LocalEstimateDocumentExporter.current
     val textMeasurer = rememberTextMeasurer()
-    val fixedDiscountLabel = stringResource(Res.string.p5d_pdf_fixed_discount_label)
-    val moneyColumns = documentMoneyColumnLabels()
     val pdfDefaults = LocalPdfDefaults.current.resolvedPalette(LocalPaletteEnvironment.current)
-    val pdfLabels = individualPdfLabels()
-    val moneyFormat = LocalEstimateMoneyFormat.current
+    val language = pdfDefaults.language.resolve(LocalEffectiveAppLanguage.current)
+    val moneyFormat = regionalMoneyFormat()
     val scope = rememberCoroutineScope()
     LaunchedEffect(store, quote.revisionUuid, quote.status) {
         if (quote.status != EstimateWorkflowStatus.APPROVED) return@LaunchedEffect
@@ -532,10 +548,11 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
         scope.launch {
             try {
                 val document = checkNotNull(store.estimateDocument(quote.seriesUuid, quote.revisionUuid))
-                val pages = layoutEstimateDocument(document, DocumentPresentationOptions(EstimateDocumentSection.entries.filter {
+                val options = DocumentPresentationOptions(EstimateDocumentSection.entries.filter {
                     it != EstimateDocumentSection.ISSUER && it != EstimateDocumentSection.PHOTOS
-                }, fixedDiscountLabel = fixedDiscountLabel, moneyColumnLabels = moneyColumns, pdf = pdfDefaults,
-                    moneyFormat = moneyFormat, documentLabels = pdfLabels).withDefaultTerms(), textMeasurer)
+                }, pdf = pdfDefaults, moneyFormat = moneyFormat, language = language).withDefaultTerms()
+                val presentation = PdfStrings(language).presentation(options)
+                val pages = withContext(Dispatchers.Default) { layoutEstimateDocument(document, presentation, textMeasurer) }
                 exporter.exportWithShareConfirmation(pages, action, onComplete = {
                     failed = it != null
                     exporting = false
@@ -572,7 +589,7 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
             if (frozen.amounts.discountCents > 0) {
                 val discount = displayMoney(frozen.amounts.discountCents, frozen.currency)
                 Text(if (frozen.amounts.discountMode == QuoteDiscountMode.PERCENT)
-                    stringResource(Res.string.p5d_discount_percent_value, discount, formatDiscountPercent(frozen.amounts.discountBasisPoints))
+                    stringResource(Res.string.p5d_discount_percent_value, discount, LocalRegionalFormat.current.decimal(formatDiscountPercent(frozen.amounts.discountBasisPoints)))
                 else stringResource(Res.string.p5d_discount_value, discount), Modifier.padding(end = 8.dp))
             }
             Text(displayMoney(frozen.amounts.finalCents, frozen.currency), style = MaterialTheme.typography.titleLarge)
@@ -586,7 +603,7 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
             WorkspaceListRow(index) {
                 WorkspaceFinancialRow(row.line, currency = frozen.currency)
                 if (row.line.quantityOrigin == QuantityOrigin.EXPLICIT_BILLABLE_OVERRIDE)
-                    Text(formatElementMilli(row.line.sourceQuantityMilli), Modifier.padding(start = 8.dp),
+                    Text(displayElementMilli(row.line.sourceQuantityMilli), Modifier.padding(start = 8.dp),
                         textDecoration = TextDecoration.LineThrough, style = MaterialTheme.typography.labelSmall)
             }
         }

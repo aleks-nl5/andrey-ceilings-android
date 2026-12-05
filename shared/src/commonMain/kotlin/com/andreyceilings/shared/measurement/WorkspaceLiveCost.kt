@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.measurement
 
+import com.andreyceilings.shared.localization.displayUnitLabel
 import com.andreyceilings.shared.money.displayMoney
 import com.andreyceilings.shared.money.LocalBaseEstimateCurrency
 
@@ -157,11 +158,11 @@ internal fun WorkspaceFinancialRow(line: LiveEstimateLine, showRate: Boolean = f
                         description = stringResource(Res.string.p5d_placement_details), compact = true, kind = ContextFeedbackKind.WARNING)
                 }
             }
-            if (showRate) Text(stringResource(Res.string.p5d_line_rate, formatElementMilli(line.effectiveBillableQuantityMilli),
-                line.unit, displayMoney(line.unitPriceCents, currency)), style = MaterialTheme.typography.labelSmall,
+            if (showRate) Text(stringResource(Res.string.p5d_line_rate, displayElementMilli(line.effectiveBillableQuantityMilli),
+                displayUnitLabel(line.unit), displayMoney(line.unitPriceCents, currency)), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             else if (line.quantityOrigin == QuantityOrigin.EXPLICIT_BILLABLE_OVERRIDE) {
-                Text(stringResource(Res.string.p5d_override_quantity, formatElementMilli(line.effectiveBillableQuantityMilli), line.unit),
+                Text(stringResource(Res.string.p5d_override_quantity, displayElementMilli(line.effectiveBillableQuantityMilli), displayUnitLabel(line.unit)),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -182,7 +183,9 @@ internal fun WorkspaceFieldError(message: String, modifier: Modifier = Modifier)
 }
 
 @Composable
-internal fun workspacePricingProblem(code: PricingProblemCode): String = stringResource(when (code) {
+internal fun workspacePricingProblem(code: PricingProblemCode): String = stringResource(pricingProblemLabel(code))
+
+internal fun pricingProblemLabel(code: PricingProblemCode) = when (code) {
     PricingProblemCode.PARENT_UNAVAILABLE -> Res.string.p5d_pricing_parent_unavailable
     PricingProblemCode.INVALID_GEOMETRY -> Res.string.p5d_pricing_invalid_geometry
     PricingProblemCode.INVALID_SOURCE -> Res.string.p5d_pricing_invalid_source
@@ -215,4 +218,4 @@ internal fun workspacePricingProblem(code: PricingProblemCode): String = stringR
     PricingProblemCode.EMPTY_DOCUMENT -> Res.string.p5d_pricing_empty_document
     PricingProblemCode.REVISION_UNAVAILABLE -> Res.string.p5d_pricing_revision_unavailable
     PricingProblemCode.CROSS_PROJECT -> Res.string.p5d_pricing_cross_project
-})
+}

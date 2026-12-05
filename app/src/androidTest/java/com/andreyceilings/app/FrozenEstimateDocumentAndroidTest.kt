@@ -5,7 +5,9 @@ import android.graphics.pdf.PdfRenderer
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.print.PageRange
-import com.andreyceilings.shared.settings.individualPdfLabels
+import com.andreyceilings.shared.localization.AppLanguage
+import com.andreyceilings.shared.localization.RegionalFormat
+import com.andreyceilings.shared.money.EstimateMoneyFormat
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -20,6 +22,8 @@ import com.andreyceilings.shared.livepricing.BusinessRole
 import com.andreyceilings.shared.livepricing.QuoteDiscountMode
 import com.andreyceilings.shared.measurement.*
 import com.andreyceilings.shared.theme.CeilingsTheme
+import com.andreyceilings.shared.theme.PaletteEnvironment
+import com.andreyceilings.shared.settings.PdfLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -90,6 +94,20 @@ class FrozenEstimateDocumentAndroidTest {
                     // container; those interactions have physical acceptance.
                     val document = assertNotNull(runBlocking { store.estimateDocument(series, revision) })
                     val captured = java.util.concurrent.atomic.AtomicReference<EstimateDocumentPages>()
+                    val capturedEnglish = java.util.concurrent.atomic.AtomicReference<EstimateDocumentPages>()
+                    val sections = EstimateDocumentSection.entries.filter {
+                        it != EstimateDocumentSection.ISSUER && it != EstimateDocumentSection.PHOTOS
+                    }
+                    val defaults = DocumentPresentationOptions(sections).withDefaultTerms()
+                    val ukOptions = runBlocking { PdfStrings(AppLanguage.UKRAINIAN).presentation(defaults) }
+                    val enOptions = runBlocking {
+                        val edited = defaults.copy(pdf = defaults.pdf.copy(language = PdfLanguage.ENGLISH))
+                        val resolved = edited.resolvePreviewPresentation(
+                            AppLanguage.UKRAINIAN, PaletteEnvironment(),
+                            EstimateMoneyFormat(fixedFraction = true, region = RegionalFormat.forTag("en-US")),
+                        )
+                        PdfStrings(resolved.language).presentation(resolved)
+                    }
                     val mounted = mutableStateOf(true)
                     var disposed = false
                     val paragraphs = (1..100).joinToString("\n") { "Узгоджений текст, рядок $it" }
@@ -98,19 +116,15 @@ class FrozenEstimateDocumentAndroidTest {
                             DisposableEffect(Unit) { onDispose { disposed = true } }
                             CeilingsTheme(false) {
                                 val measurer = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 0)
-                                val columns = documentMoneyColumnLabels()
-                                val labels = individualPdfLabels()
-                                val pages = androidx.compose.runtime.remember(measurer, columns, labels) {
-                                    val defaults = DocumentPresentationOptions(
-                                        EstimateDocumentSection.entries.filter {
-                                            it != EstimateDocumentSection.ISSUER && it != EstimateDocumentSection.PHOTOS
-                                        }).withDefaultTerms()
-                                    layoutEstimateDocument(document, defaults.copy(
-                                        text = defaults.text + (EstimateDocumentSection.NOTES to paragraphs),
-                                        moneyColumnLabels = columns, documentLabels = labels,
-                                        fixedDiscountLabel = "Фіксована знижка"), measurer)
+                                val pages = androidx.compose.runtime.remember(measurer) {
+                                    layoutEstimateDocument(document, ukOptions.copy(
+                                        text = defaults.text + (EstimateDocumentSection.NOTES to paragraphs)), measurer)
                                 }
-                                androidx.compose.runtime.SideEffect { captured.set(pages) }
+                                val english = androidx.compose.runtime.remember(measurer) {
+                                    layoutEstimateDocument(document, enOptions.copy(
+                                        text = defaults.text + (EstimateDocumentSection.NOTES to paragraphs)), measurer)
+                                }
+                                androidx.compose.runtime.SideEffect { captured.set(pages); capturedEnglish.set(english) }
                             }
                         }
                     }
@@ -162,8 +176,23 @@ class FrozenEstimateDocumentAndroidTest {
                     assertFalse(text.contains("2752,20"), text)
                     assertFalse(text.contains(revision), text)
 
+                    val english = assertNotNull(capturedEnglish.get())
+                    assertEquals(pages.fileName, english.fileName)
+                    assertTrue(english.count > 1)
+                    val englishText = (0 until english.count).joinToString(" ") { english.pageText(it) }
+                    assertTrue("Work estimate" in englishText, englishText)
+                    assertTrue("1376.10" in englishText, englishText)
+                    // Page text follows drawing order: the unit/quantity/price
+                    // cells can appear between wrapped lines of the same title.
+                    // Verify every occurrence of each original title fragment.
+                    assertEquals(40, Regex("""Монтаж\s+декоративного""").findAll(englishText).count(), englishText)
+                    assertEquals(40, Regex("""освітлення\s+з\s+окремим\s+кріпленням""").findAll(englishText).count(), englishText)
+                    assertTrue("Узгоджений текст, рядок 100" in englishText, englishText)
+                    assertFalse("2752.20" in englishText, englishText)
+
                     val adapter = compose.runOnIdle {
-                        EstimatePrintAdapter(pages).also { mounted.value = false }
+                        EstimatePrintAdapter(pages) { context.getString(R.string.pdf_export_failed) }
+                            .also { mounted.value = false }
                     }
                     compose.runOnIdle { assertTrue(disposed) }
                     assertPrintLifecycle(adapter, output)
@@ -257,17 +286,15 @@ class FrozenEstimateDocumentAndroidTest {
                     assertNotNull(repository.read(it.revisionUuid)).document()
                 }
                 val captured = java.util.concurrent.atomic.AtomicReference<List<EstimateDocumentPages>>()
+                val pdfStrings = PdfStrings(AppLanguage.UKRAINIAN)
+                val options = runBlocking {
+                    pdfStrings.presentation(DocumentPresentationOptions(EstimateDocumentSection.entries.filter { it.editable }))
+                }
+                val labels = runBlocking { pdfStrings.consolidatedLabels() }
                 compose.setContent {
                     CeilingsTheme(false) {
                         val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-                        val columns = documentMoneyColumnLabels()
-                        val labels = ConsolidatedPdfLabels("Зведений кошторис", "%1\$s · v%2\$d",
-                            "Об’єкт · %1\$s", "Адреса · %1\$s", "Сума кошторисів · %1\$s",
-                            "До оплати · %1\$s", "Додаткова знижка")
-                        val options = DocumentPresentationOptions(EstimateDocumentSection.entries.filter { it.editable })
-                            .copy(moneyColumnLabels = columns, fixedDiscountLabel = "Фіксована знижка",
-                                documentLabels = individualPdfLabels())
-                        val pages = androidx.compose.runtime.remember(measurer, columns) {
+                        val pages = androidx.compose.runtime.remember(measurer) {
                             documents.map { layoutConsolidatedEstimateDocument(it, options, measurer, labels) } +
                                 layoutConsolidatedEstimateDocument(documents.last(), options.copy(includeBreakdown = false,
                                     hidden = setOf(EstimateDocumentSection.DRAWING)), measurer, labels)

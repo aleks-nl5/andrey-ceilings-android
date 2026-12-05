@@ -1,16 +1,16 @@
 package com.andreyceilings.shared.estimate
 
-import com.andreyceilings.shared.money.LocalEstimateMoneyFormat
+import com.andreyceilings.shared.localization.LocalEffectiveAppLanguage
+import com.andreyceilings.shared.money.regionalMoneyFormat
 import com.andreyceilings.shared.settings.LocalPdfDefaults
 import com.andreyceilings.shared.settings.PdfAppearanceEditor
 import com.andreyceilings.shared.settings.PdfDefaults
 import com.andreyceilings.shared.settings.accentHex
-import com.andreyceilings.shared.settings.individualPdfLabels
 import com.andreyceilings.shared.settings.EditorToggle
 import com.andreyceilings.shared.theme.LocalPaletteEnvironment
-import com.andreyceilings.shared.measurement.LocalMeasurementInputFocus
-import com.andreyceilings.shared.measurement.MeasurementInputFocus
-import com.andreyceilings.shared.measurement.measurementFieldFocusModifier
+import com.andreyceilings.shared.input.LocalMeasurementInputFocus
+import com.andreyceilings.shared.input.MeasurementInputFocus
+import com.andreyceilings.shared.input.formFieldFocusModifier
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.verticalScroll
@@ -41,6 +41,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.andreyceilings.shared.measurement.MeasurementElementsStore
 import com.andreyceilings.shared.resources.*
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -49,17 +50,22 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 
-enum class EstimateDocumentAction(val label: String) {
-    SAVE("Зберегти PDF"), SHARE("Поділитися"), PRINT("Друк")
+enum class EstimateDocumentAction { SAVE, SHARE, PRINT }
+
+enum class EstimateDocumentExportFailure(internal val label: StringResource) {
+    CREATE(Res.string.p8b_pdf_error_export),
+    SAVE(Res.string.pdf_save_failed),
+    PARTIAL_SAVE(Res.string.pdf_save_partial),
+    ALREADY_EXPORTING(Res.string.pdf_finish_save),
 }
 
 /** The host owns file permissions and system UI. Completion without a message includes cancellation. */
 fun interface EstimateDocumentExporter {
-    fun export(pages: EstimateDocumentPages, action: EstimateDocumentAction, onComplete: (String?) -> Unit)
+    fun export(pages: EstimateDocumentPages, action: EstimateDocumentAction, onComplete: (EstimateDocumentExportFailure?) -> Unit)
 
     /** A chooser launch alone is insufficient to report observed selection of a share target. */
     fun exportWithShareConfirmation(
-        pages: EstimateDocumentPages, action: EstimateDocumentAction, onComplete: (String?) -> Unit,
+        pages: EstimateDocumentPages, action: EstimateDocumentAction, onComplete: (EstimateDocumentExportFailure?) -> Unit,
         onShareDispatched: () -> Unit
     ) = export(pages, action, onComplete)
 }
@@ -87,13 +93,17 @@ internal fun EstimateDocumentPreview(
     )
 }
 
-@Composable
-internal fun documentMoneyColumnLabels(): DocumentMoneyColumnLabels = DocumentMoneyColumnLabels(
-    stringResource(Res.string.document_money_unit_price),
-    stringResource(Res.string.document_money_total)
-)
+internal class EstimatePreviewLoadFailure(val label: StringResource) : IllegalStateException()
 
-internal class EstimatePreviewLoadFailure(message: String) : IllegalStateException(message)
+internal fun DocumentPresentationOptions.resolvePreviewPresentation(
+    appLanguage: com.andreyceilings.shared.localization.AppLanguage,
+    palette: com.andreyceilings.shared.theme.PaletteEnvironment,
+    moneyFormat: com.andreyceilings.shared.money.EstimateMoneyFormat,
+): DocumentPresentationOptions = copy(
+    pdf = pdf.resolvedPalette(palette),
+    language = pdf.language.resolve(appLanguage),
+    moneyFormat = moneyFormat,
+)
 
 internal typealias EstimateShareDispatch = ((Boolean) -> Unit) -> Unit
 
@@ -101,7 +111,7 @@ internal typealias EstimateShareDispatch = ((Boolean) -> Unit) -> Unit
 @Composable
 internal fun <T : Any> EstimateDocumentPreviewDialog(
     load: suspend () -> T,
-    layout: (T, DocumentPresentationOptions, TextMeasurer) -> EstimateDocumentPages,
+    layout: suspend (T, DocumentPresentationOptions, TextMeasurer) -> EstimateDocumentPages,
     onClose: () -> Unit,
     prepareExport: (suspend (EstimateDocumentAction) -> EstimateShareDispatch?)? = null,
     editRoomSections: Boolean = true,
@@ -113,18 +123,15 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
     val exporter = LocalEstimateDocumentExporter.current
     val measurer = rememberTextMeasurer(cacheSize = 0)
     val renderMutex = remember { Mutex() }
-    val shareConflict = stringResource(Res.string.p5d_share_status_conflict)
-    val readFailed = stringResource(Res.string.p8b_pdf_error_read)
-    val exportFailed = stringResource(Res.string.p8b_pdf_error_export)
-    val fixedDiscountLabel = stringResource(Res.string.p5d_pdf_fixed_discount_label)
-    val moneyColumns = documentMoneyColumnLabels()
-    val moneyFormat = LocalEstimateMoneyFormat.current
-    val labels = individualPdfLabels()
+    val shareConflict = Res.string.p5d_share_status_conflict
+    val readFailed = Res.string.p8b_pdf_error_read
+    val exportFailed = Res.string.p8b_pdf_error_export
+    val moneyFormat = regionalMoneyFormat()
     val scope = rememberCoroutineScope()
     var document by remember { mutableStateOf<T?>(null) }
     var loading by remember { mutableStateOf(true) }
     var exporting by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<StringResource?>(null) }
     var editor by remember { mutableStateOf(false) }
     var zoomed by remember { mutableStateOf(false) }
     val horizontalScroll = rememberScrollState()
@@ -140,7 +147,7 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: EstimatePreviewLoadFailure) {
-            message = failure.message
+            message = failure.label
         } catch (_: Exception) {
             message = readFailed
         } finally {
@@ -149,13 +156,14 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
     }
     // Key the result to the exact presentation so a previous layout cannot be exported.
     // Pagination and image/text preparation must not block the UI thread.
-    val resolvedOptions = options.copy(pdf = options.pdf.resolvedPalette(LocalPaletteEnvironment.current))
+    val resolvedOptions = options.resolvePreviewPresentation(
+        LocalEffectiveAppLanguage.current, LocalPaletteEnvironment.current, moneyFormat
+    )
     val rendered = if (editor) null else document?.let { current ->
-        key(current, resolvedOptions, measurer, fixedDiscountLabel, moneyColumns, moneyFormat, labels) {
+        key(current, resolvedOptions, measurer) {
             val result by produceState<Result<EstimateDocumentPages>?>(null) {
                 try {
-                    val presentation = resolvedOptions.copy(fixedDiscountLabel = fixedDiscountLabel, moneyColumnLabels = moneyColumns,
-                        moneyFormat = moneyFormat, documentLabels = labels)
+                    val presentation = PdfStrings(resolvedOptions.language).presentation(resolvedOptions)
                     value = Result.success(renderMutex.withLock {
                         withContext(Dispatchers.Default) { layout(current, presentation, measurer) }
                     })
@@ -170,6 +178,7 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
     }
     val pages = rendered?.getOrNull()
     val rendering = document != null && !editor && rendered == null
+    val currentPages by rememberUpdatedState(pages)
     Dialog(
         onDismissRequest = { if (!exporting) { if (editor) editor = false else onClose() } },
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)
@@ -212,10 +221,12 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
                                 message = null
                                 scope.launch {
                                     try {
-                                        check(pages.exportable)
+                                        check(pages === currentPages && pages.exportable)
                                         val dispatch = if (prepareExport != null) prepareExport(action) else shareDispatched
+                                        // Verification can suspend while locale or presentation changes.
+                                        check(pages === currentPages)
                                         exporter.exportWithShareConfirmation(pages, action, onComplete = { result ->
-                                            if (result != null || message == null) message = result
+                                            if (result != null || message == null) message = result?.label
                                             exporting = false
                                         }, onShareDispatched = {
                                             if (action == EstimateDocumentAction.SHARE) dispatch?.invoke { changed ->
@@ -225,7 +236,7 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
                                     } catch (failure: EstimatePreviewLoadFailure) {
-                                        message = failure.message
+                                        message = failure.label
                                         exporting = false
                                     } catch (_: Exception) {
                                         message = exportFailed
@@ -247,7 +258,7 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
                 }
                 if (loading || exporting || rendering) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
                 (message ?: readFailed.takeIf { rendered?.isFailure == true })?.let {
-                    Text(it, Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(it), Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.error)
                 }
                 if (editor) {
                     var accent by remember { mutableStateOf(options.pdf.accentHex()) }
@@ -341,7 +352,7 @@ private fun EstimateDocumentEditor(
                         if (section.editable && section !in options.hidden) {
                             OutlinedTextField(options.text[section].orEmpty(),
                                 onValueChange = { onChange(options.copy(text = options.text + (section to it))) },
-                                modifier = Modifier.fillMaxWidth().then(measurementFieldFocusModifier()), label = { Text(stringResource(section.label)) }, minLines = 2,
+                                modifier = Modifier.fillMaxWidth().then(formFieldFocusModifier()), label = { Text(stringResource(section.label)) }, minLines = 2,
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
                         }
                     }

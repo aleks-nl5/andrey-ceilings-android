@@ -2,6 +2,12 @@ package com.andreyceilings.shared.prices
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.andreyceilings.shared.db.*
+import com.andreyceilings.shared.localization.AppLanguage
+import com.andreyceilings.shared.localization.appLanguageResourceEnvironment
+import org.jetbrains.compose.resources.DensityQualifier
+import org.jetbrains.compose.resources.InternalResourceApi
+import org.jetbrains.compose.resources.ThemeQualifier
+import org.jetbrains.compose.resources.getString
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
@@ -37,7 +43,7 @@ class PriceCatalogP2FlowTest {
                     assertEquals(original, repository.find(id)!!.copy(category = original.category))
                     assertEquals(uuid, open.draft.groupUuid)
                     assertEquals("шт.", open.draft.unit)
-                    assertNull(open.draft.validationError(store.groups.first()))
+                    assertNull(open.draft.validationProblem(store.groups.first()))
                     store.saveConfigured(open.original, open.draft.copy(salePriceText = "13"))
                     val latest = store.items.first().single()
                     store.delete(latest)
@@ -46,7 +52,7 @@ class PriceCatalogP2FlowTest {
                     do { allGroups = groupEvents.receive() } while (allGroups.isNotEmpty())
                     assertNull(activePriceFilter(uuid, allGroups))
                     assertEquals(uuid, open.draft.groupUuid)
-                    assertNotNull(open.draft.validationError(allGroups))
+                    assertNotNull(open.draft.validationProblem(allGroups))
                     assertFailsWith<PriceCatalogConflict> { store.saveConfigured(null, open.draft) }
                 }
             } finally { itemJob.cancelAndJoin(); groupJob.cancelAndJoin() }
@@ -70,10 +76,56 @@ class PriceCatalogP2FlowTest {
         }
     }
 
-    @Test fun databaseErrorsRemainDistinctFromDuplicatesAndStaleVersions() {
+    @OptIn(InternalResourceApi::class)
+    @Test fun databaseErrorsRemainDistinctFromDuplicatesAndStaleVersions() = runBlocking {
+        val uk = appLanguageResourceEnvironment(AppLanguage.UKRAINIAN, ThemeQualifier.LIGHT, DensityQualifier.MDPI)
+        val en = appLanguageResourceEnvironment(AppLanguage.ENGLISH, ThemeQualifier.LIGHT, DensityQualifier.MDPI)
+        suspend fun catalogErrorMessage(error: Exception) = getString(uk, catalogErrorResource(error))
         assertEquals("Категорія з такою назвою вже існує", catalogErrorMessage(DuplicateGroupName()))
         assertEquals("Позиція з такою назвою вже існує", catalogErrorMessage(DuplicateItemTitle()))
         assertEquals("Дані змінилися. Оновіть і повторіть", catalogErrorMessage(PriceCatalogConflict()))
-        assertFalse(catalogErrorMessage(IllegalStateException("SQLCipher I/O failure")).contains("вже існує"))
+        for (problem in CatalogValidation.entries) {
+            val mapped = catalogErrorResource(CatalogValidationFailure(problem))
+            assertEquals(catalogValidationResource(problem), mapped)
+            assertTrue(getString(uk, mapped).isNotBlank())
+            assertTrue(getString(en, mapped).isNotBlank())
+            assertNotEquals(getString(uk, mapped), getString(en, mapped))
+        }
+        val failure = IllegalStateException("SQLCipher I/O failure")
+        assertFalse(catalogErrorMessage(failure).contains("вже існує"))
+        assertEquals("Could not save your changes. Check the values and the database status.",
+            getString(en, catalogErrorResource(failure)))
     }
+    @Test fun invalidStoreInputKeepsCanonicalRowsAndTypedValidation() = runBlocking {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            PriceCatalogSchema.create(driver)
+            val repository = PriceRepository(PrototypeDatabase(driver))
+            val store = PriceCatalogStore(repository) { 500L }
+            val group = store.saveGroup(null, PriceGroupDraft("Validation group"))
+            val draft = ConfiguredPriceDraft("Title", group, "шт.", "10")
+            val id = store.saveConfigured(null, draft)
+            // Production initialization includes the starter catalog. Identify
+            // the new row by its ID and verify all rows, not just that item.
+            val beforeItems = store.items.first()
+            val beforeGroups = store.groups.first()
+            val before = beforeItems.single { it.id == id }
+            fun assertUnchanged(items: List<PriceCatalogItem>, groups: List<PriceCatalogGroup>) {
+                assertEquals(beforeItems, items)
+                assertEquals(beforeGroups, groups)
+            }
+            assertEquals(CatalogValidation.GROUP_NAME, assertFailsWith<CatalogValidationFailure> {
+                store.saveGroup(null, PriceGroupDraft())
+            }.problem)
+            assertUnchanged(store.items.first(), store.groups.first())
+            assertEquals(CatalogValidation.AREA_UNIT, assertFailsWith<CatalogValidationFailure> {
+                store.saveConfigured(before, draft.copy(quantityMode = QuantityMode.CEILING_AREA))
+            }.problem)
+            assertUnchanged(store.items.first(), store.groups.first())
+            assertEquals(CatalogValidation.AMOUNT, assertFailsWith<CatalogValidationFailure> {
+                store.quickPrice(before, "2,")
+            }.problem)
+            assertUnchanged(store.items.first(), store.groups.first())
+        }
+    }
+
 }

@@ -16,9 +16,9 @@ data class PriceGroupDraft(
     val defaultQuantityMode: QuantityMode = QuantityMode.MANUAL,
     val defaultPlacementKind: PlacementKind = PlacementKind.NONE
 ) {
-    fun validationError(): String? = when {
-        name.isBlank() -> "Вкажіть назву категорії."
-        defaultUnit.isNotBlank() -> parameterError(defaultUnit, defaultQuantityMode)
+    internal fun validationProblem(): CatalogValidation? = when {
+        name.isBlank() -> CatalogValidation.GROUP_NAME
+        defaultUnit.isNotBlank() -> parameterProblem(defaultUnit, defaultQuantityMode)
         else -> null
     }
 
@@ -48,14 +48,14 @@ data class ConfiguredPriceDraft(
         quantityMode = group.defaultQuantityMode, placementKind = group.defaultPlacementKind,
         defaultsCopied = true, parametersEdited = false)
 
-    fun validationError(groups: List<PriceCatalogGroup>): String? = when {
-        title.isBlank() -> "Вкажіть назву позиції."
-        groupUuid.isBlank() -> "Оберіть категорію."
-        groups.none { it.uuid == groupUuid } -> "Категорію видалено. Оберіть активну категорію."
-        unit.isBlank() -> "Вкажіть одиницю вимірювання."
-        parameterError(unit, quantityMode) != null -> parameterError(unit, quantityMode)
+    internal fun validationProblem(groups: List<PriceCatalogGroup>): CatalogValidation? = when {
+        title.isBlank() -> CatalogValidation.ITEM_TITLE
+        groupUuid.isBlank() -> CatalogValidation.GROUP
+        groups.none { it.uuid == groupUuid } -> CatalogValidation.GROUP_DELETED
+        unit.isBlank() -> CatalogValidation.UNIT
+        parameterProblem(unit, quantityMode) != null -> parameterProblem(unit, quantityMode)
         PriceCatalogRules.parseSalePrice(salePriceText) == null ->
-            "Вкажіть ціну продажу від 0 до 999 999 999,99 (до 2 знаків після коми)."
+            CatalogValidation.AMOUNT
         else -> null
     }
 
@@ -93,29 +93,22 @@ data class PriceItemEditor(
 class PriceCatalogConflict : IllegalStateException("Дані змінилися. Оновіть і повторіть")
 class PriceGroupNotEmpty : IllegalStateException("Спочатку перемістіть або видаліть позиції цієї категорії")
 
-internal fun parameterError(unit: String, mode: QuantityMode): String? = try {
+internal enum class CatalogValidation {
+    GROUP_NAME, ITEM_TITLE, GROUP, GROUP_DELETED, UNIT, AREA_UNIT, LENGTH_UNIT, AMOUNT
+}
+
+internal class CatalogValidationFailure(val problem: CatalogValidation) : IllegalArgumentException(problem.name)
+
+internal fun parameterProblem(unit: String, mode: QuantityMode): CatalogValidation? = try {
     PriceParameters.validate(unit.trim(), mode)
     null
 } catch (_: IllegalArgumentException) {
     when (mode) {
-        QuantityMode.CEILING_AREA -> "Для режиму «За площею стелі» оберіть одиницю м²."
+        QuantityMode.CEILING_AREA -> CatalogValidation.AREA_UNIT
         QuantityMode.CEILING_PERIMETER, QuantityMode.ENTERED_LENGTH ->
-            "Для обраного режиму кількості оберіть одиницю м.п."
-        QuantityMode.MANUAL -> "Вкажіть одиницю вимірювання."
+            CatalogValidation.LENGTH_UNIT
+        QuantityMode.MANUAL -> CatalogValidation.UNIT
     }
-}
-
-val QuantityMode.label: String get() = when (this) {
-    QuantityMode.MANUAL -> "Вручну"
-    QuantityMode.CEILING_AREA -> "За площею стелі"
-    QuantityMode.CEILING_PERIMETER -> "За периметром стелі"
-    QuantityMode.ENTERED_LENGTH -> "За введеною довжиною"
-}
-val PlacementKind.label: String get() = when (this) {
-    PlacementKind.NONE -> "Без розміщення"
-    PlacementKind.POINT -> "Точка"
-    PlacementKind.LINE -> "Лінія"
-    PlacementKind.AREA -> "Площа"
 }
 
 /** Group Flow owns labels and membership visibility, including pure group renames. */

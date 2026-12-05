@@ -1,117 +1,231 @@
 package com.andreyceilings.shared.db
 
+import com.andreyceilings.shared.calculation.MeasurementPrecision
+import com.andreyceilings.shared.livepricing.BusinessRole
 import com.andreyceilings.shared.measurement.*
 import com.andreyceilings.shared.prices.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlin.test.*
 
-/** The same CMP presentation -> production SQL proof runs with each platform's encrypted driver. */
+/** The same active workspace and repository proof on each platform's production SQL driver. */
 object MeasurementElementsPresentationProof {
     suspend fun run(db: PrototypeDatabase) {
         val projects = ProjectRepository(db)
         val measurements = MeasurementRepository(db)
         val repo = MeasurementElementRepository(db)
         val prices = PriceRepository(db)
-        val groupRepo = PriceGroupRepository(db)
-        val p = projects.createReturningId(null, "P3B project", createdAt = 500)
-        val p2 = projects.createReturningId(null, "P3B other", createdAt = 500)
-        fun route(project: Long, name: String): ElementRoute {
-            val id = measurements.createReturningId(project, name, createdAt = 501)
-            return ElementRoute(project, id, checkNotNull(measurements.find(id)).uuid)
+        val groups = PriceGroupRepository(db)
+        val suffix = newRecordUuid()
+        val p = projects.createReturningId(null, "Workspace $suffix", createdAt = 500)
+        val p2 = projects.createReturningId(null, "Other $suffix", createdAt = 500)
+        fun room(project: Long, name: String): Long = MeasurementCreateStore(db) { 501L }.create(
+            MeasurementCreateDraft(project, MeasurementPrecision.ONE_MILLIMETER, name, "",
+                MeasurementOutlineDraft.Template("rectangle", mapOf("length" to "4", "width" to "3")))
+        )
+        val first = room(p, "Kitchen")
+        val sibling = room(p, "Bedroom")
+        val legacy = room(p, "Legacy")
+        val other = room(p2, "Other")
+        val geometry = assertNotNull(measurements.find(first))
+        val parent = geometry.uuid
+        val emptyGroup = groups.create("Empty $suffix", 501)
+        val group = groups.create("Works $suffix", 501)
+        fun item(code: String, title: String, unit: String, mode: QuantityMode): String {
+            val id = prices.createInGroup("workspace.$code.$suffix", "$title $suffix", group, 77.0, 501,
+                unit, mode, PlacementKind.NONE)
+            return assertNotNull(prices.find(id)).uuid
         }
-        val first = route(p, "Kitchen"); val sibling = route(p, "Bedroom"); val other = route(p2, "Other")
-        val geometry = measurements.find(first.measurementId)
-        val group = groupRepo.create("P3B порожня категорія", 501)
-        val itemGroup = groupRepo.create("P3B елементи", 501)
-        prices.createInGroup("p3b.spot", "P3B Світильники", itemGroup, 77.0, 501, "шт.", QuantityMode.MANUAL)
-        val store = MeasurementElementsStore(db, { 502 }, Dispatchers.Unconfined)
+        val spotId = item("spot", "Світильники", "шт.", QuantityMode.MANUAL)
+        val lengthId = item("length", "Карниз", "м.п.", QuantityMode.ENTERED_LENGTH)
+        val canvasId = item("canvas", "Canvas", "м²", QuantityMode.CEILING_AREA)
+        val profileId = item("profile", "Profile", "м.п.", QuantityMode.CEILING_PERIMETER)
+        var timestamp = 600L
+        val store = MeasurementEditStore(db) { timestamp++ }
         try {
-            val model = store.model(first)
-            suspend fun loaded(count: Int) = withTimeout(10_000) {
-                model.state.first { it is MeasurementElementsState.Loaded && it.items.size == count } as MeasurementElementsState.Loaded
-            }
-            suspend fun saved() = withTimeout(10_000) { model.editor.first { it == null } }
-            loaded(0)
-            assertSame(model, store.model(first), "Activity recreation reattaches to session memory")
-            val catalog = withTimeout(10_000) { model.catalog.first { it is ElementCatalogState.Loaded } } as ElementCatalogState.Loaded
-            assertTrue(catalog.groups.any { it.uuid == group })
-            assertTrue(catalog.filtered("", group).isEmpty())
-            val spot = catalog.items.first { it.code == "p3b.spot" }
-            assertTrue(catalog.filtered(spot.title.uppercase(), null).any { it.uuid == spot.uuid })
-            assertTrue(catalog.filtered("неіснуюча позиція P3B", null).isEmpty())
-            model.add(); model.choose(ElementEditorAction.CREATE_WISH)
-            model.update { it.copy(label = "Карниз уточнити", note = "Private fixture") }
-            val uuid = checkNotNull(model.editor.value).draft.uuid
-            model.requestDismiss(); assertTrue(checkNotNull(model.editor.value).exitRequested)
-            model.continueEditing(); model.save(); model.save(); saved()
-            var element = loaded(1).items.single()
-            assertEquals(uuid, element.uuid); assertNull(element.unit); assertEquals(ElementQuantity.Unknown, element.quantity)
-            model.open(element)
-            model.update { it.copy(unit = "м.п.", input = ElementQuantityInput(ElementQuantityKind.EXACT, "2,5"), approval = ElementApproval.APPROVED) }
-            model.save(); saved()
-            element = checkNotNull(repo.find(uuid))
-            assertEquals(ElementQuantity.Exact(2500), element.quantity)
-            assertEquals("Private fixture", element.note)
-            model.open(element); model.update { it.copy(unit = "", input = ElementQuantityInput()) }; model.save(); saved()
-            element = checkNotNull(repo.find(uuid)); assertNull(element.unit)
-            model.open(element); model.update { it.copy(unit = "шт.", input = ElementQuantityInput(ElementQuantityKind.RANGE, minimum = "4", maximum = "6")) }
-            model.save(); saved(); element = checkNotNull(repo.find(uuid))
-            assertEquals(ElementQuantity.Range(4000, 6000), element.quantity)
-            // CAS retains the local draft until explicit reload/discard.
-            model.open(element); model.update { it.copy(note = "Local draft") }
-            val concurrent = repo.edit(element.version, "Other writer", element.approval, element.quantity, 503)
-            model.save()
-            withTimeout(10_000) { model.editor.first { it?.conflict == true } }
-            assertEquals("Local draft", model.editor.value?.draft?.note)
-            assertEquals("Other writer", repo.find(uuid)?.note)
-            model.requestReload(); assertTrue(checkNotNull(model.editor.value).reloadRequested)
+            var model = MeasurementEditModel(store, store.load(p, first))
+            val catalog = model.placementCatalog()
+            assertNotNull(groups.find(emptyGroup))
+            assertTrue(catalog.none { it.groupUuid == emptyGroup })
+            val spot = catalog.single { it.uuid == spotId }
+            val length = catalog.single { it.uuid == lengthId }
+            val canvas = catalog.single { it.uuid == canvasId }
+            val profile = catalog.single { it.uuid == profileId }
+            // The picker is flat now; its name/code normalization is shared with the catalog.
+            assertEquals(normalizedNameKey(spot.title), normalizedNameKey(spot.title.uppercase()))
+            assertTrue(normalizedNameKey(spot.code).contains(normalizedNameKey("WORKSPACE.SPOT")))
+            assertTrue(model.workspaceWorks().isEmpty())
+
+            model.addCatalogWork(spot, ElementQuantity.Unknown, place = false)
+            val staged = model.workspaceWorks().single()
+            assertNull(repo.find(staged.uuid))
+            assertEquals(ElementQuantity.Unknown, staged.quantity)
+            var exited = false
+            model.requestExit { exited = true }
+            assertFalse(exited)
+            assertTrue(model.state.value.exitRequested)
+            model.continueEditing()
+            assertFalse(model.state.value.exitRequested)
+            val snapshot = model.snapshot()
+            assertNull(MeasurementEditModel.restore(store, snapshot, p, sibling))
+            assertNull(MeasurementEditModel.restore(store, snapshot, p2, first))
+            model = assertNotNull(MeasurementEditModel.restore(store, snapshot, p, first))
+            model.reconcile(keepEditing = true)
+            assertFalse(model.state.value.conflict, model.state.value.error)
+            assertEquals(staged, model.workspaceWorks().single())
+            assertNull(repo.find(staged.uuid), "Reattachment is a read, not a Save")
+            assertTrue(model.saveInWorkspace(), model.state.value.error)
+            var work = assertNotNull(repo.find(staged.uuid))
+            assertEquals(staged.uuid, work.uuid)
+            assertEquals(ElementQuantity.Unknown, work.quantity)
+            assertFalse(model.state.value.dirty)
+
+            assertFalse(model.editWorkspaceQuantity(work.uuid, ElementQuantity.Exact(2500)))
+            assertTrue(model.editWorkspaceQuantity(work.uuid, ElementQuantity.Exact(4000)))
+            assertTrue(model.changeWorkspaceApproval(work.uuid, ElementApproval.APPROVED))
+            assertEquals(work, repo.find(work.uuid))
+            assertTrue(model.saveInWorkspace(), model.state.value.error)
+            work = assertNotNull(repo.find(work.uuid))
+            assertEquals(ElementQuantity.Exact(4000), work.quantity)
+            assertEquals(ElementApproval.APPROVED, work.approval)
+
+            // CAS retains local edits until explicit reload; no partial mutation reaches the DB.
+            assertTrue(model.editWorkspaceQuantity(work.uuid, ElementQuantity.Exact(6000)))
+            val pending = model.state.value.additions
+            val concurrent = repo.edit(work.version, "Other writer", work.approval, ElementQuantity.Exact(5000), timestamp++)
+            assertFalse(model.saveInWorkspace())
+            assertEquals(MeasurementEditProblem.CONFLICT, model.state.value.problem)
+            assertTrue(model.state.value.conflict)
+            assertEquals(pending, model.state.value.additions)
+            assertEquals(concurrent, repo.find(work.uuid))
+            assertFalse(model.saveInWorkspace())
             model.reload()
-            withTimeout(10_000) { model.editor.first { it?.draft?.original?.version == concurrent.version && !it.saving } }
-            assertEquals("Other writer", model.editor.value?.draft?.note)
-            model.requestDismiss()
-            model.open(concurrent, ElementEditorAction.LINK); model.select(spot); model.update { it.copy(businessRole = com.andreyceilings.shared.livepricing.BusinessRole.ADDITIONAL_WORK) }
-            assertTrue(checkNotNull(model.editor.value).draft.compatibleKeep)
-            model.save(); saved()
-            element = checkNotNull(repo.find(uuid)); assertIs<ElementSource.CatalogSelection>(element.source)
-            assertEquals(ElementQuantity.Range(4000, 6000), element.quantity)
-            assertEquals("Other writer", element.note)
-            val length = catalog.items.first { it.mode == QuantityMode.ENTERED_LENGTH }
-            val wish = repo.createWish(first.measurementUuid, "Pieces to length", 503, unit = "шт.", quantity = ElementQuantity.Exact(6000))
-            loaded(2)
-            model.open(wish, ElementEditorAction.LINK); model.select(length); model.update { it.copy(businessRole = com.andreyceilings.shared.livepricing.BusinessRole.ADDITIONAL_WORK) }; model.save()
-            assertEquals(wish, repo.find(wish.uuid)); assertNotNull(model.editor.value?.draft?.validationError)
-            model.update { it.copy(replaceQuantity = true, input = ElementQuantityInput(ElementQuantityKind.EXACT, "2.5")) }
-            model.save(); saved(); assertEquals(ElementQuantity.Exact(2500), repo.find(wish.uuid)?.quantity)
-            for (item in catalog.items.filter { it.mode in listOf(QuantityMode.CEILING_AREA, QuantityMode.CEILING_PERIMETER) }) {
-                model.add(); model.choose(ElementEditorAction.CREATE_CATALOG); model.select(item); model.update { it.copy(businessRole = com.andreyceilings.shared.livepricing.BusinessRole.ADDITIONAL_WORK) }; model.save(); saved()
-                val selected = repo.active().single { (it.source as? ElementSource.CatalogSelection)?.priceItemUuid == item.uuid && it.measurementUuid == first.measurementUuid }
-                assertEquals(if (item.mode == QuantityMode.CEILING_AREA) ElementQuantity.CeilingArea else ElementQuantity.CeilingPerimeter, selected.quantity)
-            }
-            val row = checkNotNull(prices.all().find { it.uuid == spot.uuid })
+            assertFalse(model.state.value.conflict)
+            assertFalse(model.state.value.dirty)
+            assertEquals(concurrent, model.workspaceWorks().single())
+
+            val exactLength = ElementQuantity.Exact(assertNotNull(parseElementMilli("2,5", length.unit)))
+            model.addCatalogWork(length, exactLength, place = false)
+            assertTrue(model.chooseMaterial(BusinessRole.CANVAS, canvas))
+            assertTrue(model.chooseMaterial(BusinessRole.PRIMARY_PROFILE, profile))
+            assertEquals(ElementQuantity.CeilingArea, model.materials(BusinessRole.CANVAS).single().quantity)
+            assertEquals(ElementQuantity.CeilingPerimeter, model.materials(BusinessRole.PRIMARY_PROFILE).single().quantity)
+            // Derived quantities remain available to additional catalog work as well.
+            model.addCatalogWork(canvas, canvas.mode.workspaceQuantity(), place = false)
+            model.addCatalogWork(profile, profile.mode.workspaceQuantity(), place = false)
+            val projected = model.workspaceWorks() + model.materials(BusinessRole.CANVAS) + model.materials(BusinessRole.PRIMARY_PROFILE)
+            assertEquals(6, projected.size)
+            assertEquals(1, repo.forMeasurement(parent).size)
+            assertTrue(model.saveInWorkspace(), model.state.value.error)
+            assertEquals(projected.associate { it.uuid to it.quantity }, repo.forMeasurement(parent).associate { it.uuid to it.quantity })
+            assertEquals(2, repo.forMeasurement(parent).count { it.quantity == ElementQuantity.CeilingArea })
+            assertEquals(2, repo.forMeasurement(parent).count { it.quantity == ElementQuantity.CeilingPerimeter })
+
+            // Wish authoring/linking is no longer a workspace UI action. Preserve its repository
+            // contracts independently, on a separate measurement so no active editor is simulated.
+            legacyWishContracts(repo, assertNotNull(measurements.find(legacy)).uuid, spot, length)
+
+            val row = prices.all().single { it.uuid == spotId }
             prices.delete(row.id)
-            withTimeout(10_000) { model.state.first { state -> state is MeasurementElementsState.Loaded && state.items.any {
-                it.uuid == uuid && (it.source as? ElementSource.CatalogSelection)?.availability == CatalogAvailability.DELETED_OR_MISSING } } }
-            element = checkNotNull(repo.find(uuid))
-            model.open(element); model.update { it.copy(note = "Edit unavailable snapshot") }; model.save(); saved()
-            assertEquals(spot.title, repo.find(uuid)?.label)
-            element = checkNotNull(repo.find(uuid)); model.open(element, ElementEditorAction.DELETE); model.save(); model.save(); saved()
-            assertNotNull(repo.find(uuid)?.deletedAt)
-            assertEquals(geometry, measurements.find(first.measurementId))
-            val siblingModel = store.model(sibling)
-            assertTrue((withTimeout(10_000) { siblingModel.state.first { it is MeasurementElementsState.Loaded } } as MeasurementElementsState.Loaded).items.isEmpty())
-            assertNull(siblingModel.editor.value); assertNull(model.editor.value)
-            val otherModel = store.model(other)
-            assertTrue((withTimeout(10_000) { otherModel.state.first { it is MeasurementElementsState.Loaded } } as MeasurementElementsState.Loaded).items.isEmpty())
+            assertTrue(model.placementCatalog().none { it.uuid == spotId })
+            model.reload()
+            work = model.workspaceWorks().single { it.uuid == staged.uuid }
+            assertEquals(CatalogAvailability.DELETED_OR_MISSING, assertIs<ElementSource.CatalogSelection>(work.source).availability)
+            assertEquals(spot.title, work.label)
+            assertTrue(model.editWorkspaceQuantity(work.uuid, ElementQuantity.Exact(6000)))
+            assertEquals(work, repo.find(work.uuid))
+            assertTrue(model.saveInWorkspace(), model.state.value.error)
+            work = assertNotNull(repo.find(work.uuid))
+            assertEquals(spot.title, work.label)
+            assertEquals("Other writer", work.note)
+            assertEquals(ElementQuantity.Exact(6000), work.quantity)
+
+            model.deleteWorkspaceWork(work.uuid)
+            assertTrue(model.workspaceWorks().none { it.uuid == work.uuid })
+            assertEquals(work, repo.find(work.uuid))
+            assertTrue(model.saveInWorkspace(), model.state.value.error)
+            assertNotNull(repo.find(work.uuid)?.deletedAt)
+            val after = assertNotNull(measurements.find(first))
+            assertEquals(geometry.drawingJson, after.drawingJson, "Element edits never change contour geometry")
+            assertEquals(geometry.lengthMeters, after.lengthMeters)
+            assertEquals(geometry.widthMeters, after.widthMeters)
+            assertEquals(geometry.shape, after.shape)
+
+            val siblingModel = MeasurementEditModel(store, store.load(p, sibling))
+            assertTrue(siblingModel.workspaceWorks().isEmpty())
+            assertTrue(siblingModel.state.value.original.materialElements.isEmpty())
+            val otherModel = MeasurementEditModel(store, store.load(p2, other))
+            assertTrue(otherModel.workspaceWorks().isEmpty())
+            assertFailsWith<MeasurementEditConflict> { store.load(p2, first) }
             db.businessSchemaQueries.deleteProject(p2) // Reproduce a historical orphan.
-            withTimeout(10_000) { otherModel.state.first { it == MeasurementElementsState.Missing } }
-            otherModel.add(); assertNull(otherModel.editor.value)
-            store.close(); assertEquals(MeasurementElementsState.Unavailable, otherModel.state.value)
-        } finally { store.close() }
-        val reopened = MeasurementElementsStore(db, { 504 }, Dispatchers.Unconfined)
+            assertEquals(PointOverlayState.Missing, withTimeout(10_000) {
+                otherModel.observePoints().first { it !is PointOverlayState.Loading }
+            })
+            assertFailsWith<MeasurementEditConflict> { store.load(p2, other) }
+            otherModel.addCatalogWork(length, exactLength, place = false)
+            val orphanDraft = otherModel.workspaceWorks().single()
+            assertFalse(otherModel.saveInWorkspace())
+            assertNull(repo.find(orphanDraft.uuid))
+            assertTrue(repo.forMeasurement(assertNotNull(measurements.find(sibling)).uuid).isEmpty())
+            store.closeAndAwaitPointReads()
+            assertEquals(PointOverlayState.Unavailable, otherModel.observePoints().first())
+            assertFalse(otherModel.saveInWorkspace())
+            assertEquals(PointOverlayState.Unavailable, model.observePoints().first())
+            assertFalse(model.saveInWorkspace())
+        } finally { store.closeAndAwaitPointReads() }
+
+        val reopened = MeasurementEditStore(db) { 900L }
         try {
-            val actual = withTimeout(10_000) { reopened.model(first).state.first { it is MeasurementElementsState.Loaded } } as MeasurementElementsState.Loaded
-            assertEquals(repo.active().filter { it.measurementUuid == first.measurementUuid }, actual.items)
-        } finally { reopened.close() }
+            val model = MeasurementEditModel(reopened, reopened.load(p, first))
+            val actual = model.workspaceWorks() + model.materials(BusinessRole.CANVAS) + model.materials(BusinessRole.PRIMARY_PROFILE)
+            assertEquals(repo.forMeasurement(parent).associateBy { it.uuid }, actual.associateBy { it.uuid })
+            assertEquals(5, actual.size)
+            assertTrue(actual.none { it.uuid == repo.tombstones().first { e -> e.measurementUuid == parent }.uuid })
+        } finally { reopened.closeAndAwaitPointReads() }
+    }
+
+    private fun legacyWishContracts(
+        repo: MeasurementElementRepository,
+        parent: String,
+        spot: ElementCatalogItem,
+        length: ElementCatalogItem
+    ) {
+        val uuid = newRecordUuid()
+        var wish = repo.createWish(parent, "Карниз уточнити", 510, uuid, note = "Private fixture")
+        assertEquals(wish, repo.createWish(parent, wish.label, 511, uuid, note = wish.note))
+        assertNull(wish.unit)
+        assertEquals(ElementQuantity.Unknown, wish.quantity)
+        wish = repo.edit(wish.version, wish.note, ElementApproval.APPROVED,
+            ElementQuantity.Exact(assertNotNull(parseElementMilli("2,5", "м.п."))), 512,
+            wishUnitChange = WishUnitChange.Set("м.п."))
+        assertEquals(ElementQuantity.Exact(2500), wish.quantity)
+        assertEquals("Private fixture", wish.note)
+        wish = repo.edit(wish.version, wish.note, wish.approval, ElementQuantity.Unknown, 513,
+            wishUnitChange = WishUnitChange.Clear)
+        assertNull(wish.unit)
+        wish = repo.edit(wish.version, wish.note, wish.approval, ElementQuantity.Range(4000, 6000), 514,
+            wishUnitChange = WishUnitChange.Set("шт."))
+        val newer = repo.edit(wish.version, "Other writer", wish.approval, wish.quantity, 515)
+        assertFailsWith<MeasurementElementFailure.StaleVersion> {
+            repo.edit(wish.version, "Local draft", wish.approval, wish.quantity, 516)
+        }
+        assertEquals(newer, repo.find(uuid))
+        val linked = repo.linkWishToCatalog(newer.version, spot.uuid, LinkQuantity.Keep, 517, BusinessRole.ADDITIONAL_WORK)
+        assertEquals(uuid, linked.uuid)
+        assertEquals(ElementQuantity.Range(4000, 6000), linked.quantity)
+        assertEquals("Other writer", linked.note)
+        assertEquals(spot.uuid, assertIs<ElementSource.CatalogSelection>(linked.source).priceItemUuid)
+
+        val incompatible = repo.createWish(parent, "Pieces to length", 518, unit = "шт.", quantity = ElementQuantity.Exact(6000))
+        assertFailsWith<MeasurementElementFailure.IncompatibleQuantity> {
+            repo.linkWishToCatalog(incompatible.version, length.uuid, LinkQuantity.Keep, 519, BusinessRole.ADDITIONAL_WORK)
+        }
+        assertEquals(incompatible, repo.find(incompatible.uuid))
+        val replaced = repo.linkWishToCatalog(incompatible.version, length.uuid,
+            LinkQuantity.Replace(ElementQuantity.Exact(assertNotNull(parseElementMilli("2.5", length.unit)))),
+            520, BusinessRole.ADDITIONAL_WORK)
+        assertEquals(incompatible.uuid, replaced.uuid)
+        assertEquals(ElementQuantity.Exact(2500), replaced.quantity)
+        assertEquals(length.uuid, assertIs<ElementSource.CatalogSelection>(replaced.source).priceItemUuid)
     }
 }

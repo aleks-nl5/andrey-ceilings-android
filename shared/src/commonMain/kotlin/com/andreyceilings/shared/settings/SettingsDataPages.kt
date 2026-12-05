@@ -1,6 +1,6 @@
 package com.andreyceilings.shared.settings
 
-import com.andreyceilings.shared.measurement.measurementFieldFocusModifier
+import com.andreyceilings.shared.input.formFieldFocusModifier
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -258,7 +258,7 @@ private fun PasswordField(
             }
         },
         singleLine = true,
-        modifier = Modifier.fillMaxWidth().then(measurementFieldFocusModifier()),
+        modifier = Modifier.fillMaxWidth().then(formFieldFocusModifier()),
     )
     LaunchedEffect(password.isEmpty(), enabled) { if (password.isEmpty() || !enabled) visible = false }
 }

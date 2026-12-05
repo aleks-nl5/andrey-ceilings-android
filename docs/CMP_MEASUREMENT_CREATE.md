@@ -1,5 +1,10 @@
 # CMP Measurement Editor — PR A: creation
 
+## P11A update — historical creation architecture (04.12.2026)
+
+The original PR A design below is historical. The live creation workspace uses `MeasurementEditModel`/`MeasurementEditStore`; `MeasurementCreateModel` and its state/retention/guard-only paths were retired in `f7aa6bbdc7ab3738c6c1a4eeeb180ba2385ce8ca` after migration of controller regression proofs. `MeasurementCreateStore` remains the active low-level parent/returning-ID/UUID persistence boundary. Do not resurrect the old UI/controller on the strength of the original design. See [current handover](PROJECT_HANDOVER.md) and [P11A implementation](P11A_IMPLEMENTATION.md); migrated tests await exact-head compilation and authorized FULL execution.
+
+
 Implementation from `main` `99a49a9` (merged documentation PR #69). Related: #60,
 #57; future free-angle geometry #70 and typed ceiling features #71. This is a
 create-only increment merged as PR #72 (merge `55fb717`, final `b9effed`), with

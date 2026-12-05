@@ -1,10 +1,13 @@
 package com.andreyceilings.shared.prices
 
+import com.andreyceilings.shared.localization.displayUnitLabel
 import com.andreyceilings.shared.resources.p8b_sale_price
 
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
 import com.andreyceilings.shared.resources.*
 import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.StringResource
+import com.andreyceilings.shared.measurement.placementLabel
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,7 +25,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import com.andreyceilings.shared.localization.LocalRegionalFormat
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import com.andreyceilings.shared.input.formFieldFocusModifier
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,7 +54,7 @@ internal fun PriceEditorDialog(
     unitOptions: List<String>,
     pending: Boolean,
     databaseAvailable: Boolean,
-    error: String?,
+    error: StringResource?,
     onChange: (PriceItemEditor) -> Unit,
     onDismiss: () -> Unit,
     onNewCategory: () -> Unit,
@@ -61,22 +71,27 @@ internal fun PriceEditorDialog(
     }
     when (confirmation) {
         EditorConfirmation.DISCARD -> {
-            CatalogConfirmation("Відкинути зміни?", "Введені зміни цієї позиції ще не збережено.",
-                "Відкинути", onDismiss, { confirmation = null })
+            CatalogConfirmation(stringResource(Res.string.price_discard_title), stringResource(Res.string.price_discard_item_hint),
+                stringResource(Res.string.work_discard), onDismiss, { confirmation = null })
             return
         }
         EditorConfirmation.UNIT -> {
-            CatalogConfirmation("Змінити одиницю вимірювання?",
-                "Це може заблокувати майбутній перерахунок старих кошторисів. Історичні дані не змінюються. Автоматичної конвертації кількостей немає.",
-                "Підтвердити зміну", { confirmation = null; onSubmit() }, { confirmation = null }, enabled)
+            CatalogConfirmation(stringResource(Res.string.price_change_unit_title),
+                stringResource(Res.string.price_change_unit_hint),
+                stringResource(Res.string.price_confirm_change), { confirmation = null; onSubmit() }, { confirmation = null }, enabled)
             return
         }
         null -> Unit
     }
+    var priceFocused by remember { mutableStateOf(false) }
+    val region = LocalRegionalFormat.current
+    val priceDisplay = if (priceFocused) VisualTransformation.None else VisualTransformation {
+        TransformedText(AnnotatedString(region.decimal(it.text)), OffsetMapping.Identity)
+    }
     val validation = if (editor.quick) {
         if (PriceCatalogRules.parseSalePrice(draft.salePriceText) == null)
-            "Вкажіть ціну продажу від 0 до 999 999 999,99 (до 2 знаків після коми)." else null
-    } else draft.validationError(groups)
+            stringResource(Res.string.price_invalid_amount) else null
+    } else draft.validationProblem(groups)?.label()
     val focusRequesters = remember { listOf("title", "unit", "price", "category", "quantity", "placement")
         .associateWith { FocusRequester() } }
     // Restores the last field after a sequential child form/confirmation, without stealing focus on edits.
@@ -90,31 +105,31 @@ internal fun PriceEditorDialog(
     AlertDialog(
         onDismissRequest = requestDismiss,
         title = { Text(when {
-            editor.quick -> "Змінити ціну продажу"
-            editor.original == null -> "Нова позиція прайсу"
-            else -> "Редагувати позицію"
+            editor.quick -> stringResource(Res.string.price_change_amount)
+            editor.original == null -> stringResource(Res.string.price_new_item)
+            else -> stringResource(Res.string.price_edit_item)
         }) },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (editor.quick) Text(editor.original?.title.orEmpty()) else {
-                    CatalogChoice("Категорія *", group?.name ?: if (draft.groupUuid.isBlank()) "Оберіть категорію" else "Категорію видалено",
+                    CatalogChoice(stringResource(Res.string.price_required_category), group?.name ?: if (draft.groupUuid.isBlank()) stringResource(Res.string.price_choose_category) else stringResource(Res.string.price_category_removed),
                         groups, { it.name }, { change(draft.selectGroup(it)) }, enabled, fieldFocus("category"))
-                    TextButton(enabled = enabled, onClick = onNewCategory) { Text("Нова категорія…") }
+                    TextButton(enabled = enabled, onClick = onNewCategory) { Text(stringResource(Res.string.price_new_group_action)) }
                     OutlinedTextField(value = draft.title, onValueChange = { change(draft.copy(title = it)) },
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences), label = { Text("Назва *") }, singleLine = true, enabled = enabled,
-                        isError = error == "Позиція з такою назвою вже існує" || draft.title.isBlank(),
-                        modifier = Modifier.fillMaxWidth().then(fieldFocus("title")))
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences, imeAction = ImeAction.Next), label = { Text(stringResource(Res.string.price_required_name)) }, singleLine = true, enabled = enabled,
+                        isError = error == Res.string.price_duplicate_title || draft.title.isBlank(),
+                        modifier = Modifier.fillMaxWidth().then(formFieldFocusModifier()).then(fieldFocus("title")))
                     CatalogUnitField(draft.unit, unitOptions, enabled, fieldFocus("unit")) {
                         change(draft.copy(unit = it, parametersEdited = true))
                     }
-                    CatalogChoice("Кількість", draft.quantityMode.label, QuantityMode.entries, { it.label },
+                    CatalogChoice(stringResource(Res.string.price_quantity), stringResource(draft.quantityMode.resource), QuantityMode.entries, { stringResource(it.resource) },
                         { change(draft.copy(quantityMode = it, parametersEdited = true)) }, enabled, fieldFocus("quantity"))
-                    CatalogChoice("Розміщення", draft.placementKind.label, PlacementKind.entries, { it.label },
+                    CatalogChoice(stringResource(Res.string.price_placement), stringResource(placementLabel(draft.placementKind)), PlacementKind.entries, { stringResource(placementLabel(it)) },
                         { change(draft.copy(placementKind = it, parametersEdited = true)) }, enabled, fieldFocus("placement"))
                     if (group != null) TextButton(enabled = enabled,
-                        onClick = { change(draft.withDefaults(group)) }) { Text("Взяти типові параметри категорії") }
-                    Text("Це параметри майбутніх замірів.", style = MaterialTheme.typography.bodySmall,
+                        onClick = { change(draft.withDefaults(group)) }) { Text(stringResource(Res.string.price_apply_defaults)) }
+                    Text(stringResource(Res.string.price_future_measurements), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 OutlinedTextField(value = price,
@@ -127,22 +142,24 @@ internal fun PriceEditorDialog(
                     label = { Text(org.jetbrains.compose.resources.stringResource(com.andreyceilings.shared.resources.Res.string.p8b_sale_price,
                         com.andreyceilings.shared.money.displayCurrencyUnit())) }, singleLine = true, enabled = enabled,
                     isError = PriceCatalogRules.parseSalePrice(draft.salePriceText) == null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth().then(fieldFocus("price")))
-                Text("Зміни прайсу не змінюють історичні кошториси.", style = MaterialTheme.typography.bodySmall,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    visualTransformation = priceDisplay,
+                    modifier = Modifier.fillMaxWidth().then(formFieldFocusModifier()).then(fieldFocus("price"))
+                        .onFocusChanged { priceFocused = it.isFocused })
+                Text(stringResource(Res.string.price_future_estimates), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (!databaseAvailable) Text("Захищена база недоступна. Збереження тимчасово вимкнено.",
+                if (!databaseAvailable) Text(stringResource(Res.string.price_database_unavailable),
                     color = MaterialTheme.colorScheme.error)
                 validation?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = { Button(enabled = enabled && validation == null, onClick = {
             if (!editor.quick && editor.original != null && draft.unit.trim() != editor.original.unit)
                 confirmation = EditorConfirmation.UNIT
             else onSubmit()
-        }) { Text(if (pending) "Збереження…" else "Зберегти") } },
-        dismissButton = { TextButton(enabled = !pending, onClick = requestDismiss) { Text("Скасувати") } }
+        }) { Text(if (pending) stringResource(Res.string.p5b_saving_measurement) else stringResource(Res.string.oc_save)) } },
+        dismissButton = { TextButton(enabled = !pending, onClick = requestDismiss) { Text(stringResource(Res.string.p5d_cancel)) } }
     )
 }
 
@@ -154,15 +171,18 @@ internal fun PriceGroupsDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Категорії") },
+        title = { Text(stringResource(Res.string.p8a_price_categories)) },
         text = { LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (groups.isEmpty()) item { Text("Категорій поки немає. Створіть першу категорію.") }
+            if (groups.isEmpty()) item { Text(stringResource(Res.string.price_groups_empty)) }
             items(groups, key = { it.uuid }) { group ->
                 Column(Modifier.fillMaxWidth().padding(top = 5.dp)) {
                     Text(group.name, style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                    Text("${group.defaultUnit ?: "Одиниця вручну"} · ${group.defaultQuantityMode.label} · ${group.defaultPlacementKind.label}",
+                    val unit = group.defaultUnit?.let { displayUnitLabel(it) } ?: stringResource(Res.string.price_manual_unit)
+                    val qty = stringResource(group.defaultQuantityMode.resource)
+                    val placement = stringResource(placementLabel(group.defaultPlacementKind))
+                    Text("$unit · $qty · $placement",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 2.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End,
@@ -181,14 +201,14 @@ internal fun PriceGroupsDialog(
                 }
             }
         } },
-        confirmButton = { Button(enabled = enabled, onClick = onCreate) { Text("Нова категорія…") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Закрити") } }
+        confirmButton = { Button(enabled = enabled, onClick = onCreate) { Text(stringResource(Res.string.price_new_group_action)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.oc_close)) } }
     )
 }
 
 @Composable
 internal fun PriceGroupEditorDialog(
-    editor: PriceGroupEditor, enabled: Boolean, pending: Boolean, error: String?,
+    editor: PriceGroupEditor, enabled: Boolean, pending: Boolean, error: StringResource?,
     onChange: (PriceGroupEditor) -> Unit, onDismiss: () -> Unit, onSubmit: () -> Unit
 ) {
     var confirmDiscard by remember { mutableStateOf(false) }
@@ -198,54 +218,54 @@ internal fun PriceGroupEditorDialog(
         }
     }
     if (confirmDiscard) {
-        CatalogConfirmation("Відкинути зміни?", "Зміни категорії ще не збережено.", "Відкинути",
+        CatalogConfirmation(stringResource(Res.string.price_discard_title), stringResource(Res.string.price_discard_group_hint), stringResource(Res.string.work_discard),
             onDismiss, { confirmDiscard = false })
         return
     }
     val draft = editor.draft
-    val validation = draft.validationError()
+    val validation = draft.validationProblem()?.label()
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
     fun change(value: PriceGroupDraft) = onChange(editor.copy(draft = value))
     AlertDialog(
         onDismissRequest = requestDismiss,
-        title = { Text(if (editor.original == null) "Нова категорія" else "Редагувати категорію") },
+        title = { Text(if (editor.original == null) stringResource(Res.string.price_new_group) else stringResource(Res.string.price_edit_group)) },
         text = { Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(value = draft.name, onValueChange = { change(draft.copy(name = it)) },
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences), label = { Text("Назва *") }, singleLine = true, enabled = enabled,
-                isError = error == "Категорія з такою назвою вже існує" || draft.name.isBlank(),
-                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester))
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences, imeAction = ImeAction.Next), label = { Text(stringResource(Res.string.price_required_name)) }, singleLine = true, enabled = enabled,
+                isError = error == Res.string.price_duplicate_group || draft.name.isBlank(),
+                modifier = Modifier.fillMaxWidth().then(formFieldFocusModifier()).focusRequester(focusRequester))
             CatalogUnitField(draft.defaultUnit, PriceCatalogRules.standardUnits, enabled,
-                label = "Типова одиниця (необов’язково)") { change(draft.copy(defaultUnit = it)) }
-            CatalogChoice("Типова кількість", draft.defaultQuantityMode.label, QuantityMode.entries, { it.label },
+                label = stringResource(Res.string.price_default_unit)) { change(draft.copy(defaultUnit = it)) }
+            CatalogChoice(stringResource(Res.string.price_default_quantity), stringResource(draft.defaultQuantityMode.resource), QuantityMode.entries, { stringResource(it.resource) },
                 { change(draft.copy(defaultQuantityMode = it)) }, enabled)
-            CatalogChoice("Типове розміщення", draft.defaultPlacementKind.label, PlacementKind.entries, { it.label },
+            CatalogChoice(stringResource(Res.string.price_default_placement), stringResource(placementLabel(draft.defaultPlacementKind)), PlacementKind.entries, { stringResource(placementLabel(it)) },
                 { change(draft.copy(defaultPlacementKind = it)) }, enabled)
-            Text("Типові параметри копіюються лише в нові чернетки. Наявні позиції не змінюються.",
+            Text(stringResource(Res.string.price_defaults_hint),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Це параметри майбутніх замірів.", style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(Res.string.price_future_measurements), style = MaterialTheme.typography.bodySmall)
             validation?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
         } },
         confirmButton = { Button(enabled = enabled && validation == null, onClick = onSubmit) {
-            Text(if (pending) "Збереження…" else "Зберегти")
+            Text(if (pending) stringResource(Res.string.p5b_saving_measurement) else stringResource(Res.string.oc_save))
         } },
-        dismissButton = { TextButton(enabled = !pending, onClick = requestDismiss) { Text("Скасувати") } }
+        dismissButton = { TextButton(enabled = !pending, onClick = requestDismiss) { Text(stringResource(Res.string.p5d_cancel)) } }
     )
 }
 
 @Composable
 private fun CatalogUnitField(
     value: String, options: List<String>, enabled: Boolean, modifier: Modifier = Modifier,
-    label: String = "Одиниця *", onChange: (String) -> Unit
+    label: String = stringResource(Res.string.price_required_unit), onChange: (String) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
         OutlinedTextField(value = value, onValueChange = onChange, label = { Text(label) },
-            singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth().then(modifier),
+            singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth().then(formFieldFocusModifier()).then(modifier),
             trailingIcon = { IconButton(enabled = enabled, onClick = { expanded = true }) { Icon(Icons.Default.ArrowDropDown, label) } })
         CeilingsPopupMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
-            options.forEach { option -> DropdownMenuItem(text = { Text(option) },
+            options.forEach { option -> DropdownMenuItem(text = { Text(displayUnitLabel(option)) },
                 onClick = { expanded = false; onChange(option) }) }
         }
     }
@@ -253,7 +273,7 @@ private fun CatalogUnitField(
 
 @Composable
 private fun <T> CatalogChoice(
-    label: String, value: String, options: List<T>, name: (T) -> String, onSelect: (T) -> Unit,
+    label: String, value: String, options: List<T>, name: @Composable (T) -> String, onSelect: (T) -> Unit,
     enabled: Boolean, modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -278,5 +298,26 @@ private fun CatalogConfirmation(
 ) {
     AlertDialog(onDismissRequest = onCancel, title = { Text(title) }, text = { Text(text) },
         confirmButton = { TextButton(enabled = enabled, onClick = onConfirm) { Text(confirm) } },
-        dismissButton = { TextButton(onClick = onCancel) { Text("Продовжити редагування") } })
+        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(Res.string.price_continue_edit)) } })
+}
+
+@Composable
+private fun CatalogValidation.label(): String = stringResource(catalogValidationResource(this))
+
+internal fun catalogValidationResource(problem: CatalogValidation) = when (problem) {
+    CatalogValidation.GROUP_NAME -> Res.string.price_missing_group_name
+    CatalogValidation.ITEM_TITLE -> Res.string.price_missing_item_title
+    CatalogValidation.GROUP -> Res.string.price_missing_group
+    CatalogValidation.GROUP_DELETED -> Res.string.price_group_deleted
+    CatalogValidation.UNIT -> Res.string.price_missing_unit
+    CatalogValidation.AREA_UNIT -> Res.string.price_expected_area_unit
+    CatalogValidation.LENGTH_UNIT -> Res.string.price_expected_length_unit
+    CatalogValidation.AMOUNT -> Res.string.price_invalid_amount
+}
+
+private val QuantityMode.resource get() = when (this) {
+    QuantityMode.MANUAL -> Res.string.price_mode_manual
+    QuantityMode.CEILING_AREA -> Res.string.price_mode_area
+    QuantityMode.CEILING_PERIMETER -> Res.string.price_mode_perimeter
+    QuantityMode.ENTERED_LENGTH -> Res.string.price_mode_length
 }

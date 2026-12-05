@@ -1,5 +1,8 @@
 package com.andreyceilings.app.data.db
 
+import android.content.Context
+import androidx.annotation.StringRes
+import com.andreyceilings.app.R
 import com.andreyceilings.shared.db.EncryptedDatabaseOpenFailure
 import com.andreyceilings.shared.db.SchemaFingerprintMismatch
 import com.andreyceilings.shared.db.MigrationStatementFailure
@@ -11,9 +14,22 @@ internal class DatabaseStartupFailure(val stage: Stage, cause: Throwable) : Ille
 
 /** Never includes exception messages, SQL, paths, database records or key bytes. */
 internal object DatabaseStartupDiagnostics {
-    data class Report(val code: String, val explanation: String, val debugTrace: String) {
+    data class Report(val code: String, val reason: Reason, val debugTrace: String) {
+        private val explanation get() = reason.diagnosticText
+
+        fun localizedStatus(context: Context): String =
+            context.getString(R.string.database_open_failed, code, context.getString(reason.resource))
+
         val status get() = "Не вдалося відкрити захищену базу. Код: $code. $explanation Дані не скинуто. Перевірка резервної копії доступна в налаштуваннях."
     }
+    enum class Reason(@StringRes val resource: Int, val diagnosticText: String) {
+        SCHEMA(R.string.database_problem_schema, "Перевірка сумісності структури відхилила відкриття. Передайте цей код розробнику."),
+        ENCRYPTED(R.string.database_problem_encrypted, "Збій на етапі відкриття або перевірки структури БД. Передайте цей код розробнику."),
+        KEY(R.string.database_problem_key, "Захищений ключ недоступний. Передайте цей код розробнику; не очищуйте дані застосунку."),
+        RECOVERY(R.string.database_problem_recovery, "Попереднє відновлення потребує безпечного відкату. Передайте цей код розробнику."),
+        UNKNOWN(R.string.database_problem_unknown, "Причину не встановлено. Передайте цей код розробнику."),
+    }
+
     fun report(failure: Throwable): Report {
         val chain = generateSequence(failure) { it.cause }.take(12).toList()
         val encrypted = chain.filterIsInstance<EncryptedDatabaseOpenFailure>().firstOrNull()
@@ -29,12 +45,12 @@ internal object DatabaseStartupDiagnostics {
         val fingerprint=chain.filterIsInstance<SchemaFingerprintMismatch>().firstOrNull()
         val statement=chain.filterIsInstance<MigrationStatementFailure>().firstOrNull()
         val code=baseCode+(fingerprint?.let {"-FP-${it.objectId}"} ?: "")+(statement?.let {"-S${it.statement}"} ?: "")
-        val explanation = when {
-            fingerprint != null -> "Перевірка сумісності структури відхилила відкриття. Передайте цей код розробнику."
-            encrypted != null -> "Збій на етапі відкриття або перевірки структури БД. Передайте цей код розробнику."
-            startup?.stage == DatabaseStartupFailure.Stage.KEY -> "Захищений ключ недоступний. Передайте цей код розробнику; не очищуйте дані застосунку."
-            startup?.stage == DatabaseStartupFailure.Stage.RECOVERY -> "Попереднє відновлення потребує безпечного відкату. Передайте цей код розробнику."
-            else -> "Причину не встановлено. Передайте цей код розробнику."
+        val reason = when {
+            fingerprint != null -> Reason.SCHEMA
+            encrypted != null -> Reason.ENCRYPTED
+            startup?.stage == DatabaseStartupFailure.Stage.KEY -> Reason.KEY
+            startup?.stage == DatabaseStartupFailure.Stage.RECOVERY -> Reason.RECOVERY
+            else -> Reason.UNKNOWN
         }
         val trace = buildString {
             append(code)
@@ -45,6 +61,6 @@ internal object DatabaseStartupDiagnostics {
                 }
             }
         }
-        return Report(code,explanation,trace)
+        return Report(code,reason,trace)
     }
 }

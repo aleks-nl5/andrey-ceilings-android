@@ -1,6 +1,7 @@
 package com.andreyceilings.shared.settings
 
-import com.andreyceilings.shared.measurement.measurementFieldFocusModifier
+import com.andreyceilings.shared.localization.LocalEffectiveAppLanguage
+import com.andreyceilings.shared.input.formFieldFocusModifier
 import com.andreyceilings.shared.theme.LocalPaletteEnvironment
 import com.andreyceilings.shared.ui.ContextFeedbackIcon
 import com.andreyceilings.shared.ui.ContextFeedbackKind
@@ -32,7 +33,7 @@ import com.andreyceilings.shared.estimate.*
 import com.andreyceilings.shared.measurement.DrawingPoint
 import com.andreyceilings.shared.measurement.MeasurementDrawingContour
 import com.andreyceilings.shared.money.LocalBaseEstimateCurrency
-import com.andreyceilings.shared.money.LocalEstimateMoneyFormat
+import com.andreyceilings.shared.money.regionalMoneyFormat
 import com.andreyceilings.shared.resources.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -82,7 +83,7 @@ private fun PdfForm(store: DocumentSettingsStore, initial: PdfDefaults, issuer: 
                 }
                 OutlinedTextField(term.text, { value ->
                     if (value.length <= PDF_TERM_MAX_LENGTH) draft = draft.withTerm(section, term.copy(text = value))
-                }, Modifier.fillMaxWidth().then(measurementFieldFocusModifier()), enabled = !busy && term.enabled,
+                }, Modifier.fillMaxWidth().then(formFieldFocusModifier()), enabled = !busy && term.enabled,
                     label = { Text(stringResource(section.label)) }, minLines = 2,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
             }
@@ -118,8 +119,12 @@ private fun PdfForm(store: DocumentSettingsStore, initial: PdfDefaults, issuer: 
 @Composable
 internal fun PdfAppearanceEditor(pdf: PdfDefaults, accent: String, enabled: Boolean,
     onAccent: (String) -> Unit, onChange: (PdfDefaults) -> Unit) {
-    SettingsChoiceField(pdf.language, listOf("uk"), Res.string.p8b_pdf_language,
-        label = { stringResource(Res.string.language_ukrainian) }, enabled = enabled) { onChange(pdf.copy(language = it)) }
+    SettingsChoiceField(pdf.language, PdfLanguage.entries, Res.string.p8b_pdf_language,
+        label = { language -> stringResource(when (language) {
+            PdfLanguage.INTERFACE -> Res.string.pdf_language_interface
+            PdfLanguage.UKRAINIAN -> Res.string.language_ukrainian
+            PdfLanguage.ENGLISH -> Res.string.language_english
+        }) }, enabled = enabled) { onChange(pdf.copy(language = it)) }
     EditorToggle(Res.string.p8b_logo, pdf.logo, enabled) { onChange(pdf.copy(logo = it)) }
     if (pdf.logo) {
         SettingsChoiceField(pdf.logoAlignment, PdfLogoAlignment.entries, Res.string.p8b_pdf_alignment,
@@ -166,7 +171,7 @@ internal fun PdfAppearanceEditor(pdf: PdfDefaults, accent: String, enabled: Bool
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(accent, { input ->
             if (input.length <= 6 && input.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }) onAccent(input)
-        }, Modifier.weight(1f).then(measurementFieldFocusModifier()), enabled = enabled, singleLine = true, isError = invalid,
+        }, Modifier.weight(1f).then(formFieldFocusModifier()), enabled = enabled, singleLine = true, isError = invalid,
             label = { Text(stringResource(Res.string.p8b_pdf_accent)) })
         val message = stringResource(Res.string.p8b_pdf_accent_invalid)
         ContextFeedbackIcon(message, message, if (invalid) ContextFeedbackKind.ERROR else ContextFeedbackKind.HELP)
@@ -200,58 +205,38 @@ private fun PdfAccentSwatches(selected: Int, enabled: Boolean, onSelect: (Int) -
 
 internal fun PdfDefaults.accentHex() = accentRgb.toString(16).uppercase().padStart(6, '0')
 
-@Composable
-internal fun individualPdfLabels() = IndividualPdfLabels(
-    stringResource(Res.string.p8b_pdf_work_heading), stringResource(Res.string.p6b_project),
-    stringResource(Res.string.p8b_pdf_address), stringResource(Res.string.p8b_pdf_room),
-    stringResource(Res.string.p8b_pdf_date), stringResource(Res.string.p8b_pdf_complete),
-    stringResource(Res.string.p8b_pdf_partial), stringResource(Res.string.p8b_pdf_subtotal),
-    stringResource(Res.string.p5d_discount), stringResource(Res.string.p8b_pdf_payable),
-    stringResource(Res.string.p8b_pdf_omissions), listOf(stringResource(Res.string.p8b_pdf_position),
-        stringResource(Res.string.p8b_pdf_unit), stringResource(Res.string.p8b_pdf_quantity)),
-    stringResource(Res.string.p8b_pdf_area), stringResource(Res.string.p8b_pdf_perimeter),
-    stringResource(Res.string.p8b_pdf_rounded_area), stringResource(Res.string.p8b_pdf_page),
-    EstimateDocumentSection.entries.associateWith { stringResource(it.label) },
-    brandText = stringResource(Res.string.p8b_pdf_brand_text),
-    brandSlogan = stringResource(Res.string.p8b_pdf_brand_slogan),
-    categorySubtotal = stringResource(Res.string.p8b_pdf_category_subtotal),
-    summaryRoom = stringResource(Res.string.p8b_pdf_summary_room),
-    summaryArea = stringResource(Res.string.p8b_pdf_summary_area),
-)
 
 @Composable
 private fun PdfDemo(defaults: PdfDefaults, issuer: DocumentIssuer, consolidated: Boolean,
     fullscreen: Boolean, close: () -> Unit, open: () -> Unit) {
-    val title = stringResource(Res.string.p8b_demo)
-    val room = stringResource(Res.string.p8b_demo_room)
-    val material = stringResource(Res.string.p8b_demo_material)
-    val unit = stringResource(Res.string.p8b_square_meter)
+    val language = defaults.language.resolve(LocalEffectiveAppLanguage.current)
     val currency = LocalBaseEstimateCurrency.current
-    val document = remember(title, room, material, unit, currency, issuer) {
-        val contour = MeasurementDrawingContour(listOf(DrawingPoint(0.0, 0.0), DrawingPoint(4000.0, 0.0),
-            DrawingPoint(4000.0, 3550.0), DrawingPoint(0.0, 3550.0)), listOf("4,00", "3,55", "4,00", "3,55"), historical = false, measuredSides = true)
-        val drawing = FrozenEstimateDocument.Drawing(contour, emptyList(), emptyList(), emptyList())
-        FrozenEstimateDocument.demo(title, room, material, unit, currency, issuer, drawing)
-    }
-    val consolidatedDocument = remember(document) {
-        ConsolidatedEstimateDocument(title, null, List(4) { ConsolidatedEstimateDocument.Section(document, null) },
-            document.amounts.finalCents * 4, title = title, currency = currency, issuer = issuer)
-    }
     val measurer = rememberTextMeasurer(cacheSize = 0)
     val renderMutex = remember { Mutex() }
-    val labels = ConsolidatedPdfLabels(title, stringResource(Res.string.p5d_revision_heading),
-        stringResource(Res.string.p6b_project), stringResource(Res.string.p6b_address),
-        stringResource(Res.string.p6b_subtotal), stringResource(Res.string.p6b_payable), stringResource(Res.string.p6b_discount))
     val options = DocumentPresentationOptions(listOf(EstimateDocumentSection.ROOM, EstimateDocumentSection.DRAWING),
-        moneyColumnLabels = documentMoneyColumnLabels(), pdf = defaults.resolvedPalette(LocalPaletteEnvironment.current), previewOnly = true,
-        documentLabels = individualPdfLabels(), moneyFormat = LocalEstimateMoneyFormat.current).withDefaultTerms()
+        pdf = defaults.resolvedPalette(LocalPaletteEnvironment.current), previewOnly = true,
+        moneyFormat = regionalMoneyFormat(), language = language).withDefaultTerms()
     suspend fun pages() = renderMutex.withLock {
+        val strings = PdfStrings(language)
+        val presentation = strings.presentation(options)
+        val title = strings.text(Res.string.p8b_demo)
+        val room = strings.text(Res.string.p8b_demo_room)
+        val material = strings.text(Res.string.p8b_demo_material)
+        val contour = MeasurementDrawingContour(listOf(DrawingPoint(0.0, 0.0), DrawingPoint(4000.0, 0.0),
+            DrawingPoint(4000.0, 3550.0), DrawingPoint(0.0, 3550.0)), listOf("4,00", "3,55", "4,00", "3,55"),
+            historical = false, measuredSides = true)
+        val drawing = FrozenEstimateDocument.Drawing(contour, emptyList(), emptyList(), emptyList())
+        val document = FrozenEstimateDocument.demo(title, room, material, "м²", currency, issuer, drawing)
+        val consolidatedDocument = ConsolidatedEstimateDocument(title, null,
+            List(4) { ConsolidatedEstimateDocument.Section(document, null) }, document.amounts.finalCents * 4,
+            title = title, currency = currency, issuer = issuer)
+        val consolidatedLabels = strings.consolidatedLabels(title)
         withContext(Dispatchers.Default) {
-            if (consolidated) layoutConsolidatedEstimateDocument(consolidatedDocument, options, measurer, labels)
-            else layoutEstimateDocument(document, options, measurer)
+            if (consolidated) layoutConsolidatedEstimateDocument(consolidatedDocument, presentation, measurer, consolidatedLabels)
+            else layoutEstimateDocument(document, presentation, measurer)
         }
     }
-    val thumbnail = key(options, document, consolidated) {
+    val thumbnail = key(options, issuer, consolidated, currency) {
         val rendered by produceState<EstimateDocumentPages?>(null) {
             delay(200)
             runEditorAction({ value = pages() }) { value = null }
@@ -264,6 +249,8 @@ private fun PdfDemo(defaults: PdfDefaults, issuer: DocumentIssuer, consolidated:
         else CircularProgressIndicator()
     }
     TextButton(onClick = open, enabled = thumbnail != null) { Text(stringResource(Res.string.p8b_pdf_preview)) }
-    if (fullscreen) EstimateDocumentPreviewDialog(load = { pages() }, layout = { it, _, _ -> it },
+    if (fullscreen) key(options, issuer, consolidated, currency) {
+        EstimateDocumentPreviewDialog(load = { pages() }, layout = { it, _, _ -> it },
         onClose = close, allowPresentationEditing = false, presentationDefaults = defaults, demo = true)
+    }
 }

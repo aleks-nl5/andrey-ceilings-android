@@ -24,8 +24,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.andreyceilings.app.R
 import com.andreyceilings.shared.calendar.*
+import com.andreyceilings.shared.localization.appLanguageContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
@@ -594,12 +594,7 @@ internal class AndroidSystemCalendar(
 
     private fun export(work: CalendarWork, settings: CalendarIntegrationSettings, types: List<CalendarWorkType>,
         destination: Destination, mode: String) {
-        val type = types.firstOrNull { it.code == work.draft.typeCode }?.label ?: context.getString(when (work.draft.typeCode) {
-            "MEASURE" -> R.string.p7b_measure
-            "INSTALL" -> R.string.p7b_install
-            "DELIVER" -> R.string.p7b_deliver
-            else -> R.string.p7b_other
-        })
+        val type = context.appLanguageContext().localizedCalendarTypeLabel(types, work.draft.typeCode)
         for (part in calendarExportParts(work)) {
             val prefix = "libellaro://work/${work.key.deviceKey()}/${part.dayOffset}/"
             val marker = "$prefix$mode/${state.calendarOwner}"

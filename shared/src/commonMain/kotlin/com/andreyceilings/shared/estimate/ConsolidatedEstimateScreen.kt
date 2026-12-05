@@ -1,7 +1,9 @@
 package com.andreyceilings.shared.estimate
 
+import com.andreyceilings.shared.localization.displayUnitLabel
 import com.andreyceilings.shared.money.displayMoney
 
+import com.andreyceilings.shared.localization.LocalRegionalFormat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -80,7 +82,6 @@ internal fun ConsolidatedEstimateScreen(
     var deleting by remember { mutableStateOf(false) }
     var drift by remember(revisionUuid) { mutableStateOf(emptyMap<String, Boolean?>()) }
     val defaultTitle = stringResource(Res.string.p6a_consolidated)
-    val failed = stringResource(Res.string.p6b_failed)
     val projectId = session.projectId
 
     LaunchedEffect(store, revisionUuid, refresh, reload) {
@@ -190,20 +191,17 @@ internal fun ConsolidatedEstimateScreen(
 
     if (previewing && (revisionUuid != null || ready)) {
         val target = revisionUuid
-        val labels = ConsolidatedPdfLabels(defaultTitle, stringResource(Res.string.p5d_revision_heading),
-            stringResource(Res.string.p6b_project),
-            stringResource(Res.string.p6b_address), stringResource(Res.string.p6b_subtotal),
-            stringResource(Res.string.p6b_payable), stringResource(Res.string.p6b_discount))
         EstimateDocumentPreviewDialog(
             load = {
                 if (target != null) store.consolidatedSavedDocument(target)
                 else {
                     val result = store.consolidatedDocument(projectId, checkNotNull(catalog).projectUuid, refs, preserveSelectionOrder = true)
-                    val doc = (result as? ConsolidatedDocumentResult.Ready)?.document ?: throw EstimatePreviewLoadFailure(failed)
+                    val doc = (result as? ConsolidatedDocumentResult.Ready)?.document ?: throw EstimatePreviewLoadFailure(Res.string.p6b_failed)
                     doc.copy(title = normalizedTitle, totalCents = checkNotNull(amounts).finalCents, amounts = amounts)
                 }
             },
             layout = { document, presentation, measurer ->
+                val labels = PdfStrings(presentation.language).consolidatedLabels()
                 layoutConsolidatedEstimateDocument(document, presentation, measurer, labels)
             },
             onClose = { session.previewing.value = false },
@@ -312,8 +310,8 @@ internal fun ConsolidatedEstimateScreen(
                             ConsolidatedFooter(opened.frozen.amounts, opened.frozen.currency, discountRow = {
                                 val frozenDiscount = opened.frozen.draft.discount
                                 Text(stringResource(Res.string.p5d_discount), style = MaterialTheme.typography.labelMedium)
-                                Text(if (frozenDiscount.mode == QuoteDiscountMode.PERCENT)
-                                    formatDiscountPercent(frozenDiscount.value.toInt()) else decimalDiscountText(frozenDiscount.value),
+                                Text(LocalRegionalFormat.current.decimal(if (frozenDiscount.mode == QuoteDiscountMode.PERCENT)
+                                    formatDiscountPercent(frozenDiscount.value.toInt()) else decimalDiscountText(frozenDiscount.value)),
                                     style = MaterialTheme.typography.labelLarge)
                                 Text(stringResource(if (frozenDiscount.mode == QuoteDiscountMode.PERCENT)
                                     Res.string.p5d_discount_percent else Res.string.p5d_discount_money),
@@ -539,7 +537,7 @@ private fun ConsolidatedIndividualDetails(document: FrozenEstimateDocument, sour
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {
                             Text(row.title, style = MaterialTheme.typography.bodyMedium)
-                            Text("${formatElementMilli(row.quantityMilli)} ${row.unit} · ${displayMoney(row.unitPriceCents, document.currency)}",
+                            Text("${displayElementMilli(row.quantityMilli)} ${displayUnitLabel(row.unit)} · ${displayMoney(row.unitPriceCents, document.currency)}",
                                 style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                         }
                         Text(displayMoney(row.totalCents, document.currency), style = MaterialTheme.typography.titleSmall)
@@ -547,7 +545,10 @@ private fun ConsolidatedIndividualDetails(document: FrozenEstimateDocument, sour
                 }
             }
             items(document.omissions) { omission ->
-                Text(omission, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                val reasons = if (omission.reason == com.andreyceilings.shared.livepricing.ExclusionReason.USER_EXCLUDED)
+                    stringResource(Res.string.pdf_excluded_at_save)
+                else omission.problems.map { com.andreyceilings.shared.measurement.workspacePricingProblem(it) }.joinToString()
+                Text("${omission.title} · $reasons", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
         }
         HorizontalDivider(color = colors.outlineVariant)

@@ -1,5 +1,7 @@
 package com.andreyceilings.app.ui.screens
 
+import com.andreyceilings.app.R
+import com.andreyceilings.shared.localization.appLanguageContext
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -101,7 +103,7 @@ internal fun ObjectsClientsHost(
     fun openIntents(uris: List<String>, dial: Boolean = false) {
         if (!tryOpenContactLinks(uris) { uri ->
                 context.startActivity(Intent(if (dial) Intent.ACTION_DIAL else Intent.ACTION_VIEW, Uri.parse(uri)))
-            }) Toast.makeText(context, "Не вдалося відкрити відповідний застосунок.",
+            }) Toast.makeText(context, context.appLanguageContext().getString(R.string.open_application_failed),
                 Toast.LENGTH_LONG).show()
     }
 
@@ -181,7 +183,7 @@ internal fun ObjectsClientsHost(
             }
             if (links.isEmpty()) {
                 Toast.makeText(context,
-                    "Для цього месенджера потрібен міжнародний номер із кодом країни.",
+                    context.appLanguageContext().getString(R.string.international_phone_required),
                     Toast.LENGTH_LONG).show()
             } else openIntents(links)
         }

@@ -25,6 +25,7 @@ import com.andreyceilings.shared.calendar.WeekNumbersSetting
 import com.andreyceilings.shared.dashboard.DashboardAppearanceSettings
 import com.andreyceilings.shared.dashboard.DashboardPreferences
 import com.andreyceilings.shared.localization.AppLanguageSettings
+import com.andreyceilings.shared.localization.AppRegionSetting
 import com.andreyceilings.shared.localization.AppLanguageState
 import com.andreyceilings.shared.navigation.SettingsPage
 import com.andreyceilings.shared.resources.*
@@ -35,8 +36,8 @@ import com.andreyceilings.shared.ui.CeilingsScreenScaffold
 import com.andreyceilings.shared.ui.CeilingsHeaderBackAction
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalLayoutDirection
-import com.andreyceilings.shared.measurement.LocalMeasurementInputFocus
-import com.andreyceilings.shared.measurement.MeasurementInputFocus
+import com.andreyceilings.shared.input.LocalMeasurementInputFocus
+import com.andreyceilings.shared.input.MeasurementInputFocus
 import com.andreyceilings.shared.ui.ContextFeedbackIcon
 import com.andreyceilings.shared.ui.ContextFeedbackKind
 import org.jetbrains.compose.resources.StringResource
@@ -178,6 +179,7 @@ fun SettingsScreen(
                         SettingsPage.NUMBERING -> NumberingSettings(documentSettings, onDocumentEdit)
                         SettingsPage.PDF -> PdfSettings(documentSettings, onDocumentEdit)
                         SettingsPage.APPEARANCE -> {
+                            SettingsCard { AppRegionSetting() }
                             SettingsLink(SettingsPage.PALETTE, Res.string.p8a_palette_description, Icons.Default.Palette, onOpen)
                             SettingsLink(SettingsPage.DASHBOARD, Res.string.p8a_appearance_description, Icons.Default.Dashboard, onOpen)
                         }
@@ -311,6 +313,13 @@ internal fun SettingsCard(title: StringResource? = null, content: @Composable Co
     }
 }
 
+internal fun precisionLabelResource(precision: MeasurementPrecision): StringResource = when (precision) {
+    MeasurementPrecision.TEN_CENTIMETERS -> Res.string.precision_ten_centimeters
+    MeasurementPrecision.ONE_CENTIMETER -> Res.string.precision_one_centimeter
+    MeasurementPrecision.FIVE_MILLIMETERS -> Res.string.precision_five_millimeters
+    MeasurementPrecision.ONE_MILLIMETER -> Res.string.precision_one_millimeter
+}
+
 @Composable
 private fun PrecisionSetting(precision: MeasurementPrecision, onChange: (MeasurementPrecision) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -322,7 +331,7 @@ private fun PrecisionSetting(precision: MeasurementPrecision, onChange: (Measure
         selected = precision,
         options = MeasurementPrecision.entries,
         title = Res.string.p8a_precision_step,
-        label = { it.label },
+        label = { stringResource(precisionLabelResource(it)) },
         onChange = onChange,
     )
 }

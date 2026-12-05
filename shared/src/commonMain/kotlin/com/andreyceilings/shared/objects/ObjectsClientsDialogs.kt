@@ -20,12 +20,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalUriHandler
 import com.andreyceilings.shared.domain.ClientListEntry
 import com.andreyceilings.shared.domain.ProjectListEntry
 import com.andreyceilings.shared.domain.ProjectPaymentStatus
+import com.andreyceilings.shared.domain.ProjectSearchLabels
 import com.andreyceilings.shared.domain.ProjectStatusRules
 import com.andreyceilings.shared.domain.ProjectWorkStage
 import com.andreyceilings.shared.domain.ObjectsClientsSearch
@@ -33,6 +35,7 @@ import com.andreyceilings.shared.input.CompactOutlinedStringField
 import com.andreyceilings.shared.resources.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -45,11 +48,11 @@ internal fun ClientReadCard(
     onDial: (String) -> Unit,
     onExternalAction: (ContactAction, String) -> Unit
 ) {
-    var error by remember(item.id) { mutableStateOf<String?>(null) }
-    val callError = stringResource(Res.string.p6a_call_unavailable)
-    val mailError = stringResource(Res.string.p6a_email_unavailable)
-    val messengerError = stringResource(Res.string.oc_messenger_unavailable)
-    val internationalError = stringResource(Res.string.oc_messenger_international_number)
+    var error by remember(item.id) { mutableStateOf<StringResource?>(null) }
+    val callError = Res.string.p6a_call_unavailable
+    val mailError = Res.string.p6a_email_unavailable
+    val messengerError = Res.string.oc_messenger_unavailable
+    val internationalError = Res.string.oc_messenger_international_number
     val uri = LocalUriHandler.current
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -140,7 +143,7 @@ internal fun ClientReadCard(
                             color = MaterialTheme.colorScheme.onSurface) }
                     }
                 }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
@@ -178,12 +181,13 @@ internal fun ClientEditor(
             // inside the scroll viewport rather than clipping the first label.
             Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                CompactOutlinedStringField(name, { name = it }, stringResource(Res.string.oc_name_required), enabled = !busy)
+                CompactOutlinedStringField(name, { name = it }, stringResource(Res.string.oc_name_required), enabled = !busy,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next))
                 CompactOutlinedStringField(phone, { phone = it },
                     stringResource(if (creating) Res.string.oc_phone_required else Res.string.oc_phone),
-                    enabled = !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+                    enabled = !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next))
                 CompactOutlinedStringField(email, { email = it }, stringResource(Res.string.oc_email),
-                    enabled = !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+                    enabled = !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next))
                 CompactOutlinedStringField(notes, { notes = it }, stringResource(Res.string.oc_notes), enabled = !busy, maxLines = 4)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
@@ -390,3 +394,14 @@ internal fun localizedPayment(status: String, compact: Boolean = false): String 
     ProjectPaymentStatus.PARTIALLY_PAID -> if (compact) Res.string.oc_payment_partial else Res.string.oc_payment_partial_full
     ProjectPaymentStatus.PAID -> Res.string.oc_payment_paid
 })
+
+/** Resolve resources before handing the search projection to non-composable code. */
+@Composable
+internal fun localizedProjectSearchLabels(): ProjectSearchLabels {
+    val work = mutableMapOf<String, String>()
+    for (stage in ProjectWorkStage.entries) work[stage.wireId] = localizedWorkStage(stage.wireId)
+    work["paid"] = localizedWorkStage("paid")
+    val payment = mutableMapOf<String, String>()
+    for (status in ProjectPaymentStatus.entries) payment[status.wireId] = localizedPayment(status.wireId)
+    return ProjectSearchLabels(work, payment, stringResource(Res.string.oc_work_unrecognized))
+}

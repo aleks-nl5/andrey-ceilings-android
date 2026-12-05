@@ -1,0 +1,9 @@
+<resources>
+    <string name="region_format">Регіональні формати</string>
+    <string name="region_ua">Україна</string>
+    <string name="region_uk">Велика Британія</string>
+    <string name="region_us">США</string>
+    <string name="region_se">Швеція</string>
+    <string name="region_pl">Польща</string>
+    <string name="region_de">Німеччина</string>
+</resources>
