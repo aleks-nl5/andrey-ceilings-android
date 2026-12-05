@@ -1,0 +1,88 @@
+name: N0 Navigation Transition Contract
+on:
+  workflow_dispatch:
+  push:
+    branches: [spike/nav3-n0]
+    paths:
+      - '.github/workflows/nav3-n0-transition-contract.yml'
+      - 'app/src/androidTest/java/com/andreyceilings/app/Nav3AppRootBackTest.kt'
+      - 'app/src/androidTest/java/com/andreyceilings/app/Nav3ObjectsTransitionTest.kt'
+      - 'shared/build.gradle.kts'
+      - 'app/build.gradle.kts'
+permissions:
+  contents: read
+concurrency:
+  group: nav3-n0-transition-contract-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  contract:
+    if: github.ref == 'refs/heads/spike/nav3-n0'
+    name: Targeted navigation transition contract (not FULL)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify experimental source
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Install stable API37 and build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          sdkmanager --list --channel=0 > "$RUNNER_TEMP/n0-sdk-packages.txt"
+          platform_package="$(awk -F'|' '/platforms;android-37(\.0)?[[:space:]]*\|/ { gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1); print $1; exit }' "$RUNNER_TEMP/n0-sdk-packages.txt")"
+          test -n "$platform_package"
+          sdkmanager --channel=0 "$platform_package"
+          test -d "$ANDROID_HOME/platforms/${platform_package#platforms;}"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.7.0'
+          cache-read-only: true
+      - name: Resolve Android navigation dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/n0-transition-evidence"
+          for cfg in releaseRuntimeClasspath debugAndroidTestRuntimeClasspath; do
+            gradle --no-daemon :app:dependencyInsight --configuration "$cfg" --dependency navigationevent --console=plain | tee "$RUNNER_TEMP/n0-transition-evidence/$cfg-navigationevent.txt"
+            gradle --no-daemon :app:dependencyInsight --configuration "$cfg" --dependency navigation3 --console=plain | tee "$RUNNER_TEMP/n0-transition-evidence/$cfg-navigation3.txt"
+          done
+      - name: Compile app and focused instrumentation
+        run: gradle --no-daemon -Pnav3N0Probe=true :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace --warning-mode all
+      - name: Enable KVM
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Execute focused scene and actual AppRoot tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          force-avd-creation: true
+          emulator-options: -no-snapshot -no-window -gpu swiftshader -feature -Vulkan -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: >-
+            gradle --no-daemon -Pnav3N0Probe=true :app:connectedDebugAndroidTest
+            -Pandroid.testInstrumentationRunnerArguments.class=com.andreyceilings.app.Nav3AppRootBackTest,com.andreyceilings.app.Nav3ObjectsTransitionTest
+            --stacktrace
+      - name: Upload focused test and dependency evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nav3-n0-transition-contract-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/n0-transition-evidence/
+            app/build/outputs/androidTest-results/connected/
+            app/build/reports/androidTests/connected/
+          if-no-files-found: warn
+          retention-days: 7

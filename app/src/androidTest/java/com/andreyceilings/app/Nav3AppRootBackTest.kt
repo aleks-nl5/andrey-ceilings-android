@@ -1,0 +1,121 @@
+package com.andreyceilings.app
+
+import android.content.Context
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.core.app.ApplicationProvider
+import com.andreyceilings.app.data.db.CeilingsDatabase
+import com.andreyceilings.app.ui.theme.CeilingsTheme
+import com.andreyceilings.app.ui.theme.ThemeMode
+import com.andreyceilings.shared.calculation.MeasurementPrecision
+import com.andreyceilings.shared.db.MeasurementRepository
+import com.andreyceilings.shared.db.ProjectRepository
+import com.andreyceilings.shared.localization.AndroidAppLanguageResources
+import com.andreyceilings.shared.localization.AppLanguageState
+import com.andreyceilings.shared.localization.AppLanguageStorage
+import com.andreyceilings.shared.measurement.LocalMeasurementPanelDrawObserver
+import com.andreyceilings.shared.measurement.MeasurementCreateDraft
+import com.andreyceilings.shared.measurement.MeasurementCreateStore
+import com.andreyceilings.shared.measurement.MeasurementOutlineDraft
+import com.andreyceilings.shared.navigation.AppNavigationState
+import com.andreyceilings.shared.navigation.AppRoute
+import java.util.concurrent.ConcurrentLinkedQueue
+import org.junit.Rule
+import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** Real AppRoot, real isolated SQLCipher store, actual Activity ordinary Back entry. */
+class Nav3AppRootBackTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun ordinaryBackPreservesQuiescentPanelsUntilPopFinishesWithoutWrites() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "sqldelight_test_nav3_app_root_back.db"
+        context.deleteDatabase(name)
+        try {
+            CeilingsDatabase.openIsolatedForTesting(context, name, ByteArray(32) { 0x43 },
+                enableWalForTesting = true).use { database ->
+                val projectId = ProjectRepository(database.database).createReturningId(null, "N0 project", createdAt = 1)
+                val ceilingId = MeasurementCreateStore(database.database) { 2 }.create(MeasurementCreateDraft(
+                    projectId, MeasurementPrecision.ONE_MILLIMETER, "N0 ceiling", "",
+                    MeasurementOutlineDraft.Template("rectangle", mapOf("length" to "5", "width" to "4")),
+                ))
+                val repository = MeasurementRepository(database.database)
+                val original = repository.find(ceilingId)
+                val project = AppNavigationState().selectTab(AppRoute.OBJECTS).openProject(projectId)
+                val ceiling = project.openCeilingWorkspace(projectId, ceilingId)
+                val route = mutableStateOf(project)
+                val mounted = mutableStateOf(true)
+                val draws = ConcurrentLinkedQueue<Pair<String, Boolean>>()
+                val language = AppLanguageState(object : AppLanguageStorage {
+                    override fun read(): String = "en"
+                    override fun write(value: String) = Unit
+                })
+                compose.setContent {
+                    if (mounted.value) AndroidAppLanguageResources(language) {
+                        CeilingsTheme(mode = ThemeMode.LIGHT) {
+                            CompositionLocalProvider(LocalMeasurementPanelDrawObserver provides { panel, active ->
+                                draws.add(panel to active)
+                                Unit
+                            }) {
+                                CeilingsApp("test", database, { error("Unexpected database replacement") },
+                                    ThemeMode.LIGHT, {}, navigationState = route, appLanguage = language)
+                            }
+                        }
+                    }
+                }
+                try {
+                    for (panel in listOf("CONTOUR", "ELEMENTS", "COST", "QUOTES")) {
+                        compose.waitUntil(10_000) {
+                            compose.onAllNodesWithText("N0 ceiling").fetchSemanticsNodes().isNotEmpty()
+                        }
+                        compose.onNodeWithText("N0 ceiling").performClick()
+                        compose.waitUntil(10_000) { compose.runOnIdle { route.value == ceiling } }
+                        compose.waitUntil(10_000) {
+                            compose.onAllNodesWithTag("measurement-edit-back").fetchSemanticsNodes().isNotEmpty()
+                        }
+                        draws.clear()
+                        // Select the real context tab, not a surrogate model or route.
+                        val tag = "measurement-edit-context-${panel.lowercase()}"
+                        compose.onNodeWithTag(tag).performClick()
+                        // The contour tab may already be selected, hence its draw
+                        // could be reused; other modes must draw after selection.
+                        if (panel != "CONTOUR") compose.waitUntil(10_000) { draws.contains(panel to true) }
+                        compose.waitForIdle()
+                        compose.mainClock.autoAdvance = false
+                        try {
+                            draws.clear()
+                            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                            // Sample before the 225 ms Shared Axis pop completes.
+                            // The platform draw is separate from the Compose clock.
+                            compose.mainClock.advanceTimeBy(80)
+                            compose.waitForIdle()
+                            compose.runOnIdle { assertEquals(project, route.value, panel) }
+                            if (BuildConfig.NAV3_N0_PROBE) {
+                                assertTrue(draws.contains(panel to false), "No outgoing panel draw: $panel")
+                                compose.onNodeWithTag("measurement-edit-back").assertDoesNotExist()
+                            }
+                            compose.mainClock.advanceTimeBy(400)
+                            compose.waitForIdle()
+                        } finally {
+                            compose.mainClock.autoAdvance = true
+                        }
+                        compose.onNodeWithTag("measurement-edit-back").assertDoesNotExist()
+                        compose.runOnIdle { assertEquals(project, route.value, panel) }
+                        assertEquals(original, repository.find(ceilingId), panel)
+                    }
+                } finally {
+                    compose.mainClock.autoAdvance = true
+                    compose.runOnIdle { mounted.value = false }
+                    compose.waitForIdle()
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+}
