@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/n0-single-dispatcher-contract.yml'
       - 'app/src/androidTest/java/com/andreyceilings/app/N0SingleDispatcherContractTest.kt'
+      - 'app/src/androidTest/java/com/andreyceilings/app/Nav3ObjectsTransitionTest.kt'
       - 'shared/build.gradle.kts'
       - 'app/build.gradle.kts'
 permissions:
@@ -70,7 +71,10 @@ jobs:
           force-avd-creation: true
           emulator-options: -no-snapshot -no-window -gpu swiftshader -feature -Vulkan -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andreyceilings.app.N0SingleDispatcherContractTest --stacktrace
+          script: >-
+            gradle --no-daemon :app:connectedDebugAndroidTest
+            -Pandroid.testInstrumentationRunnerArguments.class=com.andreyceilings.app.N0SingleDispatcherContractTest,com.andreyceilings.app.Nav3ObjectsTransitionTest
+            --stacktrace
       - name: Upload focused test and dependency evidence
         if: always()
         uses: actions/upload-artifact@v7
@@ -82,3 +86,25 @@ jobs:
             app/build/reports/androidTests/connected/
           if-no-files-found: warn
           retention-days: 7
+  ios-quick:
+    if: github.ref == 'refs/heads/spike/n0-single-dispatcher'
+    name: iOS framework and Simulator test compilation (QUICK)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager 'platforms;android-37.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.7.0'
+          cache-read-only: true
+      - run: gradle --no-daemon :shared:linkDebugFrameworkIosSimulatorArm64 :shared:compileTestKotlinIosSimulatorArm64 --stacktrace --warning-mode all

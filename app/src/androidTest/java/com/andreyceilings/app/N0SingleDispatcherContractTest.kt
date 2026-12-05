@@ -1,29 +1,51 @@
 package com.andreyceilings.app
 
+import android.content.Context
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventHandler
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import androidx.test.core.app.ApplicationProvider
+import com.andreyceilings.shared.calculation.MeasurementPrecision
+import com.andreyceilings.shared.db.MeasurementRepository
+import com.andreyceilings.shared.db.ProjectRepository
+import com.andreyceilings.shared.db.PrototypeDatabase
+import com.andreyceilings.shared.db.createEncryptedPrototypeDriver
+import com.andreyceilings.shared.measurement.MeasurementCreateDraft
+import com.andreyceilings.shared.measurement.MeasurementCreateIntent
+import com.andreyceilings.shared.measurement.MeasurementCreateNavigationGuard
+import com.andreyceilings.shared.measurement.MeasurementCreateStore
+import com.andreyceilings.shared.measurement.MeasurementEditModel
+import com.andreyceilings.shared.measurement.MeasurementEditScreen
+import com.andreyceilings.shared.measurement.MeasurementEditState
+import com.andreyceilings.shared.measurement.MeasurementEditStore
+import com.andreyceilings.shared.measurement.MeasurementOutlineDraft
+import com.andreyceilings.shared.navigation.AppNavigationState
+import com.andreyceilings.shared.navigation.AppRoute
 import org.junit.Rule
 import org.junit.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 /**
  * Characterize the published AndroidX 1.2.0 contract on the real Activity
  * dispatcher. DirectNavigationEventInput is a test input only.
- * No application routes, editor or database are changed by these tests.
+ * The editor case uses an isolated SQLCipher database.
  */
 class N0SingleDispatcherContractTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private object Info : NavigationEventInfo()
 
     private fun startEvent() = NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0f)
@@ -156,6 +178,151 @@ class N0SingleDispatcherContractTest {
             input.backProgressed(progressEvent())
             input.backCompleted()
             assertEquals(1, completed)
+        }
+    }
+
+    @Test fun removingOverlayOwnerCancelsItsGestureWithoutTransferringTheLateTerminal() {
+        lateinit var dispatcher: NavigationEventDispatcher
+        var cancellations = 0
+        val fallbackTerminals = mutableListOf<NavigationEventTransitionState>()
+        val overlayInput = DirectNavigationEventInput()
+        val overlay = object : NavigationEventHandler<Info>(Info, isBackEnabled = true) {
+            override fun onBackCancelled() { cancellations++ }
+            override fun onBackCompleted() = error("The removed handler cannot complete")
+        }
+        compose.setContent {
+            val owner = checkNotNull(LocalNavigationEventDispatcherOwner.current)
+            val state = rememberNavigationEventState(currentInfo = Info)
+            SideEffect { dispatcher = owner.navigationEventDispatcher }
+            NavigationBackHandler(state, onBackCompleted = { fallbackTerminals += dispatcher.transitionState.value })
+        }
+        compose.runOnIdle {
+            dispatcher.addHandler(overlay, NavigationEventDispatcher.PRIORITY_OVERLAY)
+            dispatcher.addInput(overlayInput)
+            try {
+                overlayInput.backStarted(startEvent())
+                overlay.remove()
+                assertEquals(1, cancellations)
+                overlayInput.backCompleted()
+                assertTrue(fallbackTerminals.isEmpty())
+
+                compose.activity.onBackPressedDispatcher.onBackPressed()
+                // The input had no start callback. The global state still
+                // described the removed overlay's gesture at completion.
+                assertTrue(fallbackTerminals.single() is NavigationEventTransitionState.InProgress)
+                assertEquals(NavigationEventTransitionState.Idle, dispatcher.transitionState.value)
+            } finally {
+                overlay.remove()
+                dispatcher.removeInput(overlayInput)
+            }
+        }
+    }
+
+    private data class TerminalSample(
+        val activityState: NavigationEventTransitionState,
+        val handlerState: NavigationEventTransitionState,
+        val editorState: MeasurementEditState,
+        val canPreview: Boolean,
+    )
+
+    @Test fun nestedStartAndOrdinaryBackExposeIdenticalTerminalsToTheGuardedEditor() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "n0-phase2-dispatcher-contract.db"
+        context.deleteDatabase(name)
+        try {
+            createEncryptedPrototypeDriver(context, ByteArray(32) { 0x37 }, name, enableWalForTesting = true).use { driver ->
+                val database = PrototypeDatabase(driver)
+                val projectId = ProjectRepository(database).createReturningId(null, "Phase 2 contract", createdAt = 1)
+                val measurementId = MeasurementCreateStore(database) { 2 }.create(MeasurementCreateDraft(
+                    projectId, MeasurementPrecision.ONE_MILLIMETER, "Contract ceiling", "",
+                    MeasurementOutlineDraft.Template("rectangle", mapOf("length" to "5", "width" to "4")),
+                ))
+                val repository = MeasurementRepository(database)
+                val original = checkNotNull(repository.find(measurementId))
+                val store = MeasurementEditStore(database) { 3 }
+                val model = MeasurementEditModel(store, store.load(projectId, measurementId))
+                val guard = MeasurementCreateNavigationGuard()
+                val route = AppNavigationState().selectTab(AppRoute.OBJECTS)
+                    .openProject(projectId).openCeilingWorkspace(projectId, measurementId)
+                val samples = mutableListOf<TerminalSample>()
+                val showEditor = mutableStateOf(true)
+                val outer = DirectNavigationEventInput()
+                val inner = DirectNavigationEventInput()
+                lateinit var dispatcher: NavigationEventDispatcher
+                val overlay = object : NavigationEventHandler<Info>(Info, isBackEnabled = true) {
+                    override fun onBackCompleted() {
+                        isBackEnabled = false
+                        inner.backStarted(startEvent())
+                        assertTrue(dispatcher.transitionState.value is NavigationEventTransitionState.InProgress)
+                    }
+                }
+                compose.setContent {
+                    val owner = checkNotNull(LocalNavigationEventDispatcherOwner.current)
+                    val state = rememberNavigationEventState(currentInfo = Info, backInfo = listOf(Info))
+                    SideEffect { dispatcher = owner.navigationEventDispatcher }
+                    NavigationBackHandler(state, onBackCompleted = {
+                        // Observe the candidate public API without authorizing the ambiguous exit.
+                        samples += TerminalSample(dispatcher.transitionState.value, state.transitionState,
+                            model.state.value, guard.canPreviewExistingEditorBack(route))
+                    })
+                    if (showEditor.value) {
+                        MeasurementEditScreen(model, onBack = { error("Back must not replay") }, navigationGuard = guard)
+                    }
+                }
+                compose.runOnIdle {
+                    check(guard.canPreviewExistingEditorBack(route))
+                    dispatcher.addInput(outer)
+                    dispatcher.addInput(inner)
+                    dispatcher.addHandler(overlay, NavigationEventDispatcher.PRIORITY_OVERLAY)
+                    try {
+                        outer.backStarted(startEvent())
+                        outer.backCompleted()
+                        assertTrue(samples.isEmpty())
+                        assertEquals(NavigationEventTransitionState.Idle, dispatcher.transitionState.value)
+
+                        // Invalidate a real clean editor while the new gesture is in flight.
+                        // There is no progress or Compose frame between these events.
+                        model.accept(MeasurementCreateIntent.Notes("Unsaved"))
+                        assertFalse(guard.canPreviewExistingEditorBack(route))
+                        inner.backCompleted()
+                        assertFalse(model.state.value.exitRequested)
+
+                        // Activity hardware/button entry point. Identical callback data, but
+                        // this event must be allowed to request ordinary dirty confirmation.
+                        compose.activity.onBackPressedDispatcher.onBackPressed()
+                        val (stale, ordinary) = samples
+                        assertEquals(2, samples.size)
+                        assertEquals(stale, ordinary)
+                        assertSame(stale.editorState, ordinary.editorState)
+                        assertEquals(NavigationEventTransitionState.Idle, stale.activityState)
+                        assertEquals(NavigationEventTransitionState.Idle, stale.handlerState)
+                        assertTrue(stale.editorState.dirty)
+                        assertEquals(route, guard.transition(route, route.back()) { error("Dirty Back popped") })
+                        assertTrue(model.state.value.exitRequested)
+                        model.continueEditing()
+                        model.undo()
+                        assertTrue(guard.canPreviewExistingEditorBack(route))
+
+                        inner.backStarted(startEvent())
+                        model.accept(MeasurementCreateIntent.Notes("Transient"))
+                        assertFalse(guard.canPreviewExistingEditorBack(route))
+                        model.undo()
+                        assertTrue(guard.canPreviewExistingEditorBack(route))
+                        inner.backCancelled()
+                        assertEquals(2, samples.size)
+                        assertFalse(model.state.value.exitRequested)
+                    } finally {
+                        showEditor.value = false
+                        overlay.remove()
+                        dispatcher.removeInput(inner)
+                        dispatcher.removeInput(outer)
+                    }
+                }
+                compose.waitForIdle()
+                assertEquals(original, repository.find(measurementId))
+            }
+        } finally {
+            context.deleteDatabase(name)
         }
     }
 }
