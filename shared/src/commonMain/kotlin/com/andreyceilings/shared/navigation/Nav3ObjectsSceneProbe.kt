@@ -113,9 +113,15 @@ internal class Nav3ObjectsExperiment(
     val onGuardedBack get() = back.value
     val generation get() = currentGeneration.value()
 
-    fun owns(key: Nav3ObjectsKey): Boolean =
-        currentRoute.value()?.let(::nav3ObjectsKeys)?.lastOrNull() == key
+    fun owns(key: Nav3ObjectsKey, capturedGeneration: Long): Boolean =
+        nav3OwnsGeneration(currentRoute.value(), generation, key, capturedGeneration)
 }
+
+internal fun nav3OwnsGeneration(
+    currentRoute: AppNavigationState?, currentGeneration: Long,
+    key: Nav3ObjectsKey, capturedGeneration: Long,
+): Boolean = currentGeneration == capturedGeneration &&
+    currentRoute?.let(::nav3ObjectsKeys)?.lastOrNull() == key
 
 internal val LocalNav3ObjectsExperiment = staticCompositionLocalOf<Nav3ObjectsExperiment?> { null }
 
@@ -212,7 +218,7 @@ internal fun Nav3ObjectsSceneProbe(
                                 incarnation = currentIncarnation
                             }
                             androidx.compose.runtime.key(currentIncarnation) {
-                                fun ownsEditor() = experiment.owns(key) && experiment.generation == generation
+                                fun ownsEditor() = experiment.owns(key, generation)
                                 ExistingMeasurementEditEntry(
                                     projectId = key.projectId,
                                     measurementId = key.measurementId,

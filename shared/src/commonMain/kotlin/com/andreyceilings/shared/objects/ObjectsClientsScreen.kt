@@ -217,7 +217,9 @@ fun ObjectsClientsScreen(
         ) && detailsStore != null && measurementCreateNavigationGuard != null
     }
     val registryInteractive = probe == null || detailsProjectId == null
-    fun registryOwnsInput() = probe?.owns(Nav3ObjectsKey.Registry) != false
+    val registryGeneration = probe?.generation
+    fun registryOwnsInput() = registryInteractive &&
+        (probe == null || probe.owns(Nav3ObjectsKey.Registry, checkNotNull(registryGeneration)))
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -296,14 +298,14 @@ fun ObjectsClientsScreen(
     // Conflated events do not invalidate Compose on every pointer delta.
     // A single collector owns the reveal; fling and list-idle callbacks must
     // never compete to flip fabVisible back and forth.
-    val fabScrollEvents = remember { Channel<Unit>(Channel.CONFLATED) }
-    val fabGestureConnection = remember {
+    val fabScrollEvents = remember(registryGeneration) { Channel<Unit>(Channel.CONFLATED) }
+    val fabGestureConnection = remember(registryGeneration) {
         object : NestedScrollConnection {
             override fun onPreScroll(
                 available: Offset,
                 source: NestedScrollSource
             ): Offset {
-                if (source == NestedScrollSource.UserInput &&
+                if (registryOwnsInput() && source == NestedScrollSource.UserInput &&
                     kotlin.math.abs(available.y) > 0.5f) {
                     fabVisible = false
                     fabScrollEvents.trySend(Unit)
@@ -317,7 +319,7 @@ fun ObjectsClientsScreen(
                 available: Offset,
                 source: NestedScrollSource
             ): Offset {
-                if (kotlin.math.abs(consumed.y + available.y) > 0.5f) {
+                if (registryOwnsInput() && kotlin.math.abs(consumed.y + available.y) > 0.5f) {
                     // Include fling/parent-header movement, not only touch input.
                     fabVisible = false
                     fabScrollEvents.trySend(Unit)
@@ -330,8 +332,8 @@ fun ObjectsClientsScreen(
                 consumed: Velocity,
                 available: Velocity
             ): Velocity {
-                // Queue a reveal, never show during a still-running list fling.
-                fabScrollEvents.trySend(Unit)
+                // Queue a reveal only for the originating registry incarnation.
+                if (registryOwnsInput()) fabScrollEvents.trySend(Unit)
                 return Velocity.Zero
             }
         }
@@ -344,7 +346,7 @@ fun ObjectsClientsScreen(
             if (registryOwnsInput()) fabVisible = true
         }
     }
-    LaunchedEffect(listState, registryInteractive) {
+    LaunchedEffect(listState, registryInteractive, registryGeneration) {
         if (!registryInteractive) return@LaunchedEffect
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
             if (scrolling && registryOwnsInput()) {
@@ -508,7 +510,7 @@ fun ObjectsClientsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .nestedScroll(fabGestureConnection)
-                    .pointerInput(Unit) {
+                    .pointerInput(registryGeneration) {
                         // A tap on unused list space dismisses the keyboard;
                         // children with their own clickable actions do likewise.
                         detectTapGestures(onTap = { if (registryOwnsInput()) dismissSearchFocus() })
@@ -598,7 +600,10 @@ fun ObjectsClientsScreen(
     }
 
     val projectContent: @Composable (Long, Boolean, Nav3ObjectsExperiment?) -> Unit = { projectId, active, scene ->
-        val ownsInteraction: (() -> Boolean)? = scene?.let { { it.owns(Nav3ObjectsKey.Project(projectId)) } }
+        val generation = scene?.generation
+        val ownsInteraction: (() -> Boolean)? = scene?.let {
+            { active && it.owns(Nav3ObjectsKey.Project(projectId), checkNotNull(generation)) }
+        }
         fun projectOwnsInput() = ownsInteraction?.invoke() != false
         val projectSwipe = if (scene != null) remember { CardSwipeState() } else cardSwipes
         ProjectDetailsScreen(

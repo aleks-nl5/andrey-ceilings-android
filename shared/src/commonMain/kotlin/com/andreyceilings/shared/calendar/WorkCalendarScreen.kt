@@ -441,8 +441,7 @@ internal fun CalendarWorkRow(
     nav3Ownership: (() -> Boolean)? = null,
 ) {
     val latestInteractive by rememberUpdatedState(interactive)
-    val latestOwnership by rememberUpdatedState(nav3Ownership)
-    fun ownsInteraction() = latestInteractive && latestOwnership?.invoke() != false
+    fun ownsInteraction() = latestInteractive && nav3Ownership?.invoke() != false
     val status = work.draft.status
     val context = CalendarEditorRoute.Open(work.key)
     var menu by remember { mutableStateOf(false) }

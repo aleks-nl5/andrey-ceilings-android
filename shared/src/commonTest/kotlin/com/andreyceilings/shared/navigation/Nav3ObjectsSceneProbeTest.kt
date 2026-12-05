@@ -64,6 +64,17 @@ class Nav3ObjectsSceneProbeTest {
         assertEquals(false, nav3ObjectsSceneMatches(AppNavigationState(), null, null, false, false))
     }
 
+    @Test fun retainedCallbacksCannotRegainOwnershipAfterSameKeyReopen() {
+        val key = Nav3ObjectsKey.Project(7)
+        assertTrue(nav3OwnsGeneration(project, 1, key, 1))
+        assertEquals(false, nav3OwnsGeneration(ceiling, 2, key, 1))
+        assertEquals(false, nav3OwnsGeneration(project, 3, key, 1))
+        assertTrue(nav3OwnsGeneration(project, 3, key, 3))
+        assertEquals(false, nav3OwnsGeneration(null, 3, key, 3))
+        assertEquals(false, nav3OwnsGeneration(registry, 4, Nav3ObjectsKey.Registry, 0))
+        assertTrue(nav3OwnsGeneration(registry, 4, Nav3ObjectsKey.Registry, 4))
+    }
+
     @Test fun differentCeilingOrProjectIsNeverTheSameKey() {
         val a = assertNotNull(nav3ObjectsKeys(ceiling))
         val b = assertNotNull(nav3ObjectsKeys(project.openCeilingWorkspace(7, 43)))

@@ -20,6 +20,7 @@ import com.andreyceilings.shared.resources.*
 import com.andreyceilings.shared.ui.ContextFeedbackIcon
 import com.andreyceilings.shared.ui.ContextFeedbackKind
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -31,12 +32,16 @@ internal fun ProjectConsolidatedEstimates(
     projectId: Long,
     interactive: Boolean = true,
     nav3Ownership: (() -> Boolean)? = null,
+    operationBusy: MutableState<Boolean>? = null,
+    operationError: MutableState<Boolean>? = null,
+    operationScope: CoroutineScope? = null,
 ) {
-    val latestInteractive by rememberUpdatedState(interactive)
-    val latestOwnership by rememberUpdatedState(nav3Ownership)
-    fun canInteract() = latestInteractive && latestOwnership?.invoke() != false
+    val localBusy = remember(store, projectId) { mutableStateOf(false) }
+    val localError = remember(store, projectId) { mutableStateOf(false) }
+    var busy by (operationBusy ?: localBusy)
+    var deleteError by (operationError ?: localError)
     var error by remember(store, projectId) { mutableStateOf(false) }
-    var busy by remember(store, projectId) { mutableStateOf(false) }
+    fun canInteract() = interactive && !busy && nav3Ownership?.invoke() != false
     var confirming by remember(store, projectId) { mutableStateOf<Map<String, Long>?>(null) }
     val nav3Scene = nav3Ownership != null
     val versions by key(store, projectId) {
@@ -48,11 +53,13 @@ internal fun ProjectConsolidatedEstimates(
             }
         }
     }
-    val scope = rememberCoroutineScope()
+    val localScope = rememberCoroutineScope()
+    // N0 deletion outlives LazyColumn item disposal, not the owning project.
+    val scope = operationScope ?: localScope
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(Res.string.p6b_group), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            if (error) {
+            if (error || deleteError) {
                 val reason = stringResource(Res.string.p6b_failed)
                 ContextFeedbackIcon(reason, reason, ContextFeedbackKind.ERROR)
             }
@@ -93,14 +100,15 @@ internal fun ProjectConsolidatedEstimates(
     }
     if (interactive) confirming?.let { expected ->
         ConsolidatedDeleteDialog(true, onClose = { confirming = null }) {
-            if (!canInteract()) return@ConsolidatedDeleteDialog
+            if (!canInteract() || confirming != expected) return@ConsolidatedDeleteDialog
             confirming = null
             busy = true
             error = false
+            deleteError = false
             scope.launch {
-                try { error = !elements.deleteConsolidated(projectId, expected, true) }
+                try { deleteError = !elements.deleteConsolidated(projectId, expected, true) }
                 catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { error = true }
+                catch (_: Exception) { deleteError = true }
                 finally { busy = false }
             }
         }
