@@ -1,5 +1,11 @@
 # N0 HUD and independent review checkpoint — 05.12.2026
 
+
+## N0 promotion naming and staged P2 fixes (05.12.2026)
+
+- Owner requires temporary file/class/flag naming cleanup after acceptance. [Promotion cleanup register](N0_PROMOTION_CLEANUP.md) is mandatory, including rejected experiment and HUD isolation. No rename or default enablement before owner approval; reconcile inventory before promotion.
+- P2.2/P3.1 first changes 0cb027b0, QUICK #509 SUCCESS 5/5; host gate 3979bde6 QUICK #510 pending at start of this work. P2.1 staged work: quiescent Elements and Cost retire as live read-only panels; contour-only predictive eligibility unchanged. Quote sessions/list, active modal/tool retirement and intermediate/real host tests remain open. No bitmap, FULL or merge.
+
 ## CURRENT — N0 architecture decision, independent contract review and HUD v2 (05.12.2026)
 
 ### Independent contract review and selection

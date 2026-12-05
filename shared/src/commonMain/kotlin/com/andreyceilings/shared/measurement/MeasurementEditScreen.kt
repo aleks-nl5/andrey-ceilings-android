@@ -196,8 +196,7 @@ private fun MeasurementEditContent(
     onCreated: ((Long) -> Unit)?, creationParent: MeasurementCreateParent?,
     quoteStore: MeasurementElementsStore?, active: Boolean, ownsEntry: (() -> Boolean)?,
 ) {
-    val latestOwnership by rememberUpdatedState(ownsEntry)
-    fun ownsEditor() = latestOwnership?.invoke() != false
+    fun ownsEditor() = active && ownsEntry?.invoke() != false
     val state by key(model) {
         produceState(model.state.value, active) {
             if (active && ownsEditor()) model.state.collect { value = it }
@@ -376,8 +375,8 @@ private fun MeasurementEditContent(
     var quoteStarting by remember { mutableStateOf(false) }
     // Conservative N0 visual eligibility, not another exit policy. Keep the
     // normal surfaceBack/quoteRouteExit/model.requestExit path authoritative.
-    val contourCanRetire =
-        context == MeasurementEditContext.CONTOUR && !fullscreen && !showAdd &&
+    val surfaceQuiescent =
+        !fullscreen && !showAdd &&
             !pointToolActive && !lineToolActive && !areaToolActive &&
             currentEditorState.lineProperties == null && currentEditorState.area.properties == null &&
             currentEditorState.mountingInput == null && currentSelectedWork == null &&
@@ -385,7 +384,10 @@ private fun MeasurementEditContent(
             currentEditorState.area.selected == null && quotes.presenter == null && quotes.opened == null &&
             pendingQuoteExit == null && quoteStartPending == null && !quoteStarting &&
             !statusDetails && !saveBlockOpen && !shapePickerOpen && pendingShape == null && !reloadConfirm
-    val surfaceCanPreview by rememberUpdatedState(contourCanRetire)
+    // Expand ordinary outgoing continuity independently of predictive eligibility.
+    val contourCanPreview = context == MeasurementEditContext.CONTOUR && surfaceQuiescent
+    val surfaceCanRetire = surfaceQuiescent && context != MeasurementEditContext.QUOTES
+    val surfaceCanPreview by rememberUpdatedState(contourCanPreview)
     if (active) DisposableEffect(model, navigationGuard, quoteRouteExit) {
         val attached = ownsEditor()
         if (attached) {
@@ -423,9 +425,9 @@ private fun MeasurementEditContent(
             savedFeedback = false
         }
     }
-    // Only the contour has a read-only rendering path. Other contexts own nested
-    // sessions, dialogs and tools and must leave composition when ownership ends.
-    if (!active && !contourCanRetire) return
+    // Retain quiescent contour, elements and cost panels only. Quote sessions
+    // and active tools/dialogs still require their own inert retirement path.
+    if (!active && !surfaceCanRetire) return
 
     val quoteSaving = active && quotes.presenter?.saveState?.collectAsState()?.value?.saving == true
     val canLeaveSurface = active && !quoteSaving && !state.saving && !state.checking && !state.saved && !state.exitReady
@@ -806,7 +808,9 @@ private fun MeasurementEditContent(
                         return@SaveableStateProvider
                     }
                     if (context == MeasurementEditContext.COST) {
-                        WorkspaceLiveCost(draftPricing, panelModifier, normalNavigationUnderlay) { id ->
+                        WorkspaceLiveCost(draftPricing, panelModifier, normalNavigationUnderlay,
+                            surfaceActive = active, ownsInput = ::ownsEditor) cost@{ id ->
+                            if (!ownsEditor()) return@cost false
                             val work = model.workspaceWorks().any { it.uuid == id }
                             val material = listOf(BusinessRole.CANVAS, BusinessRole.PRIMARY_PROFILE)
                                 .any { role -> model.materials(role).any { it.uuid == id } }
@@ -852,7 +856,7 @@ private fun MeasurementEditContent(
                                 enabled = enabled && overlay is PointOverlayState.Loaded &&
                                     (state.creating || validation.geometry != null),
                                 onMaterial = { role ->
-                                    if (!model.promptForDirtyElementBeforeNavigation()) {
+                                    if (ownsEditor() && !model.promptForDirtyElementBeforeNavigation()) {
                                         focus.clearFocus()
                                         materialPicker = role
                                         showAdd = true
@@ -861,7 +865,7 @@ private fun MeasurementEditContent(
                                     }
                                 },
                                 onAdd = {
-                                    if (!model.promptForDirtyElementBeforeNavigation()) {
+                                    if (ownsEditor() && !model.promptForDirtyElementBeforeNavigation()) {
                                         focus.clearFocus()
                                         materialPicker = null
                                         showAdd = true
@@ -952,8 +956,9 @@ private fun MeasurementEditContent(
                                             WorkspaceWorkList(
                                                 model, canEdit, selectedWork, highlightedWorkId,
                                                 drawingRelocationTarget, drawingSelectionRequest, normalNavigationUnderlay,
+                                                surfaceActive = active, ownsInput = ::ownsEditor,
                                                 onSelect = { work ->
-                                                    if (!model.promptForDirtyElementBeforeNavigation()) {
+                                                    if (ownsEditor() && !model.promptForDirtyElementBeforeNavigation()) {
                                                         // List-origin tap: preserve the exact scroll position.
                                                         drawingRelocationTarget = null
                                                         highlightedWorkId = null
@@ -962,15 +967,18 @@ private fun MeasurementEditContent(
                                                     }
                                                 },
                                                 onOpenGeometry = {
-                                                    selectedWork = null
-                                                    scope.launch { scroll.animateScrollTo(0) }
+                                                    if (ownsEditor()) {
+                                                        selectedWork = null
+                                                        scope.launch { scroll.animateScrollTo(0) }
+                                                    }
                                                 }
                                             )
                                             WorkspaceStandaloneAreaList(
                                                 model, canEdit, state.area.selected,
                                                 drawingRelocationTarget, drawingSelectionRequest, normalNavigationUnderlay,
+                                                surfaceActive = active, ownsInput = ::ownsEditor,
                                                 onSelect = { id ->
-                                                    if (!model.promptForDirtyElementBeforeNavigation()) {
+                                                    if (ownsEditor() && !model.promptForDirtyElementBeforeNavigation()) {
                                                         // A note tapped within the list should only highlight;
                                                         // never auto-scroll or return to the beginning.
                                                         drawingRelocationTarget = null
@@ -981,7 +989,7 @@ private fun MeasurementEditContent(
                                                     }
                                                 },
                                                 onOpenGeometry = { id ->
-                                                    if (!model.promptForDirtyElementBeforeNavigation()) {
+                                                    if (ownsEditor() && !model.promptForDirtyElementBeforeNavigation()) {
                                                         drawingRelocationTarget = null
                                                         model.selectArea(id)
                                                         model.openAreaProperties()
@@ -990,7 +998,7 @@ private fun MeasurementEditContent(
                                                     }
                                                 },
                                                 onDelete = { id ->
-                                                    if (!model.promptForDirtyElementBeforeNavigation()) {
+                                                    if (ownsEditor() && !model.promptForDirtyElementBeforeNavigation()) {
                                                         drawingRelocationTarget = null
                                                         model.selectArea(id)
                                                         model.deleteArea() // Draft + Undo; SQL only on global Save.
