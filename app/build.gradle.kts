@@ -12,6 +12,7 @@ android {
     val productionReleaseSmoke = providers.gradleProperty("productionReleaseSmoke").orNull == "true"
     // FAST PR builds must not receive the persistent production signing key.
     val quickUnsignedRelease = providers.gradleProperty("quickUnsignedRelease").orNull == "true"
+    val nav3N0Probe = providers.gradleProperty("nav3N0Probe").orNull == "true"
     testBuildType = if(productionReleaseSmoke) "release" else "debug"
     namespace = "com.andreyceilings.app"
     compileSdk = 37
@@ -21,6 +22,7 @@ android {
         minSdk = 30
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "NAV3_N0_PROBE", "false")
         // GitHub run numbers are per workflow. Both quick PR and post-merge
         // release builds need globally increasing codes for safe in-place updates.
         val actionsRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
@@ -53,6 +55,9 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            buildConfigField("boolean", "NAV3_N0_PROBE", nav3N0Probe.toString())
+        }
         getByName("release") {
             signingConfig = if (quickUnsignedRelease) null else signingConfigs.getByName("release")
             isMinifyEnabled = false

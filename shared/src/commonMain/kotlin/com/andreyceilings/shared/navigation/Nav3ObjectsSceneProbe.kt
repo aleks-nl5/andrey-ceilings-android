@@ -79,7 +79,7 @@ internal fun nav3ObjectsSceneMatches(
         state.projectDetails?.projectId == detailsProjectId &&
         state.measurementEdit == measurementEdit
 
-// No Android or Desktop host provides this experimental context yet.
+// Android debug N0 can opt in via its narrow platform adapter; ordinary hosts do not.
 internal class Nav3ObjectsExperiment(
     val state: AppNavigationState,
     val onGuardedBack: (AppNavigationState) -> Unit,
@@ -112,7 +112,7 @@ internal fun nav3ObjectsRole(
     if (keys.lastOrNull() == key) Nav3ObjectsRole.FOREGROUND else Nav3ObjectsRole.NON_FOREGROUND
 
 /**
- * Unmounted compile prototype for the narrow Objects flow. The real ceiling
+ * Debug-gated prototype for the narrow Objects flow. The real ceiling
  * workspace is wired, but only the authoritative foreground key may own it.
  *
  * Registry and project slots use the existing shared screen content from
@@ -125,7 +125,7 @@ internal fun nav3ObjectsRole(
  * A private visual dispatcher receives forwarded events only; the future host
  * remains the sole system Back owner and must validate the gesture origin and
  * invoke the existing exit guard. UI Back requests still go through the host.
- * No Android/Desktop host may provide the experimental context until those gates are implemented.
+ * Only the explicit N0 Android debug host may provide this context; runtime acceptance remains open.
  */
 @Composable
 internal fun Nav3ObjectsSceneProbe(
@@ -145,6 +145,8 @@ internal fun Nav3ObjectsSceneProbe(
     val latestBack by rememberUpdatedState(onGuardedBack)
     val latestRegistry by rememberUpdatedState(registryContent)
     val latestProject by rememberUpdatedState(projectContent)
+    val latestPadding by rememberUpdatedState(contentPadding)
+    val latestTopInset by rememberUpdatedState(systemTopInset)
 
     val entries = rememberDecoratedNavEntries(
         keys, listOf(rememberSaveableStateHolderNavEntryDecorator()),
@@ -163,8 +165,8 @@ internal fun Nav3ObjectsSceneProbe(
                                 projectId = key.projectId,
                                 measurementId = key.measurementId,
                                 store = store.measurementEdit,
-                                contentPadding = contentPadding,
-                                systemTopInset = systemTopInset,
+                                contentPadding = latestPadding,
+                                systemTopInset = latestTopInset,
                                 onBack = {
                                     if (nav3ObjectsRole(latestKeys, key) == Nav3ObjectsRole.FOREGROUND)
                                         latestBack(latestState)

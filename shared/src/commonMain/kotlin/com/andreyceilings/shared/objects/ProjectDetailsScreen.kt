@@ -662,7 +662,8 @@ internal fun ProjectDetailsScreen(
                                         openCeilingSwipe = null
                                         settleJob?.cancel()
                                         settleJob = null
-                                        onOpenMeasurement(measurement.id)
+                                        if (!nav3Scene || (interactive && !updatingStatus && !deletingBusy && deletingCeiling == null && composer == null))
+                                            onOpenMeasurement(measurement.id)
                                     }
                                 }
                             }

@@ -94,6 +94,7 @@ import com.andreyceilings.shared.navigation.AppPredictiveBackSurface
 import com.andreyceilings.shared.navigation.AppQuickCreate
 import com.andreyceilings.shared.navigation.AppRoute
 import com.andreyceilings.shared.navigation.GuardedBackGesture
+import com.andreyceilings.shared.navigation.rememberAndroidNav3ObjectsProbe
 import com.andreyceilings.shared.localization.localizedAndroidContext
 import com.andreyceilings.shared.theme.LocalPaletteEnvironment
 import androidx.compose.ui.platform.LocalConfiguration
@@ -181,6 +182,8 @@ private fun CeilingsAppContent(
         mutableStateOf(initialNavigation.restoreCeilingWorkspace())
     }
     var navigation by routeState
+    var nav3RouteGeneration by remember { mutableLongStateOf(0L) }
+    val nav3Probe = if (BuildConfig.NAV3_N0_PROBE) rememberAndroidNav3ObjectsProbe() else null
     val cardSwipes = remember(database) { CardSwipeState() }
     LaunchedEffect(navigation, cardSwipes) { cardSwipes.dismiss() }
     val editorSession: MeasurementEditorSession = androidx.lifecycle.viewmodel.compose.viewModel()
@@ -347,6 +350,7 @@ private fun CeilingsAppContent(
 
     fun applyNavigation(next: AppNavigationState) {
         if (navigation != next) {
+            if (nav3Probe != null) nav3RouteGeneration++
             val visibleSettings = navigation.takeIf { settingsVisible && !databaseOpening &&
                 !settingsPlatform.restore.blocksNavigation && calendarEditor == null &&
                 projectCalendar == null && calendarReturnOverlay == null }
@@ -570,10 +574,11 @@ private fun CeilingsAppContent(
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var backLifecycleGeneration by remember { mutableIntStateOf(0) }
-    DisposableEffect(lifecycle, backPreview) {
+    DisposableEffect(lifecycle, backPreview, nav3Probe) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) {
                 backLifecycleGeneration++
+                nav3Probe?.cancel()
                 backPreview.clear()
                 predictiveBackProgress.floatValue = 0f
             }
@@ -598,34 +603,81 @@ private fun CeilingsAppContent(
         latestReturnOverlay, latestPreview, backLifecycleGeneration)
     fun canGoBack() = !navigationBlocked && !latestBackOverlay &&
         !measurementCreateNavigationGuard.blocksExit(navigation)
+    // Do not unmount an editor merely because a dialog or IME opens.
+    val nav3Mounted = nav3Probe != null && database != null && !databaseOpening &&
+        nav3Probe.supports(navigation) && requestedClientId == null
+    val latestNav3Mounted by rememberUpdatedState(nav3Mounted)
+    val latestImeVisible by rememberUpdatedState(WindowInsets.isImeVisible)
+    val latestDb by rememberUpdatedState(database)
+    fun canPreviewNav3(): Boolean = latestNav3Mounted && latestDb === database &&
+        lastDatabase === database && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+        canGoBack() && !latestSubtab && !latestDirty && !latestImeVisible &&
+        latestReturnOverlay == null && !checkingProject &&
+        // First physical spike: clean existing ceiling -> project only.
+        measurementCreateNavigationGuard.canPreviewExistingEditorBack(navigation)
+    if (nav3Probe != null) {
+        LaunchedEffect(nav3Mounted, database, sessionGeneration, previewSession) {
+            nav3Probe.cancel()
+        }
+    }
     PredictiveBackHandler(enabled = tab != AppTab.DASHBOARD || navigation.quickMeasurement) { events ->
         coroutineScope {
             val origin = backRequest()
             val gesture = GuardedBackGesture(origin)
+            val originGeneration = nav3RouteGeneration
+            val originSession = sessionGeneration
+            val usesNav3 = latestNav3Mounted
+            val originDb = latestDb
+            nav3Probe?.begin(origin.origin, originSession, origin.lifecycleGeneration,
+                originGeneration, usesNav3 && canPreviewNav3())
             val monitor = launch(start = CoroutineStart.UNDISPATCHED) {
-                snapshotFlow { backRequest() to canGoBack() }.collect { (request, allowed) ->
-                    if (!gesture.check(request, allowed)) predictiveBackProgress.floatValue = 0f
+                snapshotFlow {
+                    Triple(backRequest(), canGoBack(), usesNav3 && canPreviewNav3() &&
+                        originGeneration == nav3RouteGeneration && originSession == sessionGeneration)
+                }.collect { (request, allowed, previewAllowed) ->
+                    if (!gesture.check(request, allowed)) {
+                        predictiveBackProgress.floatValue = 0f
+                        nav3Probe?.cancel()
+                    }
+                    if (usesNav3) nav3Probe?.revalidate(request.origin, sessionGeneration,
+                        request.lifecycleGeneration, nav3RouteGeneration, previewAllowed)
                 }
             }
             try {
                 events.collect { event ->
                     predictiveBackFromLeft.value = event.swipeEdge == BackEventCompat.EDGE_LEFT
-                    predictiveBackProgress.floatValue =
-                        if (gesture.check(backRequest(), canGoBack()) && !origin.dirty)
-                            event.progress.coerceIn(0f, 1f) else 0f
+                    val allowed = gesture.check(backRequest(), canGoBack())
+                    if (usesNav3) {
+                        predictiveBackProgress.floatValue = 0f
+                        nav3Probe?.progress(navigation, sessionGeneration, backLifecycleGeneration,
+                            nav3RouteGeneration, allowed && canPreviewNav3(), event.progress,
+                            event.swipeEdge == BackEventCompat.EDGE_LEFT)
+                    } else {
+                        predictiveBackProgress.floatValue =
+                            if (allowed && !origin.dirty) event.progress.coerceIn(0f, 1f) else 0f
+                    }
                 }
-                if (gesture.finish(backRequest(), canGoBack())) {
+                val sameExperimentOrigin = !usesNav3 || (originGeneration == nav3RouteGeneration &&
+                    originSession == sessionGeneration && originDb === latestDb && latestNav3Mounted)
+                if (gesture.finish(backRequest(), canGoBack()) && sameExperimentOrigin) {
                     if (origin.clientsTab) {
                         backPreview.clear()
                         clientsBackToObjects = false
                         objectsStartInClients = false
                         returnToProjectsRequest++
-                    } else updateNavigation(origin.destination)
+                    } else {
+                        val before = navigation
+                        val previewAllowed = usesNav3 && canPreviewNav3()
+                        updateNavigation(origin.destination)
+                        nav3Probe?.finish(before, originSession, origin.lifecycleGeneration,
+                            originGeneration, previewAllowed, navigation)
+                    }
                     lastBackPressTime = 0L
                 }
             } finally {
                 monitor.cancel()
                 gesture.cancel()
+                nav3Probe?.cancel()
                 predictiveBackProgress.floatValue = 0f
             }
         }
@@ -757,7 +809,8 @@ private fun CeilingsAppContent(
                         .padding(horizontal = if (tab == AppTab.OBJECTS || tab == AppTab.MEASUREMENTS || tab == AppTab.PRICES || tab == AppTab.CALENDAR) 0.dp else 16.dp)
                 ) {
                     when (tab) {
-                        AppTab.OBJECTS -> ObjectsClientsHost(
+                        AppTab.OBJECTS -> {
+                            val objectsContent: @Composable () -> Unit = { ObjectsClientsHost(
                             database = database,
                             swipeState = cardSwipes,
                             detailsProjectId = navigation.projectDetails?.projectId,
@@ -798,7 +851,13 @@ private fun CeilingsAppContent(
                                 else 1f - topAppBarScrollBehavior.state.collapsedFraction,
                             openCreateProject = navigation.pendingQuickCreate == AppQuickCreate.OBJECT,
                             onCreateProjectConsumed = { updateNavigation(navigation.consumeQuickCreate(AppQuickCreate.OBJECT)) }
-                        )
+                        ) }
+                            if (nav3Mounted && nav3Probe != null) {
+                                nav3Probe.Provide(navigation, onGuardedBack = { origin ->
+                                    if (navigation == origin && canGoBack()) updateNavigation(origin.back())
+                                }, content = objectsContent)
+                            } else objectsContent()
+                        }
                         AppTab.MEASUREMENTS -> MeasurementsHost(
                             database, navigation, measurementPrecision, measurementCreateNavigationGuard,
                             ::updateNavigation, initialSearch = initialSearch, searchRequest = searchRequest,
