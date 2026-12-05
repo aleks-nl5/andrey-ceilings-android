@@ -32,7 +32,7 @@ import kotlin.test.assertTrue
 class Nav3AppRootBackTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun ordinaryBackPreservesQuiescentPanelsUntilPopFinishesWithoutWrites() {
+    @Test fun ordinaryBackPreservesQuiescentPanelsAndGuardsDirtyExitWithoutWrites() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "sqldelight_test_nav3_app_root_back.db"
         context.deleteDatabase(name)
@@ -108,6 +108,50 @@ class Nav3AppRootBackTest {
                         compose.runOnIdle { assertEquals(project, route.value, panel) }
                         assertEquals(original, repository.find(ceilingId), panel)
                     }
+
+                    // Reopen the very same key, edit real form input, and verify
+                    // ordinary Back cannot retire the editor before consent.
+                    compose.onNodeWithText("N0 ceiling").performClick()
+                    compose.waitUntil(10_000) { compose.runOnIdle { route.value == ceiling } }
+                    compose.waitUntil(10_000) {
+                        compose.onAllNodesWithTag("measurement-edit-back").fetchSemanticsNodes().isNotEmpty()
+                    }
+                    compose.onNodeWithTag("measurement-edit-context-contour").performClick()
+                    val nameField = compose.onNodeWithTag("measurement-edit-contour-name")
+                    nameField.performScrollTo().performTextReplacement("Unsaved ceiling")
+                    // Leaving the field commits its input group, not a database write.
+                    compose.onNodeWithTag("measurement-edit-context-cost").performClick()
+                    compose.waitForIdle()
+                    draws.clear()
+                    compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                    compose.onNodeWithTag("measurement-exit-continue").assertIsDisplayed()
+                    compose.runOnIdle { assertEquals(ceiling, route.value) }
+                    assertTrue(draws.none { !it.second }, "Dirty Back retired an editor before consent")
+                    assertEquals(original, repository.find(ceilingId))
+                    compose.onNodeWithTag("measurement-exit-continue").performClick()
+                    compose.onNodeWithTag("measurement-edit-context-contour").performClick()
+                    nameField.performScrollTo().assertTextContains("Unsaved ceiling")
+                    compose.onNodeWithTag("measurement-edit-context-cost").performClick()
+                    compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                    compose.onNodeWithTag("measurement-exit-discard").assertIsDisplayed().performClick()
+                    compose.waitUntil(10_000) { compose.runOnIdle { route.value == project } }
+                    compose.onNodeWithTag("measurement-edit-back").assertDoesNotExist()
+                    assertEquals(original, repository.find(ceilingId))
+
+                    // Same route ID, new incarnation: discarded form state must
+                    // not be restored by a retained entry or deferred callback.
+                    compose.onNodeWithText("N0 ceiling").performClick()
+                    compose.waitUntil(10_000) { compose.runOnIdle { route.value == ceiling } }
+                    compose.waitUntil(10_000) {
+                        compose.onAllNodesWithTag("measurement-edit-back").fetchSemanticsNodes().isNotEmpty()
+                    }
+                    compose.onNodeWithTag("measurement-edit-context-contour").performClick()
+                    nameField.performScrollTo().assertTextContains("N0 ceiling")
+                    compose.onNodeWithTag("measurement-edit-context-cost").performClick()
+                    compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                    compose.waitUntil(10_000) { compose.runOnIdle { route.value == project } }
+                    compose.onNodeWithTag("measurement-exit-continue").assertDoesNotExist()
+                    assertEquals(original, repository.find(ceilingId))
                 } finally {
                     compose.mainClock.autoAdvance = true
                     compose.runOnIdle { mounted.value = false }

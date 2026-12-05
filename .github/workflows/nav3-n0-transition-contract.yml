@@ -17,7 +17,15 @@ concurrency:
 jobs:
   contract:
     if: github.ref == 'refs/heads/spike/nav3-n0'
-    name: Targeted navigation transition contract (not FULL)
+    name: Targeted navigation transition contract (${{ matrix.mode }}, not FULL)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: nav3
+            flag: nav3N0Probe
+          - mode: baseline
+            flag: nav3N0Baseline
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -56,7 +64,16 @@ jobs:
             gradle --no-daemon :app:dependencyInsight --configuration "$cfg" --dependency navigation3 --console=plain | tee "$RUNNER_TEMP/n0-transition-evidence/$cfg-navigation3.txt"
           done
       - name: Compile app and focused instrumentation
-        run: gradle --no-daemon -Pnav3N0Probe=true :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace --warning-mode all
+        run: gradle --no-daemon -P${{ matrix.flag }}=true :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace --warning-mode all
+      - name: Verify selected runtime flag
+        shell: bash
+        run: |
+          set -euo pipefail
+          config="$(find app/build/generated -path '*/debug/*' -name BuildConfig.java -print -quit)"
+          test -n "$config"
+          expected=false
+          if [ '${{ matrix.mode }}' = nav3 ]; then expected=true; fi
+          grep -Eq "boolean NAV3_N0_PROBE = $expected;" "$config"
       - name: Enable KVM
         run: |
           test -c /dev/kvm
@@ -72,14 +89,14 @@ jobs:
           emulator-options: -no-snapshot -no-window -gpu swiftshader -feature -Vulkan -noaudio -no-boot-anim -camera-back none
           disable-animations: false
           script: >-
-            gradle --no-daemon -Pnav3N0Probe=true :app:connectedDebugAndroidTest
+            gradle --no-daemon -P${{ matrix.flag }}=true :app:connectedDebugAndroidTest
             -Pandroid.testInstrumentationRunnerArguments.class=com.andreyceilings.app.Nav3AppRootBackTest,com.andreyceilings.app.Nav3ObjectsTransitionTest
             --stacktrace
       - name: Upload focused test and dependency evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: nav3-n0-transition-contract-${{ github.sha }}
+          name: nav3-n0-transition-contract-${{ matrix.mode }}-${{ github.sha }}
           path: |
             ${{ runner.temp }}/n0-transition-evidence/
             app/build/outputs/androidTest-results/connected/
