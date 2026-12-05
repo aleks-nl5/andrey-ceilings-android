@@ -102,7 +102,10 @@ private enum class MeasurementEditContext { CONTOUR, ELEMENTS, COST, QUOTES }
 
 // Internal instrumentation hook; null in every ordinary host. Observes actual
 // panel drawing, not merely a retained composition or a semantic node.
-internal val LocalMeasurementPanelDrawObserver = staticCompositionLocalOf<((String, Boolean) -> Unit)?> { null }
+internal val LocalMeasurementPanelDrawObserver =
+    staticCompositionLocalOf<(androidx.compose.ui.graphics.drawscope.DrawScope.(String, Boolean) -> Unit)?> { null }
+internal val LocalMeasurementEditorLifecycleObserver =
+    staticCompositionLocalOf<((String, Boolean) -> Unit)?> { null }
 
 private fun MeasurementEditContext.tabIcon(): ImageVector = when (this) {
     MeasurementEditContext.CONTOUR -> Icons.Default.CropSquare
@@ -249,6 +252,11 @@ private fun MeasurementEditContent(
     var lastDrawingContext by rememberSaveable(measurementUuid) { mutableStateOf(MeasurementEditContext.CONTOUR) }
     val context = if (fullscreen) fullscreenContext else normalContext
     val panelDrawObserver = LocalMeasurementPanelDrawObserver.current
+    val lifecycleObserver = LocalMeasurementEditorLifecycleObserver.current
+    if (lifecycleObserver != null) DisposableEffect(model, lifecycleObserver) {
+        lifecycleObserver(model.token, true)
+        onDispose { lifecycleObserver(model.token, false) }
+    }
     val quotes = remember(model, quoteStore) { WorkspaceQuoteSession() }
     val sourceStale = (draftPricing as? DraftPricingResult.Unavailable)?.reason == PricingProblemCode.STALE_SOURCE
     val quotePresenter = quotes.presenter

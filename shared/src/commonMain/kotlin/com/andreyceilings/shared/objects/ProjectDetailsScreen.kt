@@ -50,6 +50,7 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -180,6 +181,9 @@ private sealed interface ProjectFinanceState {
     data object Unavailable : ProjectFinanceState
     data class Loaded(val summary: ProjectQuoteSummary) : ProjectFinanceState
 }
+
+internal val LocalProjectDetailsLayoutObserver =
+    androidx.compose.runtime.staticCompositionLocalOf<((Boolean, Int, Int, Int) -> Unit)?> { null }
 
 @Composable
 internal fun ProjectDetailsScreen(
@@ -458,7 +462,15 @@ internal fun ProjectDetailsScreen(
             }
         }
     }
+    val layoutObserver = LocalProjectDetailsLayoutObserver.current
     CeilingsScreenScaffold(
+        modifier = if (layoutObserver == null) Modifier else Modifier.drawWithContent {
+            drawContent()
+            val layout = detailsListState.layoutInfo
+            layout.visibleItemsInfo.firstOrNull { it.key == "status" }?.let {
+                layoutObserver(active, layout.beforeContentPadding, layout.afterContentPadding, it.offset)
+            }
+        },
         contentPadding = contentPadding,
         windowInsets = WindowInsets(0, 0, 0, 0),
         topGradient = {}, // Moving title owns its fade; host owns the at-rest header.

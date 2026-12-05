@@ -1,7 +1,22 @@
 package com.andreyceilings.app
 
 import android.content.Context
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
@@ -17,12 +32,15 @@ import com.andreyceilings.shared.db.ProjectRepository
 import com.andreyceilings.shared.localization.AndroidAppLanguageResources
 import com.andreyceilings.shared.localization.AppLanguageState
 import com.andreyceilings.shared.localization.AppLanguageStorage
+import com.andreyceilings.shared.measurement.LocalMeasurementEditorLifecycleObserver
 import com.andreyceilings.shared.measurement.LocalMeasurementPanelDrawObserver
 import com.andreyceilings.shared.measurement.MeasurementCreateDraft
 import com.andreyceilings.shared.measurement.MeasurementCreateStore
 import com.andreyceilings.shared.measurement.MeasurementOutlineDraft
 import com.andreyceilings.shared.navigation.AppNavigationState
 import com.andreyceilings.shared.navigation.AppRoute
+import com.andreyceilings.shared.objects.LocalProjectDetailsLayoutObserver
+import com.andreyceilings.shared.ui.CeilingsWorkspaceScaffold
 import java.util.concurrent.ConcurrentLinkedQueue
 import org.junit.Rule
 import org.junit.Test
@@ -52,6 +70,9 @@ class Nav3AppRootBackTest {
                 val route = mutableStateOf(project)
                 val mounted = mutableStateOf(true)
                 val draws = ConcurrentLinkedQueue<Pair<String, Boolean>>()
+                val editorLifetimes = ConcurrentLinkedQueue<Pair<String, Boolean>>()
+                val projectFrames = ConcurrentLinkedQueue<ProjectFrame>()
+                val drawMarker = mutableStateOf(false)
                 val language = AppLanguageState(object : AppLanguageStorage {
                     override fun read(): String = "en"
                     override fun write(value: String) = Unit
@@ -59,10 +80,22 @@ class Nav3AppRootBackTest {
                 compose.setContent {
                     if (mounted.value) AndroidAppLanguageResources(language) {
                         CeilingsTheme(mode = ThemeMode.LIGHT) {
-                            CompositionLocalProvider(LocalMeasurementPanelDrawObserver provides { panel, active ->
-                                draws.add(panel to active)
-                                Unit
-                            }) {
+                            CompositionLocalProvider(
+                                LocalMeasurementPanelDrawObserver provides { panel, active ->
+                                    draws.add(panel to active)
+                                    if (drawMarker.value) {
+                                        val side = 32.dp.toPx()
+                                        drawRect(Color.Magenta, Offset((size.width - side) / 2f, (size.height - side) / 2f),
+                                            Size(side, side))
+                                    }
+                                },
+                                LocalMeasurementEditorLifecycleObserver provides { token, mounted ->
+                                    editorLifetimes.add(token to mounted)
+                                },
+                                LocalProjectDetailsLayoutObserver provides { active, top, bottom, status ->
+                                    projectFrames.add(ProjectFrame(active, top, bottom, status))
+                                },
+                            ) {
                                 CeilingsApp("test", database, { error("Unexpected database replacement") },
                                     ThemeMode.LIGHT, {}, navigationState = route, appLanguage = language)
                             }
@@ -133,6 +166,68 @@ class Nav3AppRootBackTest {
                         assertEquals(original, repository.find(ceilingId), panel)
                     }
 
+                    if (BuildConfig.NAV3_N0_PROBE) {
+                        drawMarker.value = true
+                        for (edge in listOf(BackEventCompat.EDGE_LEFT, BackEventCompat.EDGE_RIGHT)) {
+                            compose.waitUntil(10_000) { projectFrames.any(ProjectFrame::active) }
+                            val settledParent = checkNotNull(projectFrames.lastOrNull { it.active }).copy(active = false)
+                            projectFrames.clear()
+                            compose.mainClock.autoAdvance = false
+                            try {
+                                compose.onNodeWithText("N0 ceiling").performClick()
+                                advanceAndDraw(64)
+                                compose.runOnIdle { assertEquals(ceiling, route.value) }
+                                assertTrue(projectFrames.contains(settledParent), "Outgoing project padding changed")
+                                advanceAndDraw(400)
+                            } finally {
+                                compose.mainClock.autoAdvance = true
+                            }
+                            compose.waitUntil(10_000) {
+                                compose.onAllNodesWithTag("measurement-edit-back").fetchSemanticsNodes().isNotEmpty()
+                            }
+                            compose.waitForIdle()
+                            compose.mainClock.autoAdvance = false
+                            try {
+                                projectFrames.clear()
+                                val full = markerStrength()
+                                assertTrue(full > 0.95f, "Editor marker missing: $full")
+                                seekBack(edge)
+                                val preview = markerStrength()
+                                assertTrue(preview > 0.1f && preview < full - 0.04f, "Expected an intermediate faded editor: $preview")
+                                assertTrue(projectFrames.contains(settledParent), "Preview project padding changed")
+                                compose.runOnIdle { compose.activity.onBackPressedDispatcher.dispatchOnBackCancelled() }
+                                advanceAndDraw(16)
+                                compose.runOnIdle { assertEquals(ceiling, route.value) }
+                                val firstCancel = markerStrength()
+                                assertTrue(firstCancel > 0.1f && firstCancel < full - 0.02f, "Cancel jumped: $firstCancel")
+                                advanceAndDraw(650)
+                                assertTrue(markerStrength() > 0.95f)
+                                assertTrue(editorLifetimes.groupBy { it.first }.count { it.value.last().second } == 1)
+
+                                seekBack(edge)
+                                val beforeCommit = markerStrength()
+                                draws.clear()
+                                compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                                advanceAndDraw(16)
+                                compose.runOnIdle { assertEquals(project, route.value) }
+                                val firstCommit = markerStrength()
+                                assertTrue(draws.contains("CONTOUR" to false), "Commit disposed the editor before an outgoing draw")
+                                assertTrue(firstCommit > 0.1f && firstCommit <= beforeCommit + 0.10f, "Commit jumped: $beforeCommit → $firstCommit")
+                                advanceAndDraw(48)
+                                assertTrue(markerStrength() < firstCommit - 0.03f, "Commit did not fade on subsequent frames")
+                                advanceAndDraw(650)
+                                assertTrue(markerStrength() < 0.9f, "The marker survived settlement")
+                                compose.onNodeWithTag("global-bottom-navigation").assertIsDisplayed()
+                                compose.onNodeWithTag("measurement-edit-back").assertDoesNotExist()
+                                assertTrue(editorLifetimes.groupBy { it.first }.none { it.value.last().second })
+                            } finally {
+                                compose.mainClock.autoAdvance = true
+                            }
+                            assertEquals(original, repository.find(ceilingId))
+                        }
+                        drawMarker.value = false
+                    }
+
                     // Reopen the very same key, edit real form input, and verify
                     // ordinary Back cannot retire the editor before consent.
                     compose.onNodeWithText("N0 ceiling").performClick()
@@ -176,6 +271,10 @@ class Nav3AppRootBackTest {
                     compose.waitUntil(10_000) { compose.runOnIdle { route.value == project } }
                     compose.onNodeWithTag("measurement-exit-continue").assertDoesNotExist()
                     assertEquals(original, repository.find(ceilingId))
+                    compose.waitForIdle()
+                    val lifetimes = editorLifetimes.groupBy { it.first }.values
+                    assertTrue(lifetimes.size >= 6)
+                    assertTrue(lifetimes.all { events -> events.map { it.second } == listOf(true, false) })
                 } finally {
                     compose.mainClock.autoAdvance = true
                     compose.runOnIdle { mounted.value = false }
@@ -185,5 +284,55 @@ class Nav3AppRootBackTest {
         } finally {
             context.deleteDatabase(name)
         }
+    }
+
+    @Test fun firstWorkspaceDrawUsesMeasuredHeaderAndSafeInset() {
+        val heights = ConcurrentLinkedQueue<Dp>()
+        compose.setContent {
+            CeilingsTheme(mode = ThemeMode.LIGHT) {
+                CeilingsWorkspaceScaffold(
+                    safePadding = PaddingValues(top = 11.dp, bottom = 17.dp),
+                    keyboard = WindowInsets(0, 0, 0, 0),
+                    fullscreen = false,
+                    header = { Spacer(Modifier.height(96.dp)) },
+                    overlay = {},
+                ) { headerHeight ->
+                    Box(Modifier.fillMaxSize().drawBehind { heights.add(headerHeight) })
+                }
+            }
+        }
+        compose.waitUntil(10_000) { heights.isNotEmpty() }
+        // Compare in Dp so the tolerance covers rounding to actual device pixels.
+        assertTrue((heights.first().value - 107f) in -1f..1f, "First draw used ${heights.first()}")
+    }
+
+    private data class ProjectFrame(val active: Boolean, val top: Int, val bottom: Int, val status: Int)
+
+    private fun advanceAndDraw(millis: Long) {
+        compose.mainClock.advanceTimeBy(millis)
+        compose.waitForIdle()
+    }
+
+    private fun seekBack(edge: Int) {
+        compose.runOnIdle {
+            compose.activity.onBackPressedDispatcher.dispatchOnBackStarted(BackEventCompat(0f, 0f, 0f, edge))
+        }
+        advanceAndDraw(32)
+        compose.runOnIdle {
+            compose.activity.onBackPressedDispatcher.dispatchOnBackProgressed(BackEventCompat(0f, 0f, 0.42f, edge))
+        }
+        advanceAndDraw(64)
+    }
+
+    private fun markerStrength(): Float {
+        val image = compose.onRoot().captureToImage().toPixelMap()
+        var strength = 0f
+        for (y in 0 until image.height step 4) for (x in 0 until image.width step 4) {
+            val pixel = image[x, y]
+            // Magenta's red/blue combination disappears as the marker blends
+            // into the neutral project page underneath the retained editor.
+            strength = maxOf(strength, minOf(pixel.red, pixel.blue) - pixel.green)
+        }
+        return strength
     }
 }
