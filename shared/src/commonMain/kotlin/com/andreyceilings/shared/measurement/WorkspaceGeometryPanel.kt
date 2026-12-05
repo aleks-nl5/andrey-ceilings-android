@@ -256,7 +256,7 @@ internal fun WorkspaceGeometryPanel(
             Icon(Icons.Default.Edit, stringResource(Res.string.p5b_edit_dimensions))
         }
         IconButton(onClick = {
-            if (ownsInput() && !model.promptForDirtyElementBeforeNavigation()) deletion = true
+            if (!model.promptForDirtyElementBeforeNavigation()) deletion = true
         }, enabled = enabled) {
             Icon(Icons.Default.Delete, stringResource(Res.string.p5b_delete_placement))
         }
@@ -763,7 +763,7 @@ internal fun WorkspaceWorkList(
                 Icon(Icons.Default.Edit, stringResource(Res.string.p5b_edit_work))
             }
             IconButton(onClick = {
-                if (!model.promptForDirtyElementBeforeNavigation()) deletion = true
+                if (ownsInput() && !model.promptForDirtyElementBeforeNavigation()) deletion = true
             }, enabled = enabled,
                 modifier = Modifier.size(40.dp).testTag("p5b-delete-work-${work.uuid}")) {
                 Icon(Icons.Default.Delete, stringResource(Res.string.p5b_delete_work))
