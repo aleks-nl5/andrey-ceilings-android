@@ -2,6 +2,10 @@
 
 04.12.2026. Owner agreed to finish P11A corrections first, document Navigation 3, and address poor tablet presentation. This is planning, not authorization to add dependencies, create a prototype branch or implement new screens. Existing PR #200 is not the migration PR. Related #138, #56, #133, #42, #193, #191.
 
+## CURRENT — N0 authorized 05.12.2026
+
+P11A accepted and merged #200 into `60653eda5bf4d63ef28e6a39f21bb0cf6bb39064`, version 0.6.7, pre-merge exact `034ab4a5` QUICK #490 / Android FULL #1424 / CMP FULL #1161 SUCCESS. Owner authorized isolated N0 without awaiting post-merge runs #1425/#1162. N0 may begin; earlier planning-only wording below is historical. No approval yet for N1–N3, dependency upgrades outside the isolated prototype, Adaptive UI implementation or P11B. Retain interim Predictive Back unchanged; assess live previous CMP screen, guards, state and subscriptions in prototype. Adaptive UI includes systematic UI/UX revision, compact/expanded layouts in both themes. 
+
 ## Baseline and rationale
 Reviewed PR #200 head `99d6e978ef9344dcd4f95f30883202152a67b388`: Kotlin 2.4.21, CMP 1.12.2, Android minSdk 30, compile/target 37, Activity Compose 1.13.0, Android Lifecycle 2.11.0, serialization already present. Android dependency navigation-compose 2.9.8 is not the shared Nav3 runtime. AppNavigationState (~333 lines) owns immutable route policy; Android AppRoot (~1040 lines) and Desktop Main (~597 lines) implement hosts; MainNavigationSession owns Activity restoration. Existing navigation tests cover nested routes, settings, tab semantics, quick-create, invalid routes, calendar return, bounded history. Current P11A uses real rendered pixel frames, not a live destination tree. Memory bound 32 MiB/4 frames; no guarantee of a valid previous frame; interim fallback permitted by owner. No evidence yet that Nav3 integrates with actual Libellaro hosts.
 Official references to consult at N0 (versions evolve):
