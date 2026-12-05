@@ -2,7 +2,34 @@
 
 04.12.2026. Owner agreed to finish P11A corrections first, document Navigation 3, and address poor tablet presentation. This is planning, not authorization to add dependencies, create a prototype branch or implement new screens. Existing PR #200 is not the migration PR. Related #138, #56, #133, #42, #193, #191.
 
-## CURRENT — N0 authorized 05.12.2026
+## CURRENT — N0 standard Nav3 direction and transition UX (05.12.2026)
+
+The owner tested matched release APK #3 (`427d6cad53b7aaf1e7c61b24dcee69877796a6e7`, QUICK #502 green) on Xiaomi 12X API33 and Redmi Pad 2 Pro API36: list scrolling feels comparably good. The earlier debug A/B slowdown is not reproduced subjectively in this release comparison. This does not establish exact frame/RAM parity or prove debug was the only cause. On the tablet, the predictive gesture still ends with abrupt outgoing-screen disappearance. N0 remains open.
+
+The owner agreed to prefer standard Nav3 over patching the custom animation bridge. This is an N0-only implementation direction, not approval of a full production migration. Keep business behavior and the authoritative route/guard contract.
+
+### Transition policy
+
+| Scenario | Agreed direction / initial target |
+| --- | --- |
+| Nested forward | Shared Axis X-style modest horizontal translation with fade, initially 200–250 ms |
+| Ordinary nested Back / toolbar / FAB | Reverse horizontal motion and fade, including when OS predictive progress is unavailable |
+| Eligible system Predictive Back | Stock interactive Nav3 predictive pop; follow finger, smoothly settle on commit, smoothly restore on cancel |
+| Main tabs | Short fade or no animation; choose after review, no new tab-history semantics |
+| Dialogs / modal surfaces | Existing behavior and priority |
+
+Use NavDisplay transitionSpec, popTransitionSpec and predictivePopTransitionSpec with public Compose animation APIs. Shared Axis X here denotes a style composed of modest translation and alpha, not a guaranteed named Nav3 built-in preset. No full-width slide across expanded tablet layouts. Consider system animation scale/reduced motion, RTL direction, background continuity, both themes, header/FAB/inset stability. Exact offset/easing/duration and tab behavior are tuning candidates, not fixed product contracts. Noninteractive Back works independently of OS predictive progress: Android API30–33 normal Back, API34+ eligible continuous progress where OS/device configuration permits; toolbar/FAB/three-button and guarded/noneligible routes ordinary Back. Do not fake continuous progress on API33.
+
+### Architectural boundaries
+
+- Prefer one NavDisplay using stable typed NavKeys/NavEntries and the library's own scene/transition lifetime; use stock saveable state and applicable lifecycle/ViewModel decorators only as needed. Keep AppNavigationState/back() and authorized transition policy authoritative; no independent mutable stack. Avoid reading changing header/scroll state at NavDisplay/entry-provider level; preserve lazy lists and stable keys.
+- Retain the single system Back owner and all existing guard outcomes, including dirty confirmation, in-flight saves/quote writes, accepted result delivery, IME/dialog/fullscreen/tool/drag priority, session/route-generation invalidation. An approved Back must commit exactly once; cancelled or denied gestures must not mutate routes/data. Check actual Nav3 API behavior for eligibility/commit/cancel rather than assuming onBack can reject arbitrary predictive gestures.
+- Destination is real live CMP content, exact record/revision, with preview-only input, semantics/focus and effect/subscription ownership; outgoing visual may remain composed under the standard transition only if its write/command/guard ownership is explicitly revoked safely. No duplicate active writer, observer, command, focus owner or new session. Keep repository/DB session shared. State restoration and scroll/filters/drafts must survive transitions.
+- Replace redundant private event forwarding, manual frame capture and bitmap completion coordination where official Nav3 can safely handle them. Current failure may be related to foreground editor removal/bitmap readiness and completion coordination; this is a hypothesis, not a confirmed root cause. No new custom bitmap workaround by default. If stock public APIs cannot preserve required safety, surface the limitation and propose a bounded design before implementation; do not weaken guards or misrepresent the result.
+- First compare official samples and exact-version API/source: https://developer.android.com/guide/navigation/navigation-3 ; https://developer.android.com/guide/navigation/navigation-3/animate-destinations ; https://github.com/android/nav3-recipes ; https://github.com/android/nowinandroid ; https://kotlinlang.org/docs/multiplatform/compose-navigation-3.html ; https://developer.android.com/develop/ui/compose/performance/bestpractices . These are architectural references; no claim that their examples prove our guards or CMP version parity. Retain owner-approved version selection, verify actual resolution per target.
+- Assistant owns technical analysis, implementation specification and independent review; Codex implements the bounded specification. No Codex assignment yet. Keep prototype in PR #201, use matched non-debuggable release test pair, compare with accepted original app and retain exact SHA/artifacts. No N0 FULL without owner approval; no N1–N3 until go/no-go.
+
+## HISTORICAL — N0 authorized 05.12.2026
 
 P11A accepted and merged #200 into `60653eda5bf4d63ef28e6a39f21bb0cf6bb39064`, version 0.6.7, pre-merge exact `034ab4a5` QUICK #490 / Android FULL #1424 / CMP FULL #1161 SUCCESS. Owner authorized isolated N0 without awaiting post-merge runs #1425/#1162. N0 may begin; earlier planning-only wording below is historical. No approval yet for N1–N3, dependency upgrades outside the isolated prototype, Adaptive UI implementation or P11B. Retain interim Predictive Back unchanged; assess live previous CMP screen, guards, state and subscriptions in prototype. Adaptive UI includes systematic UI/UX revision, compact/expanded layouts in both themes. 
 
