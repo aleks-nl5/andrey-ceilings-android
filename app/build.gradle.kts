@@ -177,6 +177,9 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    // The instrumentation classpath must exercise the same Android NavigationEvent version.
+    androidTestImplementation("androidx.navigationevent:navigationevent:1.2.0")
+    androidTestImplementation("androidx.navigationevent:navigationevent-compose:1.2.0")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation(project(":shared"))
     androidTestImplementation("org.jetbrains.kotlin:kotlin-test:2.4.21")

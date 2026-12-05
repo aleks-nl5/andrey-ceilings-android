@@ -57,6 +57,10 @@ kotlin {
             // The JetBrains Android UI variant delegates to upstream AndroidX UI.
             // Request the 1.2.2 interruption fix on Android without replacing CMP UI.
             implementation("androidx.navigation3:navigation3-ui:1.2.2")
+            // Align Android with the stable NavigationEvent version already characterized
+            // on the separate dispatcher branch; leave common/native CMP graph intact.
+            implementation("androidx.navigationevent:navigationevent:1.2.0")
+            implementation("androidx.navigationevent:navigationevent-compose:1.2.0")
             implementation("app.cash.sqldelight:android-driver:2.4.1")
             // Reuse the app's established SQLCipher implementation for the Android spike.
             implementation("net.zetetic:sqlcipher-android:4.19.1")
