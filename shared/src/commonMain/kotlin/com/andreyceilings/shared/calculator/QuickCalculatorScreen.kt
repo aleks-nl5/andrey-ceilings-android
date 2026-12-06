@@ -102,13 +102,21 @@ fun QuickCalculatorScreen(
     headerVisibleFraction: Float = 0f,
     onResetScroll: () -> Unit = {},
     session: QuickCalculatorSession? = null,
+    foreground: Boolean = true,
+    ownsEntry: () -> Boolean = { true },
 ) {
     if (store == null) {
         Text(stringResource(Res.string.p5b_catalog_unavailable), Modifier.padding(padding))
         return
     }
+    // A retained visual entry reads the existing session only; it cannot start
+    // another catalog/calculation observer or own a business/UI command.
     val activeSession = session?.takeIf { it.store === store && it.precision == precision }
-        ?: rememberQuickCalculatorSession(store, precision) ?: return
+        ?: (if (foreground) rememberQuickCalculatorSession(store, precision) else null) ?: return
+    fun ownsInput() = foreground && ownsEntry() && !store.isRetired
+    fun editDraft(change: (QuickDraft) -> QuickDraft) {
+        if (ownsInput()) store.edit(change)
+    }
     val draft = activeSession.draft.value
     val catalogState = activeSession.catalog.value
     val catalog = (catalogState as? QuickCatalogState.Ready)?.catalog
@@ -168,16 +176,26 @@ fun QuickCalculatorScreen(
     SideEffect {
         if (!exportPending || exportUnavailable) previouslyExportReady = exportReady && !exportUnavailable
     }
-    val hasMenu = menuOpen && exportReady && !exporting
+    val hasMenu = foreground && menuOpen && exportReady && !exporting
     LaunchedEffect(exportReady) { if (!exportReady) menuOpen = false }
-    backHandler(hasMenu) { menuOpen = false }
+    backHandler(hasMenu) { if (ownsInput()) menuOpen = false }
+    LaunchedEffect(foreground) {
+        if (!foreground) {
+            picker = null
+            quantityFocus = null
+            removing = null
+            reset = false
+            menuOpen = false
+            pdf = null
+        }
+    }
 
     fun action(action: QuickAction) {
         val snapshot = complete ?: return
         val input = draft
         val prices = catalog?.prices ?: return
         val exportPrefs = prefs ?: return
-        if (exporting || store.isRetired) return
+        if (!ownsInput() || exporting) return
         menuOpen = false
         exporting = true
         scope.launch {
@@ -186,6 +204,7 @@ fun QuickCalculatorScreen(
                     store.preparePdf(snapshot, prices, exportPrefs, savedMoneyFormat) else null
                 val fresh = if (action == QuickAction.PDF) preparedPdf != null
                     else store.canExportText(prices, exportPrefs, savedMoneyFormat)
+                if (!ownsInput()) return@launch
                 if (!fresh || store.isRetired || currentStore !== store || store.draft.value != input ||
                     precision != currentPrecision || exportPrefs != currentPrefs || moneyFormat != currentMoneyFormat) {
                     notices.showSnackbar(changed)
@@ -263,7 +282,7 @@ fun QuickCalculatorScreen(
         pinned = {
             QuickLiveHeader(complete, geometry, headerShowsData, 1f - dock, scrolled, darkTheme,
                 modifier = Modifier.fillMaxWidth().padding(start = 16.dp + safeStart, end = 6.dp + safeEnd),
-                onReset = { reset = true })
+                onReset = { if (ownsInput()) reset = true })
         },
         overlay = { insets ->
             if (hasMenu) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { menuOpen = false } })
@@ -273,6 +292,7 @@ fun QuickCalculatorScreen(
                     availableMenuHeight = (maxHeight - insets.calculateTopPadding() - bottom - 76.dp).coerceAtLeast(0.dp),
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = CeilingsCreateFabEndInset, bottom = bottom),
                     onToggle = {
+                        if (!ownsInput()) return@QuickShareFab
                         if (!hasMenu) {
                             focus.clearFocus()
                             keyboard?.hide()
@@ -292,8 +312,9 @@ fun QuickCalculatorScreen(
             Modifier.fillMaxSize().verticalScroll(scroll).padding(insets).padding(bottom = bottomReserve),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            QuickOutline(draft.outline, precision, result?.contour ?: currentContour) { intent ->
-                store.edit { it.copy(outline = it.outline.reduce(intent)) }
+            QuickOutline(draft.outline, precision, result?.contour ?: currentContour,
+                foreground = foreground, ownsInput = ::ownsInput) { intent ->
+                editDraft { it.copy(outline = it.outline.reduce(intent)) }
             }
             Text(stringResource(Res.string.quick_materials), style = MaterialTheme.typography.titleMedium)
             if (catalogState == QuickCatalogState.Unavailable)
@@ -304,16 +325,17 @@ fun QuickCalculatorScreen(
                 QuickItemEditor(selection, result?.rows?.getOrNull(index)?.takeIf { catalog != null },
                     stringResource(if (index == 0) Res.string.quick_canvas else Res.string.quick_profile),
                     canChoose = catalog != null, geometry = geometry,
-                    requestQuantityFocus = quantityFocus?.first == index && quantityFocus?.second == selection?.selected?.uuid,
+                    requestQuantityFocus = foreground && quantityFocus?.first == index && quantityFocus?.second == selection?.selected?.uuid,
                     onQuantityFocusConsumed = { quantityFocus = null },
+                    ownsInput = ::ownsInput,
                     emptyUnit = stringResource(if (index == 0) Res.string.p8b_square_meter else Res.string.quick_linear_meter),
-                    onChoose = { focus.clearFocus(); keyboard?.hide(); picker = index },
-                    onQuantity = { quantity -> store.edit { it.changeLine(index) { line -> line.copy(quantity = quantity) } } },
-                    onAcknowledgePrice = { item -> store.edit { it.changeLine(index) { line -> line.acknowledgePrice(item) } } })
+                    onChoose = { if (ownsInput()) { focus.clearFocus(); keyboard?.hide(); picker = index } },
+                    onQuantity = { quantity -> editDraft { it.changeLine(index) { line -> line.copy(quantity = quantity) } } },
+                    onAcknowledgePrice = { item -> editDraft { it.changeLine(index) { line -> line.acknowledgePrice(item) } } })
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(Res.string.quick_extras), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                IconButton(enabled = catalog != null, onClick = { focus.clearFocus(); keyboard?.hide(); picker = ADD_EXTRA }) {
+                IconButton(enabled = catalog != null, onClick = { if (ownsInput()) { focus.clearFocus(); keyboard?.hide(); picker = ADD_EXTRA } }) {
                     Icon(Icons.Default.Add, stringResource(Res.string.quick_add))
                 }
             }
@@ -321,12 +343,13 @@ fun QuickCalculatorScreen(
                 key(selection.selected.uuid) {
                     val row = index + 2
                     QuickItemEditor(selection, result?.rows?.getOrNull(row)?.takeIf { catalog != null }, null, catalog != null,
-                        geometry = geometry, requestQuantityFocus = quantityFocus?.first == row && quantityFocus?.second == selection.selected.uuid,
+                        geometry = geometry, requestQuantityFocus = foreground && quantityFocus?.first == row && quantityFocus?.second == selection.selected.uuid,
                         onQuantityFocusConsumed = { quantityFocus = null },
-                        onChoose = { focus.clearFocus(); keyboard?.hide(); picker = row },
-                        onQuantity = { quantity -> store.edit { it.changeLine(row) { line -> line.copy(quantity = quantity) } } },
-                        onAcknowledgePrice = { item -> store.edit { it.changeLine(row) { line -> line.acknowledgePrice(item) } } },
-                        onRemove = { removing = index })
+                    ownsInput = ::ownsInput,
+                        onChoose = { if (ownsInput()) { focus.clearFocus(); keyboard?.hide(); picker = row } },
+                        onQuantity = { quantity -> editDraft { it.changeLine(row) { line -> line.copy(quantity = quantity) } } },
+                        onAcknowledgePrice = { item -> editDraft { it.changeLine(row) { line -> line.acknowledgePrice(item) } } },
+                        onRemove = { if (ownsInput()) removing = index })
                 }
             }
 
@@ -337,13 +360,13 @@ fun QuickCalculatorScreen(
                 val currencyLabel = if (moneyFormat.useCode) currency else EstimateCurrency.symbol(currency)
                 val label = stringResource(Res.string.p5d_discount)
                 Spacer(Modifier.weight(1f))
-                DecimalInputField(draft.discount, { value -> store.edit { it.copy(discount = value) } },
+                DecimalInputField(draft.discount, { value -> editDraft { it.copy(discount = value) } },
                     label, modifier = Modifier.width(96.dp), compact = true, dense = true,
                     centerValue = true, selectAllOnFocus = true,
                     isError = result?.discountInvalid == true,
                     formatUnfocusedValue = if (draft.discountMode == QuoteDiscountMode.PERCENT) ::displayDiscountPercentInput else null)
                 QuoteDiscountModeButton(draft.discountMode, enabled = true, fixedLabel = currencyLabel) { mode ->
-                    store.edit { it.copy(discountMode = mode, discount = "") }
+                    editDraft { it.copy(discountMode = mode, discount = "") }
                 }
             }
             if (result?.discountInvalid == true) WorkspaceFieldError(stringResource(Res.string.p5d_discount_invalid))
@@ -353,7 +376,7 @@ fun QuickCalculatorScreen(
                     totalAnchorTop = coordinates.positionInRoot().y
                     totalAnchorHeight = coordinates.size.height.toFloat()
                 },
-                toggle = { details = !details })
+                toggle = { if (ownsInput()) details = !details })
             if (complete != null && prefs == null) {
                 val label = if (preferencesState == QuickCalculatorPreferencesState.Unavailable)
                     Res.string.quick_export_settings_unavailable else Res.string.quick_export_settings_loading
@@ -371,9 +394,10 @@ fun QuickCalculatorScreen(
         }
     }
 
-    picker?.let { index ->
+    if (foreground) picker?.let { index ->
         QuickCatalogPicker(catalog, draft, index, onDismiss = { picker = null }) { selected ->
-            store.edit { current ->
+            if (!ownsInput()) return@QuickCatalogPicker
+            editDraft { current ->
                 val selections = listOf(current.canvas, current.profile) + current.extras
                 if (selections.withIndex().any { it.index != index && it.value?.selected?.uuid == selected.uuid }) current
                 else if (index == ADD_EXTRA) current.copy(extras = current.extras + QuickLineInput(selected))
@@ -392,24 +416,25 @@ fun QuickCalculatorScreen(
             picker = null
         }
     }
-    removing?.let { index ->
+    if (foreground) removing?.let { index ->
         val item = draft.extras.getOrNull(index)
         if (item != null) QuickConfirm(stringResource(Res.string.p5b_delete_work),
             stringResource(Res.string.quick_remove_message, item.selected.title),
             stringResource(Res.string.p5b_delete), onDismiss = { removing = null }) {
-            store.edit { current -> current.copy(extras = current.extras.filterIndexed { i, _ -> i != index }) }
+            editDraft { current -> current.copy(extras = current.extras.filterIndexed { i, _ -> i != index }) }
             removing = null
         }
     }
-    if (reset) QuickConfirm(stringResource(Res.string.quick_reset), stringResource(Res.string.quick_reset_message),
+    if (foreground && reset) QuickConfirm(stringResource(Res.string.quick_reset), stringResource(Res.string.quick_reset_message),
         stringResource(Res.string.quick_reset), onDismiss = { reset = false }) {
+        if (!ownsInput()) return@QuickConfirm
         focus.clearFocus()
         keyboard?.hide()
         quantityFocus = null
-        store.edit { QuickDraft() }
+        editDraft { QuickDraft() }
         scope.launch {
             scroll.scrollTo(0)
-            onResetScroll()
+            if (ownsInput()) onResetScroll()
         }
         reset = false
         details = false
@@ -417,7 +442,7 @@ fun QuickCalculatorScreen(
         previouslyHeaderComplete = false
         menuOpen = false
     }
-    pdf?.let { snapshot ->
+    if (foreground) pdf?.let { snapshot ->
         QuickPdfPreview(snapshot, onDismiss = { pdf = null })
     }
 }
@@ -530,13 +555,17 @@ private fun QuickOutline(
     outline: MeasurementOutlineDraft,
     precision: MeasurementPrecision,
     validation: MeasurementCreateValidation?,
+    foreground: Boolean,
+    ownsInput: () -> Boolean,
     onIntent: (MeasurementCreateIntent) -> Unit,
 ) {
     val shape = if (outline is MeasurementOutlineDraft.Template) outline.shape else "polygon"
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var pendingShape by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(foreground) { if (!foreground) pendingShape = null }
     MeasurementShapePicker(shape, true) {
+        if (!ownsInput()) return@MeasurementShapePicker
         if (it != shape && outline.hasEnteredDimensions()) pendingShape = it
         else onIntent(MeasurementCreateIntent.Shape(it))
     }
@@ -554,7 +583,7 @@ private fun QuickOutline(
                                     stringResource(Res.string.quick_geometry_invalid) else null, true,
                                 modifier = Modifier.weight(1f).focusRequester(requesters[index]),
                                 centerValue = true, selectAllOnFocus = true,
-                                onNext = { requesters.getOrNull(index + 1)?.requestFocus()
+                                onNext = { if (ownsInput()) requesters.getOrNull(index + 1)?.requestFocus()
                                     ?: run { focusManager.clearFocus(); keyboard?.hide() } },
                                 onChange = { onIntent(MeasurementCreateIntent.Dimension(dimension, it)) })
                         }
@@ -582,7 +611,7 @@ private fun QuickOutline(
                                                     stringResource(Res.string.quick_geometry_invalid) else null, true,
                                                 modifier = Modifier.weight(1f).focusRequester(requesters[index]),
                                                 centerValue = true, selectAllOnFocus = true,
-                                                onNext = { requesters.getOrNull(index + 1)?.requestFocus()
+                                                onNext = { if (ownsInput()) requesters.getOrNull(index + 1)?.requestFocus()
                                                     ?: run { focusManager.clearFocus(); keyboard?.hide() } },
                                                 onChange = { onIntent(MeasurementCreateIntent.SideLength(index, it)) })
                                             val left = side.turn == OrthogonalTurn.LEFT
@@ -621,7 +650,7 @@ private fun QuickOutline(
             .displayMessage(precision)
         WorkspaceFieldError(message)
     }
-    pendingShape?.let { next ->
+    if (foreground) pendingShape?.let { next ->
         QuickConfirm(stringResource(Res.string.p5c_reset_dimensions_title), stringResource(Res.string.quick_reset_dimensions),
             stringResource(Res.string.p5c_reset_dimensions), onDismiss = { pendingShape = null }) {
             onIntent(MeasurementCreateIntent.Shape(next))
@@ -656,6 +685,7 @@ private fun QuickItemEditor(
     onAcknowledgePrice: (ActiveCatalogItem) -> Unit,
     onRemove: (() -> Unit)? = null,
     emptyUnit: String = "",
+    ownsInput: () -> Boolean,
 ) {
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -667,6 +697,7 @@ private fun QuickItemEditor(
             LaunchedEffect(requestQuantityFocus, input?.selected?.uuid) {
                 if (requestQuantityFocus && input != null) {
                     withFrameNanos { }
+                    if (!ownsInput()) return@LaunchedEffect
                     quantityRequester.requestFocus()
                     keyboard?.show()
                     onQuantityFocusConsumed()

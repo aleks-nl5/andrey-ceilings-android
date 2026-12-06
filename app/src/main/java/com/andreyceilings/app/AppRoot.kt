@@ -913,14 +913,12 @@ private fun CeilingsAppContent(
     }
     val previewScene = navigation.takeUnless { backOverlay || databaseOpening ||
         settingsPlatform.restore.blocksNavigation || calendarReturnOverlay != null }
-    val peerBodyModifier = peerMotion.bodyModifier(
+    // Default Nav3 owns the peer Crossfade as well as nested motion. The
+    // old captured-layer Crossfade remains only for explicit rollback.
+    val peerBodyModifier = if (appNavigation == null) peerMotion.bodyModifier(
         previewScene?.takeIf { database != null && !latestImeVisible && requestedClientId == null }
             ?.let(::navigationPeerSection),
-    )
-    // The Nav3 peer capture must live on one stable, full-viewport owner,
-    // not on different screen-specific scaffold/content nodes. Keep the
-    // old per-screen attachment only for the explicit rollback renderer.
-    val routePeerBodyModifier = if (appSceneMounted) Modifier else peerBodyModifier
+    ) else Modifier
     val body: @Composable () -> Unit = {
         Box(
             modifier = Modifier
@@ -942,7 +940,10 @@ private fun CeilingsAppContent(
             fun navigateEntry(next: AppNavigationState) {
                 if (ownsEntry()) updateNavigation(next)
             }
-            if (!active && !canRenderInactiveRoute(entry) && entry.measurementEdit == null &&
+            // A retiring Calculator root must remain drawable during ordinary
+            // peer motion, but must never retain input or effect authority.
+            val calculatorRoot = navigationPeerSection(entry) == AppTab.CALCULATOR
+            if (!active && !calculatorRoot && !canRenderInactiveRoute(entry) && entry.measurementEdit == null &&
                 entry.measurementCreate == null) return@render
             val routeSlot = when {
                 entry.quickMeasurement -> "quick-measurement"
@@ -1007,12 +1008,12 @@ private fun CeilingsAppContent(
                                 },
                                 bottomBarPadding = PaddingValues(bottom = if (WindowInsets.isImeVisible) 0.dp else 72.dp),
                                 modifier = Modifier.nestedScroll(screenScrollConnection),
-                                rootBodyModifier = if (active) routePeerBodyModifier else Modifier,
+                                rootBodyModifier = if (active) peerBodyModifier else Modifier,
                                 foreground = active,
                             )
                         } else if (tab == AppTab.OBJECTS || tab == AppTab.MEASUREMENTS || tab == AppTab.ESTIMATES || tab == AppTab.PRICES || tab == AppTab.CALENDAR) {
                             Box(
-                                (if (!active || nav3Mounted) Modifier else routePeerBodyModifier).fillMaxSize().nestedScroll(screenScrollConnection)
+                                (if (!active || nav3Mounted) Modifier else peerBodyModifier).fillMaxSize().nestedScroll(screenScrollConnection)
                                     .padding(horizontal = if (tab == AppTab.OBJECTS || tab == AppTab.MEASUREMENTS || tab == AppTab.PRICES || tab == AppTab.CALENDAR) 0.dp else 16.dp)
                             ) {
                                 when (tab) {
@@ -1084,7 +1085,7 @@ private fun CeilingsAppContent(
                                                     BottomFade()
                                                     RenderBottomBar(interactive, ownsInput)
                                                 }
-                                            } else null, registryBodyModifier = routePeerBodyModifier, content = objectsContent)
+                                            } else null, registryBodyModifier = peerBodyModifier, content = objectsContent)
                                         } else objectsContent()
                                     }
                                     AppTab.MEASUREMENTS -> MeasurementsHost(
@@ -1121,20 +1122,23 @@ private fun CeilingsAppContent(
                                     else -> Unit
                                 }
                             }
-                        } else if (tab == AppTab.CALCULATOR && active) {
+                        } else if (tab == AppTab.CALCULATOR) {
                             QuickCalculatorHost(database?.quickCalculator, measurementPrecision,
                                 PaddingValues(top = topContentPadding, bottom = bottomContentPadding),
-                                useDarkTheme, routePeerBodyModifier.nestedScroll(screenScrollConnection),
+                                useDarkTheme, peerBodyModifier.nestedScroll(screenScrollConnection),
                                 session = calculatorSession,
+                                foreground = active, ownsEntry = ::ownsEntry,
                                 headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
                                 onResetScroll = {
-                                    topAppBarScrollBehavior.state.heightOffset = 0f
-                                    topAppBarScrollBehavior.state.contentOffset = 0f
-                                    contentScrolledPx.floatValue = 0f
+                                    if (ownsEntry()) {
+                                        topAppBarScrollBehavior.state.heightOffset = 0f
+                                        topAppBarScrollBehavior.state.contentOffset = 0f
+                                        contentScrolledPx.floatValue = 0f
+                                    }
                                 })
                         } else if (tab == AppTab.DASHBOARD) {
                             Column(
-                                modifier = (if (active) routePeerBodyModifier else Modifier).fillMaxSize()
+                                modifier = (if (active) peerBodyModifier else Modifier).fillMaxSize()
                                     .nestedScroll(screenScrollConnection)
                                     .verticalScroll(rememberScrollState())
                                     .padding(
@@ -1182,13 +1186,8 @@ private fun CeilingsAppContent(
                 // Keep its actual project underneath without a second active owner.
                 val projectDialog = navigation.projectQuote != null
                 val visualRoute = if (projectDialog) navigation.back() else navigation
-                // The global header, bottom navigation and native dialogs remain
-                // outside this capture. NavDisplay has no second peer animation;
-                // nested and predictive transforms still belong to NavDisplay.
-                Box(peerBodyModifier.fillMaxSize()) {
-                    checkNotNull(appNavigation).AppScene(visualRoute, peerTransition) { entry, active ->
-                        renderRoute(entry, active && !projectDialog)
-                    }
+                checkNotNull(appNavigation).AppScene(visualRoute, peerTransition) { entry, active ->
+                    renderRoute(entry, active && !projectDialog)
                 }
                 if (projectDialog) renderRoute(navigation, true)
             } else renderRoute(navigation, true)

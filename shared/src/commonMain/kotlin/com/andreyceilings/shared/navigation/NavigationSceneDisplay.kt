@@ -17,8 +17,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.navigation3.ui.NavDisplay
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,7 +28,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 
-private fun noTransition() = EnterTransition.None togetherWith ExitTransition.None
+// Stock NavDisplay owns the complete peer transition, including retirement.
+private fun peerCrossfade() = fadeIn(tween(NAVIGATION_TRANSITION_MILLIS)) togetherWith
+    fadeOut(tween(NAVIGATION_TRANSITION_MILLIS))
 
 /** Stock single-pane rendering, isolated from the platform's guarded Back owner. */
 @Composable
@@ -73,14 +76,14 @@ internal fun <K : NavKey> NavigationSceneDisplay(
     NavDisplay(
         scene,
         eventState,
-        transitionSpec = { if (latestPeer) noTransition() else navigationSharedAxis(forwardOffset) },
+        transitionSpec = { if (latestPeer) peerCrossfade() else navigationSharedAxis(forwardOffset) },
         popTransitionSpec = {
             val completion = bridge.completedTransition
             if (completion != null && latestRoute == completion.origin.back()) {
                 // Preserve the same transform as the finger-controlled phase
                 // even after the NavigationEvent state becomes Idle.
                 predictiveSpec(completion.edge)
-            } else if (latestPeer) noTransition() else navigationSharedAxis(-forwardOffset)
+            } else if (latestPeer) peerCrossfade() else navigationSharedAxis(-forwardOffset)
         },
         predictivePopTransitionSpec = predictiveSpec,
     )
