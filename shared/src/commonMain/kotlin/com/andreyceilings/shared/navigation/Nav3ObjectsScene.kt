@@ -55,7 +55,7 @@ import kotlinx.serialization.Serializable
 
 /**
  * Identity of actual screen slots, independent of the history snapshot.
- * Session identity is deliberately external: the eventual host must scope the
+ * Session identity is deliberately external: the host scopes the
  * entire display and saved state to the unlocked database generation.
  */
 @Serializable
@@ -186,7 +186,7 @@ internal fun nav3ObjectsRole(
  * The wrapper consumes pointer events and clears semantics for non-foreground
  * entries; keyboard/focus, popup behavior and in-flight work still need runtime proof.
  *
- * A private visual dispatcher receives forwarded events only; the future host
+ * A private visual dispatcher receives forwarded events only; the host
  * remains the sole system Back owner and must validate the gesture origin and
  * invoke the existing exit guard. UI Back requests still go through the host.
  * The Android host supplies this context when the feature is enabled.

@@ -36,7 +36,7 @@ kotlin {
             implementation(compose.material3)
             implementation(compose.materialIconsExtended)
             implementation(compose.ui)
-            // N0 isolated compile probe; no production host uses NavDisplay yet.
+            // Shared Nav3 runtime and UI for the bounded Objects navigation host.
             // JetBrains CMP UI remains 1.2.0 until a newer stable port is published.
             implementation("org.jetbrains.androidx.navigation3:navigation3-ui:1.2.0")
             // Owner-selected latest stable upstream Runtime; shared across targets.

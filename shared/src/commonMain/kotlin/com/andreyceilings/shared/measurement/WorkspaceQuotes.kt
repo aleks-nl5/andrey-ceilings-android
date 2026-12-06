@@ -51,7 +51,7 @@ internal class WorkspaceQuoteSession {
     var expanded by mutableStateOf(false)
     var discardPending by mutableStateOf(false)
     var refresh by mutableIntStateOf(0)
-    // N0 uses this to keep a busy list out of visual retirement.
+    // Keep a busy quote list out of visual retirement.
     var listBusy by mutableStateOf(false)
 
     fun closeView() {

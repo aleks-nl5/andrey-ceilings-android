@@ -2,9 +2,9 @@ name: Build Objects Navigation Test APK
 
 on:
   workflow_dispatch:
-  # Bootstrap on the spike only: manual dispatch in the UI requires a
-  # workflow on the default branch. No production signing or production install is permitted.
-  # Build/manifest changes also trigger an isolated, test-signed pair.
+  # Isolated comparison builds can be dispatched on any selected branch.
+  # No production signing or production install is permitted.
+  # Keep automatic builds limited to the integration branch.
   push:
     branches: [spike/nav3-n0]
     paths:
@@ -22,7 +22,7 @@ concurrency:
 jobs:
   build:
     name: Isolated Objects navigation release-mode pair (not FULL)
-    if: github.ref == 'refs/heads/spike/nav3-n0'
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/spike/nav3-n0'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -36,7 +36,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = refs/heads/spike/nav3-n0
+          test "$GITHUB_REF_TYPE" = branch
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+            test "$GITHUB_REF" = refs/heads/spike/nav3-n0
+          fi
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
       - name: Set up JDK 21

@@ -663,7 +663,7 @@ fun ObjectsClientsScreen(
         )
         }
     } else {
-    // Ordinary production path, unchanged in behavior.
+    // Legacy host for unsupported routes and explicit build-time rollback.
     if (detailsProjectId == null) registryContent()
     if (detailsProjectId != null) {
         val edit = measurementEdit?.takeIf { it.projectId == detailsProjectId }
