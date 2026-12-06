@@ -106,7 +106,7 @@ class Nav3AppRootVisualDiagnosticTest {
                     // Exercise the real host admission check independently of
                     // repository scheduling. This holds the exact shared gate,
                     // not a fake navigation flag; it is not a real write test.
-                    if (BuildConfig.NAV3_N0_PROBE) {
+                    if (BuildConfig.OBJECTS_NAV3_ENABLED) {
                         compose.waitUntil(10_000) {
                             compose.onAllNodesWithText("N0 ceiling").fetchSemanticsNodes().isNotEmpty()
                         }
@@ -152,7 +152,7 @@ class Nav3AppRootVisualDiagnosticTest {
                             compose.mainClock.advanceTimeBy(80)
                             compose.waitForIdle()
                             compose.runOnIdle { assertEquals(project, route.value, panel) }
-                            if (BuildConfig.NAV3_N0_PROBE) {
+                            if (BuildConfig.OBJECTS_NAV3_ENABLED) {
                                 assertTrue(draws.contains(panel to false), "No outgoing panel draw: $panel")
                                 compose.onNodeWithTag("measurement-edit-back").assertDoesNotExist()
                             }
@@ -166,7 +166,7 @@ class Nav3AppRootVisualDiagnosticTest {
                         assertEquals(original, repository.find(ceilingId), panel)
                     }
 
-                    if (BuildConfig.NAV3_N0_PROBE) {
+                    if (BuildConfig.OBJECTS_NAV3_ENABLED) {
                         drawMarker.value = true
                         for (edge in listOf(BackEventCompat.EDGE_LEFT, BackEventCompat.EDGE_RIGHT)) {
                             compose.waitUntil(10_000) { projectFrames.any(ProjectFrame::active) }

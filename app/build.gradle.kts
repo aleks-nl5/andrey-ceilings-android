@@ -12,21 +12,21 @@ android {
     val productionReleaseSmoke = providers.gradleProperty("productionReleaseSmoke").orNull == "true"
     // FAST PR builds must not receive the persistent production signing key.
     val quickUnsignedRelease = providers.gradleProperty("quickUnsignedRelease").orNull == "true"
-    val nav3N0Probe = providers.gradleProperty("nav3N0Probe").orNull == "true"
-    val nav3N0Baseline = providers.gradleProperty("nav3N0Baseline").orNull == "true"
-    require(!nav3N0Probe || !nav3N0Baseline) { "Select N0 or baseline, not both" }
-    // Explicit, isolated release-mode experiment; regular release/QUICK
-    // must keep the original identity, signing policy and disabled probe.
-    val nav3N0ReleaseProbe = providers.gradleProperty("nav3N0ReleaseProbe").orNull == "true"
-    val nav3N0ReleaseBaseline = providers.gradleProperty("nav3N0ReleaseBaseline").orNull == "true"
-    val nav3N0ReleaseTest = nav3N0ReleaseProbe || nav3N0ReleaseBaseline
-    require(listOf(nav3N0Probe, nav3N0Baseline, nav3N0ReleaseProbe, nav3N0ReleaseBaseline).count { it } <= 1) {
-        "Select only one N0 experiment mode"
+    val objectsNav3Test = providers.gradleProperty("objectsNav3Test").orNull == "true"
+    val objectsLegacyTest = providers.gradleProperty("objectsLegacyTest").orNull == "true"
+    require(!objectsNav3Test || !objectsLegacyTest) { "Select Nav3 or legacy test mode, not both" }
+    // Explicit, isolated release-mode comparison; regular release/QUICK
+    // must keep the original identity, signing policy and disabled Nav3 feature.
+    val objectsNav3ReleaseTest = providers.gradleProperty("objectsNav3ReleaseTest").orNull == "true"
+    val objectsLegacyReleaseTest = providers.gradleProperty("objectsLegacyReleaseTest").orNull == "true"
+    val isolatedNavigationRelease = objectsNav3ReleaseTest || objectsLegacyReleaseTest
+    require(listOf(objectsNav3Test, objectsLegacyTest, objectsNav3ReleaseTest, objectsLegacyReleaseTest).count { it } <= 1) {
+        "Select only one isolated navigation test mode"
     }
-    if (nav3N0ReleaseTest) {
+    if (isolatedNavigationRelease) {
         require(!productionReleaseSmoke && !quickUnsignedRelease &&
             System.getenv("ANDROID_KEYSTORE_FILE").isNullOrBlank()) {
-            "N0 release-mode tests must not use production signing or production/QUICK workflows"
+            "Isolated navigation release tests must not use production signing or production/QUICK workflows"
         }
     }
     testBuildType = if(productionReleaseSmoke) "release" else "debug"
@@ -38,7 +38,7 @@ android {
         minSdk = 30
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("boolean", "NAV3_N0_PROBE", "false")
+        buildConfigField("boolean", "OBJECTS_NAV3_ENABLED", "false")
         // GitHub run numbers are per workflow. Both quick PR and post-merge
         // release builds need globally increasing codes for safe in-place updates.
         val actionsRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
@@ -72,40 +72,40 @@ android {
 
     buildTypes {
         getByName("debug") {
-            buildConfigField("boolean", "NAV3_N0_PROBE", nav3N0Probe.toString())
-            // The N0 APK must install beside, never over, the regular app.
+            buildConfigField("boolean", "OBJECTS_NAV3_ENABLED", objectsNav3Test.toString())
+            // Test APKs must install beside, never over, the regular app. Keep historical sandbox IDs.
             manifestPlaceholders["debugLauncherLabel"] = when {
-                nav3N0Probe -> "Libellaro N0"
-                nav3N0Baseline -> "Libellaro N0 Baseline"
+                objectsNav3Test -> "Libellaro Nav3 Test"
+                objectsLegacyTest -> "Libellaro Legacy Test"
                 else -> "@string/app_launcher_name"
             }
-            if (nav3N0Probe) {
+            if (objectsNav3Test) {
                 applicationIdSuffix = ".nav3n0"
-                versionNameSuffix = "-nav3-n0"
-            } else if (nav3N0Baseline) {
+                versionNameSuffix = "-navigation-nav3-test"
+            } else if (objectsLegacyTest) {
                 applicationIdSuffix = ".nav3n0baseline"
-                versionNameSuffix = "-nav3-n0-baseline"
+                versionNameSuffix = "-navigation-legacy-test"
             }
         }
         getByName("release") {
             signingConfig = if (quickUnsignedRelease) null else signingConfigs.getByName("release")
             isMinifyEnabled = false
-            if (nav3N0ReleaseTest) {
+            if (isolatedNavigationRelease) {
                 // Use the actual release variant (not a debuggable approximation).
                 // Both packages use the same test key, never the production key.
                 signingConfig = signingConfigs.getByName("debug")
                 isDebuggable = false
-                buildConfigField("boolean", "NAV3_N0_PROBE", nav3N0ReleaseProbe.toString())
-                applicationIdSuffix = if (nav3N0ReleaseProbe) ".nav3n0release" else ".nav3n0releasebaseline"
-                versionNameSuffix = if (nav3N0ReleaseProbe) "-nav3-n0-release" else "-nav3-n0-release-baseline"
-                manifestPlaceholders["n0ReleaseLauncherLabel"] =
-                    if (nav3N0ReleaseProbe) "Libellaro N0 Release" else "Libellaro N0 Release Baseline"
+                buildConfigField("boolean", "OBJECTS_NAV3_ENABLED", objectsNav3ReleaseTest.toString())
+                applicationIdSuffix = if (objectsNav3ReleaseTest) ".nav3n0release" else ".nav3n0releasebaseline"
+                versionNameSuffix = if (objectsNav3ReleaseTest) "-navigation-nav3-release-test" else "-navigation-legacy-release-test"
+                manifestPlaceholders["navigationTestLauncherLabel"] =
+                    if (objectsNav3ReleaseTest) "Libellaro Nav3 Release Test" else "Libellaro Legacy Release Test"
             }
         }
     }
 
-    if (nav3N0ReleaseTest) {
-        sourceSets.getByName("release").manifest.srcFile("src/n0Release/AndroidManifest.xml")
+    if (isolatedNavigationRelease) {
+        sourceSets.getByName("release").manifest.srcFile("src/navigationTestRelease/AndroidManifest.xml")
     }
 
     compileOptions {
@@ -123,12 +123,12 @@ android {
             "../shared/src/commonTest/kotlin/com/andreyceilings/shared/db", "../shared/src/testFixtures/kotlin"))
     } else sourceSets.getByName("androidTest").kotlin.directories.add("src/productionTest/kotlin")
 
-    // Owner-approved opt-in visual experiment; never collected by ordinary FULL/QUICK.
-    if (providers.gradleProperty("n0VisualDiagnostics").orNull == "true") {
-        require(nav3N0Probe && !productionReleaseSmoke && !quickUnsignedRelease) {
-            "Visual diagnostics require explicit debug Nav3 N0 mode"
+    // Owner-approved opt-in visual diagnostics; never collected by ordinary FULL/QUICK.
+    if (providers.gradleProperty("navigationVisualDiagnostics").orNull == "true") {
+        require(objectsNav3Test && !productionReleaseSmoke && !quickUnsignedRelease) {
+            "Visual diagnostics require explicit debug Nav3 test mode"
         }
-        sourceSets.getByName("androidTest").kotlin.directories.add("src/n0VisualDiagnostic/kotlin")
+        sourceSets.getByName("androidTest").kotlin.directories.add("src/navigationVisualDiagnostic/kotlin")
     }
 
     // AGP 9+ built-in Kotlin uses the Java compile target by default.

@@ -182,7 +182,7 @@ private fun CeilingsAppContent(
         mutableStateOf(initialNavigation.restoreCeilingWorkspace())
     }
     var navigation by routeState
-    val objectsNavigation = if (BuildConfig.NAV3_N0_PROBE) rememberAndroidObjectsNavigation() else null
+    val objectsNavigation = if (BuildConfig.OBJECTS_NAV3_ENABLED) rememberAndroidObjectsNavigation() else null
     val cardSwipes = remember(database) { CardSwipeState() }
     LaunchedEffect(navigation, cardSwipes) { cardSwipes.dismiss() }
     val editorSession: MeasurementEditorSession = androidx.lifecycle.viewmodel.compose.viewModel()

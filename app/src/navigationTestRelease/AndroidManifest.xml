@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <!-- Used only for explicitly selected, isolated release-mode N0 test packages. -->
-    <application android:label="${n0ReleaseLauncherLabel}"
+    <!-- Used only for explicitly selected, isolated release-mode navigation test packages. -->
+    <application android:label="${navigationTestLauncherLabel}"
         android:enableOnBackInvokedCallback="true"
         tools:replace="android:label" />
 </manifest>

@@ -75,7 +75,7 @@ class Nav3AppRootBackTest {
                     // Exercise the real host admission check independently of
                     // repository scheduling. This holds the exact shared gate,
                     // not a fake navigation flag; it is not a real write test.
-                    if (BuildConfig.NAV3_N0_PROBE) {
+                    if (BuildConfig.OBJECTS_NAV3_ENABLED) {
                         compose.waitUntil(10_000) {
                             compose.onAllNodesWithText("N0 ceiling").fetchSemanticsNodes().isNotEmpty()
                         }
@@ -130,7 +130,7 @@ class Nav3AppRootBackTest {
                         assertProjectSettled()
                     }
 
-                    if (BuildConfig.NAV3_N0_PROBE) {
+                    if (BuildConfig.OBJECTS_NAV3_ENABLED) {
                         for (edge in listOf(BackEventCompat.EDGE_LEFT, BackEventCompat.EDGE_RIGHT)) {
                             val active = openEditor()
                             // Real Activity input and guarded route, with the Compose
