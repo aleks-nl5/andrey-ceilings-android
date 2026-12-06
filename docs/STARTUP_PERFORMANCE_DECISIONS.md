@@ -2,6 +2,11 @@
 
 06.12.2026. **15/15 decisions agreed. Planning complete; runtime implementation not yet authorized.** Android-first KMP/CMP, Libellaro 0.6.7; SQLDelight/SQLCipher/WAL schema v31/floor v27 at planning baseline main `41ee315f`. N2 is active in Draft PR #208 (issue #207). N3 verification/cleanup comes first, then Startup & Performance, then Adaptive UI (19 approved decisions). This isolated documentation checkpoint must not change N2's branch, base, runtime, CI or task.
 
+## Additional owner decisions — optimization alignment and release DB policy (06.12.2026)
+
+- **10/10 additional decisions approved**: [canonical policy](DB_MIGRATION_RELEASE_POLICY.md). Principal #193 optimization scope moves into Startup & Performance; later #193 is a bounded pre-release control/regression pass. Historical test DB cleanup after functional stages, before #191. Preserve final schema number as first public stable floor; support all published stable schemas and forward backup migrations, reject unsupported newer schemas without changing current DB, no downgrade. Parameterized migration tests on schema changes, no redundant routine historical matrix; retain correctness/security tests. Temporary protected pre-migration backup, safe recovery/controlled retry, real progress phases for long migrations, dynamic storage preflight and ENOSPC handling. Never automatically delete/reset unsupported test or user DBs.
+- Planning only; exact baseline schema, backup/recovery integration, test selection and implementation remain to be verified/authorized at the relevant stage. This docs-only branch does not alter main or N2 #208; reconcile after N2, retaining newer evidence. Earlier separate full #193 scope and tentative DB cleanup details are superseded where inconsistent.
+
 ## Binding owner decisions
 
 | ID | Choice | Approved direction |
