@@ -14,9 +14,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
@@ -53,7 +52,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -89,6 +88,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.platform.LocalFocusManager
@@ -1436,27 +1436,24 @@ internal fun SwipeActionsSurface(
         else -> rightPx
     }
     var dragging by remember(id) { mutableStateOf(false) }
-    var dragged by remember(id) { mutableFloatStateOf(0f) }
-    var startOfDrag by remember(id) { mutableFloatStateOf(0f) }
-    var farthestPoint by remember(id) { mutableFloatStateOf(0f) }
+    var displayed by remember(id) { mutableFloatStateOf(0f) }
+    var settleEpoch by remember(id) { mutableIntStateOf(0) }
+    val currentOpenId by rememberUpdatedState(openSwipe?.id)
+    val currentOnSwipeOpen by rememberUpdatedState(onSwipeOpen)
+    val currentOnSwipeClose by rememberUpdatedState(onSwipeClose)
 
-    // The previous animateFloatAsState animated every finger delta, creating
-    // visible lag and a bounce on release. While dragging, draw the exact
-    // gesture position. Animate ONLY the final snap to the chosen anchor.
-    val settleAnimation = remember(id) { Animatable(0f) }
-    val displayed = if (dragging) dragged else settleAnimation.value
+    // One animation owner; the gesture writes the exact displayed position.
+    // Settling starts at the last finger position, even when the anchor is unchanged.
     val settleSpec = spring<Float>(
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = Spring.StiffnessMedium
     )
-    LaunchedEffect(target) {
-        if (!dragging) settleAnimation.animateTo(target, animationSpec = settleSpec)
-    }
-
-    val dragState = rememberDraggableState { delta ->
-        dragged = (dragged + delta).coerceIn(-leftPx, rightPx)
-        if (kotlin.math.abs(dragged) > kotlin.math.abs(farthestPoint)) {
-            farthestPoint = dragged
+    LaunchedEffect(id, target, dragging, settleEpoch) {
+        if (!dragging) {
+            val epoch = settleEpoch
+            animate(initialValue = displayed, targetValue = target, animationSpec = settleSpec) { value, _ ->
+                if (!dragging && settleEpoch == epoch) displayed = value
+            }
         }
     }
 
@@ -1510,54 +1507,90 @@ internal fun SwipeActionsSurface(
         Box(
             Modifier.fillMaxWidth()
                 .offset { IntOffset(displayed.roundToInt(), 0) }
-                .draggable(
-                    state = dragState,
-                    orientation = Orientation.Horizontal,
-                    onDragStarted = {
-                        if (openSwipe?.id != id) onSwipeClose()
-                        settleAnimation.stop()
-                        dragged = settleAnimation.value
-                        startOfDrag = dragged
-                        farthestPoint = dragged
-                        dragging = true
-                    },
-                    onDragStopped = {
-                        // Start exactly at the finger's release position.
-                        // The anchored settle uses a critically-damped spring,
-                        // without a frame snapping back to the previous anchor.
-                        settleAnimation.snapTo(dragged)
-                        dragging = false
-                        val pulledBack =
-                            kotlin.math.abs(farthestPoint) - kotlin.math.abs(dragged) >=
-                                reversalTolerancePx
-                        val closingExisting = when {
-                            startOfDrag < 0f ->
-                                dragged > startOfDrag + leftPx * 0.30f
-                            startOfDrag > 0f ->
-                                dragged < startOfDrag - rightPx * 0.30f
-                            else -> false
-                        }
-                        val settleTo = when {
-                            pulledBack || closingExisting -> {
-                                onSwipeClose()
-                                0f
-                            }
-                            leftPx > 0f && dragged <= -leftPx * 0.56f -> {
-                                onSwipeOpen(OpenSwipe(id, SwipeSide.LEFT))
-                                -leftPx
-                            }
-                            dragged >= rightPx * 0.56f -> {
-                                onSwipeOpen(OpenSwipe(id, SwipeSide.RIGHT))
-                                rightPx
-                            }
-                            else -> {
-                                onSwipeClose()
-                                0f
+                .pointerInput(id, leftPx, rightPx, reversalTolerancePx) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val direction = CardSwipeDirectionLock(viewConfiguration.touchSlop)
+                        var admitted = false
+                        var startOfDrag = 0f
+                        var farthestPoint = 0f
+
+                        fun applyDelta(delta: Float) {
+                            displayed = (displayed + delta).coerceIn(-leftPx, rightPx)
+                            if (kotlin.math.abs(displayed) > kotlin.math.abs(farthestPoint)) {
+                                farthestPoint = displayed
                             }
                         }
-                        settleAnimation.animateTo(settleTo, animationSpec = settleSpec)
+
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                // A second pointer or another owner cancels this gesture.
+                                if (event.changes.any { it.id != down.id && it.pressed } || change.isConsumed) break
+
+                                if (!change.pressed) {
+                                    if (admitted && change.previousPressed) {
+                                        val pulledBack =
+                                            kotlin.math.abs(farthestPoint) - kotlin.math.abs(displayed) >=
+                                                reversalTolerancePx
+                                        val closingExisting = when {
+                                            startOfDrag < 0f ->
+                                                displayed > startOfDrag + leftPx * 0.30f
+                                            startOfDrag > 0f ->
+                                                displayed < startOfDrag - rightPx * 0.30f
+                                            else -> false
+                                        }
+                                        when {
+                                            pulledBack || closingExisting -> currentOnSwipeClose()
+                                            leftPx > 0f && displayed <= -leftPx * 0.56f ->
+                                                currentOnSwipeOpen(OpenSwipe(id, SwipeSide.LEFT))
+                                            displayed >= rightPx * 0.56f ->
+                                                currentOnSwipeOpen(OpenSwipe(id, SwipeSide.RIGHT))
+                                            else -> currentOnSwipeClose()
+                                        }
+                                    }
+                                    break
+                                }
+
+                                val delta = change.position - change.previousPosition
+                                if (admitted) {
+                                    if (delta != Offset.Zero) {
+                                        change.consume()
+                                        applyDelta(delta.x)
+                                    }
+                                    continue
+                                }
+
+                                when (direction.addDelta(delta.x, delta.y)) {
+                                    CardSwipeDirection.VERTICAL -> break
+                                    CardSwipeDirection.HORIZONTAL -> {
+                                        change.consume()
+                                        admitted = true
+                                        dragging = true
+                                        if (currentOpenId != id) currentOnSwipeClose()
+                                        startOfDrag = displayed
+                                        farthestPoint = displayed
+                                        applyDelta(direction.horizontalOverSlop)
+                                    }
+                                    CardSwipeDirection.PENDING -> {
+                                        // An ancestor may have started scrolling later in Main.
+                                        // Never steal that gesture on a subsequent event.
+                                        val final = awaitPointerEvent(PointerEventPass.Final)
+                                        if (final.changes.firstOrNull { it.id == down.id }?.isConsumed != false) break
+                                    }
+                                }
+                            }
+                        } finally {
+                            if (admitted) {
+                                // Cancellation settles to the authoritative existing anchor,
+                                // never creates a new tray or invokes an action.
+                                dragging = false
+                                settleEpoch++
+                            }
+                        }
                     }
-                )
+                }
         ) { content() }
     }
 }
