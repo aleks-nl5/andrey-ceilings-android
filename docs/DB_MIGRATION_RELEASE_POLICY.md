@@ -15,6 +15,10 @@
 | 09 | C | Estimate storage requirement from actual DB, protected backup and migration scratch/WAL needs, reusing StorageSpaceGuard where appropriate. If insufficient, do not start; inform user. Handle ENOSPC during migration safely. Never auto-delete business data or user backups to free space. |
 | 10 | B | Preserve monotonically increasing schema numbering; the actual first stable release schema number becomes the minimum supported baseline. Do not reset to v1 or introduce parallel numbering. |
 
+## Additional owner request — full clearing and demonstration data (06.12.2026)
+
+- [Reset and demo data plan](RESET_AND_DEMO_DATA_PLAN.md): explicit Settings actions for full clearing with countdown and confirmation, and loading test/demo data. Existing demo content is only the price list (owner clarification). Curated fictional clients, objects, ceilings and related records to be prepared upon separate owner request before release. No automatic clearing or overwrite. Exact deletion/preservation scope, countdown duration, placement and behavior with occupied DB remain to be agreed. Schedule before final audit #191 and final APK evidence; no implementation now, no changes to main/N2 or CI. Reconcile this documentation branch after N2 without overwriting newer evidence.
+
 ## Technical boundaries and reconciliation
 
 - Record published stable schema versions and their exact fingerprints/fixtures. A test-only schema number or a number match alone is not evidence of compatibility. Do not drop intermediate migration steps needed to reach the current schema from a supported stable version; only unsupported historical entry points and tests may be retired. Test changed migration/backup/recovery logic even if schema number is unchanged when relevant; do not use the test-frequency policy to waive correctness checks.

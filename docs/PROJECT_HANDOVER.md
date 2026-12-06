@@ -1,5 +1,9 @@
 # Libellaro — Project Handover
 
+## Additional owner request — full clearing and demonstration data (06.12.2026)
+
+- [Reset and demo data plan](RESET_AND_DEMO_DATA_PLAN.md): explicit Settings actions for full clearing with countdown and confirmation, and loading test/demo data. Existing demo content is only the price list (owner clarification). Curated fictional clients, objects, ceilings and related records to be prepared upon separate owner request before release. No automatic clearing or overwrite. Exact deletion/preservation scope, countdown duration, placement and behavior with occupied DB remain to be agreed. Schedule before final audit #191 and final APK evidence; no implementation now, no changes to main/N2 or CI. Reconcile this documentation branch after N2 without overwriting newer evidence.
+
 ## Additional owner decisions — optimization alignment and release DB policy (06.12.2026)
 
 - **10/10 additional decisions approved**: [canonical policy](DB_MIGRATION_RELEASE_POLICY.md). Principal #193 optimization scope moves into Startup & Performance; later #193 is a bounded pre-release control/regression pass. Historical test DB cleanup after functional stages, before #191. Preserve final schema number as first public stable floor; support all published stable schemas and forward backup migrations, reject unsupported newer schemas without changing current DB, no downgrade. Parameterized migration tests on schema changes, no redundant routine historical matrix; retain correctness/security tests. Temporary protected pre-migration backup, safe recovery/controlled retry, real progress phases for long migrations, dynamic storage preflight and ENOSPC handling. Never automatically delete/reset unsupported test or user DBs.
