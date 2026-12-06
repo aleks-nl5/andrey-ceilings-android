@@ -1,6 +1,10 @@
 # Libellaro — Project Handover
 
-## CURRENT — N2 merged; roadmap decisions reconciled (06.12.2026)
+## CURRENT — N3 handoff; N2 and roadmap merged (06.12.2026)
+
+N2 #208 and roadmap #209 merged; main at handoff `a3abb368d1d5b579f8ef008dc8eb9b29a587b703`. N2 issue #207 closed; exact final candidate b5fba565 QUICK #553, signer #685, Android FULL #1434, CMP FULL #1171 passed; owner initial 19/20 (external calendar unconfirmed), focused final 7/7. Post-merge #1435/#1172/Contract #10 in progress at preparation; verify before rollback deletion. N3 [#210](https://github.com/aleks-nl5/andrey-ceilings-android/issues/210), branch `feat/nav3-n3-cleanup`. Read the binding docs/NAV3_N3_CODEX_HANDOFF.md and six owner decisions. Only N3 scope: remove confirmed obsolete Android rollback, captured-layer motion and experiments; keep authoritative route state, ordinary Back, existing guards and 300ms motion, shared target compatibility. No other stage, schema/version/dependency changes, automatic FULL/Ready/merge or issue closure. Assistant prepares, Codex implements, independent assistant review and owner device acceptance follow. This is docs-only handoff, not implementation or new test evidence. Earlier CURRENT sections are historical where inconsistent.
+
+## HISTORICAL — N2 merged; roadmap decisions reconciled (06.12.2026)
 
 Libellaro 0.6.7; Android-first KMP/CMP; SQLDelight/SQLCipher/WAL schema v31/floor v27. N2 [PR #208](https://github.com/aleks-nl5/andrey-ceilings-android/pull/208) merged by owner at `8279aae0a5ed5b1203c64f813f049be1f08a0a22`; issue #207 closed. Exact runtime candidate `b5fba565ee76ae4871ee8fe7b7787b170a093421`: QUICK #553 5/5, signer #685, [Android FULL #1434](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47707423249) 3/3 and [CMP FULL #1171](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47707450864) 4/4 SUCCESS. Both final receipts verified FULL/deep and expected/actual SHA match. Owner initial physical 19/20 at 769092a1 (external calendar availability unconfirmed, not failed); final focused P3.1 7/7 on Xiaomi 12X and Redmi Pad 2 Pro; final focused independent review no new blocking findings. Main #1433 earlier failure remains unexplained; do not claim flake proven. Post-merge CI separate from exact feature evidence.
 
