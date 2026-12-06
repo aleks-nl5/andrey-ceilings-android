@@ -1,5 +1,15 @@
 # Libellaro — Firebase App Distribution, оновлення та Crashlytics
 
+## CURRENT — owner clarifications 31–34 (06.12.2026)
+
+**34/34 approved decisions (30 previous + 4 additional).** No runtime or Firebase project authorized by this checkpoint. The following supersede conflicting older details:
+31. Crashlytics optional, default OFF, managed in Security & privacy alongside App Lock. Never include client records, drawings, financial data, DB contents or system authentication information in reports/custom keys/logs. Audit data flow and consent, including SDK collection behavior.
+32. No Firebase Performance Monitoring or Analytics. Use Android Profiler, Perfetto, Macrobenchmark and Android Vitals if Google Play selected; Crashlytics for crashes/ANR only plus scoped safe nonfatal diagnostics under existing policy.
+33. Firebase App Distribution for closed testing and real installer feedback; fix confirmed issues, then separately decide public channels. Google Play not mandatory; evaluate Obtainium + GitHub Releases and other direct/store channels. A separate public APK-only releases repository is an option if source repo becomes private, not an approved publication action.
+34. Channel-independent product: same final Application ID (com.libellaro.app after branding), compatible app signing certificate, common monotonic versionCode and update without data loss when switching compatible channels. Firebase SDK only in relevant builds; no custom download/installation mechanism without demonstrated necessity. Verify actual cross-channel signature/Play App Signing compatibility and distribution constraints before committing to a channel.
+
+F0 feasibility still open; use documented standard tester SDK contract (22–30), not bespoke download/install implementation. Branding Application ID transition precedes F1 and Firebase registration. No business-data backend/sync, preserve offline-first. Maintain distinct owner approval for F0 runtime prototype and each implementation stage. No Firebase project, SDK, CI or publishing changes now.
+
 Дата погодження: 26.11.2026. Власник погодив 30 продуктових рішень (21 початкове та 9 уточнень №22–30). [Issue #174](https://github.com/aleks-nl5/andrey-ceilings-android/issues/174).
 
 **Статус:** планування завершено; власник дозволив підготовчий аудит F0 паралельно з #143. Ізольований runtime-прототип, створення Firebase-проєкту і production F1–F6 потребують окремого погодження; production після основних функціональних етапів Android-first roadmap. Не є дозволом на зміну CI. Окреме погодження власника перед кожним bounded implementation PR. Не змінювати P6, поточний процес QUICK/FULL, підписані APK для PR, наявний backup/restore або shared бізнес-логіку в межах цього документа.

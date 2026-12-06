@@ -1,5 +1,15 @@
 # P11 — завершення KMP/CMP, локалізація та стабілізація
 
+## Additional owner request — full clearing and demonstration data (06.12.2026)
+
+- [Reset and demo data plan](RESET_AND_DEMO_DATA_PLAN.md): explicit Settings actions for full clearing with countdown and confirmation, and loading test/demo data. Existing demo content is only the price list (owner clarification). Curated fictional clients, objects, ceilings and related records to be prepared upon separate owner request before release. No automatic clearing or overwrite. Exact deletion/preservation scope, countdown duration, placement and behavior with occupied DB remain to be agreed. Schedule before final audit #191 and final APK evidence; no implementation now, no changes to main/N2 or CI. Reconcile this documentation branch after N2 without overwriting newer evidence.
+
+## Additional owner decisions — optimization alignment and release DB policy (06.12.2026)
+
+- **10/10 additional decisions approved**: [canonical policy](DB_MIGRATION_RELEASE_POLICY.md). Principal #193 optimization scope moves into Startup & Performance; later #193 is a bounded pre-release control/regression pass. Historical test DB cleanup after functional stages, before #191. Preserve final schema number as first public stable floor; support all published stable schemas and forward backup migrations, reject unsupported newer schemas without changing current DB, no downgrade. Parameterized migration tests on schema changes, no redundant routine historical matrix; retain correctness/security tests. Temporary protected pre-migration backup, safe recovery/controlled retry, real progress phases for long migrations, dynamic storage preflight and ENOSPC handling. Never automatically delete/reset unsupported test or user DBs.
+- Planning only; exact baseline schema, backup/recovery integration, test selection and implementation remain to be verified/authorized at the relevant stage. This docs-only branch does not alter main or N2 #208; reconcile after N2, retaining newer evidence. Earlier separate full #193 scope and tentative DB cleanup details are superseded where inconsistent.
+
+
 ## 05.12.2026 — P11A завершено; N0 авторизовано
 
 P11A #200 merged, Libellaro 0.6.7; фінальні QUICK #490 / Android FULL #1424 / CMP FULL #1161 SUCCESS на `034ab4a5`. Власник погодив перехід до ізольованого N0 без очікування післямерджевих FULL. Обмежений Predictive Back залишити без UX-виправлень до Nav3, звичайний guarded Back якщо кадр недоступний. Фізичний TalkBack не обов'язковий до появи запиту користувачів; наявна доступність зберігається. В P11B окремо розглянути heads-up нагадування без скидання налаштувань каналів; рішення щодо реалізації ще не прийнято. Рішення 1–25 збережено, N1–N3 та Adaptive UI/P11B лише після окремого погодження. [Фінальне приймання](P11A_IMPLEMENTATION.md), [план Nav3](NAV3_ADAPTIVE_UI_PLAN.md).
