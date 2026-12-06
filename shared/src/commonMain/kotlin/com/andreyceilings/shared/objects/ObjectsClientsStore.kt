@@ -166,6 +166,10 @@ class ObjectsClientsStore(
     internal fun uiDashboardFinance() = dashboardFinanceCache.observe(observeDashboardFinance())
     private val pickerSave = MutableStateFlow<PickerProjectSave>(PickerProjectSave.Idle)
     internal val pickerProjectSave: Flow<PickerProjectSave> = pickerSave
+    fun pickerProjectCreationPending(): Boolean = when (pickerSave.value) {
+        PickerProjectSave.Saving, is PickerProjectSave.Saved -> true
+        else -> false
+    }
 
     internal fun clearPickerResult(state: PickerProjectSave) {
         if (state != PickerProjectSave.Saving) pickerSave.compareAndSet(state, PickerProjectSave.Idle)

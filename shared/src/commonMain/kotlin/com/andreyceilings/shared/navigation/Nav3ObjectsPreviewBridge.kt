@@ -20,8 +20,12 @@ internal data class Nav3PreviewOrigin(
 )
 
 /** Sticky cancellation, including an A -> B -> A route replacement. */
-internal class Nav3PreviewAttempt(private val origin: Nav3PreviewOrigin, allowed: Boolean) {
-    private var valid = allowed && (nav3ObjectsKeys(origin.route)?.size ?: 0) > 1
+internal class Nav3PreviewAttempt(
+    private val origin: Nav3PreviewOrigin,
+    allowed: Boolean,
+    hasParent: (AppNavigationState) -> Boolean = { (nav3ObjectsKeys(it)?.size ?: 0) > 1 },
+) {
+    private var valid = allowed && hasParent(origin.route)
 
     fun check(current: Nav3PreviewOrigin, allowed: Boolean): Boolean {
         valid = valid && allowed && current == origin
@@ -43,7 +47,7 @@ internal class Nav3PreviewAttempt(private val origin: Nav3PreviewOrigin, allowed
  */
 internal data class Nav3VisualCompletion(val origin: AppNavigationState, val edge: Int)
 
-internal class Nav3ObjectsPreviewBridge : NavigationEventDispatcherOwner {
+internal class Nav3ObjectsPreviewBridge(private val hasParent: (AppNavigationState) -> Boolean) : NavigationEventDispatcherOwner {
     override val navigationEventDispatcher = NavigationEventDispatcher()
     private val input = DirectNavigationEventInput()
     private var attempt: Nav3PreviewAttempt? = null
@@ -58,7 +62,7 @@ internal class Nav3ObjectsPreviewBridge : NavigationEventDispatcherOwner {
 
     fun begin(origin: Nav3PreviewOrigin, allowed: Boolean) {
         reset()
-        if (!disposed) attempt = Nav3PreviewAttempt(origin, allowed)
+        if (!disposed) attempt = Nav3PreviewAttempt(origin, allowed, hasParent)
     }
 
     fun revalidate(current: Nav3PreviewOrigin, allowed: Boolean): Boolean {
@@ -122,8 +126,10 @@ internal class Nav3ObjectsPreviewBridge : NavigationEventDispatcherOwner {
 }
 
 @Composable
-internal fun rememberNav3ObjectsPreviewBridge(): Nav3ObjectsPreviewBridge {
-    val bridge = remember { Nav3ObjectsPreviewBridge() }
+internal fun rememberNav3ObjectsPreviewBridge(
+    hasParent: (AppNavigationState) -> Boolean = { (nav3ObjectsKeys(it)?.size ?: 0) > 1 },
+): Nav3ObjectsPreviewBridge {
+    val bridge = remember { Nav3ObjectsPreviewBridge(hasParent) }
     DisposableEffect(bridge) { onDispose { bridge.dispose() } }
     return bridge
 }

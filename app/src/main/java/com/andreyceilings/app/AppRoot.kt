@@ -96,6 +96,10 @@ import com.andreyceilings.shared.navigation.AppRoute
 import com.andreyceilings.shared.navigation.GuardedBackGesture
 import com.andreyceilings.shared.navigation.navigationPeerSection
 import com.andreyceilings.shared.navigation.rememberAndroidObjectsNavigation
+import com.andreyceilings.shared.navigation.rememberAndroidAppNavigation
+import com.andreyceilings.shared.navigation.SettingsPage
+import com.andreyceilings.shared.navigation.QuoteRevision
+import com.andreyceilings.shared.estimate.QuoteRouteExit
 import com.andreyceilings.shared.localization.localizedAndroidContext
 import com.andreyceilings.shared.theme.LocalPaletteEnvironment
 import androidx.compose.ui.platform.LocalConfiguration
@@ -110,6 +114,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import com.andreyceilings.shared.dashboard.DashboardPreferences
 import com.andreyceilings.shared.registry.QuoteRegistryScreen
+import com.andreyceilings.shared.registry.ConsolidatedQuoteRoute
 import com.andreyceilings.shared.dashboard.RegistrySearchDialog
 import com.andreyceilings.shared.registry.GlobalRegistryTarget
 import com.andreyceilings.shared.dashboard.RegistrySearchAction
@@ -184,6 +189,7 @@ private fun CeilingsAppContent(
     }
     var navigation by routeState
     val objectsNavigation = if (BuildConfig.OBJECTS_NAV3_ENABLED) rememberAndroidObjectsNavigation() else null
+    val appNavigation = if (objectsNavigation != null) rememberAndroidAppNavigation() else null
     val cardSwipes = remember(database) { CardSwipeState() }
     LaunchedEffect(navigation, cardSwipes) { cardSwipes.dismiss() }
     val editorSession: MeasurementEditorSession = androidx.lifecycle.viewmodel.compose.viewModel()
@@ -358,18 +364,39 @@ private fun CeilingsAppContent(
         }
     }
 
+    var documentEditsDirty by remember(database) { mutableStateOf(false) }
+    var documentEditsBusy by remember(database) { mutableStateOf(false) }
+    var pendingSettingsNavigation by remember(database) { mutableStateOf<AppNavigationState?>(null) }
+    val imagePicker = rememberIssuerImagePicker()
+    var quoteExit by remember(database) { mutableStateOf<QuoteRouteExit?>(null) }
+    var quoteBusy by remember(database) { mutableStateOf(false) }
+    var priceBusy by remember(database) { mutableStateOf(false) }
+    var registryDeleteBusy by remember(database) { mutableStateOf(false) }
+    var requestedClientId by remember(database) { mutableStateOf<Long?>(null) }
+    var requestedQuote by remember(database) { mutableStateOf<GlobalRegistryTarget.Quote?>(null) }
+    fun pickerBusy() = navigation.measurementProjectPicker &&
+        database?.objectsClientsStore?.pickerProjectCreationPending() == true
+    fun routeWriteBusy() = nav3ProjectBusy() || priceBusy || pickerBusy() || registryDeleteBusy
     fun applyNavigation(next: AppNavigationState) {
-        if (next != navigation && nav3ProjectBusy()) return
+        if (next != navigation && routeWriteBusy()) return
         if (navigation != next) {
+            requestedClientId = null
+            requestedQuote = null
             if (objectsNavigation != null) editorSession.nav3RouteGeneration++
             val visibleSettings = navigation.takeIf { settingsVisible && !databaseOpening && !peerMotion.drewOutgoingBody &&
                 !settingsPlatform.restore.blocksNavigation && calendarEditor == null &&
                 projectCalendar == null && calendarReturnOverlay == null }
-            backPreview.depart(visibleSettings, next)
+            if (appNavigation == null) backPreview.depart(visibleSettings, next)
         }
         if (next.current != navigation.current || next.settingsPage != navigation.settingsPage || next.quickMeasurement != navigation.quickMeasurement) {
+            documentEditsDirty = false
+            documentEditsBusy = false
             documentSettings?.discardDrafts()
             database?.objectsClientsStore?.calendar?.discardSettingsDrafts()
+        }
+        if (next.quoteRevision != navigation.quoteRevision || next.projectQuote != navigation.projectQuote) {
+            quoteBusy = false
+            quoteExit = null
         }
         if (next.quickMeasurement && !navigation.quickMeasurement) registryState.removeState("quick-measurement")
         measurementCreateNavigationGuard.quoteSession.navigate(next)
@@ -388,12 +415,19 @@ private fun CeilingsAppContent(
         }
         navigation = next
     }
-    var documentEditsDirty by remember(database) { mutableStateOf(false) }
-    var documentEditsBusy by remember(database) { mutableStateOf(false) }
-    var pendingSettingsNavigation by remember(database) { mutableStateOf<AppNavigationState?>(null) }
-    val imagePicker = rememberIssuerImagePicker()
     fun updateNavigation(proposed: AppNavigationState) {
-        if (databaseOpening || settingsPlatform.restore.blocksNavigation || documentEditsBusy || nav3ProjectBusy()) return
+        if (databaseOpening || settingsPlatform.restore.blocksNavigation || documentEditsBusy || quoteBusy || routeWriteBusy()) return
+        if ((navigation.quoteRevision != null || navigation.projectQuote != null) && proposed != navigation) {
+            val origin = navigation
+            val generation = editorSession.nav3RouteGeneration
+            quoteExit?.request(if (proposed == origin.back()) null else {
+                {
+                    if (navigation == origin && editorSession.nav3RouteGeneration == generation &&
+                        editorSession.nav3Database === database) applyNavigation(proposed)
+                }
+            })
+            return
+        }
         if (settingsVisible && documentEditsDirty &&
             (proposed.current != navigation.current || proposed.settingsPage != navigation.settingsPage || proposed.quickMeasurement)) {
             pendingSettingsNavigation = proposed
@@ -401,7 +435,7 @@ private fun CeilingsAppContent(
         }
         val origin = navigation
         val generation = editorSession.nav3RouteGeneration
-        val next = if (objectsNavigation != null && origin.measurementEdit != null && objectsNavigation.supports(origin)) {
+        val next = if (objectsNavigation != null) {
             measurementCreateNavigationGuard.transition(origin, proposed, canApproveDeferred = {
                 navigation == origin && editorSession.nav3RouteGeneration == generation &&
                     editorSession.nav3Database === database && !nav3ProjectBusy()
@@ -422,13 +456,12 @@ private fun CeilingsAppContent(
     }
     var openSearch by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(showGlobalSearch) { if (!showGlobalSearch) openSearch = false }
-    var requestedClientId by remember(database) { mutableStateOf<Long?>(null) }
-    var requestedQuote by remember(database) { mutableStateOf<GlobalRegistryTarget.Quote?>(null) }
     var searchGeneration by rememberSaveable { mutableIntStateOf(0) }
     var repeatedSearchRoute by remember { mutableStateOf<AppTab?>(null) }
     val searchRequest = if (tab == repeatedSearchRoute) searchGeneration else 0
     fun navigateTo(target: AppTab, clients: Boolean = false, query: String = "") {
-        if (databaseOpening || settingsPlatform.restore.blocksNavigation || target == tab || nav3ProjectBusy()) return
+        if (databaseOpening || settingsPlatform.restore.blocksNavigation || target == tab ||
+            routeWriteBusy() || quoteBusy || documentEditsBusy) return
         calendarReturnOverlay = null
         if (target == AppTab.OBJECTS) {
             objectsStartInClients = clients
@@ -440,7 +473,8 @@ private fun CeilingsAppContent(
     }
 
     fun openNested(target: AppTab, query: String = "", clients: Boolean = false) {
-        if (databaseOpening || settingsPlatform.restore.blocksNavigation || target == tab || nav3ProjectBusy()) return
+        if (databaseOpening || settingsPlatform.restore.blocksNavigation || target == tab ||
+            routeWriteBusy() || quoteBusy || documentEditsBusy) return
         initialSearch = query
         if (target == AppTab.OBJECTS) {
             objectsStartInClients = clients
@@ -450,17 +484,19 @@ private fun CeilingsAppContent(
         updateNavigation(navigation.navigate(target))
     }
 
-    LaunchedEffect(notificationCalendar, calendarStore, calendarEditor == null, projectCalendar == null, settingsPlatform.restore.blocksNavigation, nav3ProjectBusy()) {
-        if (!nav3ProjectBusy() && !settingsPlatform.restore.blocksNavigation && notificationCalendar && calendarStore != null && calendarEditor == null && projectCalendar == null) {
+    val canOpenCalendarNotification = !routeWriteBusy() && !quoteBusy && !documentEditsBusy &&
+        !settingsPlatform.restore.blocksNavigation && calendarStore != null && calendarEditor == null && projectCalendar == null
+    LaunchedEffect(notificationCalendar, canOpenCalendarNotification, tab) {
+        if (notificationCalendar && canOpenCalendarNotification) {
             openSearch = false
             openNested(AppTab.CALENDAR)
-            onNotificationCalendarOpened()
+            if (navigation.current == AppTab.CALENDAR && !navigation.quickMeasurement) onNotificationCalendarOpened()
         }
     }
 
     var checkingProject by remember { mutableStateOf(false) }
     fun startQuickCreate(action: AppQuickCreate) {
-        if (nav3ProjectBusy()) return
+        if (routeWriteBusy() || quoteBusy || documentEditsBusy) return
         if (action == AppQuickCreate.OBJECT) {
             updateNavigation(navigation.requestQuickCreate(action))
             return
@@ -600,11 +636,12 @@ private fun CeilingsAppContent(
     }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, backPreview, objectsNavigation) {
+    DisposableEffect(lifecycle, backPreview, objectsNavigation, appNavigation) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) {
                 backLifecycleGeneration++
                 objectsNavigation?.reset()
+                appNavigation?.reset()
                 backPreview.clear()
                 predictiveBackProgress.floatValue = 0f
             }
@@ -616,7 +653,7 @@ private fun CeilingsAppContent(
     val backOverlay = openSearch || calendarEditor != null || projectCalendar != null ||
         pendingSettingsNavigation != null || completionProject != null || detachedCalendarWorks > 0
     val latestBackOverlay by rememberUpdatedState(backOverlay)
-    val navigationBlocked by rememberUpdatedState(databaseOpening || settingsPlatform.restore.blocksNavigation || documentEditsBusy)
+    val navigationBlocked by rememberUpdatedState(databaseOpening || settingsPlatform.restore.blocksNavigation || documentEditsBusy || quoteBusy)
     val latestPreview by rememberUpdatedState(backPreview)
     val latestSubtab by rememberUpdatedState(backToObjectsList)
     val latestDirty by rememberUpdatedState(documentEditsDirty)
@@ -627,26 +664,48 @@ private fun CeilingsAppContent(
 
     fun backRequest() = BackRequest(navigation, navigation.back(), latestSubtab, latestDirty,
         latestReturnOverlay, latestPreview, backLifecycleGeneration, projectOperationRevision())
-    fun canGoBack() = !navigationBlocked && !latestBackOverlay && !nav3ProjectBusy() &&
+    val latestImeVisible by rememberUpdatedState(WindowInsets.isImeVisible)
+    fun canGoBack() = !navigationBlocked && !latestBackOverlay && !latestImeVisible && !routeWriteBusy() &&
         !measurementCreateNavigationGuard.blocksExit(navigation)
     // Do not unmount an editor merely because a dialog or IME opens.
     val nav3Mounted = objectsNavigation != null && database != null && !databaseOpening &&
         objectsNavigation.supports(navigation) && requestedClientId == null
     val nav3OwnsChrome = nav3Mounted && isProjectDetailsOpen
     val latestNav3Mounted by rememberUpdatedState(nav3Mounted)
-    val latestImeVisible by rememberUpdatedState(WindowInsets.isImeVisible)
     val latestDb by rememberUpdatedState(database)
-    fun canPreviewNav3(): Boolean = latestNav3Mounted && latestDb === database &&
-        lastDatabase === database && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-        canGoBack() && !latestSubtab && !latestDirty && !latestImeVisible &&
-        latestReturnOverlay == null && !checkingProject &&
-        objectsNavigation?.hasLoadedParent(navigation, database?.objectsClientsStore) == true &&
-        // Only a clean existing ceiling with a real cached parent can be previewed.
-        measurementCreateNavigationGuard.canPreviewExistingEditorBack(navigation)
-    if (objectsNavigation != null) {
-        LaunchedEffect(nav3Mounted, database, sessionGeneration, previewSession) {
-            objectsNavigation.reset()
+    val appSceneMounted = appNavigation != null && database != null && !databaseOpening
+    val latestAppSceneMounted by rememberUpdatedState(appSceneMounted)
+    fun previewHost() = if (latestNav3Mounted && objectsNavigation?.hasObjectsParent(navigation) == true)
+        objectsNavigation else appNavigation
+    fun canPreviewNav3(): Boolean {
+        if (!latestAppSceneMounted || latestDb !== database || lastDatabase !== database ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !canGoBack() ||
+            latestSubtab || latestDirty || latestImeVisible || latestReturnOverlay != null ||
+            checkingProject || navigation.measurementCreate != null || navigation.quoteRevision != null || navigation.projectQuote != null ||
+            navigation.pendingQuickCreate != null || requestedClientId != null || requestedQuote != null
+        ) return false
+        if (navigation.measurementEdit != null &&
+            !measurementCreateNavigationGuard.canPreviewExistingEditorBack(navigation)) return false
+        val destination = navigation.back()
+        if (previewHost() === objectsNavigation) {
+            return if (navigation.measurementEdit != null)
+                objectsNavigation?.hasLoadedParent(navigation, database?.objectsClientsStore) == true
+            else objectsNavigation?.hasLoadedRegistry(database?.objectsClientsStore) == true
         }
+        if (appNavigation?.hasAppParent(navigation) != true) return false
+        if (navigationPeerSection(navigation) != null && navigationPeerSection(destination) != null) return false
+        if (destination.current == AppTab.OBJECTS) {
+            val store = database?.objectsClientsStore
+            val projectId = destination.projectDetails?.projectId
+            return canRenderInactiveRoute(destination) &&
+                if (projectId == null) objectsNavigation?.hasLoadedRegistry(store) == true
+                else objectsNavigation?.hasLoadedProject(projectId, store) == true
+        }
+        return canRenderInactiveRoute(destination)
+    }
+    LaunchedEffect(database, sessionGeneration, previewSession) {
+        objectsNavigation?.reset()
+        appNavigation?.reset()
     }
     PredictiveBackHandler(enabled = tab != AppTab.DASHBOARD || navigation.quickMeasurement) { events ->
         coroutineScope {
@@ -654,15 +713,16 @@ private fun CeilingsAppContent(
             val gesture = GuardedBackGesture(origin)
             val originGeneration = editorSession.nav3RouteGeneration
             val originSession = sessionGeneration
-            val usesNav3 = latestNav3Mounted
+            val usesNav3 = latestAppSceneMounted
+            val visualHost = previewHost()
             val originDb = latestDb
             val previewAtStart = usesNav3 && canPreviewNav3()
             val previewGesture = GuardedBackGesture(origin)
             fun sameNavigationOrigin() = originGeneration == editorSession.nav3RouteGeneration &&
                 originSession == sessionGeneration && originDb === latestDb &&
-                originDb === editorSession.nav3Database && latestNav3Mounted
-            fun previewStillAllowed() = sameNavigationOrigin() && canPreviewNav3()
-            objectsNavigation?.begin(origin.origin, originSession, origin.lifecycleGeneration,
+                originDb === editorSession.nav3Database && latestAppSceneMounted
+            fun previewStillAllowed() = sameNavigationOrigin() && previewHost() === visualHost && canPreviewNav3()
+            visualHost?.begin(origin.origin, originSession, origin.lifecycleGeneration,
                 originGeneration, previewAtStart)
             val monitor = launch(start = CoroutineStart.UNDISPATCHED) {
                 snapshotFlow {
@@ -670,11 +730,11 @@ private fun CeilingsAppContent(
                 }.collect { (request, allowed, previewAllowed) ->
                     if (!gesture.check(request, allowed)) {
                         predictiveBackProgress.floatValue = 0f
-                        objectsNavigation?.cancel()
+                        visualHost?.cancel()
                     }
                     if (previewAtStart) {
                         val valid = previewGesture.check(request, allowed && previewAllowed)
-                        objectsNavigation?.revalidate(request.origin, sessionGeneration,
+                        visualHost?.revalidate(request.origin, sessionGeneration,
                             request.lifecycleGeneration, editorSession.nav3RouteGeneration, valid)
                     }
                 }
@@ -685,7 +745,7 @@ private fun CeilingsAppContent(
                     val allowed = gesture.check(backRequest(), canGoBack())
                     if (usesNav3) {
                         predictiveBackProgress.floatValue = 0f
-                        objectsNavigation?.progress(navigation, sessionGeneration, backLifecycleGeneration,
+                        visualHost?.progress(navigation, sessionGeneration, backLifecycleGeneration,
                             editorSession.nav3RouteGeneration,
                             previewGesture.check(backRequest(), allowed && previewAtStart && previewStillAllowed()),
                             event.progress,
@@ -699,7 +759,9 @@ private fun CeilingsAppContent(
                 val previewApproved = !previewAtStart ||
                     previewGesture.finish(backRequest(), previewStillAllowed())
                 if (gesture.finish(backRequest(), canGoBack()) && validOrigin && previewApproved) {
-                    if (origin.clientsTab) {
+                    if ((navigation.quoteRevision != null || navigation.projectQuote != null) && quoteExit != null) {
+                        quoteExit?.request(null)
+                    } else if (origin.clientsTab) {
                         backPreview.clear()
                         clientsBackToObjects = false
                         objectsStartInClients = false
@@ -708,7 +770,7 @@ private fun CeilingsAppContent(
                         val before = navigation
                         val previewAllowed = usesNav3 && canPreviewNav3()
                         updateNavigation(origin.destination)
-                        objectsNavigation?.finish(before, originSession, origin.lifecycleGeneration,
+                        visualHost?.finish(before, originSession, origin.lifecycleGeneration,
                             originGeneration, previewAllowed, navigation)
                     }
                     lastBackPressTime = 0L
@@ -717,7 +779,7 @@ private fun CeilingsAppContent(
                 monitor.cancel()
                 gesture.cancel()
                 previewGesture.cancel()
-                objectsNavigation?.cancel()
+                visualHost?.cancel()
                 predictiveBackProgress.floatValue = 0f
             }
         }
@@ -855,14 +917,7 @@ private fun CeilingsAppContent(
         previewScene?.takeIf { database != null && !latestImeVisible && requestedClientId == null }
             ?.let(::navigationPeerSection),
     )
-    AppPredictiveBackSurface(
-        progress = predictiveBackProgress,
-        fromLeftEdge = predictiveBackFromLeft,
-        preview = backPreview,
-        scene = previewScene,
-        destination = previewScene?.back()?.takeUnless { backToObjectsList || documentEditsDirty },
-        modifier = Modifier.fillMaxSize()
-    ) {
+    val body: @Composable () -> Unit = {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -872,183 +927,260 @@ private fun CeilingsAppContent(
                     navigation.measurementProjectPicker) passiveDetailsScroll
                     else contentOnlyHeaderScroll)
         ) {
-        val routeSlot = when {
-            navigation.quickMeasurement -> "quick-measurement"
-            tab == AppTab.MEASUREMENTS && (isMeasurementDetailsOpen || navigation.measurementProjectPicker) -> "ceiling-workspace"
-            else -> tab.name
-        }
-        key(sessionGeneration) {
-        registryState.SaveableStateProvider(routeSlot) {
-            if (databaseOpening && (navigation.quickMeasurement || tab !in setOf(AppTab.DASHBOARD, AppTab.PRICES))) {
-                // Restored routes keep their identity, but must not mount a null-session editor.
-                CeilingsLoadingBar(Modifier.padding(horizontal = 16.dp)
-                    .padding(top = topContentPadding))
-            } else if (navigation.quickMeasurement) {
-                MeasurementsHost(database, navigation, measurementPrecision, measurementCreateNavigationGuard, ::updateNavigation,
-                    headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
-                    onPickerHeaderProgress = { pickerTitleProgress = it })
-            } else if (settingsVisible) {
-                SettingsScreen(
-                    page = navigation.settingsPage,
-                    onOpen = { updateNavigation(navigation.openSettingsPage(it)) },
-                    onBack = { updateNavigation(navigation.back()) },
-                    onPriceList = { updateNavigation(navigation.navigate(AppTab.PRICES)) },
-                    themeMode = themeMode,
-                    onThemeChange = onThemeModeChange,
-                    appLanguage = appLanguage,
-                    calendarStore = calendarStore,
-                    showWeekNumbers = showWeekNumbers,
-                    onShowWeekNumbersChange = ::setShowWeekNumbers,
-                    precision = measurementPrecision,
-                    onPrecisionChange = { selected ->
-                        measurementPrecision = selected
-                        precisionPreferences.edit().putString("measurement_precision", selected.name).apply()
-                    },
-                    dashboardPreferences = dashboardPreferences,
-                    onDashboardPreferences = dashboardSettings::save,
-                    dashboardSaving = dashboardSettings.saving,
-                    dashboardSaveFailed = dashboardSettings.saveFailed,
-                    platform = settingsPlatform,
-                    documentSettings = documentSettings,
-                    issuerImagePicker = imagePicker,
-                    onDocumentEdit = { dirty, busy ->
-                        documentEditsDirty = dirty
-                        documentEditsBusy = busy
-                    },
-                    bottomBarPadding = PaddingValues(bottom = if (WindowInsets.isImeVisible) 0.dp else 72.dp),
-                    modifier = Modifier.nestedScroll(screenScrollConnection),
-                    rootBodyModifier = peerBodyModifier,
-                )
-            } else if (tab == AppTab.OBJECTS || tab == AppTab.MEASUREMENTS || tab == AppTab.ESTIMATES || tab == AppTab.PRICES || tab == AppTab.CALENDAR) {
-                Box(
-                    (if (nav3Mounted) Modifier else peerBodyModifier).fillMaxSize().nestedScroll(screenScrollConnection)
-                        .padding(horizontal = if (tab == AppTab.OBJECTS || tab == AppTab.MEASUREMENTS || tab == AppTab.PRICES || tab == AppTab.CALENDAR) 0.dp else 16.dp)
-                ) {
-                    when (tab) {
-                        AppTab.OBJECTS -> {
-                            val objectsContent: @Composable () -> Unit = { ObjectsClientsHost(
-                            database = database,
-                            swipeState = cardSwipes,
-                            detailsProjectId = navigation.projectDetails?.projectId,
-                            measurementEdit = navigation.measurementEdit,
-                            measurementCreate = navigation.measurementCreate,
-                            measurementCreateNavigationGuard = measurementCreateNavigationGuard,
-                            measurementPrecision = measurementPrecision,
-                            onCreateMeasurement = { updateNavigation(navigation.createMeasurement(it)) },
-                            onMeasurementCreated = { projectId, measurementId ->
-                                updateNavigation(navigation.measurementCreatedInEditor(projectId, measurementId))
-                            },
-                            onOpenMeasurement = { projectId, measurementId ->
-                                updateNavigation(navigation.openCeilingWorkspace(projectId, measurementId))
-                            },
-                            onOpenProject = { updateNavigation(navigation.openProject(it)) },
-                            onOpenCeilingRegistry = { openNested(AppTab.MEASUREMENTS) },
-                            initialClients = objectsStartInClients,
-                            initialSearch = initialSearch,
-                            searchRequest = searchRequest,
-                            onCloseProject = { updateNavigation(navigation.back()) },
-                            onProjectHeaderProgress = { projectTitleProgress = it.coerceIn(0f, 1f) },
-                            returnToProjectsRequest = returnToProjectsRequest,
-                            requestedClientId = requestedClientId,
-                            onClientRequestConsumed = { requestedClientId = null },
-                            onCalendarEdit = { calendarEditor = it },
-                            onProjectCalendar = { projectCalendarStates.removeState(it); projectCalendar = it },
-                            onListTabChanged = { selected ->
-                                backPreview.clear()
-                                clientsBackToObjects = selected == com.andreyceilings.shared.objects.ObjectsClientsTab.CLIENTS
-                                objectsStartInClients = clientsBackToObjects
-                                // The CMP list resets on tab change; reset the parent
-                                // enterAlways header and scroll-based shading too.
-                                topAppBarScrollBehavior.state.heightOffset = 0f
-                                topAppBarScrollBehavior.state.contentOffset = 0f
-                                contentScrolledPx.floatValue = 0f
-                            },
-                            headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
-                            openCreateProject = navigation.pendingQuickCreate == AppQuickCreate.OBJECT,
-                            onCreateProjectConsumed = { updateNavigation(navigation.consumeQuickCreate(AppQuickCreate.OBJECT)) }
-                        ) }
-                            // Keep the registry owner mounted while its one-shot request makes
-                            // the scene temporarily ineligible. Only the inner scene switches.
-                            if (objectsNavigation != null) {
-                                objectsNavigation.Provide(navigation, currentRoute = {
-                                    routeState.value.takeIf {
-                                        val activeDatabase = editorSession.nav3Database ?: lastDatabase
-                                        activeDatabase === database
+        val renderRoute: @Composable (AppNavigationState, Boolean) -> Unit = render@{ entry, active ->
+            val navigation = entry
+            val tab = entry.current
+            val settingsVisible = tab == AppTab.SETTINGS && !entry.quickMeasurement
+            val generation = editorSession.nav3RouteGeneration
+            fun ownsEntry() = active && (appNavigation == null ||
+                routeState.value == entry && editorSession.nav3RouteGeneration == generation &&
+                    (editorSession.nav3Database ?: lastDatabase) === database)
+            fun navigateEntry(next: AppNavigationState) {
+                if (ownsEntry()) updateNavigation(next)
+            }
+            if (!active && !canRenderInactiveRoute(entry) && entry.measurementEdit == null &&
+                entry.measurementCreate == null) return@render
+            val routeSlot = when {
+                entry.quickMeasurement -> "quick-measurement"
+                tab == AppTab.MEASUREMENTS && (entry.measurementEdit != null || entry.measurementCreate != null ||
+                    entry.measurementDetails != null || entry.measurementProjectPicker) -> "ceiling-workspace"
+                else -> tab.name
+            }
+            val outerEditor = appSceneMounted && (entry.measurementCreate != null ||
+                entry.measurementEdit != null && objectsNavigation?.supports(entry) != true)
+            val routeBody: @Composable () -> Unit = {
+                val background = if (entry.projectQuote != null) androidx.compose.ui.graphics.Color.Transparent
+                    else MaterialTheme.colorScheme.background
+                Box(Modifier.fillMaxSize().background(background)) {
+                        if (databaseOpening && (navigation.quickMeasurement || tab !in setOf(AppTab.DASHBOARD, AppTab.PRICES))) {
+                            // Restored routes keep their identity, but must not mount a null-session editor.
+                            CeilingsLoadingBar(Modifier.padding(horizontal = 16.dp)
+                                .padding(top = topContentPadding))
+                        } else if (entry.projectQuote != null) {
+                            val quote = checkNotNull(entry.projectQuote)
+                            database?.objectsClientsStore?.measurementDetails?.elements?.let { editor ->
+                                ConsolidatedQuoteRoute(editor, quote.projectId, quote.revisionId, seriesId = null,
+                                    close = { if (ownsEntry()) applyNavigation(entry.back()) }, ownsEntry = ::ownsEntry,
+                                    onExitHandler = { quoteExit = it }, onRevisionBusy = { if (ownsEntry()) quoteBusy = it })
+                            }
+                        } else if (navigation.quickMeasurement || outerEditor) {
+                            MeasurementsHost(database, navigation, measurementPrecision, measurementCreateNavigationGuard, ::navigateEntry,
+                                headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
+                                onPickerHeaderProgress = { if (ownsEntry()) pickerTitleProgress = it },
+                                active = active, ownsEntry = if (appNavigation != null) ::ownsEntry else null)
+                        } else if (settingsVisible) {
+                            SettingsScreen(
+                                page = navigation.settingsPage,
+                                onOpen = { navigateEntry(navigation.openSettingsPage(it)) },
+                                onBack = { navigateEntry(navigation.back()) },
+                                onPriceList = { navigateEntry(navigation.navigate(AppTab.PRICES)) },
+                                themeMode = themeMode,
+                                onThemeChange = { if (ownsEntry()) onThemeModeChange(it) },
+                                appLanguage = appLanguage,
+                                calendarStore = calendarStore,
+                                showWeekNumbers = showWeekNumbers,
+                                onShowWeekNumbersChange = { if (ownsEntry()) setShowWeekNumbers(it) },
+                                precision = measurementPrecision,
+                                onPrecisionChange = { selected ->
+                                    if (ownsEntry()) {
+                                        measurementPrecision = selected
+                                        precisionPreferences.edit().putString("measurement_precision", selected.name).apply()
                                     }
-                                }, currentGeneration = { editorSession.nav3RouteGeneration }, projectOperations = projectOperations, onGuardedBack = { origin ->
-                                    if (navigation == origin && canGoBack()) updateNavigation(origin.back())
-                                }, parentChrome = if (nav3OwnsChrome) { project, titleProgress, interactive, ownsInput ->
-                                    Box(Modifier.fillMaxSize()) {
-                                        if (!project || titleProgress < 0.95f) {
-                                            RenderHeader(project, titleProgress, picker = false, showSearch = project,
-                                                interactive = interactive, ownsInput = ownsInput)
-                                        }
-                                        BottomFade()
-                                        RenderBottomBar(interactive, ownsInput)
+                                },
+                                dashboardPreferences = dashboardPreferences,
+                                onDashboardPreferences = { if (ownsEntry()) dashboardSettings.save(it) },
+                                dashboardSaving = dashboardSettings.saving,
+                                dashboardSaveFailed = dashboardSettings.saveFailed,
+                                platform = settingsPlatform,
+                                documentSettings = documentSettings,
+                                issuerImagePicker = imagePicker,
+                                onDocumentEdit = { dirty, busy ->
+                                    if (ownsEntry()) {
+                                        documentEditsDirty = dirty
+                                        documentEditsBusy = busy
                                     }
-                                } else null, registryBodyModifier = peerBodyModifier, content = objectsContent)
-                            } else objectsContent()
+                                },
+                                bottomBarPadding = PaddingValues(bottom = if (WindowInsets.isImeVisible) 0.dp else 72.dp),
+                                modifier = Modifier.nestedScroll(screenScrollConnection),
+                                rootBodyModifier = if (active) peerBodyModifier else Modifier,
+                                foreground = active,
+                            )
+                        } else if (tab == AppTab.OBJECTS || tab == AppTab.MEASUREMENTS || tab == AppTab.ESTIMATES || tab == AppTab.PRICES || tab == AppTab.CALENDAR) {
+                            Box(
+                                (if (!active || nav3Mounted) Modifier else peerBodyModifier).fillMaxSize().nestedScroll(screenScrollConnection)
+                                    .padding(horizontal = if (tab == AppTab.OBJECTS || tab == AppTab.MEASUREMENTS || tab == AppTab.PRICES || tab == AppTab.CALENDAR) 0.dp else 16.dp)
+                            ) {
+                                when (tab) {
+                                    AppTab.OBJECTS -> {
+                                        val objectsContent: @Composable () -> Unit = { ObjectsClientsHost(
+                                        database = database,
+                                        foreground = active,
+                                        onOpenQuoteRevision = if (appNavigation != null) { revision ->
+                                            navigateEntry(entry.openProjectQuote(revision))
+                                        } else null,
+                                        swipeState = if (active) cardSwipes else null,
+                                        detailsProjectId = navigation.projectDetails?.projectId,
+                                        measurementEdit = navigation.measurementEdit,
+                                        measurementCreate = navigation.measurementCreate,
+                                        measurementCreateNavigationGuard = measurementCreateNavigationGuard,
+                                        measurementPrecision = measurementPrecision,
+                                        onCreateMeasurement = { navigateEntry(navigation.createMeasurement(it)) },
+                                        onMeasurementCreated = { projectId, measurementId ->
+                                            navigateEntry(navigation.measurementCreatedInEditor(projectId, measurementId))
+                                        },
+                                        onOpenMeasurement = { projectId, measurementId ->
+                                            navigateEntry(navigation.openCeilingWorkspace(projectId, measurementId))
+                                        },
+                                        onOpenProject = { navigateEntry(navigation.openProject(it)) },
+                                        onOpenCeilingRegistry = { if (ownsEntry()) openNested(AppTab.MEASUREMENTS) },
+                                        initialClients = objectsStartInClients,
+                                        initialSearch = initialSearch,
+                                        searchRequest = searchRequest,
+                                        onCloseProject = { navigateEntry(navigation.back()) },
+                                        onProjectHeaderProgress = { if (ownsEntry()) projectTitleProgress = it.coerceIn(0f, 1f) },
+                                        returnToProjectsRequest = returnToProjectsRequest,
+                                        requestedClientId = requestedClientId.takeIf { active },
+                                        onClientRequestConsumed = { if (ownsEntry()) requestedClientId = null },
+                                        onCalendarEdit = { if (ownsEntry()) calendarEditor = it },
+                                        onProjectCalendar = { if (ownsEntry()) { projectCalendarStates.removeState(it); projectCalendar = it } },
+                                        onListTabChanged = { selected ->
+                                            if (ownsEntry()) {
+                                            backPreview.clear()
+                                            clientsBackToObjects = selected == com.andreyceilings.shared.objects.ObjectsClientsTab.CLIENTS
+                                            objectsStartInClients = clientsBackToObjects
+                                            // The CMP list resets on tab change; reset the parent
+                                            // enterAlways header and scroll-based shading too.
+                                            topAppBarScrollBehavior.state.heightOffset = 0f
+                                            topAppBarScrollBehavior.state.contentOffset = 0f
+                                            contentScrolledPx.floatValue = 0f
+                                            }
+                                        },
+                                        headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
+                                        openCreateProject = navigation.pendingQuickCreate == AppQuickCreate.OBJECT,
+                                        onCreateProjectConsumed = { navigateEntry(navigation.consumeQuickCreate(AppQuickCreate.OBJECT)) }
+                                    ) }
+                                        // Keep the registry owner mounted while its one-shot request makes
+                                        // the scene temporarily ineligible. Only the inner scene switches.
+                                        if (objectsNavigation != null) {
+                                            objectsNavigation.Provide(navigation, currentRoute = {
+                                                routeState.value.takeIf {
+                                                    val activeDatabase = editorSession.nav3Database ?: lastDatabase
+                                                    activeDatabase === database
+                                                }
+                                            }, currentGeneration = { editorSession.nav3RouteGeneration }, projectOperations = projectOperations,
+                                                foreground = active, onGuardedBack = { origin ->
+                                                if (navigation == origin && canGoBack()) navigateEntry(origin.back())
+                                            }, parentChrome = if (active && nav3OwnsChrome) { project, titleProgress, interactive, ownsInput ->
+                                                Box(Modifier.fillMaxSize()) {
+                                                    if (!project || titleProgress < 0.95f) {
+                                                        RenderHeader(project, titleProgress, picker = false, showSearch = project,
+                                                            interactive = interactive, ownsInput = ownsInput)
+                                                    }
+                                                    BottomFade()
+                                                    RenderBottomBar(interactive, ownsInput)
+                                                }
+                                            } else null, registryBodyModifier = peerBodyModifier, content = objectsContent)
+                                        } else objectsContent()
+                                    }
+                                    AppTab.MEASUREMENTS -> MeasurementsHost(
+                                        database, navigation, measurementPrecision, measurementCreateNavigationGuard,
+                                        ::navigateEntry, initialSearch = initialSearch, searchRequest = searchRequest,
+                                        headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
+                                        onPickerHeaderProgress = { if (ownsEntry()) pickerTitleProgress = it },
+                                        active = active, ownsEntry = if (appNavigation != null) ::ownsEntry else null,
+                                        onRegistryDeleteBusy = { if (ownsEntry()) registryDeleteBusy = it },
+                                    )
+                                    AppTab.ESTIMATES -> QuoteRegistryScreen(database?.objectsClientsStore,
+                                        PaddingValues(top = topContentPadding, bottom = bottomContentPadding), initialSearch, searchRequest,
+                                        headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
+                                        requestedQuote = requestedQuote.takeIf { active },
+                                        onQuoteRequestConsumed = { if (ownsEntry()) requestedQuote = null },
+                                        revision = entry.quoteRevision,
+                                        onRevision = (if (appNavigation != null) { revision: QuoteRevision? ->
+                                            if (revision != null) navigateEntry(entry.openQuoteRevision(revision))
+                                            else if (ownsEntry()) applyNavigation(entry.back())
+                                        } else null),
+                                        foreground = active,
+                                        ownsEntry = ::ownsEntry,
+                                        onExitHandler = if (entry.quoteRevision != null) { handler -> quoteExit = handler } else null,
+                                        onRevisionBusy = if (entry.quoteRevision != null) { busy -> if (ownsEntry()) quoteBusy = busy } else null)
+                                    AppTab.PRICES -> PriceListScreen(database, darkTheme = useDarkTheme,
+                                        databaseOpening = databaseOpening, onBack = { navigateEntry(navigation.back()) },
+                                        ownsEntry = ::ownsEntry, onBusy = { if (ownsEntry()) priceBusy = it })
+                                    AppTab.CALENDAR -> WorkCalendarScreen(calendarStore, calendarMode, { if (ownsEntry()) setCalendarMode(it) },
+                                        onEdit = { if (ownsEntry()) calendarEditor = it }, contentPadding = PaddingValues(start = 16.dp, end = 16.dp,
+                                            top = topContentPadding, bottom = bottomContentPadding),
+                                        systemFirstDay = firstWeekday, showWeekNumbers = showWeekNumbers,
+                                        foreground = active, ownsEntry = ::ownsEntry)
+                                    else -> Unit
+                                }
+                            }
+                        } else if (tab == AppTab.CALCULATOR && active) {
+                            QuickCalculatorHost(database?.quickCalculator, measurementPrecision,
+                                PaddingValues(top = topContentPadding, bottom = bottomContentPadding),
+                                useDarkTheme, peerBodyModifier.nestedScroll(screenScrollConnection),
+                                session = calculatorSession,
+                                headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
+                                onResetScroll = {
+                                    topAppBarScrollBehavior.state.heightOffset = 0f
+                                    topAppBarScrollBehavior.state.contentOffset = 0f
+                                    contentScrolledPx.floatValue = 0f
+                                })
+                        } else if (tab == AppTab.DASHBOARD) {
+                            Column(
+                                modifier = (if (active) peerBodyModifier else Modifier).fillMaxSize()
+                                    .nestedScroll(screenScrollConnection)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = topContentPadding,
+                                        bottom = bottomContentPadding
+                                    ),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                when (tab) {
+                                    AppTab.DASHBOARD -> DashboardScreen(
+                                        database = database,
+                                        databaseOpening = databaseOpening,
+                                        foreground = active,
+                                        ownsEntry = ::ownsEntry,
+                                        preferences = dashboardPreferences,
+                                        onCeilings = { if (ownsEntry()) openNested(AppTab.MEASUREMENTS) },
+                                        onObjects = { if (ownsEntry()) navigateTo(AppTab.OBJECTS) },
+                                        onClients = { if (ownsEntry()) navigateTo(AppTab.OBJECTS, clients = true) },
+                                        onEstimates = { if (ownsEntry()) openNested(AppTab.ESTIMATES) },
+                                        onCalendar = { if (ownsEntry()) openNested(AppTab.CALENDAR) },
+                                        onCalendarEdit = { if (ownsEntry()) calendarEditor = it }
+                                    )
+                                    else -> Unit
+                                }
+                            }
                         }
-                        AppTab.MEASUREMENTS -> MeasurementsHost(
-                            database, navigation, measurementPrecision, measurementCreateNavigationGuard,
-                            ::updateNavigation, initialSearch = initialSearch, searchRequest = searchRequest,
-                            headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
-                            onPickerHeaderProgress = { pickerTitleProgress = it }
-                        )
-                        AppTab.ESTIMATES -> QuoteRegistryScreen(database?.objectsClientsStore,
-                            PaddingValues(top = topContentPadding, bottom = bottomContentPadding), initialSearch, searchRequest,
-                            headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
-                            requestedQuote = requestedQuote, onQuoteRequestConsumed = { requestedQuote = null })
-                        AppTab.PRICES -> PriceListScreen(database, darkTheme = useDarkTheme,
-                            databaseOpening = databaseOpening, onBack = { updateNavigation(navigation.back()) })
-                        AppTab.CALENDAR -> WorkCalendarScreen(calendarStore, calendarMode, ::setCalendarMode,
-                            onEdit = { calendarEditor = it }, contentPadding = PaddingValues(start = 16.dp, end = 16.dp,
-                                top = topContentPadding, bottom = bottomContentPadding),
-                            systemFirstDay = firstWeekday, showWeekNumbers = showWeekNumbers)
-                        else -> Unit
-                    }
-                }
-            } else if (tab == AppTab.CALCULATOR) {
-                QuickCalculatorHost(database?.quickCalculator, measurementPrecision,
-                    PaddingValues(top = topContentPadding, bottom = bottomContentPadding),
-                    useDarkTheme, peerBodyModifier.nestedScroll(screenScrollConnection),
-                    session = calculatorSession,
-                    headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
-                    onResetScroll = {
-                        topAppBarScrollBehavior.state.heightOffset = 0f
-                        topAppBarScrollBehavior.state.contentOffset = 0f
-                        contentScrolledPx.floatValue = 0f
-                    })
-            } else {
-                Column(
-                    modifier = peerBodyModifier.fillMaxSize()
-                        .nestedScroll(screenScrollConnection)
-                        .verticalScroll(rememberScrollState())
-                        .padding(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = topContentPadding,
-                            bottom = bottomContentPadding
-                        ),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    when (tab) {
-                        AppTab.DASHBOARD -> DashboardScreen(
-                            database = database,
-                            databaseOpening = databaseOpening,
-                            preferences = dashboardPreferences,
-                            onCeilings = { openNested(AppTab.MEASUREMENTS) },
-                            onObjects = { navigateTo(AppTab.OBJECTS) },
-                            onClients = { navigateTo(AppTab.OBJECTS, clients = true) },
-                            onEstimates = { openNested(AppTab.ESTIMATES) },
-                            onCalendar = { openNested(AppTab.CALENDAR) },
-                            onCalendarEdit = { calendarEditor = it }
-                        )
-                        else -> Unit
-                    }
                 }
             }
+            // Older section slots remain loadable. Child slots have independent
+            // NavEntry saveable state and can coexist during Back.
+            if (appSceneMounted && (entry.quickMeasurement || outerEditor || entry.calendarLinkReturn != null ||
+                    entry.measurementProjectPicker || entry.quoteRevision != null || entry.projectQuote != null ||
+                    settingsVisible && entry.settingsPage != SettingsPage.ROOT)) routeBody()
+            else registryState.SaveableStateProvider(routeSlot, routeBody)
         }
+        key(sessionGeneration) {
+            if (appSceneMounted) {
+                val peer = navigationPeerSection(navigation)
+                val previous = remember { mutableStateOf(peer) }
+                val peerTransition = remember(navigation) { peer != null && previous.value != null }
+                SideEffect { previous.value = peer }
+                // The consolidated project dialog still owns its own native window.
+                // Keep its actual project underneath without a second active owner.
+                val projectDialog = navigation.projectQuote != null
+                val visualRoute = if (projectDialog) navigation.back() else navigation
+                checkNotNull(appNavigation).AppScene(visualRoute, peerTransition) { entry, active ->
+                    renderRoute(entry, active && !projectDialog)
+                }
+                if (projectDialog) renderRoute(navigation, true)
+            } else renderRoute(navigation, true)
         }
 
         // As the original address moves into the top safe area, it takes the
@@ -1086,12 +1218,16 @@ private fun CeilingsAppContent(
                 is GlobalRegistryTarget.Project -> updateNavigation(destination.openProject(hit.id))
                 is GlobalRegistryTarget.Ceiling -> updateNavigation(navigation.openLinkedCeiling(hit.projectId, hit.id))
                 is GlobalRegistryTarget.Client -> {
-                    requestedClientId = hit.id
                     updateNavigation(destination)
+                    if (routeState.value == destination) requestedClientId = hit.id
                 }
                 is GlobalRegistryTarget.Quote -> {
-                    requestedQuote = hit
-                    updateNavigation(destination)
+                    if (appNavigation != null && hit.consolidated) {
+                        updateNavigation(destination.openQuoteRevision(QuoteRevision(hit.projectId, hit.seriesId, hit.revisionId)))
+                    } else {
+                        updateNavigation(destination)
+                        if (routeState.value == destination) requestedQuote = hit
+                    }
                 }
             }
         }
@@ -1126,6 +1262,11 @@ private fun CeilingsAppContent(
                 }
             }
             calendarEditor?.let { route ->
+                val origin = navigation
+                val generation = editorSession.nav3RouteGeneration
+                fun ownsCalendarEditor() = calendarEditor == route && navigation == origin &&
+                    (appNavigation == null || (editorSession.nav3Database === database &&
+                        editorSession.nav3RouteGeneration == generation))
                 WorkEditor(calendarStore, route, onClose = { calendarEditor = null }, properties = calendarWindow,
                     incomingWork = notificationWork,
                     onIncomingWorkHandled = { accepted ->
@@ -1137,7 +1278,8 @@ private fun CeilingsAppContent(
                         val action = if (url.startsWith("tel:")) android.content.Intent.ACTION_DIAL else android.content.Intent.ACTION_VIEW
                         context.startActivity(android.content.Intent(action, Uri.parse(url)))
                     },
-                    onRegistryTarget = { hit ->
+                    onRegistryTarget = calendarLink@{ hit ->
+                        if (!ownsCalendarEditor() || nav3ProjectBusy()) return@calendarLink
                         val destination = when (hit) {
                             is GlobalRegistryTarget.Project -> navigation.openCalendarProject(hit.id)
                             is GlobalRegistryTarget.Ceiling -> navigation.openCalendarCeiling(hit.projectId, hit.id)
@@ -1163,9 +1305,11 @@ private fun CeilingsAppContent(
                         }
                     },
                     onSaved = { result, draft ->
-                        calendarEditor = null
-                        detachedCalendarWorks = result.detached
-                        if (result.installationCompleted) completionProject = draft.projectUuid?.let { it to result.key }
+                        if (ownsCalendarEditor()) {
+                            calendarEditor = null
+                            detachedCalendarWorks = result.detached
+                            if (result.installationCompleted) completionProject = draft.projectUuid?.let { it to result.key }
+                        }
                     })
             }
             CalendarSaveFeedback(detachedCalendarWorks, completionProject != null,
@@ -1185,7 +1329,28 @@ private fun CeilingsAppContent(
         }
     }
     }
+    if (appNavigation != null) body()
+    else AppPredictiveBackSurface(
+        progress = predictiveBackProgress,
+        fromLeftEdge = predictiveBackFromLeft,
+        preview = backPreview,
+        scene = previewScene,
+        destination = previewScene?.back()?.takeUnless { backToObjectsList || documentEditsDirty },
+        modifier = Modifier.fillMaxSize(),
+        content = body,
+    )
 }
+
+private fun canRenderInactiveRoute(route: AppNavigationState): Boolean =
+    !route.quickMeasurement && route.projectQuote == null && route.measurementEdit == null &&
+        route.measurementCreate == null && route.measurementDetails == null && !route.measurementProjectPicker &&
+        when (route.current) {
+            AppTab.SETTINGS -> route.settingsPage in setOf(SettingsPage.ROOT, SettingsPage.APPEARANCE,
+                SettingsPage.CALENDAR, SettingsPage.CALCULATIONS, SettingsPage.DATA, SettingsPage.SYSTEM)
+            AppTab.ESTIMATES -> route.quoteRevision == null
+            AppTab.DASHBOARD, AppTab.OBJECTS, AppTab.MEASUREMENTS, AppTab.CALENDAR -> true
+            else -> false
+        }
 
 private data class BackRequest(
     val origin: AppNavigationState,
