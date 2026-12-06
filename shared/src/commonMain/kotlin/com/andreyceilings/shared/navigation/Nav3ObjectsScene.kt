@@ -279,11 +279,10 @@ internal fun Nav3ObjectsScene(
     }
     val offsetPx = with(LocalDensity.current) { NavigationSharedAxisDistance.roundToPx() }
     val forwardOffset = if (LocalLayoutDirection.current == LayoutDirection.Ltr) offsetPx else -offsetPx
-    val predictiveSpec: AnimatedContentTransitionScope<Scene<Nav3ObjectsKey>>.(Int) -> ContentTransform = { _ ->
-        // Match ordinary Back: a short logical-axis translation and fade,
-        // without scaling. Both gesture edges use the same RTL-aware route
-        // direction; NavDisplay still owns seek, cancel and commit.
-        navigationSharedAxis(-forwardOffset)
+    val predictiveSpec: AnimatedContentTransitionScope<Scene<Nav3ObjectsKey>>.(Int) -> ContentTransform = { edge ->
+        // Predictive is deliberately more visible than ordinary Back.
+        // NavDisplay still owns seek, cancellation and commit; no second animation clock.
+        navigationPredictivePop(edge, forwardOffset)
     }
     LaunchedEffect(state) {
         previewBridge.clearCompletedUnlessDestination(state)

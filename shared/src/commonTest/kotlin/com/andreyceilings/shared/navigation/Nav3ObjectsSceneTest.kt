@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.navigation
 
+import androidx.navigationevent.NavigationEvent
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlin.coroutines.Continuation
@@ -75,6 +76,16 @@ class Nav3ObjectsSceneTest {
         assertTrue(gate.busy)
         gate.release(next)
         assertEquals(false, gate.busy)
+    }
+
+    @Test fun predictiveOffsetScalesWithViewportAndFollowsPhysicalEdge() {
+        assertEquals(100, navigationPredictiveOffset(400, NavigationEvent.EDGE_LEFT, -24))
+        assertEquals(-100, navigationPredictiveOffset(400, NavigationEvent.EDGE_RIGHT, 24))
+        assertEquals(300, navigationPredictiveOffset(1200, NavigationEvent.EDGE_LEFT, 24))
+        assertEquals(-300, navigationPredictiveOffset(1200, NavigationEvent.EDGE_RIGHT, -24))
+        assertEquals(100, navigationPredictiveOffset(400, NavigationEvent.EDGE_NONE, 24))
+        assertEquals(-100, navigationPredictiveOffset(400, NavigationEvent.EDGE_NONE, -24))
+        assertEquals(0, navigationPredictiveOffset(0, NavigationEvent.EDGE_LEFT, 24))
     }
 
     @Test fun crossfadeIsForSectionRootsIncludingSettingsOpenedFromAnotherPeer() {
