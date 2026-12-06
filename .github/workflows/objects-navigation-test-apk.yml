@@ -4,11 +4,13 @@ on:
   workflow_dispatch:
   # Bootstrap on the spike only: manual dispatch in the UI requires a
   # workflow on the default branch. No production signing or production install is permitted.
-  # Later code-only pushes do not trigger this workflow.
+  # Build/manifest changes also trigger an isolated, test-signed pair.
   push:
     branches: [spike/nav3-n0]
     paths:
       - '.github/workflows/objects-navigation-test-apk.yml'
+      - 'app/build.gradle.kts'
+      - 'app/src/main/AndroidManifest.xml'
 
 permissions:
   contents: read

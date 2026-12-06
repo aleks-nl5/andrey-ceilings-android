@@ -14,6 +14,7 @@ on:
       - 'shared/src/commonTest/kotlin/com/andreyceilings/shared/navigation/**'
       - 'shared/build.gradle.kts'
       - 'app/build.gradle.kts'
+      - 'app/src/main/AndroidManifest.xml'
 permissions:
   contents: read
 concurrency:
@@ -28,9 +29,11 @@ jobs:
       matrix:
         include:
           - mode: nav3
-            flag: objectsNav3Test
+            build_args: ''
+          - mode: rollback
+            build_args: '-PobjectsNavigationRollback=true'
           - mode: baseline
-            flag: objectsLegacyTest
+            build_args: '-PobjectsLegacyTest=true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -81,7 +84,7 @@ jobs:
             grep -Eq '^androidx.navigation3:navigation3-ui-android:1\.2\.2([[:space:]]|$)' "$n"
           done
       - name: Compile app and focused instrumentation
-        run: gradle --no-daemon -P${{ matrix.flag }}=true :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace --warning-mode all
+        run: gradle --no-daemon ${{ matrix.build_args }} :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace --warning-mode all
       - name: Verify selected runtime flag
         shell: bash
         run: |
@@ -91,6 +94,34 @@ jobs:
           expected=false
           if [ '${{ matrix.mode }}' = nav3 ]; then expected=true; fi
           grep -Eq "boolean OBJECTS_NAV3_ENABLED = $expected;" "$config"
+          # The default and build-time rollback must exercise the actual ordinary identity.
+          if [ '${{ matrix.mode }}' != baseline ]; then
+            grep -F 'String APPLICATION_ID = "com.andreyceilings.app";' "$config"
+          fi
+      - name: Verify ordinary release and rollback flags, manifest and identity
+        if: matrix.mode != 'baseline'
+        shell: bash
+        env:
+          NAVIGATION_BUILD_ARGS: ${{ matrix.build_args }}
+        run: |
+          set -euo pipefail
+          read -r -a args <<< "$NAVIGATION_BUILD_ARGS"
+          gradle --no-daemon "${args[@]}" -PquickUnsignedRelease=true :app:assembleRelease --stacktrace --warning-mode all
+          config="$(find app/build/generated -path '*/release/*' -name BuildConfig.java -print -quit)"
+          test -n "$config"
+          expected=false
+          if [ '${{ matrix.mode }}' = nav3 ]; then expected=true; fi
+          grep -Eq "boolean OBJECTS_NAV3_ENABLED = $expected;" "$config"
+          grep -F 'String APPLICATION_ID = "com.andreyceilings.app";' "$config"
+          grep -Eq 'boolean DEBUG = false;' "$config"
+          apk="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$apk"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/navigation-contract-evidence/ordinary-release-badging.txt"
+          grep -F "package: name='com.andreyceilings.app'" "$RUNNER_TEMP/navigation-contract-evidence/ordinary-release-badging.txt"
+          "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/navigation-contract-evidence/ordinary-release-manifest.txt"
+          grep -E 'enableOnBackInvokedCallback.*0xffffffff' "$RUNNER_TEMP/navigation-contract-evidence/ordinary-release-manifest.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/navigation-contract-evidence/ordinary-release-badging.txt"; then exit 1; fi
       - name: Enable KVM
         run: |
           test -c /dev/kvm
@@ -106,7 +137,7 @@ jobs:
           emulator-options: -no-snapshot -no-window -gpu swiftshader -feature -Vulkan -noaudio -no-boot-anim -camera-back none
           disable-animations: false
           script: >-
-            gradle --no-daemon -P${{ matrix.flag }}=true :app:connectedDebugAndroidTest
+            gradle --no-daemon ${{ matrix.build_args }} :app:connectedDebugAndroidTest
             -Pandroid.testInstrumentationRunnerArguments.class=com.andreyceilings.app.Nav3AppRootBackTest,com.andreyceilings.app.Nav3ObjectsTransitionTest
             --stacktrace
       - name: Upload focused test and dependency evidence
