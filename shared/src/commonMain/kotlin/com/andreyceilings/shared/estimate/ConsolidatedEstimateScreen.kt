@@ -66,6 +66,7 @@ internal fun ConsolidatedEstimateScreen(
     onExitHandler: ((QuoteRouteExit?) -> Unit)? = null,
     onBusy: ((Boolean) -> Unit)? = null,
     ownsEntry: () -> Boolean = { true },
+    onSavedRevision: (ConsolidatedRevisionIdentity) -> Unit = {},
 ) {
     val revisionUuid by session.savedRevision.collectAsState()
     val selected by session.selection.collectAsState()
@@ -192,7 +193,9 @@ internal fun ConsolidatedEstimateScreen(
         scope.launch {
             try {
                 withContext(NonCancellable) {
-                    session.savedRevision.value = store.saveConsolidated(operation).revisionUuid
+                    val receipt = store.saveConsolidated(operation)
+                    session.savedRevision.value = receipt.revisionUuid
+                    if (ownsEntry()) onSavedRevision(receipt)
                 }
             } catch (duplicate: DuplicateConsolidatedContent) {
                 error = Res.string.p6b_duplicate

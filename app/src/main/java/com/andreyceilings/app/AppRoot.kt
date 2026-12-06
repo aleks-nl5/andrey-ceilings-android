@@ -961,7 +961,8 @@ private fun CeilingsAppContent(
                             database?.objectsClientsStore?.measurementDetails?.elements?.let { editor ->
                                 ConsolidatedQuoteRoute(editor, quote.projectId, quote.revisionId, seriesId = null,
                                     close = { if (ownsEntry()) applyNavigation(entry.back()) }, ownsEntry = ::ownsEntry,
-                                    onExitHandler = { quoteExit = it }, onRevisionBusy = { if (ownsEntry()) quoteBusy = it })
+                                    onExitHandler = { quoteExit = it }, onRevisionBusy = { if (ownsEntry()) quoteBusy = it },
+                                    onRevisionSaved = { saved -> if (ownsEntry()) applyNavigation(entry.openProjectQuote(saved.revisionId)) })
                             }
                         } else if (navigation.quickMeasurement || outerEditor) {
                             MeasurementsHost(database, navigation, measurementPrecision, measurementCreateNavigationGuard, ::navigateEntry,
@@ -1103,7 +1104,8 @@ private fun CeilingsAppContent(
                                         foreground = active,
                                         ownsEntry = ::ownsEntry,
                                         onExitHandler = if (entry.quoteRevision != null) { handler -> quoteExit = handler } else null,
-                                        onRevisionBusy = if (entry.quoteRevision != null) { busy -> if (ownsEntry()) quoteBusy = busy } else null)
+                                        onRevisionBusy = if (entry.quoteRevision != null) { busy -> if (ownsEntry()) quoteBusy = busy } else null,
+                                        onRevisionSaved = { saved -> if (ownsEntry()) applyNavigation(entry.openQuoteRevision(saved)) })
                                     AppTab.PRICES -> PriceListScreen(database, darkTheme = useDarkTheme,
                                         databaseOpening = databaseOpening, onBack = { navigateEntry(navigation.back()) },
                                         ownsEntry = ::ownsEntry, onBusy = { if (ownsEntry()) priceBusy = it })

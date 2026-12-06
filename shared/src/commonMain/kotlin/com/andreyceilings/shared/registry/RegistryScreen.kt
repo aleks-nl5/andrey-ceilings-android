@@ -261,11 +261,12 @@ fun QuoteRegistryScreen(store: ObjectsClientsStore?, contentPadding: PaddingValu
     ownsEntry: () -> Boolean = { true },
     onExitHandler: ((QuoteRouteExit?) -> Unit)? = null,
     onRevisionBusy: ((Boolean) -> Unit)? = null,
+    onRevisionSaved: (QuoteRevision) -> Unit = {},
 ) {
     if (revision != null) {
         val editor = store?.measurementDetails?.elements ?: return
         if (foreground) ConsolidatedQuoteRoute(editor, revision.projectId, revision.revisionId, revision.seriesId, { onRevision?.invoke(null) },
-            ownsEntry, onExitHandler, onRevisionBusy)
+            ownsEntry, onExitHandler, onRevisionBusy, onRevisionSaved)
         return
     }
     val controls = rememberRegistryControls(RegistrySort.LATEST, initialSearch, searchRequest, foreground, ownsEntry)
@@ -337,6 +338,7 @@ fun ConsolidatedQuoteRoute(
     ownsEntry: () -> Boolean,
     onExitHandler: ((QuoteRouteExit?) -> Unit)? = null,
     onRevisionBusy: ((Boolean) -> Unit)? = null,
+    onRevisionSaved: (QuoteRevision) -> Unit = {},
 ) {
     var carriedFrom by remember(projectId, revisionId) { mutableStateOf<String?>(null) }
     val session = remember(editor, projectId, revisionId, carriedFrom) {
@@ -355,7 +357,10 @@ fun ConsolidatedQuoteRoute(
             requireProjectMatch = true,
             onExitHandler = onExitHandler,
             onBusy = onRevisionBusy,
-            ownsEntry = ownsEntry)
+            ownsEntry = ownsEntry,
+            onSavedRevision = { receipt ->
+                onRevisionSaved(QuoteRevision(projectId, receipt.seriesUuid, receipt.revisionUuid))
+            })
     }
 }
 
