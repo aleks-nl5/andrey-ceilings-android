@@ -48,7 +48,6 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.ui.NavDisplay
-import androidx.navigation3.ui.defaultPredictivePopTransitionSpec
 import com.andreyceilings.shared.measurement.MeasurementCreateNavigationGuard
 import com.andreyceilings.shared.measurement.ExistingMeasurementEditEntry
 import com.andreyceilings.shared.objects.ObjectsClientsStore
@@ -279,12 +278,11 @@ internal fun Nav3ObjectsSceneProbe(
     }
     val offsetPx = with(LocalDensity.current) { 24.dp.roundToPx() }
     val forwardOffset = if (LocalLayoutDirection.current == LayoutDirection.Ltr) offsetPx else -offsetPx
-    val stockPredictiveSpec = remember { defaultPredictivePopTransitionSpec<Nav3ObjectsKey>() }
-    val predictiveSpec: AnimatedContentTransitionScope<Scene<Nav3ObjectsKey>>.(Int) -> ContentTransform = { edge ->
-        val motion = stockPredictiveSpec(edge)
-        // Android's stock scaleOut ends at 70% with full opacity. Keep its
-        // geometry and fade the same live scene during seeking and settling.
-        motion.targetContentEnter togetherWith (motion.initialContentExit + fadeOut())
+    val predictiveSpec: AnimatedContentTransitionScope<Scene<Nav3ObjectsKey>>.(Int) -> ContentTransform = { _ ->
+        // Match ordinary Back: a short logical-axis translation and fade,
+        // without scaling. Both gesture edges use the same RTL-aware route
+        // direction; NavDisplay still owns seek, cancel and commit.
+        objectsSharedAxis(-forwardOffset)
     }
     LaunchedEffect(state) {
         previewBridge.clearCompletedUnlessDestination(state)
