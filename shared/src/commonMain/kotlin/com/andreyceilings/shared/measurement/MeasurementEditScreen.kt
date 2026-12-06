@@ -52,7 +52,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -100,10 +99,6 @@ private val WorkspacePanelShape = RoundedCornerShape(topStart = 20.dp, topEnd = 
 
 private enum class MeasurementEditContext { CONTOUR, ELEMENTS, COST, QUOTES }
 
-// Internal instrumentation hook; null in every ordinary host. Observes actual
-// panel drawing, not merely a retained composition or a semantic node.
-internal val LocalMeasurementPanelDrawObserver =
-    staticCompositionLocalOf<(androidx.compose.ui.graphics.drawscope.DrawScope.(String, Boolean) -> Unit)?> { null }
 internal val LocalMeasurementEditorLifecycleObserver =
     staticCompositionLocalOf<((String, Boolean) -> Unit)?> { null }
 
@@ -251,7 +246,6 @@ internal fun MeasurementEditContent(
     if (active) SideEffect { if (ownsEditor() && sheet != MeasurementSheet.CLOSED) lastOpenSheet = sheet }
     var lastDrawingContext by rememberSaveable(measurementUuid) { mutableStateOf(MeasurementEditContext.CONTOUR) }
     val context = if (fullscreen) fullscreenContext else normalContext
-    val panelDrawObserver = LocalMeasurementPanelDrawObserver.current
     val lifecycleObserver = LocalMeasurementEditorLifecycleObserver.current
     if (lifecycleObserver != null) DisposableEffect(model, lifecycleObserver) {
         lifecycleObserver(model.token, true)
@@ -801,12 +795,7 @@ internal fun MeasurementEditContent(
             val visibleSheet = if (sheet == MeasurementSheet.CLOSED) lastOpenSheet else sheet
             val sheetMaxHeight = if (expandedQuote || visibleSheet == MeasurementSheet.EXPANDED || keyboardVisible)
                 sheetContentHeight else minOf(sheetContentHeight, maxHeight * 0.32f)
-            val contextPanel: @Composable (Modifier) -> Unit = { basePanelModifier ->
-                val panelModifier = if (panelDrawObserver == null) basePanelModifier else
-                    basePanelModifier.drawWithContent {
-                        drawContent()
-                        if (size.width > 0f && size.height > 0f) panelDrawObserver(context.name, active)
-                    }
+            val contextPanel: @Composable (Modifier) -> Unit = { panelModifier ->
                 val type = MaterialTheme.typography
                 MaterialTheme(typography = type.copy(
                     bodyMedium = type.bodyMedium.copy(fontSize = type.bodyMedium.fontSize * 1.07f),

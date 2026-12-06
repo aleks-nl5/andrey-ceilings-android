@@ -17,22 +17,8 @@ android {
     val objectsNav3Test = providers.gradleProperty("objectsNav3Test").orNull == "true"
     val objectsLegacyTest = providers.gradleProperty("objectsLegacyTest").orNull == "true"
     require(!objectsNav3Test || !objectsLegacyTest) { "Select Nav3 or legacy test mode, not both" }
-    // Explicit, isolated release-mode comparison; regular release/QUICK
-    // keep the original identity and signing policy; Nav3 is the ordinary default.
-    val objectsNav3ReleaseTest = providers.gradleProperty("objectsNav3ReleaseTest").orNull == "true"
-    val objectsLegacyReleaseTest = providers.gradleProperty("objectsLegacyReleaseTest").orNull == "true"
-    val isolatedNavigationRelease = objectsNav3ReleaseTest || objectsLegacyReleaseTest
-    require(listOf(objectsNav3Test, objectsLegacyTest, objectsNav3ReleaseTest, objectsLegacyReleaseTest).count { it } <= 1) {
-        "Select only one isolated navigation test mode"
-    }
-    require(!objectsNavigationRollback || !(objectsNav3Test || objectsLegacyTest || isolatedNavigationRelease)) {
+    require(!objectsNavigationRollback || !(objectsNav3Test || objectsLegacyTest)) {
         "Select ordinary rollback or an isolated navigation test mode, not both"
-    }
-    if (isolatedNavigationRelease) {
-        require(!productionReleaseSmoke && !quickUnsignedRelease &&
-            System.getenv("ANDROID_KEYSTORE_FILE").isNullOrBlank()) {
-            "Isolated navigation release tests must not use production signing or production/QUICK workflows"
-        }
     }
     testBuildType = if(productionReleaseSmoke) "release" else "debug"
     namespace = "com.andreyceilings.app"
@@ -95,22 +81,7 @@ android {
         getByName("release") {
             signingConfig = if (quickUnsignedRelease) null else signingConfigs.getByName("release")
             isMinifyEnabled = false
-            if (isolatedNavigationRelease) {
-                // Use the actual release variant (not a debuggable approximation).
-                // Both packages use the same test key, never the production key.
-                signingConfig = signingConfigs.getByName("debug")
-                isDebuggable = false
-                buildConfigField("boolean", "OBJECTS_NAV3_ENABLED", objectsNav3ReleaseTest.toString())
-                applicationIdSuffix = if (objectsNav3ReleaseTest) ".nav3n0release" else ".nav3n0releasebaseline"
-                versionNameSuffix = if (objectsNav3ReleaseTest) "-navigation-nav3-release-test" else "-navigation-legacy-release-test"
-                manifestPlaceholders["navigationTestLauncherLabel"] =
-                    if (objectsNav3ReleaseTest) "Libellaro Nav3 Release Test" else "Libellaro Legacy Release Test"
-            }
         }
-    }
-
-    if (isolatedNavigationRelease) {
-        sourceSets.getByName("release").manifest.srcFile("src/navigationTestRelease/AndroidManifest.xml")
     }
 
     compileOptions {
@@ -127,14 +98,6 @@ android {
         sourceSets.getByName("androidTest").kotlin.setSrcDirs(listOf("src/productionTest/kotlin",
             "../shared/src/commonTest/kotlin/com/andreyceilings/shared/db", "../shared/src/testFixtures/kotlin"))
     } else sourceSets.getByName("androidTest").kotlin.directories.add("src/productionTest/kotlin")
-
-    // Owner-approved opt-in visual diagnostics; never collected by ordinary FULL/QUICK.
-    if (providers.gradleProperty("navigationVisualDiagnostics").orNull == "true") {
-        require(objectsNav3Test && !productionReleaseSmoke && !quickUnsignedRelease) {
-            "Visual diagnostics require explicit debug Nav3 test mode"
-        }
-        sourceSets.getByName("androidTest").kotlin.directories.add("src/navigationVisualDiagnostic/kotlin")
-    }
 
     // AGP 9+ built-in Kotlin uses the Java compile target by default.
     buildFeatures {
