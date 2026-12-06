@@ -99,9 +99,15 @@ class Nav3AppRootBackTest {
                         .filterValues { it.last().second }.keys
 
                     fun openEditor(): Set<String> {
+                        compose.waitUntil(10_000) {
+                            compose.onAllNodesWithText("N0 ceiling").fetchSemanticsNodes().isNotEmpty()
+                        }
                         compose.onNodeWithText("N0 ceiling").assertIsDisplayed().performClick()
+                        compose.waitUntil(10_000) { compose.runOnIdle { route.value == ceiling } }
+                        compose.waitUntil(10_000) {
+                            compose.onAllNodesWithTag("measurement-edit-back").fetchSemanticsNodes().isNotEmpty()
+                        }
                         compose.waitForIdle()
-                        compose.runOnIdle { assertEquals(ceiling, route.value) }
                         compose.onNodeWithTag("measurement-edit-back").assertIsDisplayed()
                         return activeEditors().also { assertEquals(1, it.size) }
                     }
