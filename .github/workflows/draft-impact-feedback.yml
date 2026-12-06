@@ -119,6 +119,7 @@ jobs:
           --tests '*QuickCalculationTest' --tests '*QuickCalculatorStoreTest'
           --tests '*PriceCsvCodecTest' --tests '*PriceCsvPolicyTest' --tests '*PriceCsvPersistenceTest'
           --tests '*ThemePaletteTest' --tests '*CeilingsThemeTest'
+          --tests '*CardSwipeDirectionLockTest' --tests '*CardSwipeStateTest'
           --stacktrace --warning-mode all
       - name: Verify unsigned release candidate for trusted signing
         shell: bash
