@@ -103,7 +103,6 @@ internal class Nav3ObjectsHost(
     val previewBridge: Nav3ObjectsPreviewBridge,
     val projectOperations: ProjectOperationGate,
     val parentChrome: State<(@Composable (Boolean, Float, Boolean, () -> Boolean) -> Unit)?>,
-    val registryBodyModifier: State<Modifier>,
     val foreground: State<Boolean>,
 ) {
     val state get() = route.value
@@ -175,7 +174,6 @@ class ProjectOperationGate {
 
 internal val LocalNav3ObjectsHost = staticCompositionLocalOf<Nav3ObjectsHost?> { null }
 
-// Keep existing call-site names until the N2 route family migration.
 internal typealias Nav3ObjectsRole = NavigationEntryRole
 
 internal fun nav3ObjectsRole(keys: List<Nav3ObjectsKey>, key: Nav3ObjectsKey): Nav3ObjectsRole =
@@ -195,7 +193,7 @@ internal fun nav3ObjectsRole(keys: List<Nav3ObjectsKey>, key: Nav3ObjectsKey): N
  * A private visual dispatcher receives forwarded events only; the host
  * remains the sole system Back owner and must validate the gesture origin and
  * invoke the existing exit guard. UI Back requests still go through the host.
- * The Android host supplies this context when the feature is enabled.
+ * The Android host supplies this context for the Objects route family.
  */
 @Composable
 internal fun Nav3ObjectsScene(

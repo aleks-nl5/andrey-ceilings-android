@@ -2,7 +2,7 @@ name: Objects Navigation Contract
 on:
   workflow_dispatch:
   push:
-    branches: [spike/nav3-n0, main]
+    branches: [main]
     paths:
       - '.github/workflows/objects-navigation-contract.yml'
       - 'app/src/androidTest/java/com/andreyceilings/app/Nav3AppRootBackTest.kt'
@@ -15,6 +15,8 @@ on:
       - 'shared/build.gradle.kts'
       - 'app/build.gradle.kts'
       - 'app/src/main/AndroidManifest.xml'
+      - 'app/src/debug/AndroidManifest.xml'
+      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/settings/**'
       - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/measurement/**'
       - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/estimate/**'
       - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/ui/**'
@@ -25,18 +27,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   contract:
-    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/spike/nav3-n0' || github.ref == 'refs/heads/main'
-    name: Targeted navigation transition contract (${{ matrix.mode }}, not FULL)
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - mode: nav3
-            build_args: ''
-          - mode: rollback
-            build_args: '-PobjectsNavigationRollback=true'
-          - mode: baseline
-            build_args: '-PobjectsLegacyTest=true'
+    name: Targeted Android navigation contract (production route)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -87,41 +78,23 @@ jobs:
             grep -Eq '^androidx.navigation3:navigation3-ui-android:1\.2\.2([[:space:]]|$)' "$n"
           done
       - name: Compile app and focused instrumentation
-        run: gradle --no-daemon ${{ matrix.build_args }} :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace --warning-mode all
-      - name: Verify selected runtime flag
+        run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace --warning-mode all
+      - name: Verify ordinary debug APK identity
         shell: bash
         run: |
           set -euo pipefail
-          config="$(find app/build/generated -path '*/debug/com/andreyceilings/app/BuildConfig.java' -print -quit)"
-          test -n "$config"
-          echo "App BuildConfig: $config"
-          grep -E 'OBJECTS_NAV3_ENABLED|APPLICATION_ID|boolean DEBUG' "$config" | tee "$RUNNER_TEMP/navigation-contract-evidence/debug-build-config.txt"
-          expected=false
-          package=com.andreyceilings.app
-          if [ '${{ matrix.mode }}' = nav3 ]; then expected=true; fi
-          if [ '${{ matrix.mode }}' = baseline ]; then package=com.andreyceilings.app.nav3n0baseline; fi
-          grep -Eq "boolean[[:space:]]+OBJECTS_NAV3_ENABLED[[:space:]]*=[[:space:]]*$expected[[:space:]]*;" "$config"
-          # Verify the packaged identity, not AGP's generated Java formatting.
           apk=app/build/outputs/apk/debug/app-debug.apk
           test -f "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/navigation-contract-evidence/debug-badging.txt"
-          grep -F "package: name='$package'" "$RUNNER_TEMP/navigation-contract-evidence/debug-badging.txt"
-      - name: Verify ordinary release and rollback flags, manifest and identity
-        if: matrix.mode != 'baseline'
+          grep -F "package: name='com.andreyceilings.app'" "$RUNNER_TEMP/navigation-contract-evidence/debug-badging.txt"
+      - name: Verify ordinary release APK identity and Back manifest
         shell: bash
-        env:
-          NAVIGATION_BUILD_ARGS: ${{ matrix.build_args }}
         run: |
           set -euo pipefail
-          read -r -a args <<< "$NAVIGATION_BUILD_ARGS"
-          gradle --no-daemon "${args[@]}" -PquickUnsignedRelease=true :app:assembleRelease --stacktrace --warning-mode all
+          gradle --no-daemon -PquickUnsignedRelease=true :app:assembleRelease --stacktrace --warning-mode all
           config="$(find app/build/generated -path '*/release/com/andreyceilings/app/BuildConfig.java' -print -quit)"
           test -n "$config"
-          echo "App BuildConfig: $config"
-          grep -E 'OBJECTS_NAV3_ENABLED|APPLICATION_ID|boolean DEBUG' "$config" | tee "$RUNNER_TEMP/navigation-contract-evidence/release-build-config.txt"
-          expected=false
-          if [ '${{ matrix.mode }}' = nav3 ]; then expected=true; fi
-          grep -Eq "boolean[[:space:]]+OBJECTS_NAV3_ENABLED[[:space:]]*=[[:space:]]*$expected[[:space:]]*;" "$config"
+          grep -E 'APPLICATION_ID|boolean DEBUG' "$config" | tee "$RUNNER_TEMP/navigation-contract-evidence/release-build-config.txt"
           grep -Eq 'boolean[[:space:]]+DEBUG[[:space:]]*=[[:space:]]*false[[:space:]]*;' "$config"
           apk="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
           test -n "$apk"
@@ -146,14 +119,14 @@ jobs:
           emulator-options: -no-snapshot -no-window -gpu swiftshader -feature -Vulkan -noaudio -no-boot-anim -camera-back none
           disable-animations: false
           script: >-
-            gradle --no-daemon ${{ matrix.build_args }} :app:connectedDebugAndroidTest
+            gradle --no-daemon :app:connectedDebugAndroidTest
             -Pandroid.testInstrumentationRunnerArguments.class=com.andreyceilings.app.Nav3AppRootBackTest,com.andreyceilings.app.Nav3ObjectsTransitionTest
             --stacktrace
       - name: Upload focused test and dependency evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: objects-navigation-contract-${{ matrix.mode }}-${{ github.sha }}
+          name: objects-navigation-contract-${{ github.sha }}
           path: |
             ${{ runner.temp }}/navigation-contract-evidence/
             app/build/outputs/androidTest-results/connected/
@@ -161,7 +134,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
   cmp-resolution:
-    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/spike/nav3-n0' || github.ref == 'refs/heads/main'
     name: Exact-source Desktop and iOS navigation dependency evidence (not FULL)
     runs-on: macos-15
     timeout-minutes: 30

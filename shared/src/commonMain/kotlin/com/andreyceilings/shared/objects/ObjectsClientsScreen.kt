@@ -685,9 +685,7 @@ fun ObjectsClientsScreen(
             onGuardedBack = navigationHost.onGuardedBack,
             host = navigationHost,
             registryContent = { role ->
-                val bodyModifier = if (role == Nav3ObjectsRole.FOREGROUND)
-                    navigationHost.registryBodyModifier.value else Modifier
-                Box(bodyModifier.fillMaxSize()) { registryContent() }
+                Box(Modifier.fillMaxSize()) { registryContent() }
                 if (role == Nav3ObjectsRole.FOREGROUND) {
                     navigationHost.parentChrome.value?.invoke(false, 0f, true, ::registryOwnsInput)
                 }
@@ -696,7 +694,7 @@ fun ObjectsClientsScreen(
         )
         }
     } else {
-    // Legacy host for unsupported routes and explicit build-time rollback.
+    // Shared rendering for non-scene routes and other platforms.
     if (detailsProjectId == null) registryContent()
     if (detailsProjectId != null) {
         val edit = measurementEdit?.takeIf { it.projectId == detailsProjectId }

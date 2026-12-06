@@ -12,14 +12,6 @@ android {
     val productionReleaseSmoke = providers.gradleProperty("productionReleaseSmoke").orNull == "true"
     // FAST PR builds must not receive the persistent production signing key.
     val quickUnsignedRelease = providers.gradleProperty("quickUnsignedRelease").orNull == "true"
-    // Build-time rollback only: keeps ordinary package and production signing.
-    val objectsNavigationRollback = providers.gradleProperty("objectsNavigationRollback").orNull == "true"
-    val objectsNav3Test = providers.gradleProperty("objectsNav3Test").orNull == "true"
-    val objectsLegacyTest = providers.gradleProperty("objectsLegacyTest").orNull == "true"
-    require(!objectsNav3Test || !objectsLegacyTest) { "Select Nav3 or legacy test mode, not both" }
-    require(!objectsNavigationRollback || !(objectsNav3Test || objectsLegacyTest)) {
-        "Select ordinary rollback or an isolated navigation test mode, not both"
-    }
     testBuildType = if(productionReleaseSmoke) "release" else "debug"
     namespace = "com.andreyceilings.app"
     compileSdk = 37
@@ -29,7 +21,6 @@ android {
         minSdk = 30
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("boolean", "OBJECTS_NAV3_ENABLED", (!objectsNavigationRollback).toString())
         // GitHub run numbers are per workflow. Both quick PR and post-merge
         // release builds need globally increasing codes for safe in-place updates.
         val actionsRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
@@ -62,22 +53,6 @@ android {
     }
 
     buildTypes {
-        getByName("debug") {
-            buildConfigField("boolean", "OBJECTS_NAV3_ENABLED", (!objectsLegacyTest && !objectsNavigationRollback).toString())
-            // Test APKs must install beside, never over, the regular app. Keep historical sandbox IDs.
-            manifestPlaceholders["debugLauncherLabel"] = when {
-                objectsNav3Test -> "Libellaro Nav3 Test"
-                objectsLegacyTest -> "Libellaro Legacy Test"
-                else -> "@string/app_launcher_name"
-            }
-            if (objectsNav3Test) {
-                applicationIdSuffix = ".nav3n0"
-                versionNameSuffix = "-navigation-nav3-test"
-            } else if (objectsLegacyTest) {
-                applicationIdSuffix = ".nav3n0baseline"
-                versionNameSuffix = "-navigation-legacy-test"
-            }
-        }
         getByName("release") {
             signingConfig = if (quickUnsignedRelease) null else signingConfigs.getByName("release")
             isMinifyEnabled = false

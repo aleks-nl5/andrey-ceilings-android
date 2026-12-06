@@ -40,9 +40,9 @@ class Nav3ObjectsTransitionTest {
         try {
             createEncryptedPrototypeDriver(context, ByteArray(32) { 0x37 }, name, enableWalForTesting = true).use { driver ->
                 val database = PrototypeDatabase(driver)
-                val projectId = ProjectRepository(database).createReturningId(null, "N0 project", createdAt = 1)
+                val projectId = ProjectRepository(database).createReturningId(null, "Test project", createdAt = 1)
                 val ceilingId = MeasurementCreateStore(database) { 2 }.create(MeasurementCreateDraft(
-                    projectId, MeasurementPrecision.ONE_MILLIMETER, "N0 ceiling", "",
+                    projectId, MeasurementPrecision.ONE_MILLIMETER, "Test ceiling", "",
                     MeasurementOutlineDraft.Template("rectangle", mapOf("length" to "5", "width" to "4")),
                 ))
                 val store = ObjectsClientsStore(database) { 3 }
@@ -79,7 +79,7 @@ class Nav3ObjectsTransitionTest {
                         )
                     }
                 }
-                compose.waitUntil(5_000) { compose.onAllNodesWithText("N0 ceiling").fetchSemanticsNodes().isNotEmpty() }
+                compose.waitUntil(5_000) { compose.onAllNodesWithText("Test ceiling").fetchSemanticsNodes().isNotEmpty() }
                 compose.runOnIdle {
                     check(navigationHost.hasLoadedParent(ceiling, store))
                     route.value = ceiling

@@ -26,7 +26,7 @@ internal fun <K : Any> navigationEntryOwnsGeneration(
 ): Boolean = currentGeneration == capturedGeneration && keys?.lastOrNull() == key
 
 /**
- * Existing N0 visual input boundary, shared by future route families.
+ * Input boundary for inactive navigation entries.
  * This is not a lifecycle, popup or write gate: callers must still guard
  * effects, command consumption, focus/dialog ownership and writes explicitly.
  */
