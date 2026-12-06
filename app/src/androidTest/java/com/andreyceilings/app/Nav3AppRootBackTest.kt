@@ -23,6 +23,7 @@ import com.andreyceilings.shared.measurement.MeasurementCreateDraft
 import com.andreyceilings.shared.measurement.MeasurementCreateStore
 import com.andreyceilings.shared.measurement.MeasurementOutlineDraft
 import com.andreyceilings.shared.navigation.AppNavigationState
+import com.andreyceilings.shared.navigation.AppQuickCreate
 import com.andreyceilings.shared.navigation.AppRoute
 import java.util.concurrent.ConcurrentLinkedQueue
 import org.junit.Rule
@@ -33,6 +34,45 @@ import kotlin.test.assertTrue
 /** Real AppRoot, real isolated SQLCipher store, actual Activity ordinary Back entry. */
 class Nav3AppRootBackTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun quickCreateIsConsumedOnceAndTheRegistryKeepsItsDialog() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "sqldelight_test_nav3_quick_create.db"
+        context.deleteDatabase(name)
+        try {
+            CeilingsDatabase.openIsolatedForTesting(context, name, ByteArray(32) { 0x43 },
+                enableWalForTesting = true).use { database ->
+                val registry = AppNavigationState().selectTab(AppRoute.OBJECTS)
+                val route = mutableStateOf(AppNavigationState().requestQuickCreate(AppQuickCreate.OBJECT))
+                val mounted = mutableStateOf(true)
+                val language = AppLanguageState(object : AppLanguageStorage {
+                    override fun read(): String = "en"
+                    override fun write(value: String) = Unit
+                })
+                compose.setContent {
+                    if (mounted.value) AndroidAppLanguageResources(language) {
+                        CeilingsTheme(mode = ThemeMode.LIGHT) {
+                            CeilingsApp("test", database, { error("Unexpected database replacement") },
+                                ThemeMode.LIGHT, {}, navigationState = route, appLanguage = language)
+                        }
+                    }
+                }
+                try {
+                    compose.waitUntil(10_000) { compose.runOnIdle { route.value == registry } }
+                    compose.onNodeWithText("New project").assertIsDisplayed()
+                    compose.onNodeWithText("Cancel").performClick()
+                    compose.onNodeWithText("New project").assertDoesNotExist()
+                    compose.onNodeWithTag("global-bottom-navigation").assertIsDisplayed()
+                    compose.runOnIdle { assertEquals(registry, route.value) }
+                } finally {
+                    compose.runOnIdle { mounted.value = false }
+                    compose.waitForIdle()
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
 
     @Test fun ordinaryBackPreservesQuiescentPanelsAndGuardsDirtyExitWithoutWrites() {
         val context = ApplicationProvider.getApplicationContext<Context>()

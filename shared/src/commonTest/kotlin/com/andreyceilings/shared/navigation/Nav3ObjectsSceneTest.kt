@@ -1,7 +1,12 @@
 package com.andreyceilings.shared.navigation
 
+import androidx.navigationevent.NavigationEvent
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.startCoroutine
+import kotlin.coroutines.suspendCoroutine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -12,6 +17,109 @@ class Nav3ObjectsSceneTest {
     private val registry = AppNavigationState().selectTab(AppRoute.OBJECTS)
     private val project = registry.openProject(7)
     private val ceiling = project.openCeilingWorkspace(7, 42)
+
+    @Test fun legacyRegistryInputChangesIncarnationEvenWithoutNav3Keys() {
+        val calendar = AppNavigationState().selectTab(AppRoute.CALENDAR)
+        val legacyRegistry = calendar.navigate(AppRoute.OBJECTS)
+        val legacyProject = legacyRegistry.openProject(7)
+        assertNull(nav3ObjectsKeys(legacyRegistry))
+        assertNull(nav3ObjectsKeys(legacyProject))
+        assertEquals(legacyRegistry, legacyProject.back())
+        val first = RegistryInputIncarnation(legacyRegistry, 10, false)
+        val projectInput = RegistryInputIncarnation(legacyProject, 11, false)
+        val returned = RegistryInputIncarnation(legacyRegistry, 12, false)
+        assertTrue(first != projectInput)
+        assertTrue(first != returned)
+        assertTrue(projectInput != returned)
+        assertTrue(nav3OwnsRouteGeneration(legacyRegistry, 10, legacyRegistry, 10))
+        assertEquals(false, nav3OwnsRouteGeneration(legacyProject, 11, legacyRegistry, 10))
+        assertEquals(false, nav3OwnsRouteGeneration(legacyRegistry, 12, legacyRegistry, 10))
+        assertTrue(nav3OwnsRouteGeneration(legacyRegistry, 12, legacyRegistry, 12))
+        assertEquals(false, nav3OwnsRouteGeneration(null, 12, legacyRegistry, 12))
+    }
+
+    @Test fun modalAdmissionHoldsGateThroughSuspensionAndReleasesOnFailure() {
+        val gate = ProjectOperationGate()
+        val origin = registry
+        var route = origin
+        var generation = 1L
+        fun owns() = nav3OwnsRouteGeneration(route, generation, origin, 1)
+        val token = assertNotNull(gate.tryAcquireIf(::owns))
+        lateinit var paused: Continuation<Unit>
+        var completed: Result<Unit>? = null
+        val write: suspend () -> Unit = {
+            gate.runAdmitted(token) {
+                suspendCoroutine<Unit> { paused = it }
+            }
+        }
+        write.startCoroutine(object : Continuation<Unit> {
+            override val context = EmptyCoroutineContext
+            override fun resumeWith(result: Result<Unit>) { completed = result }
+        })
+        assertTrue(gate.busy)
+        assertNull(completed)
+        assertNull(gate.tryAcquireIf(::owns))
+        val failure = IllegalStateException("test write failure")
+        paused.resumeWith(Result.failure(failure))
+        assertEquals(failure, completed?.exceptionOrNull())
+        assertEquals(false, gate.busy)
+        route = project
+        generation = 2L
+        assertNull(gate.tryAcquireIf(::owns))
+        route = origin
+        generation = 3L
+        assertNull(gate.tryAcquireIf(::owns))
+        val next = assertNotNull(gate.tryAcquireIf {
+            nav3OwnsRouteGeneration(route, generation, origin, 3)
+        })
+        gate.release(token)
+        assertTrue(gate.busy)
+        gate.release(next)
+        assertEquals(false, gate.busy)
+    }
+
+    @Test fun predictiveOffsetScalesWithViewportAndFollowsPhysicalEdge() {
+        assertEquals(100, navigationPredictiveOffset(400, NavigationEvent.EDGE_LEFT, -24))
+        assertEquals(-100, navigationPredictiveOffset(400, NavigationEvent.EDGE_RIGHT, 24))
+        assertEquals(300, navigationPredictiveOffset(1200, NavigationEvent.EDGE_LEFT, 24))
+        assertEquals(-300, navigationPredictiveOffset(1200, NavigationEvent.EDGE_RIGHT, -24))
+        assertEquals(100, navigationPredictiveOffset(400, NavigationEvent.EDGE_NONE, 24))
+        assertEquals(-100, navigationPredictiveOffset(400, NavigationEvent.EDGE_NONE, -24))
+        assertEquals(0, navigationPredictiveOffset(0, NavigationEvent.EDGE_LEFT, 24))
+    }
+
+    @Test fun crossfadeIsForSectionRootsIncludingSettingsOpenedFromAnotherPeer() {
+        val dashboard = AppNavigationState()
+        val peers = listOf(AppRoute.DASHBOARD, AppRoute.OBJECTS, AppRoute.CALENDAR,
+            AppRoute.CALCULATOR, AppRoute.SETTINGS)
+        peers.forEach { route ->
+            assertEquals(route, navigationPeerSection(dashboard.selectTab(route)))
+        }
+        val settings = registry.navigate(AppRoute.SETTINGS)
+        assertEquals(AppRoute.SETTINGS, navigationPeerSection(settings))
+        assertEquals(registry, settings.back())
+        assertNull(navigationPeerSection(settings.openSettingsPage(SettingsPage.APPEARANCE)))
+        assertNull(navigationPeerSection(project.navigate(AppRoute.SETTINGS)))
+        assertNull(navigationPeerSection(project))
+        assertNull(navigationPeerSection(ceiling))
+        assertNull(navigationPeerSection(registry.requestQuickCreate(AppQuickCreate.OBJECT)))
+        assertNull(navigationPeerSection(dashboard.navigate(AppRoute.PRICES)))
+    }
+
+    @Test fun sharedEntryPolicyRejectsAbsentRoutesAndRetainedCallbacks() {
+        val root = "root"
+        val child = "child"
+        val keys = listOf(root, child)
+        assertEquals(NavigationEntryRole.PREVIEW, navigationEntryRole(keys, root))
+        assertEquals(NavigationEntryRole.FOREGROUND, navigationEntryRole(keys, child))
+        assertEquals(NavigationEntryRole.OUTGOING, navigationEntryRole(emptyList<String>(), child))
+        assertEquals(NavigationEntryRole.OUTGOING, navigationEntryRole(listOf(root), child))
+        assertTrue(navigationEntryOwnsGeneration(keys, 2, child, 2))
+        assertEquals(false, navigationEntryOwnsGeneration(keys, 2, root, 2))
+        assertEquals(false, navigationEntryOwnsGeneration(keys, 3, child, 2))
+        assertEquals(false, navigationEntryOwnsGeneration(null, 2, child, 2))
+        assertEquals(false, navigationEntryOwnsGeneration(emptyList<String>(), 2, child, 2))
+    }
 
     @Test fun ordinaryPathMatchesAuthoritativeBackAndKeepsStableParentKeys() {
         val registryKeys = assertNotNull(nav3ObjectsKeys(registry))

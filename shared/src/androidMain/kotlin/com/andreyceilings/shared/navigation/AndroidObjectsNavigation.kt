@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
 import com.andreyceilings.shared.objects.ObjectsClientsStore
 
 /** Narrow Android navigation host boundary; no independent route stack. */
@@ -48,6 +49,7 @@ class AndroidObjectsNavigation internal constructor(private val bridge: Nav3Obje
         onGuardedBack: (AppNavigationState) -> Unit,
         projectOperations: ProjectOperationGate? = null,
         parentChrome: (@Composable (project: Boolean, titleProgress: Float, interactive: Boolean, ownsInput: () -> Boolean) -> Unit)? = null,
+        registryBodyModifier: Modifier = Modifier,
         content: @Composable () -> Unit,
     ) {
         val latestRoute = rememberUpdatedState(state)
@@ -57,8 +59,10 @@ class AndroidObjectsNavigation internal constructor(private val bridge: Nav3Obje
         val fallbackOperations = remember { ProjectOperationGate() }
         val operations = projectOperations ?: fallbackOperations
         val latestParentChrome = rememberUpdatedState(parentChrome)
+        val latestRegistryBodyModifier = rememberUpdatedState(registryBodyModifier)
         val host = remember(bridge, operations) {
-            Nav3ObjectsHost(latestRoute, latestBack, latestCurrentRoute, latestGeneration, bridge, operations, latestParentChrome)
+            Nav3ObjectsHost(latestRoute, latestBack, latestCurrentRoute, latestGeneration, bridge, operations,
+                latestParentChrome, latestRegistryBodyModifier)
         }
         CompositionLocalProvider(
             LocalNav3ObjectsHost provides host,

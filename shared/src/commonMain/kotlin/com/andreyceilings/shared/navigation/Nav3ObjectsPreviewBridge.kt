@@ -48,7 +48,8 @@ internal class Nav3ObjectsPreviewBridge : NavigationEventDispatcherOwner {
     private val input = DirectNavigationEventInput()
     private var attempt: Nav3PreviewAttempt? = null
     private var started = false
-    private var disposed = false
+    var disposed = false
+        private set
     private var edgeAtStart = NavigationEvent.EDGE_NONE
     var completedTransition by mutableStateOf<Nav3VisualCompletion?>(null)
         private set

@@ -228,7 +228,7 @@ internal fun ProjectEditor(
     val availableClients = if (createdClient != null && clients.none { it.id == createdClient?.id })
         clients + checkNotNull(createdClient) else clients
     if (creatingClient) {
-        ClientEditor(null, savingClient, clientError, onDismiss = { creatingClient = false }, onSave = { draft ->
+        ClientEditor(null, savingClient, clientError, onDismiss = { if (!savingClient) creatingClient = false }, onSave = { draft ->
             if (!savingClient) {
                 savingClient = true
                 clientError = null

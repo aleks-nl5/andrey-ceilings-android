@@ -2,21 +2,8 @@ package com.andreyceilings.shared.navigation
 
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -40,11 +27,11 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.ui.NavDisplay
@@ -112,20 +99,39 @@ internal class Nav3ObjectsHost(
     val previewBridge: Nav3ObjectsPreviewBridge,
     val projectOperations: ProjectOperationGate,
     val parentChrome: State<(@Composable (Boolean, Float, Boolean, () -> Boolean) -> Unit)?>,
+    val registryBodyModifier: State<Modifier>,
 ) {
     val state get() = route.value
     val onGuardedBack get() = back.value
     val generation get() = currentGeneration.value()
 
     fun owns(key: Nav3ObjectsKey, capturedGeneration: Long): Boolean =
-        nav3OwnsGeneration(currentRoute.value(), generation, key, capturedGeneration)
+        !previewBridge.disposed && nav3OwnsGeneration(currentRoute.value(), generation, key, capturedGeneration)
+
+    fun ownsRoute(capturedRoute: AppNavigationState, capturedGeneration: Long): Boolean =
+        !previewBridge.disposed && nav3OwnsRouteGeneration(currentRoute.value(), generation, capturedRoute, capturedGeneration)
 }
+
+/** The legacy content path still belongs to the same authoritative route incarnation. */
+internal fun nav3OwnsRouteGeneration(
+    currentRoute: AppNavigationState?, currentGeneration: Long,
+    capturedRoute: AppNavigationState, capturedGeneration: Long,
+): Boolean = currentGeneration == capturedGeneration && currentRoute == capturedRoute
+
+/** A registry input callback must be recreated on a route/session incarnation
+ * change even when no canonical Nav3 scene is mounted. */
+internal data class RegistryInputIncarnation(
+    val route: AppNavigationState?,
+    val generation: Long?,
+    val canonical: Boolean,
+)
 
 internal fun nav3OwnsGeneration(
     currentRoute: AppNavigationState?, currentGeneration: Long,
     key: Nav3ObjectsKey, capturedGeneration: Long,
-): Boolean = currentGeneration == capturedGeneration &&
-    currentRoute?.let(::nav3ObjectsKeys)?.lastOrNull() == key
+): Boolean = navigationEntryOwnsGeneration(
+    currentRoute?.let(::nav3ObjectsKeys), currentGeneration, key, capturedGeneration,
+)
 
 /** Main-thread-only admission for guarded project writes. */
 class ProjectOperationGate {
@@ -141,6 +147,20 @@ class ProjectOperationGate {
         return revision
     }
 
+    /** Route admission and operation acquisition are synchronous on the UI thread. */
+    internal fun tryAcquireIf(ownsOrigin: () -> Boolean): Long? =
+        if (ownsOrigin()) tryAcquire() else null
+
+    /** Hold the already admitted token through suspension, failure and cancellation. */
+    internal suspend fun <T> runAdmitted(token: Long, write: suspend () -> T): T {
+        check(active == token)
+        try {
+            return write()
+        } finally {
+            release(token)
+        }
+    }
+
     internal fun release(token: Long?) {
         if (token != null && active == token) active = null
     }
@@ -148,32 +168,11 @@ class ProjectOperationGate {
 
 internal val LocalNav3ObjectsHost = staticCompositionLocalOf<Nav3ObjectsHost?> { null }
 
-@Composable
-private fun Nav3ObjectsSurface(role: Nav3ObjectsRole, content: @Composable () -> Unit) {
-    val modifier = if (role == Nav3ObjectsRole.FOREGROUND) Modifier else Modifier
-        .clearAndSetSemantics { }
-        .focusProperties { canFocus = false }
-        .pointerInput(Unit) {
-            awaitPointerEventScope {
-                while (true) {
-                    awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-                }
-            }
-        }
-    Box(Modifier.fillMaxSize().then(modifier)) { content() }
-}
+// Keep existing call-site names until the N2 route family migration.
+internal typealias Nav3ObjectsRole = NavigationEntryRole
 
-internal enum class Nav3ObjectsRole { FOREGROUND, PREVIEW, OUTGOING }
-
-internal fun nav3ObjectsRole(
-    keys: List<Nav3ObjectsKey>,
-    key: Nav3ObjectsKey
-): Nav3ObjectsRole =
-    when {
-        keys.lastOrNull() == key -> Nav3ObjectsRole.FOREGROUND
-        key in keys -> Nav3ObjectsRole.PREVIEW
-        else -> Nav3ObjectsRole.OUTGOING
-    }
+internal fun nav3ObjectsRole(keys: List<Nav3ObjectsKey>, key: Nav3ObjectsKey): Nav3ObjectsRole =
+    navigationEntryRole(keys, key)
 
 /**
  * Navigation host for the supported Objects flow. The ceiling
@@ -222,13 +221,13 @@ internal fun Nav3ObjectsScene(
             NavEntry(key) {
                 val role = nav3ObjectsRole(latestKeys, key)
                 when (key) {
-                    Nav3ObjectsKey.Registry -> Nav3ObjectsSurface(role) { latestRegistry(role) }
-                    is Nav3ObjectsKey.Project -> Nav3ObjectsSurface(role) { latestProject(key.projectId, role) }
+                    Nav3ObjectsKey.Registry -> NavigationEntrySurface(role) { latestRegistry(role) }
+                    is Nav3ObjectsKey.Project -> NavigationEntrySurface(role) { latestProject(key.projectId, role) }
                     is Nav3ObjectsKey.Ceiling -> {
                         val active = role == Nav3ObjectsRole.FOREGROUND
-                        Nav3ObjectsSurface(role) {
+                        NavigationEntrySurface(role) {
                             var hasOwnedEntry by remember { mutableStateOf(false) }
-                            if (!active && !hasOwnedEntry) return@Nav3ObjectsSurface
+                            if (!active && !hasOwnedEntry) return@NavigationEntrySurface
                             var boundGeneration by remember { mutableLongStateOf(host.generation) }
                             var incarnation by rememberSaveable { mutableIntStateOf(0) }
                             val generation = if (active) host.generation else boundGeneration
@@ -262,6 +261,8 @@ internal fun Nav3ObjectsScene(
         }
     }
     val entries = rememberDecoratedNavEntries(keys, decorators, entryProvider)
+    // Both installed UI variants provide entry lifecycle owners through SceneState.
+    // A previous entry can still be in the back stack, so lifecycle is not write authority.
     val scene = rememberSceneState(entries, strategies, onBack = {})
     val eventState = rememberNavigationEventState(
         currentInfo = SceneInfo(scene.currentScene),
@@ -276,13 +277,12 @@ internal fun Nav3ObjectsScene(
             onBackCompleted = {},
         )
     }
-    val offsetPx = with(LocalDensity.current) { 24.dp.roundToPx() }
+    val offsetPx = with(LocalDensity.current) { NavigationSharedAxisDistance.roundToPx() }
     val forwardOffset = if (LocalLayoutDirection.current == LayoutDirection.Ltr) offsetPx else -offsetPx
-    val predictiveSpec: AnimatedContentTransitionScope<Scene<Nav3ObjectsKey>>.(Int) -> ContentTransform = { _ ->
-        // Match ordinary Back: a short logical-axis translation and fade,
-        // without scaling. Both gesture edges use the same RTL-aware route
-        // direction; NavDisplay still owns seek, cancel and commit.
-        objectsSharedAxis(-forwardOffset)
+    val predictiveSpec: AnimatedContentTransitionScope<Scene<Nav3ObjectsKey>>.(Int) -> ContentTransform = { edge ->
+        // Predictive is deliberately more visible than ordinary Back.
+        // NavDisplay still owns seek, cancellation and commit; no second animation clock.
+        navigationPredictivePop(edge, forwardOffset)
     }
     LaunchedEffect(state) {
         previewBridge.clearCompletedUnlessDestination(state)
@@ -290,19 +290,15 @@ internal fun Nav3ObjectsScene(
     NavDisplay(
         scene,
         eventState,
-        transitionSpec = { objectsSharedAxis(forwardOffset) },
+        transitionSpec = { navigationSharedAxis(forwardOffset) },
         popTransitionSpec = {
             val completion = previewBridge.completedTransition
             if (completion != null && latestState == completion.origin.back()) {
                 // Preserve the same transform as the finger-controlled phase
                 // even after the NavigationEvent state becomes Idle.
                 predictiveSpec(completion.edge)
-            } else objectsSharedAxis(-forwardOffset)
+            } else navigationSharedAxis(-forwardOffset)
         },
         predictivePopTransitionSpec = predictiveSpec,
     )
 }
-
-private fun objectsSharedAxis(offset: Int) =
-    (fadeIn(tween(225)) + slideInHorizontally(tween(225)) { offset }) togetherWith
-        (fadeOut(tween(225)) + slideOutHorizontally(tween(225)) { -offset })

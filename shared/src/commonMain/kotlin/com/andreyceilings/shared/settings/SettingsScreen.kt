@@ -67,6 +67,7 @@ fun SettingsScreen(
     documentSettings: DocumentSettingsStore? = null,
     issuerImagePicker: com.andreyceilings.shared.profile.IssuerImagePicker? = null,
     onDocumentEdit: (dirty: Boolean, busy: Boolean) -> Unit = { _, _ -> },
+    rootBodyModifier: Modifier = Modifier,
 
 ) {
     val pages = rememberSaveableStateHolder()
@@ -128,7 +129,8 @@ fun SettingsScreen(
                     top = padding.calculateTopPadding(), end = padding.calculateEndPadding(direction),
                     bottom = padding.calculateBottomPadding() - bottomInset)
                 Column(
-                    Modifier.fillMaxSize().padding(bottom = bottomInset).testTag("settings-scroll").verticalScroll(scroll)
+                    (if (page == SettingsPage.ROOT) rootBodyModifier else Modifier)
+                        .fillMaxSize().padding(bottom = bottomInset).testTag("settings-scroll").verticalScroll(scroll)
                         .padding(itemPadding).padding(horizontal = 16.dp, vertical = 12.dp)
                         .padding(bottom = if (page == SettingsPage.ROOT && platform.version != null) 24.dp else 0.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),

@@ -66,6 +66,7 @@ import com.andreyceilings.shared.navigation.Nav3ObjectsScene
 import com.andreyceilings.shared.navigation.Nav3ObjectsHost
 import com.andreyceilings.shared.navigation.Nav3ObjectsKey
 import com.andreyceilings.shared.navigation.Nav3ObjectsRole
+import com.andreyceilings.shared.navigation.RegistryInputIncarnation
 import com.andreyceilings.shared.navigation.nav3ObjectsSceneMatches
 import androidx.compose.ui.layout.layout
 import androidx.compose.runtime.Composable
@@ -129,6 +130,7 @@ import com.andreyceilings.shared.domain.ProjectPaymentStatus
 import com.andreyceilings.shared.domain.ProjectStatusRules
 import com.andreyceilings.shared.domain.ProjectWorkStage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -220,9 +222,12 @@ fun ObjectsClientsScreen(
         ) && detailsStore != null && measurementCreateNavigationGuard != null
     }
     val registryInteractive = navigationHost == null || detailsProjectId == null
-    val registryGeneration = navigationHost?.generation
-    fun registryOwnsInput() = registryInteractive &&
-        (navigationHost == null || navigationHost.owns(Nav3ObjectsKey.Registry, checkNotNull(registryGeneration)))
+    val origin = host?.state
+    val originGeneration = host?.generation
+    fun ownsOrigin() = host == null || host.ownsRoute(checkNotNull(origin), checkNotNull(originGeneration))
+    val registryInputIncarnation = RegistryInputIncarnation(origin, originGeneration, navigationHost != null)
+    fun registryOwnsInput() = registryInteractive && if (navigationHost == null) ownsOrigin()
+        else navigationHost.owns(Nav3ObjectsKey.Registry, checkNotNull(originGeneration))
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -243,6 +248,23 @@ fun ObjectsClientsScreen(
     var deleting by remember { mutableStateOf<DeletionTarget?>(null) }
     var deletionError by remember { mutableStateOf<org.jetbrains.compose.resources.StringResource?>(null) }
     var busy by remember { mutableStateOf(false) }
+    val operations = host?.projectOperations
+    // Claim the route and operation before launching. The token remains held
+    // until the admitted call returns, even if its dialog is being disposed.
+    fun startModalWrite(write: suspend () -> Unit) {
+        if (busy || !ownsOrigin()) return
+        val token = operations?.tryAcquireIf(::ownsOrigin)
+        if (operations != null && token == null) return
+        busy = true
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                if (operations == null) write()
+                else operations.runAdmitted(checkNotNull(token), write)
+            } finally {
+                busy = false
+            }
+        }
+    }
     var message by remember { mutableStateOf<org.jetbrains.compose.resources.StringResource?>(null) }
     var fabVisible by remember { mutableStateOf(true) }
     val localSwipeState = remember { CardSwipeState() }
@@ -264,8 +286,8 @@ fun ObjectsClientsScreen(
     }
 
     var appliedReturn by rememberSaveable { mutableIntStateOf(returnToProjectsRequest) }
-    LaunchedEffect(returnToProjectsRequest) {
-        if (returnToProjectsRequest != appliedReturn) {
+    LaunchedEffect(returnToProjectsRequest, originGeneration) {
+        if (returnToProjectsRequest != appliedReturn && ownsOrigin()) {
             appliedReturn = returnToProjectsRequest
             dismissSearchFocus()
             switchListTab(ObjectsClientsTab.PROJECTS)
@@ -301,8 +323,8 @@ fun ObjectsClientsScreen(
     // Conflated events do not invalidate Compose on every pointer delta.
     // A single collector owns the reveal; fling and list-idle callbacks must
     // never compete to flip fabVisible back and forth.
-    val fabScrollEvents = remember(registryGeneration) { Channel<Unit>(Channel.CONFLATED) }
-    val fabGestureConnection = remember(registryGeneration) {
+    val fabScrollEvents = remember(host, detailsStore, registryInputIncarnation) { Channel<Unit>(Channel.CONFLATED) }
+    val fabGestureConnection = remember(fabScrollEvents) {
         object : NestedScrollConnection {
             override fun onPreScroll(
                 available: Offset,
@@ -349,8 +371,10 @@ fun ObjectsClientsScreen(
             if (registryOwnsInput()) fabVisible = true
         }
     }
-    LaunchedEffect(listState, registryInteractive, registryGeneration) {
+    LaunchedEffect(listState, registryInteractive, fabScrollEvents) {
         if (!registryInteractive) return@LaunchedEffect
+        // An invalidated fling cannot deliver a reveal into the new incarnation.
+        if (registryOwnsInput() && !listState.isScrollInProgress) fabVisible = true
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
             if (scrolling && registryOwnsInput()) {
                 fabVisible = false
@@ -360,15 +384,15 @@ fun ObjectsClientsScreen(
         }
     }
     var appliedSearch by rememberSaveable { mutableIntStateOf(searchRequest) }
-    LaunchedEffect(searchRequest) {
-        if (searchRequest > appliedSearch) {
+    LaunchedEffect(searchRequest, originGeneration) {
+        if (searchRequest > appliedSearch && ownsOrigin()) {
             appliedSearch = searchRequest
             switchListTab(initialTab)
             search = initialSearch
         }
     }
-    LaunchedEffect(requestCreateProject, databaseAvailable) {
-        if (requestCreateProject && databaseAvailable) {
+    LaunchedEffect(requestCreateProject, databaseAvailable, originGeneration) {
+        if (requestCreateProject && databaseAvailable && ownsOrigin()) {
             dismissSearchFocus()
             switchListTab(ObjectsClientsTab.PROJECTS)
             editor = EditorTarget.Project(null)
@@ -513,7 +537,7 @@ fun ObjectsClientsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .nestedScroll(fabGestureConnection)
-                    .pointerInput(registryGeneration) {
+                    .pointerInput(fabScrollEvents) {
                         // A tap on unused list space dismisses the keyboard;
                         // children with their own clickable actions do likewise.
                         detectTapGestures(onTap = { if (registryOwnsInput()) dismissSearchFocus() })
@@ -654,7 +678,9 @@ fun ObjectsClientsScreen(
             onGuardedBack = navigationHost.onGuardedBack,
             host = navigationHost,
             registryContent = { role ->
-                registryContent()
+                val bodyModifier = if (role == Nav3ObjectsRole.FOREGROUND)
+                    navigationHost.registryBodyModifier.value else Modifier
+                Box(bodyModifier.fillMaxSize()) { registryContent() }
                 if (role == Nav3ObjectsRole.FOREGROUND) {
                     navigationHost.parentChrome.value?.invoke(false, 0f, true, ::registryOwnsInput)
                 }
@@ -694,8 +720,8 @@ fun ObjectsClientsScreen(
     }
     }
 
-    LaunchedEffect(requestedClientId, rowsReady, databaseAvailable) {
-        if (requestedClientId != null && rowsReady && databaseAvailable) {
+    LaunchedEffect(requestedClientId, rowsReady, databaseAvailable, originGeneration) {
+        if (requestedClientId != null && rowsReady && databaseAvailable && ownsOrigin()) {
             dismissSearchFocus()
             cardSwipes.dismiss()
             viewedClientId = rows.clients.firstOrNull { it.id == requestedClientId }?.id
@@ -721,9 +747,8 @@ fun ObjectsClientsScreen(
             initial = target.item, busy = busy,
             onDismiss = { if (!busy) editor = null },
             onSave = { draft ->
-                if (!busy) {
-                    busy = true
-                    scope.launch {
+                if (editor === target) {
+                    startModalWrite {
                         try {
                             onSaveClient(target.item?.id, draft)
                             editor = null
@@ -732,7 +757,7 @@ fun ObjectsClientsScreen(
                             throw cancelled
                         } catch (failure: Exception) {
                             message = Res.string.oc_client_save_failed
-                        } finally { busy = false }
+                        }
                     }
                 }
             },
@@ -740,12 +765,18 @@ fun ObjectsClientsScreen(
         )
         is EditorTarget.Project -> ProjectEditor(
             initial = target.item, clients = rows.clients, busy = busy,
-            onCreateClient = { draft -> onSaveClient(null, draft) },
+            onCreateClient = { draft ->
+                if (editor !== target || !ownsOrigin()) throw CancellationException("Stale client creation callback")
+                val token = operations?.tryAcquireIf(::ownsOrigin)
+                if (operations == null) onSaveClient(null, draft)
+                else operations.runAdmitted(token ?: throw CancellationException("Project operation already active or route invalidated")) {
+                    onSaveClient(null, draft)
+                }
+            },
             onDismiss = { if (!busy) editor = null },
             onSave = { draft ->
-                if (!busy) {
-                    busy = true
-                    scope.launch {
+                if (editor === target) {
+                    startModalWrite {
                         try {
                             onSaveProject(target.item?.id, draft)
                             editor = null
@@ -754,7 +785,7 @@ fun ObjectsClientsScreen(
                             throw cancelled
                         } catch (failure: Exception) {
                             message = Res.string.oc_project_save_failed
-                        } finally { busy = false }
+                        }
                     }
                 }
             },
@@ -795,9 +826,8 @@ fun ObjectsClientsScreen(
                     }
                     val deleteAction: @Composable () -> Unit = {
                         TextButton(enabled = !busy, onClick = {
-                            if (busy) return@TextButton
-                            busy = true
-                            scope.launch {
+                            if (deleting !== target) return@TextButton
+                            startModalWrite {
                                 try {
                                     when (target) {
                                         is DeletionTarget.Client -> {
@@ -826,7 +856,7 @@ fun ObjectsClientsScreen(
                                 } catch (failure: Exception) {
                                     deletionError = Res.string.oc_delete_failed
                                     // Keep the dialog open so the user sees the reason.
-                                } finally { busy = false }
+                                }
                             }
                         }) { Text(stringResource(Res.string.oc_delete), color = MaterialTheme.colorScheme.error) }
                     }

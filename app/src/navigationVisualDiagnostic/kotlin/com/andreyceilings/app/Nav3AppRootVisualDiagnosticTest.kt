@@ -147,7 +147,7 @@ class Nav3AppRootVisualDiagnosticTest {
                         try {
                             draws.clear()
                             compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-                            // Sample before the 225 ms Shared Axis pop completes.
+                            // Sample before the 300 ms Shared Axis pop completes.
                             // The platform draw is separate from the Compose clock.
                             compose.mainClock.advanceTimeBy(80)
                             compose.waitForIdle()
