@@ -68,7 +68,9 @@ internal fun PriceCsvActions(
     groups: List<PriceCatalogGroup>,
     enabled: Boolean,
     onOpenMenu: () -> Unit,
-    notice: (String) -> Unit
+    notice: (String) -> Unit,
+    ownsEntry: () -> Boolean,
+    onCommitBusy: (Boolean) -> Unit,
 ) {
     var menu by remember(store, files) { mutableStateOf(false) }
     var dialog by remember(store, files) { mutableStateOf<CsvDialog?>(null) }
@@ -86,7 +88,8 @@ internal fun PriceCsvActions(
         mayLeaveFile: Boolean = false,
         block: suspend () -> CsvDialog?
     ) {
-        if (activeJob != null || dialog is CsvDialog.Busy) return
+        if (activeJob != null || dialog is CsvDialog.Busy || !ownsEntry()) return
+        if (!cancellable) onCommitBusy(true)
         dialog = CsvDialog.Busy(cancellable, mayLeaveFile)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
@@ -109,6 +112,7 @@ internal fun PriceCsvActions(
                 ensureActive()
                 dialog = next
             } finally {
+                if (!cancellable) onCommitBusy(false)
                 // A cancelled, slow provider must never clear a newer operation.
                 if (activeJob === coroutineContext[Job]) {
                     activeJob = null

@@ -68,25 +68,32 @@ fun MeasurementsScreen(
     searchRequest: Int = 0,
     headerVisibleFraction: Float = 1f,
     onPickerHeaderProgress: (Float) -> Unit = {},
+    foreground: Boolean = true,
+    ownsEntry: (() -> Boolean)? = null,
+    onRegistryDeleteBusy: (Boolean) -> Unit = {},
 ) {
-    val back = { onNavigate(navigation.back()) }
+    fun ownsInput() = foreground && ownsEntry?.invoke() != false
+    val back = { if (ownsInput()) onNavigate(navigation.back()) }
     val details = store?.measurementDetails
     val editor = store?.measurementEdit
     navigation.measurementCreate?.let { route ->
         MeasurementCreateWorkspace(route.projectId, precision, editor, contentPadding, systemTopInset,
             onBack = back, onSaved = { onNavigate(navigation.measurementCreatedInEditor(route.projectId, it)) },
-            navigationGuard = navigationGuard, quoteStore = details?.elements)
+            navigationGuard = navigationGuard, quoteStore = details?.elements,
+            active = foreground, ownsEntry = ownsEntry)
         return
     }
     navigation.measurementEdit?.let { route ->
-        MeasurementEditScreen(route.projectId, route.measurementId, editor, contentPadding, systemTopInset,
-            onBack = back, navigationGuard = navigationGuard, quoteStore = details?.elements)
+        ExistingMeasurementEditEntry(route.projectId, route.measurementId, editor, contentPadding, systemTopInset,
+            onBack = back, navigationGuard = navigationGuard, quoteStore = details?.elements,
+            active = foreground, ownsEntry = ownsEntry)
         return
     }
     if (navigation.measurementProjectPicker) {
-        MeasurementProjectPicker(store, contentPadding, systemTopInset, onPickerHeaderProgress, back) { onNavigate(navigation.createMeasurement(it)) }
+        if (!foreground) return
+        MeasurementProjectPicker(store, contentPadding, systemTopInset, onPickerHeaderProgress, back, ::ownsInput) { onNavigate(navigation.createMeasurement(it)) }
     } else {
-        CeilingRegistryScreen(store, contentPadding, initialSearch, searchRequest, headerVisibleFraction) { project, ceiling ->
+        CeilingRegistryScreen(store, contentPadding, initialSearch, searchRequest, headerVisibleFraction, foreground, ::ownsInput, onRegistryDeleteBusy) { project, ceiling ->
             onNavigate(navigation.openCeilingWorkspace(project, ceiling))
         }
     }
@@ -95,7 +102,7 @@ fun MeasurementsScreen(
 @Composable
 private fun MeasurementProjectPicker(
     store: ObjectsClientsStore?, padding: PaddingValues, systemTopInset: Dp,
-    onHeaderProgress: (Float) -> Unit, onClose: () -> Unit, onChoose: (Long) -> Unit
+    onHeaderProgress: (Float) -> Unit, onClose: () -> Unit, ownsEntry: () -> Boolean, onChoose: (Long) -> Unit
 ) {
     var retry by remember { mutableIntStateOf(0) }
     val flow = remember(store) { store?.observeRowsForUi() }
@@ -107,11 +114,13 @@ private fun MeasurementProjectPicker(
         ?: remember { mutableStateOf<PickerProjectSave>(PickerProjectSave.Idle) }
     val busy = save == PickerProjectSave.Saving
     val onChooseLatest by rememberUpdatedState(onChoose)
+    val latestOwnsEntry by rememberUpdatedState(ownsEntry)
     LaunchedEffect(store, save) {
         val created = save as? PickerProjectSave.Saved ?: return@LaunchedEffect
+        if (!latestOwnsEntry()) return@LaunchedEffect
         editor = false
-        onChooseLatest(created.id)
         store?.clearPickerResult(created)
+        onChooseLatest(created.id)
     }
     val failed = stringResource(Res.string.p6c_unavailable)
     val listState = rememberLazyListState()
@@ -309,6 +318,11 @@ private fun MeasurementProjectPicker(
     if (editor && rows != null && store != null) ProjectEditor(null, rows.clients, busy,
         failed.takeIf { save == PickerProjectSave.Failed },
         onDismiss = { if (!busy) { editor = false; store.clearPickerResult(save) } },
-        onSave = { draft -> scope.launch(start = CoroutineStart.UNDISPATCHED) { store.createPickerProject(draft) } },
-        onCreateClient = { draft -> withContext(Dispatchers.Default) { store.saveClient(null, draft) } })
+        onSave = { draft ->
+            if (ownsEntry()) scope.launch(start = CoroutineStart.UNDISPATCHED) { store.createPickerProject(draft) }
+        },
+        onCreateClient = { draft ->
+            if (!ownsEntry()) throw kotlinx.coroutines.CancellationException("Stale measurement picker callback")
+            withContext(Dispatchers.Default) { store.saveClient(null, draft) }
+        })
 }

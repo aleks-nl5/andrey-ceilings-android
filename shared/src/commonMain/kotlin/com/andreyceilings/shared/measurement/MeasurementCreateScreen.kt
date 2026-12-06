@@ -41,9 +41,11 @@ import org.jetbrains.compose.resources.stringResource
 fun MeasurementCreateWorkspace(
     projectId: Long, precision: MeasurementPrecision, store: MeasurementEditStore?,
     contentPadding: PaddingValues, systemTopInset: Dp, onBack: () -> Unit, onSaved: (Long) -> Unit,
-    navigationGuard: MeasurementCreateNavigationGuard? = null, quoteStore: MeasurementElementsStore? = null
+    navigationGuard: MeasurementCreateNavigationGuard? = null, quoteStore: MeasurementElementsStore? = null,
+    active: Boolean = true, ownsEntry: (() -> Boolean)? = null
 ) {
     if (store == null) {
+        if (!active) return
         Column(Modifier.fillMaxSize().padding(contentPadding)) {
             TextButton(onClick = onBack) { Text(stringResource(Res.string.p5c_back)) }
             Text(stringResource(Res.string.p5c_database_unavailable))
@@ -59,9 +61,12 @@ fun MeasurementCreateWorkspace(
             MeasurementEditModel(store, MeasurementEditDocument(0L, 0L, MeasurementCreateDraft(projectId, precision)))
         }
         val parentFlow = remember(store, projectId) { store.observeCreateParent(projectId) }
-        val parent by parentFlow.collectAsState(MeasurementCreateParent.Loading)
-        MeasurementEditScreen(model, contentPadding, systemTopInset, onBack, navigationGuard,
-            onCreated = onSaved, creationParent = parent, quoteStore = quoteStore)
+        val parent by produceState<MeasurementCreateParent>(MeasurementCreateParent.Loading, parentFlow, active) {
+            if (active) parentFlow.collect { value = it }
+        }
+        MeasurementEditContent(model, contentPadding, systemTopInset, onBack, navigationGuard,
+            imeInsets = null, onCreated = onSaved, creationParent = parent, quoteStore = quoteStore,
+            active = active, ownsEntry = ownsEntry)
     }
 }
 

@@ -119,6 +119,8 @@ fun PriceCatalogScreen(
     databaseOpening: Boolean = false,
     rowsReadFailed: Boolean = false,
     onRetryRows: (() -> Unit)? = null,
+    ownsEntry: () -> Boolean = { true },
+    onBusy: (Boolean) -> Unit = {},
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -251,7 +253,9 @@ fun PriceCatalogScreen(
                                         dismissSearch()
                                         filterMenu = false
                                     },
-                                    notice = { message -> scope.launch { csvNotices.showSnackbar(message) } }
+                                    notice = { message -> scope.launch { csvNotices.showSnackbar(message) } },
+                                    ownsEntry = ownsEntry,
+                                    onCommitBusy = onBusy,
                                 )
                             }
                         }
@@ -498,14 +502,18 @@ fun PriceCatalogScreen(
     }
 
     fun runAction(action: suspend () -> Unit) {
-        if (!pending && canWrite) {
+        if (!pending && canWrite && ownsEntry()) {
             pending = true
+            onBusy(true)
             editorError = null
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 try { action() }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (error: Exception) { editorError = catalogErrorResource(error) }
-                finally { pending = false }
+                finally {
+                    pending = false
+                    onBusy(false)
+                }
             }
         }
     }

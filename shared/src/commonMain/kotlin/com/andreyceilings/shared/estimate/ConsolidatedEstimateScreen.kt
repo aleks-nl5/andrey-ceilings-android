@@ -51,13 +51,21 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
+fun interface QuoteRouteExit {
+    fun request(onApproved: (() -> Unit)?)
+}
+
 @Composable
 internal fun ConsolidatedEstimateScreen(
     store: MeasurementElementsStore,
     session: ConsolidatedComposerSession,
     onClose: () -> Unit,
     onCarry: (String) -> Unit,
-    expectedSeriesUuid: String? = null
+    expectedSeriesUuid: String? = null,
+    requireProjectMatch: Boolean = expectedSeriesUuid != null,
+    onExitHandler: ((QuoteRouteExit?) -> Unit)? = null,
+    onBusy: ((Boolean) -> Unit)? = null,
+    ownsEntry: () -> Boolean = { true },
 ) {
     val revisionUuid by session.savedRevision.collectAsState()
     val selected by session.selection.collectAsState()
@@ -76,7 +84,7 @@ internal fun ConsolidatedEstimateScreen(
     var busy by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
     var rebaseRequested by remember { mutableStateOf(false) }
-    var discard by remember { mutableStateOf(false) }
+    var discardExit by remember { mutableStateOf<(() -> Unit)?>(null) }
     var individual by remember { mutableStateOf<SavedIndividualQuote?>(null) }
     var confirming by remember { mutableStateOf<ConsolidatedStatusConfirmation?>(null) }
     var deleting by remember { mutableStateOf(false) }
@@ -88,7 +96,7 @@ internal fun ConsolidatedEstimateScreen(
         try {
             if (revisionUuid != null) {
                 saved = checkNotNull(store.savedConsolidated(checkNotNull(revisionUuid),
-                    expectedProjectId = projectId.takeIf { expectedSeriesUuid != null }, expectedSeriesUuid = expectedSeriesUuid))
+                    expectedProjectId = projectId.takeIf { requireProjectMatch }, expectedSeriesUuid = expectedSeriesUuid))
                 drift = store.consolidatedDrift(checkNotNull(saved))
             } else {
                 val rooms = store.consolidatedRooms(projectId)
@@ -141,17 +149,26 @@ internal fun ConsolidatedEstimateScreen(
         selected != it.initialSelection || title != it.initialTitle || discount != it.initialDiscount
     } == true
 
-    fun exit() {
-        if (busy || saving) return
+    fun exit(onApproved: (() -> Unit)? = null) {
+        if (!ownsEntry() || busy || session.saving.value) return
         when {
             individual != null -> individual = null
-            revisionUuid == null && dirty -> discard = true
-            else -> onClose()
+            previewing -> session.previewing.value = false
+            revisionUuid == null && dirty -> discardExit = onApproved ?: onClose
+            else -> (onApproved ?: onClose)()
         }
     }
 
+    val latestExit by rememberUpdatedState(::exit)
+    val installExit = rememberUpdatedState(onExitHandler)
+    if (onExitHandler != null) DisposableEffect(session) {
+        installExit.value?.invoke(QuoteRouteExit { latestExit(it) })
+        onDispose { installExit.value?.invoke(null) }
+    }
+    SideEffect { onBusy?.invoke(busy || session.saving.value) }
+
     fun change(operation: suspend () -> Boolean) {
-        if (busy || saving) return
+        if (!ownsEntry() || busy || session.saving.value) return
         busy = true
         error = null
         scope.launch {
@@ -164,7 +181,7 @@ internal fun ConsolidatedEstimateScreen(
 
     fun save() {
         val currentCatalog = catalog ?: return
-        if (!ready || busy || saving) return
+        if (!ownsEntry() || !ready || busy || session.saving.value) return
         val draft = ConsolidatedDraft(checkNotNull(normalizedTitle), checkNotNull(discount), refs)
         val operation = session.operation.value?.takeIf { it.draft == draft }
             ?: ConsolidatedSave(newRecordUuid(), projectId, currentCatalog.projectUuid,
@@ -217,7 +234,7 @@ internal fun ConsolidatedEstimateScreen(
         return
     }
 
-    Dialog(onDismissRequest = ::exit, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
+    Dialog(onDismissRequest = { exit() }, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center) {
             val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -237,7 +254,7 @@ internal fun ConsolidatedEstimateScreen(
                     }
                     Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = ::exit, enabled = !busy && !saving) {
+                            IconButton(onClick = { exit() }, enabled = !busy && !saving) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(Res.string.p5d_back_quotes))
                             }
                             Column(Modifier.weight(1f)) {
@@ -398,11 +415,14 @@ internal fun ConsolidatedEstimateScreen(
         }
     }
 
-    if (discard) {
-        AlertDialog(onDismissRequest = { discard = false },
+    discardExit?.let { approve ->
+        AlertDialog(onDismissRequest = { discardExit = null },
             title = { Text(stringResource(Res.string.p5d_discard_title)) },
-            confirmButton = { TextButton(onClick = onClose) { Text(stringResource(Res.string.p5d_discard)) } },
-            dismissButton = { TextButton(onClick = { discard = false }) { Text(stringResource(Res.string.p5d_cancel)) } })
+            confirmButton = { TextButton(onClick = {
+                discardExit = null
+                if (ownsEntry()) approve()
+            }) { Text(stringResource(Res.string.p5d_discard)) } },
+            dismissButton = { TextButton(onClick = { discardExit = null }) { Text(stringResource(Res.string.p5d_cancel)) } })
     }
     val opened = saved
     if (opened != null && deleting) {

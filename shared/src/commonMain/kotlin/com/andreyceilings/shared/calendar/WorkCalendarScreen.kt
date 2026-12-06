@@ -92,6 +92,8 @@ fun WorkCalendarScreen(
     onClose: (() -> Unit)? = null,
     showWeekNumbers: Boolean = true,
     onShowWeekNumbersChange: ((Boolean) -> Unit)? = null,
+    foreground: Boolean = true,
+    ownsEntry: () -> Boolean = { true },
 ) {
     var retry by remember { mutableIntStateOf(0) }
     val optionsRead = key(retry) { calendarOptionsState(store) }
@@ -116,9 +118,9 @@ fun WorkCalendarScreen(
     val integration = LocalCalendarIntegrationPlatform.current
     val cachedAvailability = integration?.cachedAvailability(range, zone) ?: CalendarAvailability.Disabled
     val availability by produceState(cachedAvailability, integration?.revision, range, zone,
-        projectFilter, query.isBlank()) {
-        value = if (integration != null && projectFilter == null && query.isBlank()) integration.refreshAvailability(range, zone)
-            else CalendarAvailability.Disabled
+        projectFilter, query.isBlank(), foreground) {
+        value = if (foreground && integration != null && projectFilter == null && query.isBlank())
+            integration.refreshAvailability(range, zone) else cachedAvailability
     }
     val busyByDate = remember(availability, range, zone) {
         val busy = (availability as? CalendarAvailability.Available)?.busy.orEmpty()
@@ -135,7 +137,7 @@ fun WorkCalendarScreen(
     }
     val fallbackRead = key(retry) {
         if (options == null && optionsRead is CalendarRead.Loading) CalendarRead.Loading
-        else upcomingCalendarState(store, today, project, 12, now, type)
+        else upcomingCalendarState(store, today, project, 12, now, type, refresh = foreground)
     }
     val upcoming = fallbackRead.data().orEmpty().filter { it.upcoming(now) }
     var searchHorizon by rememberSaveable { mutableIntStateOf(90) }
@@ -179,8 +181,8 @@ fun WorkCalendarScreen(
         dateValue = nextPeriod(date, mode, direction).toString()
         scope.launch { list.scrollToItem(0) }
     }
-    LaunchedEffect(store, range, zone, mode, firstDay, options != null) {
-        if (options == null) return@LaunchedEffect
+    LaunchedEffect(store, range, zone, mode, firstDay, options != null, foreground) {
+        if (!foreground || options == null) return@LaunchedEffect
         store?.prefetch(periodOf(nextPeriod(date, mode, -1), mode, firstDay), zone)
         store?.prefetch(periodOf(nextPeriod(date, mode, 1), mode, firstDay), zone)
     }
@@ -240,7 +242,7 @@ fun WorkCalendarScreen(
                                 tint = if (expanded || type != null || status != null || project != projectFilter) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                         }
                     }
-                    if (expanded) {
+                    if (foreground && expanded) {
                         if (onShowWeekNumbersChange != null && mode != CalendarDisplayMode.LIST) WeekNumbersSetting(showWeekNumbers, onShowWeekNumbersChange)
                         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
                             label = { Text(stringResource(Res.string.work_search)) }, singleLine = true)
@@ -407,7 +409,7 @@ fun WorkCalendarScreen(
                         key = { "$day/${it.key}" }) { row ->
                         when (row) {
                             is CalendarDayRow.Work -> CalendarWorkRow(row.work, types[row.work.draft.typeCode], zone,
-                                now, onEdit, selectedDate = day, swipeState = swipes)
+                                now, onEdit, selectedDate = day, swipeState = swipes, interactive = foreground, nav3Ownership = ownsEntry)
                             is CalendarDayRow.Busy -> ExternalBusyRow(row.busy, day, zone)
                         }
                     }
@@ -418,13 +420,13 @@ fun WorkCalendarScreen(
                     items(calendarDayRows(displayed, busy, date, zone), key = { it.key }) { row ->
                         when (row) {
                             is CalendarDayRow.Work -> CalendarWorkRow(row.work, types[row.work.draft.typeCode],
-                                zone, now, onEdit, selectedDate = date, swipeState = swipes)
+                                zone, now, onEdit, selectedDate = date, swipeState = swipes, interactive = foreground, nav3Ownership = ownsEntry)
                             is CalendarDayRow.Busy -> ExternalBusyRow(row.busy, date, zone)
                         }
                     }
                 } else items(displayed, key = { "${it.key.rootUuid}/${it.key.originalDate}" }) { work ->
                     CalendarWorkRow(work, types[work.draft.typeCode], zone, now, onEdit,
-                        selectedDate = date.takeIf { dayMode && !fallbackNeeded }, swipeState = swipes)
+                        selectedDate = date.takeIf { dayMode && !fallbackNeeded }, swipeState = swipes, interactive = foreground, nav3Ownership = ownsEntry)
                 }
             }
         }
@@ -658,6 +660,7 @@ internal fun calendarOptionsState(store: CalendarStore?): CalendarRead<CalendarF
 internal fun upcomingCalendarState(
     store: CalendarStore?, since: LocalDate, projectUuid: String?, limit: Int, now: Instant,
     typeCode: String? = null, includeOngoing: Boolean = false,
+    refresh: Boolean = true,
 ): CalendarRead<List<CalendarWork>> = key(store, since, projectUuid, limit, typeCode, includeOngoing) {
     val flow = remember(store, since, projectUuid, limit, typeCode, includeOngoing) {
         store?.upcoming(since, projectUuid, limit, typeCode, includeOngoing)
@@ -669,8 +672,8 @@ internal fun upcomingCalendarState(
     // because the display clock ticked past it.
     var nextBoundary by remember(works) { mutableStateOf(works.mapNotNull(::boundary).minOrNull()) }
     val expired = nextBoundary?.let { it <= now } == true || works.any { !it.upcoming(now) }
-    LaunchedEffect(store, works, nextBoundary, expired) {
-        if (expired) {
+    LaunchedEffect(store, works, nextBoundary, expired, refresh) {
+        if (expired && refresh) {
             store?.refreshUpcoming()
             // The same multiday occurrence may remain in the result after a
             // day expires. Advance the remembered boundary even if equality
