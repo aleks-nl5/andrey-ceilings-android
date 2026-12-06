@@ -2,12 +2,6 @@ package com.andreyceilings.shared.navigation
 
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,7 +38,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.ui.NavDisplay
@@ -276,13 +269,13 @@ internal fun Nav3ObjectsScene(
             onBackCompleted = {},
         )
     }
-    val offsetPx = with(LocalDensity.current) { 24.dp.roundToPx() }
+    val offsetPx = with(LocalDensity.current) { NavigationSharedAxisDistance.roundToPx() }
     val forwardOffset = if (LocalLayoutDirection.current == LayoutDirection.Ltr) offsetPx else -offsetPx
     val predictiveSpec: AnimatedContentTransitionScope<Scene<Nav3ObjectsKey>>.(Int) -> ContentTransform = { _ ->
         // Match ordinary Back: a short logical-axis translation and fade,
         // without scaling. Both gesture edges use the same RTL-aware route
         // direction; NavDisplay still owns seek, cancel and commit.
-        objectsSharedAxis(-forwardOffset)
+        navigationSharedAxis(-forwardOffset)
     }
     LaunchedEffect(state) {
         previewBridge.clearCompletedUnlessDestination(state)
@@ -290,19 +283,15 @@ internal fun Nav3ObjectsScene(
     NavDisplay(
         scene,
         eventState,
-        transitionSpec = { objectsSharedAxis(forwardOffset) },
+        transitionSpec = { navigationSharedAxis(forwardOffset) },
         popTransitionSpec = {
             val completion = previewBridge.completedTransition
             if (completion != null && latestState == completion.origin.back()) {
                 // Preserve the same transform as the finger-controlled phase
                 // even after the NavigationEvent state becomes Idle.
                 predictiveSpec(completion.edge)
-            } else objectsSharedAxis(-forwardOffset)
+            } else navigationSharedAxis(-forwardOffset)
         },
         predictivePopTransitionSpec = predictiveSpec,
     )
 }
-
-private fun objectsSharedAxis(offset: Int) =
-    (fadeIn(tween(225)) + slideInHorizontally(tween(225)) { offset }) togetherWith
-        (fadeOut(tween(225)) + slideOutHorizontally(tween(225)) { -offset })
