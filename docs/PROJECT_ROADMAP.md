@@ -1,4 +1,10 @@
-## CURRENT — N1 owner acceptance; final integration gates pending (06.12.2026)
+## CURRENT — Adaptive UI product planning complete; N1 CI in progress (06.12.2026)
+
+- **19/19 Adaptive UI decisions approved.** Canonical [owner decisions](ADAPTIVE_UI_DECISIONS.md). Android-first: phone then tablet; Windows/iOS common compatibility/compile only for this phase, physical tests later. One implementation stage / one Draft PR, after Nav3, separate owner authorization. Practical risk-based acceptance, no exhaustive frame/UI/accessibility matrices. Result LEFT and input RIGHT for wide calculator. Existing compact UX, single authoritative route/write owner, safe state-preserving resize, no duplicate editor/commands.
+- N1 #206 source `82f1e22d8666b8fec0412ff233f52e96ee4651dc`: Android FULL #1431 (47687154766) 3/3 SUCCESS, common Kotlin metadata and instrumentation verified; CMP FULL #1168 (47687184031) pending at last observation; QUICK #547 cancelled. Prior owner physical acceptance and motion decisions retained; no merge or Ready inferred.
+- This is an isolated documentation checkpoint, not a runtime change, not authorization to start Adaptive UI or to amend the active N1 candidate. Reconcile into main after N1 merge. Earlier planning and CI checkpoints historical where inconsistent.
+
+## HISTORICAL — N1 owner acceptance; final integration gates pending (06.12.2026)
 
 - Libellaro 0.6.7, KMP/CMP Android-first, SQLDelight/SQLCipher/WAL schema v31/floor v27. Main `1932adb6cbf14a3da064b4d3da0d374e9399c826` contains merged N0 #201 and swipe fix #204. Post-merge Android #1429 and CMP #1166 SUCCESS (run-level). N1 [#205](https://github.com/aleks-nl5/andrey-ceilings-android/issues/205) in [Draft PR #206](https://github.com/aleks-nl5/andrey-ceilings-android/pull/206), branch `feat/nav3-n1-foundation`.
 - Codex implementation independently reviewed at c8f49c8c (QUICK #543 5/5, Contract #7 4/4, 9 real Android tests across Nav3/rollback/baseline verified, signer #665). Assistant fixes P2.1 registry callback incarnation and P3.2 guarded modal admission at 08d083fe; QUICK #544 SUCCESS. Owner physical checklist **20/20 PASS** at 08d083fe on Xiaomi 12X and Redmi Pad 2 Pro, including qualitative stability/scroll, chrome/FAB, guards, state restoration. P3.1 no observed degradation, no quantitative memory proof.
