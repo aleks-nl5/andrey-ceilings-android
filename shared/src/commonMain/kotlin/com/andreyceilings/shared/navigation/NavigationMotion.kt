@@ -11,8 +11,17 @@ import androidx.compose.ui.unit.dp
 
 // Owner-approved navigation motion. Keep the system-driven predictive seek
 // in NavDisplay; this duration describes the matching transition transforms.
-internal const val NAVIGATION_TRANSITION_MILLIS = 300
+const val NAVIGATION_TRANSITION_MILLIS = 300
 internal val NavigationSharedAxisDistance = 24.dp
+
+/** Project only section roots. History remains authoritative for Back. */
+fun navigationPeerSection(state: AppNavigationState): AppRoute? = when (state.current) {
+    AppRoute.DASHBOARD, AppRoute.OBJECTS, AppRoute.CALENDAR, AppRoute.CALCULATOR, AppRoute.SETTINGS ->
+        state.current.takeIf {
+            state.copy(backStack = emptyList()) == AppNavigationState(current = it)
+        }
+    else -> null
+}
 
 /** Signed logical-axis pixel offset, supplied by the host for RTL and pop. */
 internal fun navigationSharedAxis(offset: Int): ContentTransform =

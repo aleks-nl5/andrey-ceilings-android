@@ -13,6 +13,24 @@ class Nav3ObjectsSceneTest {
     private val project = registry.openProject(7)
     private val ceiling = project.openCeilingWorkspace(7, 42)
 
+    @Test fun crossfadeIsForSectionRootsIncludingSettingsOpenedFromAnotherPeer() {
+        val dashboard = AppNavigationState()
+        val peers = listOf(AppRoute.DASHBOARD, AppRoute.OBJECTS, AppRoute.CALENDAR,
+            AppRoute.CALCULATOR, AppRoute.SETTINGS)
+        peers.forEach { route ->
+            assertEquals(route, navigationPeerSection(dashboard.selectTab(route)))
+        }
+        val settings = registry.navigate(AppRoute.SETTINGS)
+        assertEquals(AppRoute.SETTINGS, navigationPeerSection(settings))
+        assertEquals(registry, settings.back())
+        assertNull(navigationPeerSection(settings.openSettingsPage(SettingsPage.APPEARANCE)))
+        assertNull(navigationPeerSection(project.navigate(AppRoute.SETTINGS)))
+        assertNull(navigationPeerSection(project))
+        assertNull(navigationPeerSection(ceiling))
+        assertNull(navigationPeerSection(registry.requestQuickCreate(AppQuickCreate.OBJECT)))
+        assertNull(navigationPeerSection(dashboard.navigate(AppRoute.PRICES)))
+    }
+
     @Test fun sharedEntryPolicyRejectsAbsentRoutesAndRetainedCallbacks() {
         val root = "root"
         val child = "child"
