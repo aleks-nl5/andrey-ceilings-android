@@ -917,6 +917,10 @@ private fun CeilingsAppContent(
         previewScene?.takeIf { database != null && !latestImeVisible && requestedClientId == null }
             ?.let(::navigationPeerSection),
     )
+    // The Nav3 peer capture must live on one stable, full-viewport owner,
+    // not on different screen-specific scaffold/content nodes. Keep the
+    // old per-screen attachment only for the explicit rollback renderer.
+    val routePeerBodyModifier = if (appSceneMounted) Modifier else peerBodyModifier
     val body: @Composable () -> Unit = {
         Box(
             modifier = Modifier
@@ -1003,12 +1007,12 @@ private fun CeilingsAppContent(
                                 },
                                 bottomBarPadding = PaddingValues(bottom = if (WindowInsets.isImeVisible) 0.dp else 72.dp),
                                 modifier = Modifier.nestedScroll(screenScrollConnection),
-                                rootBodyModifier = if (active) peerBodyModifier else Modifier,
+                                rootBodyModifier = if (active) routePeerBodyModifier else Modifier,
                                 foreground = active,
                             )
                         } else if (tab == AppTab.OBJECTS || tab == AppTab.MEASUREMENTS || tab == AppTab.ESTIMATES || tab == AppTab.PRICES || tab == AppTab.CALENDAR) {
                             Box(
-                                (if (!active || nav3Mounted) Modifier else peerBodyModifier).fillMaxSize().nestedScroll(screenScrollConnection)
+                                (if (!active || nav3Mounted) Modifier else routePeerBodyModifier).fillMaxSize().nestedScroll(screenScrollConnection)
                                     .padding(horizontal = if (tab == AppTab.OBJECTS || tab == AppTab.MEASUREMENTS || tab == AppTab.PRICES || tab == AppTab.CALENDAR) 0.dp else 16.dp)
                             ) {
                                 when (tab) {
@@ -1080,7 +1084,7 @@ private fun CeilingsAppContent(
                                                     BottomFade()
                                                     RenderBottomBar(interactive, ownsInput)
                                                 }
-                                            } else null, registryBodyModifier = peerBodyModifier, content = objectsContent)
+                                            } else null, registryBodyModifier = routePeerBodyModifier, content = objectsContent)
                                         } else objectsContent()
                                     }
                                     AppTab.MEASUREMENTS -> MeasurementsHost(
@@ -1120,7 +1124,7 @@ private fun CeilingsAppContent(
                         } else if (tab == AppTab.CALCULATOR && active) {
                             QuickCalculatorHost(database?.quickCalculator, measurementPrecision,
                                 PaddingValues(top = topContentPadding, bottom = bottomContentPadding),
-                                useDarkTheme, peerBodyModifier.nestedScroll(screenScrollConnection),
+                                useDarkTheme, routePeerBodyModifier.nestedScroll(screenScrollConnection),
                                 session = calculatorSession,
                                 headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
                                 onResetScroll = {
@@ -1130,7 +1134,7 @@ private fun CeilingsAppContent(
                                 })
                         } else if (tab == AppTab.DASHBOARD) {
                             Column(
-                                modifier = (if (active) peerBodyModifier else Modifier).fillMaxSize()
+                                modifier = (if (active) routePeerBodyModifier else Modifier).fillMaxSize()
                                     .nestedScroll(screenScrollConnection)
                                     .verticalScroll(rememberScrollState())
                                     .padding(
@@ -1178,8 +1182,13 @@ private fun CeilingsAppContent(
                 // Keep its actual project underneath without a second active owner.
                 val projectDialog = navigation.projectQuote != null
                 val visualRoute = if (projectDialog) navigation.back() else navigation
-                checkNotNull(appNavigation).AppScene(visualRoute, peerTransition) { entry, active ->
-                    renderRoute(entry, active && !projectDialog)
+                // The global header, bottom navigation and native dialogs remain
+                // outside this capture. NavDisplay has no second peer animation;
+                // nested and predictive transforms still belong to NavDisplay.
+                Box(peerBodyModifier.fillMaxSize()) {
+                    checkNotNull(appNavigation).AppScene(visualRoute, peerTransition) { entry, active ->
+                        renderRoute(entry, active && !projectDialog)
+                    }
                 }
                 if (projectDialog) renderRoute(navigation, true)
             } else renderRoute(navigation, true)
