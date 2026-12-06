@@ -544,7 +544,8 @@ internal fun WorkspaceStandaloneAreaList(
     model: MeasurementEditModel, enabled: Boolean, selected: String?,
     drawingRelocationTarget: String?, selectionRequest: Int, navigationInset: Dp,
     onSelect: (String?) -> Unit, onOpenGeometry: (String) -> Unit,
-    onDelete: (String) -> Unit
+    onDelete: (String) -> Unit,
+    surfaceActive: Boolean = true, ownsInput: () -> Boolean = { true },
 ) {
     val annotations = model.displayAreas().filter { it.elementUuid == null }
     if (annotations.isEmpty()) return
@@ -556,7 +557,7 @@ internal fun WorkspaceStandaloneAreaList(
             val isSelected = feature.uuid == selected
             var deletion by remember { mutableStateOf(false) }
             val relocation = workspaceRowRelocation(
-                isSelected && drawingRelocationTarget == feature.uuid,
+                surfaceActive && isSelected && drawingRelocationTarget == feature.uuid,
                 selectionRequest, navigationInset
             )
             val role = stringResource(when (feature.role) {
@@ -590,7 +591,7 @@ internal fun WorkspaceStandaloneAreaList(
                     .testTag("p5b-standalone-label-click-${feature.uuid}")
                     .semantics { this.selected = isSelected }
                     .clickable(enabled = enabled) {
-                        onSelect(feature.uuid)
+                        if (ownsInput()) onSelect(feature.uuid)
                     }.padding(start = 8.dp), verticalArrangement = Arrangement.Center) {
                     Text(stringResource(Res.string.p5b_annotation_row_title,
                         role, index + 1), style = MaterialTheme.typography.bodyMedium,
@@ -602,18 +603,18 @@ internal fun WorkspaceStandaloneAreaList(
                 // Gear and trash occupy the last two compact action slots.
                 Spacer(Modifier.size(40.dp))
                 Spacer(Modifier.size(40.dp))
-                IconButton(onClick = { onOpenGeometry(feature.uuid) }, enabled = enabled,
+                IconButton(onClick = { if (ownsInput()) onOpenGeometry(feature.uuid) }, enabled = enabled,
                     modifier = Modifier.size(40.dp).testTag("p5b-open-standalone-area-${feature.uuid}")) {
                     Icon(Icons.Default.Settings,
                         stringResource(Res.string.p5b_open_geometry_parameters))
                 }
-                IconButton(onClick = { deletion = true }, enabled = enabled,
+                IconButton(onClick = { if (ownsInput()) deletion = true }, enabled = enabled,
                     modifier = Modifier.size(40.dp).testTag("p5b-delete-standalone-area-${feature.uuid}")) {
                     Icon(Icons.Default.Delete, stringResource(Res.string.p5b_delete_placement))
                 }
             }
             WorkspacePanelDivider()
-            if (deletion) AlertDialog(
+            if (surfaceActive && deletion) AlertDialog(
                 onDismissRequest = { deletion = false },
                 title = { Text(stringResource(Res.string.p5b_delete_placement)) },
                 text = { Text(stringResource(Res.string.p5b_delete_placement_explain)) },
@@ -625,7 +626,7 @@ internal fun WorkspaceStandaloneAreaList(
                 dismissButton = {
                     TextButton(onClick = {
                         deletion = false
-                        onDelete(feature.uuid)
+                        if (ownsInput()) onDelete(feature.uuid)
                     }, colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error
                     )) { Text(stringResource(Res.string.p5b_delete)) }
@@ -640,7 +641,8 @@ internal fun WorkspaceWorkList(
     model: MeasurementEditModel, enabled: Boolean, selected: String?,
     highlightedWorkId: String?, drawingRelocationTarget: String?,
     selectionRequest: Int, navigationInset: Dp,
-    onSelect: (String?) -> Unit, onOpenGeometry: () -> Unit
+    onSelect: (String?) -> Unit, onOpenGeometry: () -> Unit,
+    surfaceActive: Boolean = true, ownsInput: () -> Boolean = { true },
 ) {
     val works = model.workspaceWorks()
     // One editor for the whole list: switching pencils must open the next one in one click.
@@ -651,7 +653,7 @@ internal fun WorkspaceWorkList(
         val isSelected = selected == work.uuid
         val isHighlighted = highlightedWorkId == work.uuid
         val relocation = workspaceRowRelocation(
-            (isSelected || isHighlighted) && drawingRelocationTarget == work.uuid,
+            surfaceActive && (isSelected || isHighlighted) && drawingRelocationTarget == work.uuid,
             selectionRequest, navigationInset
         )
         // Keep each work's un-applied input while switching pencils. Previously
@@ -679,13 +681,13 @@ internal fun WorkspaceWorkList(
                 alpha = if (isHighlighted) 0.9f else 0.48f) else workspaceAlternatingRowColor(index),
                 RoundedCornerShape(10.dp))
             .semantics { this.selected = isSelected || isHighlighted }
-            .clickable(enabled = enabled) { onSelect(work.uuid) },
+            .clickable(enabled = enabled) { if (ownsInput()) onSelect(work.uuid) },
             verticalAlignment = Alignment.CenterVertically) {
             // The compact status button is separate from the row selection.
             val approvedTint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f)
                 Color(0xFF2E7D32) else Color(0xFF81C784)
             Box(Modifier.size(36.dp)) {
-                IconButton(onClick = { approvalMenu = true }, enabled = enabled,
+                IconButton(onClick = { if (ownsInput()) approvalMenu = true }, enabled = enabled,
                     modifier = Modifier.size(36.dp).testTag("p5b-approval-${work.uuid}")) {
                     Icon(if (work.approval == ElementApproval.APPROVED) Icons.Default.CheckCircle
                         else Icons.Default.ChatBubbleOutline,
@@ -695,7 +697,7 @@ internal fun WorkspaceWorkList(
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp))
                 }
-                CeilingsPopupMenu(expanded = approvalMenu, onDismissRequest = { approvalMenu = false }) {
+                CeilingsPopupMenu(expanded = surfaceActive && approvalMenu, onDismissRequest = { approvalMenu = false }) {
                     for (approval in listOf(ElementApproval.DISCUSSING, ElementApproval.APPROVED)) {
                         DropdownMenuItem(
                             text = { Text(stringResource(if (approval == ElementApproval.APPROVED)
@@ -710,7 +712,7 @@ internal fun WorkspaceWorkList(
                                 if (work.approval == approval) Icon(Icons.Default.Check, contentDescription = null)
                             },
                             onClick = {
-                                if (model.changeWorkspaceApproval(work.uuid, approval)) approvalMenu = false
+                                if (ownsInput() && model.changeWorkspaceApproval(work.uuid, approval)) approvalMenu = false
                             },
                             modifier = Modifier.testTag("p5b-set-approval-${approval.name}-${work.uuid}")
                         )
@@ -731,13 +733,13 @@ internal fun WorkspaceWorkList(
                 Text(if (status == null) details else stringResource(Res.string.p5b_work_status, details, status),
                     style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = { onSelect(null); model.startWorkspacePlacement(work) },
+            IconButton(onClick = { if (ownsInput()) { onSelect(null); model.startWorkspacePlacement(work) } },
                 enabled = enabled && workspaceCanPlace(model, work),
                 modifier = Modifier.size(40.dp).testTag("p5b-place-work-${work.uuid}")) {
                 Icon(Icons.Default.OpenWith, stringResource(Res.string.p5b_place_more))
             }
             IconButton(onClick = {
-                if (model.openWorkspacePlacement(work.uuid)) {
+                if (ownsInput() && model.openWorkspacePlacement(work.uuid)) {
                     quantityEditingWork = null
                     onOpenGeometry()
                 }
@@ -751,7 +753,7 @@ internal fun WorkspaceWorkList(
             // Gear edits the drawing placement's geometry and coordinates.
             IconButton(onClick = {
                 val closingSameEditor = isSelected && quantityEditingWork == work.uuid
-                if (!model.promptForDirtyElementBeforeNavigation()) {
+                if (ownsInput() && !model.promptForDirtyElementBeforeNavigation()) {
                     if (closingSameEditor) discardQuantityInput()
                     onSelect(work.uuid)
                     quantityEditingWork = if (closingSameEditor) null else work.uuid
@@ -761,13 +763,13 @@ internal fun WorkspaceWorkList(
                 Icon(Icons.Default.Edit, stringResource(Res.string.p5b_edit_work))
             }
             IconButton(onClick = {
-                if (!model.promptForDirtyElementBeforeNavigation()) deletion = true
+                if (ownsInput() && !model.promptForDirtyElementBeforeNavigation()) deletion = true
             }, enabled = enabled,
                 modifier = Modifier.size(40.dp).testTag("p5b-delete-work-${work.uuid}")) {
                 Icon(Icons.Default.Delete, stringResource(Res.string.p5b_delete_work))
             }
         }
-        if (isSelected && quantityEditingWork == work.uuid) {
+        if (surfaceActive && isSelected && quantityEditingWork == work.uuid) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
                     DecimalInputField(quantity, { quantity = it; invalidQuantity = false },
@@ -796,7 +798,7 @@ internal fun WorkspaceWorkList(
             }
         }
         WorkspacePanelDivider()
-        if (deletion) AlertDialog(onDismissRequest = { deletion = false },
+        if (surfaceActive && deletion) AlertDialog(onDismissRequest = { deletion = false },
             title = { Text(stringResource(Res.string.p5b_delete_work)) },
             text = { Text(stringResource(Res.string.p5b_delete_work_explain, work.label)) },
             confirmButton = { TextButton(onClick = { deletion = false }) {
@@ -804,8 +806,7 @@ internal fun WorkspaceWorkList(
             } },
             dismissButton = { TextButton(onClick = {
                 deletion = false
-                onSelect(null)
-                model.deleteWorkspaceWork(work.uuid)
+                if (ownsInput()) { onSelect(null); model.deleteWorkspaceWork(work.uuid) }
             }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                 Text(stringResource(Res.string.p5b_delete))
             } })

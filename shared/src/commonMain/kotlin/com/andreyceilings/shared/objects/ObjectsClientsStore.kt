@@ -37,6 +37,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.onEach
 import com.andreyceilings.shared.db.ActiveCeilings
+import com.andreyceilings.shared.db.ActiveVersions
 import com.andreyceilings.shared.db.DashboardSummary
 import com.andreyceilings.shared.registry.RegistrySeries
 import com.andreyceilings.shared.registry.RegistryFilter
@@ -103,9 +104,12 @@ class ObjectsClientsStore(
         if (calendarSession.isInitialized()) calendar.closeAndAwait()
     }
 
-    suspend fun calendarProjectUuid(projectId: Long): String? = withContext(Dispatchers.Default) {
-        if (sessionClosed.value) null else projects.find(projectId)?.uuid
-    }
+    suspend fun calendarProjectUuid(projectId: Long, retainForPreview: Boolean = false): String? =
+        withContext(Dispatchers.Default) {
+            val uuid = if (sessionClosed.value) null else projects.find(projectId)?.uuid
+            if (retainForPreview) projectCalendarUuidCache.record(uuid?.let { projectId to it })
+            uuid
+        }
 
     suspend fun completeCalendarProject(uuid: String, key: com.andreyceilings.shared.calendar.WorkOccurrenceKey): Boolean =
         withContext(Dispatchers.Default) {
@@ -133,6 +137,8 @@ class ObjectsClientsStore(
     private val contours = CeilingContourCache(capacity = 160)
     private val objectsCache = SessionReadCache<ObjectsClientsRows>()
     private val projectDetailsCache = SessionReadCache<Pair<Long, ProjectDetailsData>>()
+    private val projectCalendarUuidCache = SessionReadCache<Pair<Long, String>>()
+    private val projectConsolidatedCache = SessionReadCache<Pair<Long, List<ActiveVersions>?>>()
     private val projectFinanceCache = SessionReadCache<Pair<Long, ProjectQuoteSummary?>>()
     private val ceilingCache = SessionReadCache<List<ActiveCeilings>>()
     private val ceilingFinanceCache = SessionReadCache<Map<Long, CeilingFinance>>()
@@ -145,6 +151,10 @@ class ObjectsClientsStore(
 
     val cachedRows: ObjectsClientsRows? get() = objectsCache.value
     internal fun cachedProjectDetails(projectId: Long) = projectDetailsCache.value?.takeIf { it.first == projectId }?.second
+    internal fun cachedProjectCalendarUuid(projectId: Long) =
+        projectCalendarUuidCache.value?.takeIf { it.first == projectId }?.second
+    internal fun cachedConsolidatedVersions(projectId: Long) =
+        projectConsolidatedCache.value?.takeIf { it.first == projectId }?.second
     internal fun cachedProjectFinance(projectId: Long) = projectFinanceCache.value?.takeIf { it.first == projectId }
     internal fun cachedContours(): Map<String, MeasurementDrawingContour?> = contours.snapshot()
     internal fun uiObjectsRows() = objectsCache.observe(activeObjectRows)
@@ -191,6 +201,8 @@ class ObjectsClientsStore(
         objectsCache.close()
         projectDetailsCache.close()
         projectFinanceCache.close()
+        projectCalendarUuidCache.close()
+        projectConsolidatedCache.close()
         ceilingCache.close()
         ceilingFinanceCache.close()
         quoteCache.close()
@@ -387,8 +399,10 @@ class ObjectsClientsStore(
         }
     }.flowOn(Dispatchers.Default).distinctUntilChanged()
 
-    internal fun observeConsolidatedVersions(projectId: Long) =
-        observeProjectQuery(database.consolidatedQuotesQueries.activeVersions(projectId)) { executeAsList() }
+    internal fun observeConsolidatedVersions(projectId: Long, retainForPreview: Boolean = false): Flow<List<ActiveVersions>?> {
+        val versions = observeProjectQuery(database.consolidatedQuotesQueries.activeVersions(projectId)) { executeAsList() }
+        return if (retainForPreview) versions.onEach { projectConsolidatedCache.record(projectId to it) } else versions
+    }
 
     internal fun observeCeilingContour(projectId: Long, ceilingUuid: String): Flow<MeasurementDrawingContour?> =
         observeVisibleCeilingContours(listOf(ceilingUuid), projectId).map { it?.get(ceilingUuid) }

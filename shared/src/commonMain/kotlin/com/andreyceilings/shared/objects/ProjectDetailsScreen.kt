@@ -50,6 +50,7 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -181,6 +182,9 @@ private sealed interface ProjectFinanceState {
     data class Loaded(val summary: ProjectQuoteSummary) : ProjectFinanceState
 }
 
+internal val LocalProjectDetailsLayoutObserver =
+    androidx.compose.runtime.staticCompositionLocalOf<((Boolean, Int, Int, Int) -> Unit)?> { null }
+
 @Composable
 internal fun ProjectDetailsScreen(
     projectId: Long,
@@ -200,20 +204,36 @@ internal fun ProjectDetailsScreen(
     swipeState: CardSwipeState = remember { CardSwipeState() },
     onCalendarEdit: ((CalendarEditorRoute) -> Unit)? = null,
     onProjectCalendar: ((String) -> Unit)? = null,
+    nav3Ownership: (() -> Boolean)? = null,
+    nav3ProjectOperations: com.andreyceilings.shared.navigation.N0ProjectOperationGate? = null,
+    chrome: @Composable (Float) -> Unit = {},
 ) {
-    val flow = remember(store, projectId) {
-        store?.observeProjectDetails(projectId)?.map<ProjectDetailsData, DetailsState> { DetailsState.Loaded(it) }
-            ?.catch { emit(DetailsState.Unavailable) }
-    }
+    val nav3Scene = nav3Ownership != null
+    val interactive = !nav3Scene || active
+    // A callback retains its original ownership, never the latest incarnation.
+    fun ownsInteraction() = interactive && nav3Ownership?.invoke() != false
     val state = key(store, projectId) {
-        flow?.collectAsState(initial = store?.cachedProjectDetails(projectId)?.let { DetailsState.Loaded(it) }
-            ?: DetailsState.Loading)?.value ?: DetailsState.Unavailable
+        val cached = store?.cachedProjectDetails(projectId)
+        val initial = when {
+            store == null -> DetailsState.Unavailable
+            cached != null -> DetailsState.Loaded(cached)
+            else -> DetailsState.Loading
+        }
+        produceState<DetailsState>(initial, interactive) {
+            if (interactive) {
+                store?.observeProjectDetails(projectId)
+                    ?.map<ProjectDetailsData, DetailsState> { DetailsState.Loaded(it) }
+                    ?.catch { emit(DetailsState.Unavailable) }
+                    ?.collect { value = it }
+            }
+        }.value
     }
     val uriHandler = LocalUriHandler.current
     val visibleProject = (state as? DetailsState.Loaded)?.data?.project
     val elements = store?.measurementDetails?.elements
-    val composer = elements?.consolidatedSession?.collectAsState()?.value
-    LaunchedEffect(active, composer, projectId, visibleProject?.id) {
+    val composer = if (interactive) elements?.consolidatedSession?.collectAsState()?.value else null
+    LaunchedEffect(active, composer, projectId, visibleProject?.id, nav3Scene) {
+        if (nav3Scene && !ownsInteraction()) return@LaunchedEffect
         if (elements != null && composer != null) {
             val belongsHere = composer.projectId == projectId
             if ((active && !belongsHere) ||
@@ -225,11 +245,13 @@ internal fun ProjectDetailsScreen(
     if (active && elements != null && visibleProject != null && composer?.projectId == projectId) {
         key(composer) {
             ConsolidatedEstimateScreen(elements, composer, onClose = {
-                val origin = composer.basedOn
-                if (origin != null && composer.savedRevision.value == null) {
-                    elements.openConsolidatedComposer(projectId, revisionUuid = origin)
-                } else elements.closeConsolidatedComposer(composer)
-            }, onCarry = { elements.openConsolidatedComposer(projectId, basedOn = it) })
+                if (ownsInteraction()) {
+                    val origin = composer.basedOn
+                    if (origin != null && composer.savedRevision.value == null) {
+                        elements.openConsolidatedComposer(projectId, revisionUuid = origin)
+                    } else elements.closeConsolidatedComposer(composer)
+                }
+            }, onCarry = { if (ownsInteraction()) elements.openConsolidatedComposer(projectId, basedOn = it) })
         }
     }
     val detailsListState = rememberSaveable(projectId, saver = LazyListState.Saver) {
@@ -239,16 +261,28 @@ internal fun ProjectDetailsScreen(
     var deletingCeiling by remember(store, projectId) { mutableStateOf<ProjectMeasurement?>(null) }
     var deletingBusy by remember(store, projectId) { mutableStateOf(false) }
     var deleteError by remember(store, projectId) { mutableStateOf<StringResource?>(null) }
+    var updatingStatus by remember(store, projectId) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val consolidatedBusy = remember(store, projectId) { mutableStateOf(false) }
+    val consolidatedDeleteError = remember(store, projectId) { mutableStateOf(false) }
+    fun canStartProjectAction() = ownsInteraction() && (!nav3Scene ||
+        (!updatingStatus && !deletingBusy && !consolidatedBusy.value && nav3ProjectOperations?.busy != true))
     LaunchedEffect(detailsListState, active, composer) {
+        if (!ownsInteraction()) return@LaunchedEffect
         openCeilingSwipe = null
         snapshotFlow { detailsListState.isScrollInProgress }.collect { scrolling ->
-            if (scrolling) openCeilingSwipe = null
+            if (scrolling && ownsInteraction()) openCeilingSwipe = null
         }
     }
     var financeRetry by remember(store, projectId) { mutableIntStateOf(0) }
-    val finance = if (visibleProject == null) ProjectFinanceState.Loading else key(store, projectId, active, financeRetry) {
-        val financeFlow = remember(store, projectId, active, financeRetry) {
-            store?.observeProjectQuoteSummary(projectId)
+    val financeOwner = if (nav3Scene) true else active
+    val finance = if (visibleProject == null) ProjectFinanceState.Loading else key(store, projectId, financeOwner, financeRetry) {
+        val cached = store?.cachedProjectFinance(projectId)
+        val initial = if (cached == null) ProjectFinanceState.Loading
+            else cached.second?.let { ProjectFinanceState.Loaded(it) } ?: ProjectFinanceState.Unavailable
+        produceState<ProjectFinanceState>(initial, interactive) {
+            if (!interactive) return@produceState
+            val financeFlow = store?.observeProjectQuoteSummary(projectId)
                 ?.map<ProjectQuoteSummary?, ProjectFinanceState> {
                     if (it == null) ProjectFinanceState.Unavailable else ProjectFinanceState.Loaded(it)
                 }?.retryWhen { cause, attempt ->
@@ -260,10 +294,8 @@ internal fun ProjectDetailsScreen(
                     }
                 }?.catch { emit(ProjectFinanceState.Unavailable) }
                 ?: flowOf(ProjectFinanceState.Unavailable)
-        }
-        val cached = store?.cachedProjectFinance(projectId)
-        financeFlow.collectAsState(initial = if (cached == null) ProjectFinanceState.Loading
-            else cached.second?.let { ProjectFinanceState.Loaded(it) } ?: ProjectFinanceState.Unavailable).value
+            financeFlow.collect { value = it }
+        }.value
     }
     val visibleCeilings by remember(detailsListState) {
         derivedStateOf {
@@ -281,7 +313,8 @@ internal fun ProjectDetailsScreen(
             .filter { it.id in visibleCeilings }.map { it.uuid }.take(40).toList()
     }
     val contourFlow = remember(store, projectId, visibleContours) {
-        store?.observeVisibleCeilingContours(visibleContours, projectId)?.catch { emit(null) }
+        if (visibleContours.isEmpty()) null
+        else store?.observeVisibleCeilingContours(visibleContours, projectId)?.catch { emit(null) }
     }
     var contours by remember(store, projectId) { mutableStateOf(store?.cachedContours().orEmpty()) }
     LaunchedEffect(contourFlow, visibleContours) {
@@ -293,8 +326,8 @@ internal fun ProjectDetailsScreen(
     }
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
-    val startPadding = contentPadding.calculateLeftPadding(layoutDirection)
-    val endPadding = contentPadding.calculateRightPadding(layoutDirection)
+    val startPadding = contentPadding.calculateStartPadding(layoutDirection)
+    val endPadding = contentPadding.calculateEndPadding(layoutDirection)
     val initialTopPx = with(density) { contentPadding.calculateTopPadding().roundToPx() }
     val pinnedTopPx = with(density) { systemTopInset.roundToPx() }
     val snapTravelPx = initialTopPx +
@@ -338,26 +371,24 @@ internal fun ProjectDetailsScreen(
     val motion = ProjectTitleMotion(initialTopPx, titleProgress)
     val progressCallback by rememberUpdatedState(onHeaderProgress)
     LaunchedEffect(projectId, visibleProject?.id, active) {
-        if (!active) return@LaunchedEffect
+        if (!active || !ownsInteraction()) return@LaunchedEffect
         if (visibleProject == null) {
             progressCallback(0f)
         } else {
-            snapshotFlow { titleProgress }.collect { progressCallback(it) }
+            snapshotFlow { titleProgress }.collect { if (ownsInteraction()) progressCallback(it) }
         }
     }
     DisposableEffect(projectId) {
-        onDispose { progressCallback(0f) }
+        onDispose { if (!nav3Scene) progressCallback(0f) }
     }
     val statusSaveFailed = Res.string.oc_status_failed
     var statusError by remember(projectId) { mutableStateOf<StringResource?>(null) }
-    var updatingStatus by remember(projectId) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     val approvedDeleteError = Res.string.p6a_delete_ceiling_approved
     val generalDeleteError = Res.string.p6a_delete_ceiling_failed
-    deletingCeiling?.let { target ->
+    if (interactive) deletingCeiling?.let { target ->
         var calendarImpact by remember(target) { mutableStateOf<CalendarDeletionImpact?>(null) }
         AlertDialog(
-            onDismissRequest = { if (!deletingBusy) deletingCeiling = null },
+            onDismissRequest = { if (ownsInteraction() && !deletingBusy && deletingCeiling == target) deletingCeiling = null },
             title = { Text(stringResource(Res.string.p6a_delete_ceiling)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -368,27 +399,33 @@ internal fun ProjectDetailsScreen(
             },
             dismissButton = {
                 TextButton(enabled = !deletingBusy, onClick = {
+                    if (!canStartProjectAction() || deletingBusy || deletingCeiling != target) return@TextButton
+                    val token = nav3ProjectOperations?.tryAcquire()
+                    if (nav3ProjectOperations != null && token == null) return@TextButton
                     deletingBusy = true
                     deleteError = null
-                    scope.launch {
+                    scope.launch(start = if (token != null) kotlinx.coroutines.CoroutineStart.UNDISPATCHED else kotlinx.coroutines.CoroutineStart.DEFAULT) {
                         try {
                             checkNotNull(store).deleteCeiling(projectId, target.id, target.uuid, calendarImpact)
-                            deletingCeiling = null
+                            if (ownsInteraction()) deletingCeiling = null
                         } catch (cancelled: CancellationException) {
                             throw cancelled
-                        } catch (confirmation: CalendarDeletionConfirmationRequired) { calendarImpact = confirmation.impact }
+                        } catch (confirmation: CalendarDeletionConfirmationRequired) { if (ownsInteraction()) calendarImpact = confirmation.impact }
                         catch (_: CeilingHasApprovedQuote) {
-                            deleteError = approvedDeleteError
+                            if (ownsInteraction()) deleteError = approvedDeleteError
                         } catch (_: Exception) {
-                            deleteError = generalDeleteError
+                            if (ownsInteraction()) deleteError = generalDeleteError
                         } finally {
                             deletingBusy = false
+                            nav3ProjectOperations?.release(token)
                         }
                     }
                 }) { Text(stringResource(Res.string.p6a_delete_ceiling), color = MaterialTheme.colorScheme.error) }
             },
             confirmButton = {
-                TextButton(enabled = !deletingBusy, onClick = { deletingCeiling = null }) {
+                TextButton(enabled = !deletingBusy, onClick = {
+                    if (ownsInteraction() && !deletingBusy && deletingCeiling == target) deletingCeiling = null
+                }) {
                     Text(stringResource(Res.string.p5d_cancel))
                 }
             }
@@ -397,11 +434,13 @@ internal fun ProjectDetailsScreen(
 
     // Update only the selected field; never rebuild an entire object draft from
     // possibly stale UI values. One operation at a time and no optimistic fake status.
-    val updateStatus: (InlineStatusKind, String) -> Unit = { kind, value ->
-        if (!updatingStatus) {
+    val updateStatus: (InlineStatusKind, String) -> Unit = update@{ kind, value ->
+        if (canStartProjectAction() && !updatingStatus) {
+            val token = nav3ProjectOperations?.tryAcquire()
+            if (nav3ProjectOperations != null && token == null) return@update
             updatingStatus = true
             statusError = null
-            scope.launch {
+            scope.launch(start = if (token != null) kotlinx.coroutines.CoroutineStart.UNDISPATCHED else kotlinx.coroutines.CoroutineStart.DEFAULT) {
                 try {
                     val activeStore = checkNotNull(store) { "Захищена база недоступна." }
                     withContext(Dispatchers.Default) {
@@ -415,14 +454,23 @@ internal fun ProjectDetailsScreen(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    statusError = statusSaveFailed
+                    if (ownsInteraction()) statusError = statusSaveFailed
                 } finally {
                     updatingStatus = false
+                    nav3ProjectOperations?.release(token)
                 }
             }
         }
     }
+    val layoutObserver = LocalProjectDetailsLayoutObserver.current
     CeilingsScreenScaffold(
+        modifier = if (layoutObserver == null) Modifier else Modifier.drawWithContent {
+            drawContent()
+            val layout = detailsListState.layoutInfo
+            layout.visibleItemsInfo.firstOrNull { it.key == "status" }?.let {
+                layoutObserver(active, layout.beforeContentPadding, layout.afterContentPadding, it.offset)
+            }
+        },
         contentPadding = contentPadding,
         windowInsets = WindowInsets(0, 0, 0, 0),
         topGradient = {}, // Moving title owns its fade; host owns the at-rest header.
@@ -434,16 +482,20 @@ internal fun ProjectDetailsScreen(
                 pinnedTopPx = pinnedTopPx,
                 startPadding = startPadding,
                 endPadding = endPadding,
-                onBack = onBack,
-                onEdit = { onEdit(visibleProject) },
+                onBack = { if (canStartProjectAction()) onBack() },
+                onEdit = { if (canStartProjectAction()) onEdit(visibleProject) },
+                interactive = interactive,
+                ownsInteraction = ::ownsInteraction,
                 modifier = Modifier.align(Alignment.TopCenter)
             )
+            chrome(titleProgress)
         }
     ) { listPadding ->
         LazyColumn(
             modifier = Modifier.pointerInput(
-                projectId, detailsListState, snapTravelPx, statusCardAtRestTopPx
+                projectId, detailsListState, snapTravelPx, statusCardAtRestTopPx, interactive
             ) {
+                if (!interactive) return@pointerInput
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     settleJob?.cancel()
@@ -462,7 +514,7 @@ internal fun ProjectDetailsScreen(
                         }
                         fingerIsDown = event.changes.any { it.pressed }
                     } while (fingerIsDown)
-                    if (returningDownward) {
+                    if (returningDownward && ownsInteraction()) {
                         settleJob = settleScope.launch {
                             // Let a real release/fling finish before measuring
                             // the restored heading position.
@@ -471,7 +523,7 @@ internal fun ProjectDetailsScreen(
                                 .first { !it }
                             val cardTop = detailsListState.layoutInfo.visibleItemsInfo
                                 .firstOrNull { it.key == "status" }?.offset
-                            if (projectDetailsShouldSettleFromStatus(
+                            if (ownsInteraction() && projectDetailsShouldSettleFromStatus(
                                 statusCardTopPx = cardTop,
                                 statusCardAtRestTopPx = statusCardAtRestTopPx,
                                 headerTravelPx = snapTravelPx,
@@ -548,7 +600,7 @@ internal fun ProjectDetailsScreen(
                     if (project == null) item { Text(stringResource(Res.string.oc_project_missing)) }
                     else {
                         item(key = "project-summary") {
-                            ProjectDetailsSummary(state.data.measurements, finance) { financeRetry++ }
+                            ProjectDetailsSummary(state.data.measurements, finance) { if (ownsInteraction()) financeRetry++ }
                         }
                         item(key = "status") {
                             DetailsCard {
@@ -561,14 +613,14 @@ internal fun ProjectDetailsScreen(
                                         WorkStagePicker(
                                             projectId = projectId,
                                             status = project.workStatus,
-                                            enabled = !updatingStatus && store != null,
+                                            enabled = interactive && !updatingStatus && (!nav3Scene || (!deletingBusy && !consolidatedBusy.value)) && store != null,
                                             onSelect = { updateStatus(InlineStatusKind.WORK, it) }
                                         )
                                     }
                                     PaymentStatusPicker(
                                         projectId = projectId,
                                         status = project.paymentStatus,
-                                        enabled = !updatingStatus && store != null,
+                                        enabled = interactive && !updatingStatus && (!nav3Scene || (!deletingBusy && !consolidatedBusy.value)) && store != null,
                                         onSelect = { updateStatus(InlineStatusKind.PAYMENT, it) }
                                     )
                                 }
@@ -583,21 +635,27 @@ internal fun ProjectDetailsScreen(
                         }
                         item(key = "client") {
                             val client = clients.firstOrNull { it.id == project.clientId }
-                            ProjectDetailsClient(client, project.clientName, onOpenClient, onDial) {
-                                uriHandler.openUri("mailto:${it.trim()}")
+                            ProjectDetailsClient(client, project.clientName, onOpenClient, onDial, interactive, ::canStartProjectAction) {
+                                if (canStartProjectAction()) uriHandler.openUri("mailto:${it.trim()}")
                             }
                         }
                         if (project.notes.isNotBlank()) item(key = "notes") {
-                            DetailsCard(stringResource(Res.string.oc_notes)) { SelectionContainer { Text(project.notes, style = MaterialTheme.typography.bodyMedium) } }
+                            DetailsCard(stringResource(Res.string.oc_notes)) {
+                                if (interactive) SelectionContainer { Text(project.notes, style = MaterialTheme.typography.bodyMedium) }
+                                else Text(project.notes, style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
                         if (store != null && onCalendarEdit != null && onProjectCalendar != null) item(key = "calendar-works") {
-                            val uuid by produceState<String?>(null, store, projectId) {
-                                value = store.calendarProjectUuid(projectId)
+                            val cached = if (nav3Scene) store.cachedProjectCalendarUuid(projectId) else null
+                            val uuid by produceState(cached, store, projectId, interactive) {
+                                if (ownsInteraction()) value = store.calendarProjectUuid(projectId, retainForPreview = nav3Scene)
                             }
                             uuid?.let { projectUuid ->
                                 ProjectCalendarWorks(store.calendar, projectUuid,
                                     (finance as? ProjectFinanceState.Loaded)?.summary?.hasApprovedQuote == true,
-                                    onCalendarEdit, onProjectCalendar, swipeState)
+                                    { if (canStartProjectAction()) onCalendarEdit(it) },
+                                    { if (canStartProjectAction()) onProjectCalendar(it) }, swipeState, interactive,
+                                    if (nav3Scene) ::canStartProjectAction else null)
                             }
                         }
                         item(key = "measurements-heading") {
@@ -605,10 +663,10 @@ internal fun ProjectDetailsScreen(
                                 Text(stringResource(Res.string.p6a_ceilings_count, state.data.measurements.size),
                                     modifier = Modifier.weight(1f).padding(top = 4.dp, bottom = 2.dp),
                                     style = MaterialTheme.typography.titleMedium)
-                                if (onOpenCeilingRegistry != null) IconButton(onClick = onOpenCeilingRegistry, enabled = active) {
+                                if (onOpenCeilingRegistry != null) IconButton(onClick = { if (canStartProjectAction()) onOpenCeilingRegistry() }, enabled = active) {
                                     Icon(Icons.Default.Search, stringResource(Res.string.p6c_open_ceilings))
                                 }
-                                IconButton(onClick = onCreateMeasurement, enabled = active) {
+                                IconButton(onClick = { if (canStartProjectAction()) onCreateMeasurement() }, enabled = active) {
                                     Icon(Icons.Default.Add, stringResource(Res.string.p6a_add_ceiling))
                                 }
                             }
@@ -623,16 +681,18 @@ internal fun ProjectDetailsScreen(
                             val rowWasOpen = openCeilingSwipe?.id == swipeId
                             val deleteLabel = stringResource(Res.string.p6a_delete_swipe)
                             val requestDelete = {
-                                openCeilingSwipe = null
-                                deleteError = null
-                                deletingCeiling = measurement
+                                if (canStartProjectAction()) {
+                                    openCeilingSwipe = null
+                                    deleteError = null
+                                    deletingCeiling = measurement
+                                }
                             }
                             SwipeActionsSurface(
                                 id = swipeId,
                                 actions = emptyList(),
                                 openSwipe = openCeilingSwipe,
-                                onSwipeOpen = { openCeilingSwipe = it },
-                                onSwipeClose = { openCeilingSwipe = null },
+                                onSwipeOpen = { if (ownsInteraction()) openCeilingSwipe = it },
+                                onSwipeClose = { if (ownsInteraction()) openCeilingSwipe = null },
                                 onDelete = requestDelete,
                                 onAction = {},
                                 modifier = Modifier.clipToBounds().semantics {
@@ -649,19 +709,26 @@ internal fun ProjectDetailsScreen(
                                         measurement.id in quotes?.unavailableCeilings.orEmpty(),
                                     quoteLoading = finance == ProjectFinanceState.Loading
                                 ) {
+                                    if (!canStartProjectAction()) return@CompactCeilingCard
                                     if (rowWasOpen) {
                                         openCeilingSwipe = null
                                     } else {
                                         openCeilingSwipe = null
                                         settleJob?.cancel()
                                         settleJob = null
-                                        onOpenMeasurement(measurement.id)
+                                        if (!nav3Scene || (interactive && deletingCeiling == null && composer == null))
+                                            onOpenMeasurement(measurement.id)
                                     }
                                 }
                             }
                         }
                         if (elements != null && store != null) item(key = "consolidated-estimate") {
-                            ProjectConsolidatedEstimates(store, elements, projectId)
+                            ProjectConsolidatedEstimates(store, elements, projectId, interactive,
+                                if (nav3Scene) ::canStartProjectAction else null,
+                                operationBusy = consolidatedBusy.takeIf { nav3Scene },
+                                operationError = consolidatedDeleteError.takeIf { nav3Scene },
+                                operationScope = scope.takeIf { nav3Scene },
+                                operationGate = nav3ProjectOperations)
                         }
                     }
                 }
@@ -684,6 +751,8 @@ private fun ProjectDetailsMovingTitle(
     endPadding: androidx.compose.ui.unit.Dp,
     onBack: () -> Unit,
     onEdit: () -> Unit,
+    interactive: Boolean,
+    ownsInteraction: () -> Boolean,
     modifier: Modifier = Modifier
 ) {
     val p = motion.progress
@@ -734,6 +803,7 @@ private fun ProjectDetailsMovingTitle(
 
         CeilingsFab(
             onClick = onBack,
+            enabled = interactive,
             actionLabel = stringResource(Res.string.oc_back_to_list),
             modifier = Modifier.offset { IntOffset(startPx, backY) },
             profile = CeilingsFabProfile.COMPACT,
@@ -766,8 +836,8 @@ private fun ProjectDetailsMovingTitle(
                             )
                         )
                     }
-                    .combinedClickable(onClick = {}, onLongClickLabel = copyLabel, onLongClick = {
-                        clipboard.setText(AnnotatedString(project.address.ifBlank { project.title }))
+                    .combinedClickable(enabled = interactive, onClick = {}, onLongClickLabel = copyLabel, onLongClick = {
+                        if (ownsInteraction()) clipboard.setText(AnnotatedString(project.address.ifBlank { project.title }))
                     })
                     .onSizeChanged {
                         measuredTitleWidth = it.width
@@ -787,6 +857,7 @@ private fun ProjectDetailsMovingTitle(
 
         CeilingsFab(
             onClick = onEdit,
+            enabled = interactive,
             actionLabel = stringResource(Res.string.oc_edit_project),
             modifier = Modifier.offset { IntOffset(editX, backY) },
             profile = CeilingsFabProfile.COMPACT,
@@ -1028,13 +1099,17 @@ private fun ProjectDetailsClient(
     clientName: String,
     onOpenClient: (ClientListEntry) -> Unit,
     onDial: (String) -> Unit,
+    interactive: Boolean,
+    ownsInteraction: () -> Boolean,
     onEmail: (String) -> Unit
 ) {
     var error by remember(client) { mutableStateOf<StringResource?>(null) }
     val openClientLabel = stringResource(Res.string.p6a_open_client)
     val nameModifier = if (client == null) Modifier else Modifier
         .heightIn(min = 48.dp)
-        .clickable(role = Role.Button, onClickLabel = openClientLabel) { onOpenClient(client) }
+        .clickable(enabled = interactive, role = Role.Button, onClickLabel = openClientLabel) {
+            if (ownsInteraction()) onOpenClient(client)
+        }
     DetailsCard(stringResource(Res.string.p6a_client)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f).then(nameModifier), contentAlignment = Alignment.CenterStart) {
@@ -1045,19 +1120,24 @@ private fun ProjectDetailsClient(
             }
             client?.phone?.takeIf { it.isNotBlank() }?.let { number ->
                 val failure = Res.string.p6a_call_unavailable
-                IconButton(onClick = { error = if (runCatching { onDial(number) }.isFailure) failure else null }) {
+                IconButton(enabled = interactive, onClick = {
+                    if (ownsInteraction()) error = if (runCatching { onDial(number) }.isFailure) failure else null
+                }) {
                     Icon(Icons.Default.Phone, stringResource(Res.string.p6a_call_client))
                 }
             }
             client?.email?.takeIf { it.isNotBlank() }?.let { address ->
                 val failure = Res.string.p6a_email_unavailable
-                IconButton(onClick = { error = if (runCatching { onEmail(address) }.isFailure) failure else null }) {
+                IconButton(enabled = interactive, onClick = {
+                    if (ownsInteraction()) error = if (runCatching { onEmail(address) }.isFailure) failure else null
+                }) {
                     Icon(Icons.Default.Email, stringResource(Res.string.p6a_email_client))
                 }
             }
         }
         client?.notes?.takeIf { it.isNotBlank() }?.let {
-            SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            if (interactive) SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            else Text(it, style = MaterialTheme.typography.bodyMedium)
         }
         error?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     }

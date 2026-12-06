@@ -36,7 +36,8 @@ internal fun FloatingNavigationBar(
     darkTheme: Boolean,
     onSelect: (AppTab) -> Unit,
     onQuickCreate: (AppTab) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    interactive: Boolean = true,
 ) {
     val androidView = LocalView.current
     val navigationInset = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
@@ -75,6 +76,7 @@ internal fun FloatingNavigationBar(
             )
         },
         navigationInset = navigationInset,
+        interactive = interactive,
         modifier = modifier
     )
 }

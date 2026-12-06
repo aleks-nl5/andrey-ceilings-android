@@ -51,6 +51,55 @@ class MeasurementEditModelTest {
         assertEquals(route.back(), target)
         assertFalse(model.state.value.dirty)
     }
+    @Test fun deferredExitCanStillDeliverExactlyOnceToItsOrigin() {
+        val model = MeasurementEditModel(null, original())
+        val route = AppNavigationState().selectTab(AppRoute.OBJECTS).openProject(1).openCeilingWorkspace(1, 2)
+        val guard = MeasurementCreateNavigationGuard().also { it.bindEdit(model) }
+        model.accept(MeasurementCreateIntent.Notes("changed"))
+        val delivered = mutableListOf<AppNavigationState>()
+        assertEquals(route, guard.transition(route, route.back(), { true }, delivered::add))
+        model.discardAndExit()
+        model.discardAndExit()
+        assertEquals(listOf(route.back()), delivered)
+    }
+
+    @Test fun staleDeferredExitDoesNotClearTheCurrentEditorBinding() {
+        val model = MeasurementEditModel(null, original())
+        val route = AppNavigationState().selectTab(AppRoute.OBJECTS).openProject(1).openCeilingWorkspace(1, 2)
+        val guard = MeasurementCreateNavigationGuard().also {
+            it.bindEdit(model)
+            it.bindSurface({ false }, { true })
+        }
+        model.accept(MeasurementCreateIntent.Notes("changed"))
+        var generation = 1
+        val originGeneration = generation
+        assertEquals(route, guard.transition(route, route.back(), { generation == originGeneration }) {
+            fail("A stale confirmation must not navigate")
+        })
+        generation += 2 // The same route has been left and re-entered.
+        val currentEditor = MeasurementEditModel(null, original())
+        guard.bindEdit(currentEditor)
+        model.discardAndExit()
+        assertTrue(guard.canPreviewExistingEditorBack(route))
+    }
+
+    @Test fun staleQuoteApprovalDoesNotRequestEditorExit() {
+        val model = MeasurementEditModel(null, original())
+        val route = AppNavigationState().selectTab(AppRoute.OBJECTS).openProject(1).openCeilingWorkspace(1, 2)
+        var quoteApproval: (() -> Unit)? = null
+        val guard = MeasurementCreateNavigationGuard().also {
+            it.bindEdit(model)
+            it.bindQuoteExit { approve -> quoteApproval = approve; true }
+        }
+        model.accept(MeasurementCreateIntent.Notes("changed"))
+        assertEquals(route, guard.transition(route, route.back(), { false }) {
+            fail("A stale quote confirmation must not navigate")
+        })
+        assertNotNull(quoteApproval).invoke()
+        assertFalse(model.state.value.exitRequested)
+        assertTrue(model.state.value.dirty)
+    }
+
     @Test fun typedEditRoundTripBackReturnsDirectlyToProject() {
         val list = AppNavigationState().selectTab(AppRoute.OBJECTS)
         val project = list.openProject(10)

@@ -84,10 +84,11 @@ fun ThemeModeSelector(
     mode: ThemeMode,
     onModeChange: (ThemeMode) -> Unit,
     compact: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     if (compact) {
-        com.andreyceilings.shared.theme.ThemeCycleAction(mode, onModeChange, modifier)
+        com.andreyceilings.shared.theme.ThemeCycleAction(mode, onModeChange, modifier, enabled)
     } else {
         Row(
             modifier = modifier.fillMaxWidth(),

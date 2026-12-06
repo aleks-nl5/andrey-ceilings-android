@@ -12,6 +12,23 @@ android {
     val productionReleaseSmoke = providers.gradleProperty("productionReleaseSmoke").orNull == "true"
     // FAST PR builds must not receive the persistent production signing key.
     val quickUnsignedRelease = providers.gradleProperty("quickUnsignedRelease").orNull == "true"
+    val nav3N0Probe = providers.gradleProperty("nav3N0Probe").orNull == "true"
+    val nav3N0Baseline = providers.gradleProperty("nav3N0Baseline").orNull == "true"
+    require(!nav3N0Probe || !nav3N0Baseline) { "Select N0 or baseline, not both" }
+    // Explicit, isolated release-mode experiment; regular release/QUICK
+    // must keep the original identity, signing policy and disabled probe.
+    val nav3N0ReleaseProbe = providers.gradleProperty("nav3N0ReleaseProbe").orNull == "true"
+    val nav3N0ReleaseBaseline = providers.gradleProperty("nav3N0ReleaseBaseline").orNull == "true"
+    val nav3N0ReleaseTest = nav3N0ReleaseProbe || nav3N0ReleaseBaseline
+    require(listOf(nav3N0Probe, nav3N0Baseline, nav3N0ReleaseProbe, nav3N0ReleaseBaseline).count { it } <= 1) {
+        "Select only one N0 experiment mode"
+    }
+    if (nav3N0ReleaseTest) {
+        require(!productionReleaseSmoke && !quickUnsignedRelease &&
+            System.getenv("ANDROID_KEYSTORE_FILE").isNullOrBlank()) {
+            "N0 release-mode tests must not use production signing or production/QUICK workflows"
+        }
+    }
     testBuildType = if(productionReleaseSmoke) "release" else "debug"
     namespace = "com.andreyceilings.app"
     compileSdk = 37
@@ -21,6 +38,7 @@ android {
         minSdk = 30
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "NAV3_N0_PROBE", "false")
         // GitHub run numbers are per workflow. Both quick PR and post-merge
         // release builds need globally increasing codes for safe in-place updates.
         val actionsRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
@@ -53,10 +71,41 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            buildConfigField("boolean", "NAV3_N0_PROBE", nav3N0Probe.toString())
+            // The N0 APK must install beside, never over, the regular app.
+            manifestPlaceholders["debugLauncherLabel"] = when {
+                nav3N0Probe -> "Libellaro N0"
+                nav3N0Baseline -> "Libellaro N0 Baseline"
+                else -> "@string/app_launcher_name"
+            }
+            if (nav3N0Probe) {
+                applicationIdSuffix = ".nav3n0"
+                versionNameSuffix = "-nav3-n0"
+            } else if (nav3N0Baseline) {
+                applicationIdSuffix = ".nav3n0baseline"
+                versionNameSuffix = "-nav3-n0-baseline"
+            }
+        }
         getByName("release") {
             signingConfig = if (quickUnsignedRelease) null else signingConfigs.getByName("release")
             isMinifyEnabled = false
+            if (nav3N0ReleaseTest) {
+                // Use the actual release variant (not a debuggable approximation).
+                // Both packages use the same test key, never the production key.
+                signingConfig = signingConfigs.getByName("debug")
+                isDebuggable = false
+                buildConfigField("boolean", "NAV3_N0_PROBE", nav3N0ReleaseProbe.toString())
+                applicationIdSuffix = if (nav3N0ReleaseProbe) ".nav3n0release" else ".nav3n0releasebaseline"
+                versionNameSuffix = if (nav3N0ReleaseProbe) "-nav3-n0-release" else "-nav3-n0-release-baseline"
+                manifestPlaceholders["n0ReleaseLauncherLabel"] =
+                    if (nav3N0ReleaseProbe) "Libellaro N0 Release" else "Libellaro N0 Release Baseline"
+            }
         }
+    }
+
+    if (nav3N0ReleaseTest) {
+        sourceSets.getByName("release").manifest.srcFile("src/n0Release/AndroidManifest.xml")
     }
 
     compileOptions {
@@ -128,6 +177,9 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    // The instrumentation classpath must exercise the same Android NavigationEvent version.
+    androidTestImplementation("androidx.navigationevent:navigationevent:1.2.0")
+    androidTestImplementation("androidx.navigationevent:navigationevent-compose:1.2.0")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation(project(":shared"))
     androidTestImplementation("org.jetbrains.kotlin:kotlin-test:2.4.21")

@@ -94,6 +94,7 @@ import com.andreyceilings.shared.navigation.AppPredictiveBackSurface
 import com.andreyceilings.shared.navigation.AppQuickCreate
 import com.andreyceilings.shared.navigation.AppRoute
 import com.andreyceilings.shared.navigation.GuardedBackGesture
+import com.andreyceilings.shared.navigation.rememberAndroidNav3ObjectsProbe
 import com.andreyceilings.shared.localization.localizedAndroidContext
 import com.andreyceilings.shared.theme.LocalPaletteEnvironment
 import androidx.compose.ui.platform.LocalConfiguration
@@ -181,11 +182,16 @@ private fun CeilingsAppContent(
         mutableStateOf(initialNavigation.restoreCeilingWorkspace())
     }
     var navigation by routeState
+    val nav3Probe = if (BuildConfig.NAV3_N0_PROBE) rememberAndroidNav3ObjectsProbe() else null
     val cardSwipes = remember(database) { CardSwipeState() }
     LaunchedEffect(navigation, cardSwipes) { cardSwipes.dismiss() }
     val editorSession: MeasurementEditorSession = androidx.lifecycle.viewmodel.compose.viewModel()
     val measurementCreateNavigationGuard = editorSession.navigationGuard
+    val projectOperations = editorSession.nav3ProjectOperations
+    fun nav3ProjectBusy() = nav3Probe != null && projectOperations.busy
+    fun projectOperationRevision() = if (nav3Probe != null) projectOperations.revision else 0L
     SideEffect {
+        if (nav3Probe != null && database != null) editorSession.nav3Database = database
         measurementCreateNavigationGuard.quoteSession.navigate(navigation)
         measurementCreateNavigationGuard.bindQuotes(database?.objectsClientsStore?.measurementDetails?.elements)
     }
@@ -193,7 +199,10 @@ private fun CeilingsAppContent(
     val tab = navigation.current
     val settingsVisible = tab == AppTab.SETTINGS && !navigation.quickMeasurement
     val settingsPlatform = androidSettingsPlatform(
-        navigation.settingsPage.takeIf { settingsVisible }, database, databaseStatus, onDatabaseReplaced,
+        navigation.settingsPage.takeIf { settingsVisible }, database, databaseStatus, { replacement ->
+            if (nav3Probe != null) editorSession.nav3Database = replacement
+            onDatabaseReplaced(replacement)
+        },
     )
     val registryState = rememberSaveableStateHolder()
     var sessionGeneration by remember { mutableIntStateOf(0) }
@@ -244,8 +253,8 @@ private fun CeilingsAppContent(
     LaunchedEffect(calendarStore, calendarMode, firstWeekday) { calendarStore?.warmCurrentPeriod(calendarMode, firstWeekday) }
     val fallbackCalendarEditor = remember { mutableStateOf<CalendarEditorRoute?>(null) }
     var calendarEditor by (calendarStore?.editorRouteState ?: fallbackCalendarEditor)
-    LaunchedEffect(notificationWork, calendarStore, calendarEditor == null, settingsPlatform.restore.blocksNavigation) {
-        if (!settingsPlatform.restore.blocksNavigation && notificationWork != null && calendarStore != null) {
+    LaunchedEffect(notificationWork, calendarStore, calendarEditor == null, settingsPlatform.restore.blocksNavigation, nav3ProjectBusy()) {
+        if (!nav3ProjectBusy() && !settingsPlatform.restore.blocksNavigation && notificationWork != null && calendarStore != null) {
             if (calendarEditor == null) {
                 calendarEditor = CalendarEditorRoute.Open(notificationWork)
                 onNotificationOpened()
@@ -346,7 +355,9 @@ private fun CeilingsAppContent(
     }
 
     fun applyNavigation(next: AppNavigationState) {
+        if (next != navigation && nav3ProjectBusy()) return
         if (navigation != next) {
+            if (nav3Probe != null) editorSession.nav3RouteGeneration++
             val visibleSettings = navigation.takeIf { settingsVisible && !databaseOpening &&
                 !settingsPlatform.restore.blocksNavigation && calendarEditor == null &&
                 projectCalendar == null && calendarReturnOverlay == null }
@@ -378,13 +389,23 @@ private fun CeilingsAppContent(
     var pendingSettingsNavigation by remember(database) { mutableStateOf<AppNavigationState?>(null) }
     val imagePicker = rememberIssuerImagePicker()
     fun updateNavigation(proposed: AppNavigationState) {
-        if (databaseOpening || settingsPlatform.restore.blocksNavigation || documentEditsBusy) return
+        if (databaseOpening || settingsPlatform.restore.blocksNavigation || documentEditsBusy || nav3ProjectBusy()) return
         if (settingsVisible && documentEditsDirty &&
             (proposed.current != navigation.current || proposed.settingsPage != navigation.settingsPage || proposed.quickMeasurement)) {
             pendingSettingsNavigation = proposed
             return
         }
-        applyNavigation(measurementCreateNavigationGuard.transition(navigation, proposed, ::applyNavigation))
+        val origin = navigation
+        val generation = editorSession.nav3RouteGeneration
+        val next = if (nav3Probe != null && origin.measurementEdit != null && nav3Probe.supports(origin)) {
+            measurementCreateNavigationGuard.transition(origin, proposed, canApproveDeferred = {
+                navigation == origin && editorSession.nav3RouteGeneration == generation &&
+                    editorSession.nav3Database === database && !nav3ProjectBusy()
+            }, applyApproved = ::applyNavigation)
+        } else {
+            measurementCreateNavigationGuard.transition(origin, proposed, ::applyNavigation)
+        }
+        applyNavigation(next)
     }
 
     var initialSearch by remember { mutableStateOf("") }
@@ -403,7 +424,7 @@ private fun CeilingsAppContent(
     var repeatedSearchRoute by remember { mutableStateOf<AppTab?>(null) }
     val searchRequest = if (tab == repeatedSearchRoute) searchGeneration else 0
     fun navigateTo(target: AppTab, clients: Boolean = false, query: String = "") {
-        if (databaseOpening || settingsPlatform.restore.blocksNavigation || target == tab) return
+        if (databaseOpening || settingsPlatform.restore.blocksNavigation || target == tab || nav3ProjectBusy()) return
         calendarReturnOverlay = null
         if (target == AppTab.OBJECTS) {
             objectsStartInClients = clients
@@ -415,7 +436,7 @@ private fun CeilingsAppContent(
     }
 
     fun openNested(target: AppTab, query: String = "", clients: Boolean = false) {
-        if (databaseOpening || settingsPlatform.restore.blocksNavigation || target == tab) return
+        if (databaseOpening || settingsPlatform.restore.blocksNavigation || target == tab || nav3ProjectBusy()) return
         initialSearch = query
         if (target == AppTab.OBJECTS) {
             objectsStartInClients = clients
@@ -425,8 +446,8 @@ private fun CeilingsAppContent(
         updateNavigation(navigation.navigate(target))
     }
 
-    LaunchedEffect(notificationCalendar, calendarStore, calendarEditor == null, projectCalendar == null, settingsPlatform.restore.blocksNavigation) {
-        if (!settingsPlatform.restore.blocksNavigation && notificationCalendar && calendarStore != null && calendarEditor == null && projectCalendar == null) {
+    LaunchedEffect(notificationCalendar, calendarStore, calendarEditor == null, projectCalendar == null, settingsPlatform.restore.blocksNavigation, nav3ProjectBusy()) {
+        if (!nav3ProjectBusy() && !settingsPlatform.restore.blocksNavigation && notificationCalendar && calendarStore != null && calendarEditor == null && projectCalendar == null) {
             openSearch = false
             openNested(AppTab.CALENDAR)
             onNotificationCalendarOpened()
@@ -435,6 +456,7 @@ private fun CeilingsAppContent(
 
     var checkingProject by remember { mutableStateOf(false) }
     fun startQuickCreate(action: AppQuickCreate) {
+        if (nav3ProjectBusy()) return
         if (action == AppQuickCreate.OBJECT) {
             updateNavigation(navigation.requestQuickCreate(action))
             return
@@ -446,16 +468,21 @@ private fun CeilingsAppContent(
             updateNavigation(origin.requestQuickCreate(action))
             return
         }
+        val originGeneration = editorSession.nav3RouteGeneration
+        val operationRevision = projectOperationRevision()
+        fun stillOrigin() = navigation == origin && (nav3Probe == null ||
+            (editorSession.nav3RouteGeneration == originGeneration && editorSession.nav3Database === database &&
+                projectOperationRevision() == operationRevision && !nav3ProjectBusy()))
         checkingProject = true
         scope.launch {
             try {
                 val active = database?.objectsClientsStore?.isActiveProject(projectId) == true
-                if (navigation == origin) updateNavigation(origin.requestQuickCreate(action,
+                if (stillOrigin()) updateNavigation(origin.requestQuickCreate(action,
                     activeProjectId = projectId.takeIf { active }))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (navigation == origin) updateNavigation(origin.requestQuickCreate(action))
+                if (stillOrigin()) updateNavigation(origin.requestQuickCreate(action))
             } finally {
                 checkingProject = false
             }
@@ -570,10 +597,11 @@ private fun CeilingsAppContent(
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var backLifecycleGeneration by remember { mutableIntStateOf(0) }
-    DisposableEffect(lifecycle, backPreview) {
+    DisposableEffect(lifecycle, backPreview, nav3Probe) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) {
                 backLifecycleGeneration++
+                nav3Probe?.reset()
                 backPreview.clear()
                 predictiveBackProgress.floatValue = 0f
             }
@@ -595,37 +623,109 @@ private fun CeilingsAppContent(
     }
 
     fun backRequest() = BackRequest(navigation, navigation.back(), latestSubtab, latestDirty,
-        latestReturnOverlay, latestPreview, backLifecycleGeneration)
-    fun canGoBack() = !navigationBlocked && !latestBackOverlay &&
+        latestReturnOverlay, latestPreview, backLifecycleGeneration, projectOperationRevision())
+    fun canGoBack() = !navigationBlocked && !latestBackOverlay && !nav3ProjectBusy() &&
         !measurementCreateNavigationGuard.blocksExit(navigation)
+    // Do not unmount an editor merely because a dialog or IME opens.
+    val nav3Mounted = nav3Probe != null && database != null && !databaseOpening &&
+        nav3Probe.supports(navigation) && requestedClientId == null
+    val latestNav3Mounted by rememberUpdatedState(nav3Mounted)
+    val latestImeVisible by rememberUpdatedState(WindowInsets.isImeVisible)
+    val latestDb by rememberUpdatedState(database)
+    fun canPreviewNav3(): Boolean = latestNav3Mounted && latestDb === database &&
+        lastDatabase === database && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+        canGoBack() && !latestSubtab && !latestDirty && !latestImeVisible &&
+        latestReturnOverlay == null && !checkingProject &&
+        nav3Probe?.hasLoadedParent(navigation, database?.objectsClientsStore) == true &&
+        // Only a clean existing ceiling with a real cached parent can be previewed.
+        measurementCreateNavigationGuard.canPreviewExistingEditorBack(navigation)
+    if (nav3Probe != null) {
+        LaunchedEffect(nav3Mounted, database, sessionGeneration, previewSession) {
+            nav3Probe.reset()
+        }
+    }
     PredictiveBackHandler(enabled = tab != AppTab.DASHBOARD || navigation.quickMeasurement) { events ->
         coroutineScope {
             val origin = backRequest()
             val gesture = GuardedBackGesture(origin)
+            val originGeneration = editorSession.nav3RouteGeneration
+            val originSession = sessionGeneration
+            val usesNav3 = latestNav3Mounted
+            val originDb = latestDb
+            val previewAtStart = usesNav3 && canPreviewNav3()
+            val previewGesture = GuardedBackGesture(origin)
+            fun sameExperimentOrigin() = originGeneration == editorSession.nav3RouteGeneration &&
+                originSession == sessionGeneration && originDb === latestDb &&
+                originDb === editorSession.nav3Database && latestNav3Mounted
+            fun previewStillAllowed() = sameExperimentOrigin() && canPreviewNav3()
+            var eventCount = 0
+            var maxProgress = 0f
+            var completed = false
+            if (nav3Probe != null) android.util.Log.d("LibellaroN0",
+                "Back begin api=${android.os.Build.VERSION.SDK_INT} mounted=$usesNav3 editor=${origin.origin.measurementEdit != null} preview=$previewAtStart ime=$latestImeVisible overlay=$latestBackOverlay")
+            nav3Probe?.begin(origin.origin, originSession, origin.lifecycleGeneration,
+                originGeneration, previewAtStart)
             val monitor = launch(start = CoroutineStart.UNDISPATCHED) {
-                snapshotFlow { backRequest() to canGoBack() }.collect { (request, allowed) ->
-                    if (!gesture.check(request, allowed)) predictiveBackProgress.floatValue = 0f
+                snapshotFlow {
+                    Triple(backRequest(), canGoBack(), previewAtStart && previewStillAllowed())
+                }.collect { (request, allowed, previewAllowed) ->
+                    if (!gesture.check(request, allowed)) {
+                        predictiveBackProgress.floatValue = 0f
+                        nav3Probe?.cancel()
+                    }
+                    if (previewAtStart) {
+                        val valid = previewGesture.check(request, allowed && previewAllowed)
+                        nav3Probe?.revalidate(request.origin, sessionGeneration,
+                            request.lifecycleGeneration, editorSession.nav3RouteGeneration, valid)
+                    }
                 }
             }
             try {
                 events.collect { event ->
+                    if (nav3Probe != null) {
+                        eventCount++
+                        maxProgress = maxOf(maxProgress, event.progress)
+                    }
                     predictiveBackFromLeft.value = event.swipeEdge == BackEventCompat.EDGE_LEFT
-                    predictiveBackProgress.floatValue =
-                        if (gesture.check(backRequest(), canGoBack()) && !origin.dirty)
-                            event.progress.coerceIn(0f, 1f) else 0f
+                    val allowed = gesture.check(backRequest(), canGoBack())
+                    if (usesNav3) {
+                        predictiveBackProgress.floatValue = 0f
+                        nav3Probe?.progress(navigation, sessionGeneration, backLifecycleGeneration,
+                            editorSession.nav3RouteGeneration,
+                            previewGesture.check(backRequest(), allowed && previewAtStart && previewStillAllowed()),
+                            event.progress,
+                            event.swipeEdge == BackEventCompat.EDGE_LEFT)
+                    } else {
+                        predictiveBackProgress.floatValue =
+                            if (allowed && !origin.dirty) event.progress.coerceIn(0f, 1f) else 0f
+                    }
                 }
-                if (gesture.finish(backRequest(), canGoBack())) {
+                val validOrigin = !usesNav3 || sameExperimentOrigin()
+                val previewApproved = !previewAtStart ||
+                    previewGesture.finish(backRequest(), previewStillAllowed())
+                if (gesture.finish(backRequest(), canGoBack()) && validOrigin && previewApproved) {
                     if (origin.clientsTab) {
                         backPreview.clear()
                         clientsBackToObjects = false
                         objectsStartInClients = false
                         returnToProjectsRequest++
-                    } else updateNavigation(origin.destination)
+                    } else {
+                        val before = navigation
+                        val previewAllowed = usesNav3 && canPreviewNav3()
+                        updateNavigation(origin.destination)
+                        nav3Probe?.finish(before, originSession, origin.lifecycleGeneration,
+                            originGeneration, previewAllowed, navigation)
+                    }
                     lastBackPressTime = 0L
+                    completed = true
                 }
             } finally {
+                if (nav3Probe != null) android.util.Log.d("LibellaroN0",
+                    "Back finish events=$eventCount maxProgress=$maxProgress accepted=$completed changed=${navigation != origin.origin}")
                 monitor.cancel()
                 gesture.cancel()
+                previewGesture.cancel()
+                nav3Probe?.cancel()
                 predictiveBackProgress.floatValue = 0f
             }
         }
@@ -676,6 +776,77 @@ private fun CeilingsAppContent(
         animationSpec = tween(durationMillis = 180),
         label = "Top app bar gradient opacity"
     )
+
+    @Composable
+    fun BoxScope.RenderHeader(
+        project: Boolean,
+        titleProgress: Float,
+        picker: Boolean,
+        showSearch: Boolean,
+        interactive: Boolean = true,
+        ownsInput: () -> Boolean = { true },
+    ) {
+        AppHeader(
+            collapsedFraction = if (project || picker) 0f
+                else topAppBarScrollBehavior.state.collapsedFraction,
+            // The objects/clients sticky glass reaches the screen's top edge.
+            // Keep the Android system-bar fade at the same 50% translucency,
+            // rather than covering it with the 93% collapsed-header shade.
+            shadeOpacity = if (picker || tab == AppTab.OBJECTS && !project)
+                0.50f else headerShadeOpacity,
+            drawGradient = !picker && (tab != AppTab.OBJECTS || project) &&
+                !(tab == AppTab.CALCULATOR || tab == AppTab.ESTIMATES || tab == AppTab.MEASUREMENTS),
+            statusBarHeight = statusBarInset,
+            windowInsets = WindowInsets.statusBarsIgnoringVisibility,
+            scrollBehavior = if (project || picker) null else topAppBarScrollBehavior,
+            onSettings = { if (ownsInput()) openNested(AppTab.SETTINGS) },
+            settingsEnabled = interactive,
+            extraActions = {
+                if (showSearch) RegistrySearchAction(enabled = interactive) { if (ownsInput() && !nav3ProjectBusy()) openSearch = true }
+                ThemeModeSelector(mode = themeMode, onModeChange = { if (ownsInput()) onThemeModeChange(it) },
+                    compact = true, enabled = interactive)
+            },
+            modifier = Modifier.align(Alignment.TopCenter)
+                .alpha(when {
+                    picker -> (1f - pickerTitleProgress) * (1f - pickerTitleProgress)
+                    project -> (1f - titleProgress) * (1f - titleProgress)
+                    else -> 1f
+                })
+        )
+    }
+
+    @Composable
+    fun BoxScope.BottomFade() {
+        CeilingsEdgeGradient(
+            edge = CeilingsEdge.BOTTOM,
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .height(navigationBarInset + systemPanelGradientHeight)
+        )
+    }
+
+    @Composable
+    fun BoxScope.RenderBottomBar(interactive: Boolean = true, ownsInput: () -> Boolean = { true }) {
+        FloatingNavigationBar(
+            selectedTab = tab,
+            darkTheme = useDarkTheme,
+            onSelect = { if (ownsInput()) navigateTo(it) },
+            interactive = interactive,
+            onQuickCreate = { target ->
+                if (!ownsInput() || databaseOpening || settingsPlatform.restore.blocksNavigation) {
+                    Unit
+                } else if (database == null) {
+                    Toast.makeText(context, context.appLanguageContext().getString(R.string.database_unavailable), Toast.LENGTH_SHORT).show()
+                } else {
+                    when (target) {
+                        AppTab.OBJECTS -> startQuickCreate(AppQuickCreate.OBJECT)
+                        AppTab.MEASUREMENTS -> startQuickCreate(AppQuickCreate.MEASUREMENT)
+                        else -> navigateTo(target)
+                    }
+                }
+            },
+            modifier = Modifier.align(Alignment.BottomCenter).testTag("global-bottom-navigation")
+        )
+    }
 
     // Overlay the app bars on a full-screen content layer. The screen can scroll
     // underneath the transparent bars, while its initial content respects their insets.
@@ -757,7 +928,8 @@ private fun CeilingsAppContent(
                         .padding(horizontal = if (tab == AppTab.OBJECTS || tab == AppTab.MEASUREMENTS || tab == AppTab.PRICES || tab == AppTab.CALENDAR) 0.dp else 16.dp)
                 ) {
                     when (tab) {
-                        AppTab.OBJECTS -> ObjectsClientsHost(
+                        AppTab.OBJECTS -> {
+                            val objectsContent: @Composable () -> Unit = { ObjectsClientsHost(
                             database = database,
                             swipeState = cardSwipes,
                             detailsProjectId = navigation.projectDetails?.projectId,
@@ -794,11 +966,30 @@ private fun CeilingsAppContent(
                                 topAppBarScrollBehavior.state.contentOffset = 0f
                                 contentScrolledPx.floatValue = 0f
                             },
-                            headerVisibleFraction = if (isProjectDetailsOpen) 1f
-                                else 1f - topAppBarScrollBehavior.state.collapsedFraction,
+                            headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
                             openCreateProject = navigation.pendingQuickCreate == AppQuickCreate.OBJECT,
                             onCreateProjectConsumed = { updateNavigation(navigation.consumeQuickCreate(AppQuickCreate.OBJECT)) }
-                        )
+                        ) }
+                            if (nav3Mounted && nav3Probe != null) {
+                                nav3Probe.Provide(navigation, currentRoute = {
+                                    routeState.value.takeIf {
+                                        val activeDatabase = editorSession.nav3Database ?: lastDatabase
+                                        activeDatabase === database
+                                    }
+                                }, currentGeneration = { editorSession.nav3RouteGeneration }, projectOperations = projectOperations, onGuardedBack = { origin ->
+                                    if (navigation == origin && canGoBack()) updateNavigation(origin.back())
+                                }, parentChrome = { project, titleProgress, interactive, ownsInput ->
+                                    Box(Modifier.fillMaxSize()) {
+                                        if (!project || titleProgress < 0.95f) {
+                                            RenderHeader(project, titleProgress, picker = false, showSearch = project,
+                                                interactive = interactive, ownsInput = ownsInput)
+                                        }
+                                        BottomFade()
+                                        RenderBottomBar(interactive, ownsInput)
+                                    }
+                                }, content = objectsContent)
+                            } else objectsContent()
+                        }
                         AppTab.MEASUREMENTS -> MeasurementsHost(
                             database, navigation, measurementPrecision, measurementCreateNavigationGuard,
                             ::updateNavigation, initialSearch = initialSearch, searchRequest = searchRequest,
@@ -863,39 +1054,16 @@ private fun CeilingsAppContent(
 
         // As the original address moves into the top safe area, it takes the
         // place of СтеляПро. On a true return to the top, the chrome reappears.
-        if (!settingsVisible && tab != AppTab.PRICES && !isMeasurementDetailsOpen && (!isProjectDetailsOpen || projectTitleProgress < 0.95f) &&
-            (!navigation.measurementProjectPicker || pickerTitleProgress < 0.95f)) AppHeader(
-            collapsedFraction = if (isProjectDetailsOpen || navigation.measurementProjectPicker) 0f
-                else topAppBarScrollBehavior.state.collapsedFraction,
-            // The objects/clients sticky glass reaches the screen's top edge.
-            // Keep the Android system-bar fade at the same 50% translucency,
-            // rather than covering it with the 93% collapsed-header shade.
-            shadeOpacity = if (navigation.measurementProjectPicker || tab == AppTab.OBJECTS && !isProjectDetailsOpen)
-                0.50f else headerShadeOpacity,
-            drawGradient = !navigation.measurementProjectPicker && (tab != AppTab.OBJECTS || isProjectDetailsOpen) &&
-                !(tab == AppTab.CALCULATOR || tab == AppTab.ESTIMATES || tab == AppTab.MEASUREMENTS),
-            statusBarHeight = statusBarInset,
-            windowInsets = WindowInsets.statusBarsIgnoringVisibility,
-            scrollBehavior = if (isProjectDetailsOpen || navigation.measurementProjectPicker) null else topAppBarScrollBehavior,
-            onSettings = { openNested(AppTab.SETTINGS) },
-            extraActions = {
-                if (showGlobalSearch) RegistrySearchAction { openSearch = true }
-                ThemeModeSelector(mode = themeMode, onModeChange = onThemeModeChange, compact = true)
-            },
-            modifier = Modifier.align(Alignment.TopCenter)
-                .alpha(when {
-                    navigation.measurementProjectPicker -> (1f - pickerTitleProgress) * (1f - pickerTitleProgress)
-                    isProjectDetailsOpen -> (1f - projectTitleProgress) * (1f - projectTitleProgress)
-                    else -> 1f
-                })
-        )
-        if (!isMeasurementEditOpen) CeilingsEdgeGradient(
-            edge = CeilingsEdge.BOTTOM,
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .height(navigationBarInset + systemPanelGradientHeight)
-        )
+        if (!nav3Mounted) {
+            if (!settingsVisible && tab != AppTab.PRICES && !isMeasurementDetailsOpen &&
+                (!isProjectDetailsOpen || projectTitleProgress < 0.95f) &&
+                (!navigation.measurementProjectPicker || pickerTitleProgress < 0.95f)
+            ) RenderHeader(isProjectDetailsOpen, projectTitleProgress, navigation.measurementProjectPicker, showGlobalSearch)
+            if (!isMeasurementEditOpen) BottomFade()
+        }
 
         fun openCalendarRegistryTarget(hit: GlobalRegistryTarget) {
+            if (nav3ProjectBusy()) return
             if (hit is GlobalRegistryTarget.Ceiling && tab == AppTab.OBJECTS && navigation.projectDetails?.projectId == hit.projectId) {
                 updateNavigation(navigation.openLinkedCeiling(hit.projectId, hit.id))
                 return
@@ -1013,25 +1181,9 @@ private fun CeilingsAppContent(
                 })
         }
 
-        if (!isMeasurementEditOpen && !measurementFullscreen && !navigation.measurementProjectPicker) FloatingNavigationBar(
-            selectedTab = tab,
-            darkTheme = useDarkTheme,
-            onSelect = { navigateTo(it) },
-            onQuickCreate = { target ->
-                if (databaseOpening || settingsPlatform.restore.blocksNavigation) {
-                    Unit
-                } else if (database == null) {
-                    Toast.makeText(context, context.appLanguageContext().getString(R.string.database_unavailable), Toast.LENGTH_SHORT).show()
-                } else {
-                    when (target) {
-                        AppTab.OBJECTS -> startQuickCreate(AppQuickCreate.OBJECT)
-                        AppTab.MEASUREMENTS -> startQuickCreate(AppQuickCreate.MEASUREMENT)
-                        else -> navigateTo(target)
-                    }
-                }
-            },
-            modifier = Modifier.align(Alignment.BottomCenter).testTag("global-bottom-navigation")
-        )
+        if (!nav3Mounted && !isMeasurementEditOpen && !measurementFullscreen && !navigation.measurementProjectPicker) {
+            RenderBottomBar()
+        }
     }
     }
 }
@@ -1044,11 +1196,15 @@ private data class BackRequest(
     val calendarOverlay: Triple<List<String>, CalendarEditorRoute, String?>?,
     val preview: com.andreyceilings.shared.navigation.AppBackPreview,
     val lifecycleGeneration: Int,
+    val projectOperationRevision: Long,
 )
 
 /** Keep the shared navigation guard attached to an in-flight save across Activity recreation. */
 internal class MeasurementEditorSession : androidx.lifecycle.ViewModel() {
     val navigationGuard = com.andreyceilings.shared.measurement.MeasurementCreateNavigationGuard()
+    val nav3ProjectOperations = com.andreyceilings.shared.navigation.N0ProjectOperationGate()
+    var nav3RouteGeneration by mutableLongStateOf(0L)
+    var nav3Database by mutableStateOf<CeilingsDatabase?>(null)
     override fun onCleared() { navigationGuard.quoteSession.clear() }
 }
 

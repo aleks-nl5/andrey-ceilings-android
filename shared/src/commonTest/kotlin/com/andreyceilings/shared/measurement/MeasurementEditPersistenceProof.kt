@@ -24,6 +24,26 @@ object MeasurementEditPersistenceProof {
             assertEquals(before, rows.find(id), "Readonly/load never writes")
             assertFails { store.load(other, id) }
             val model = MeasurementEditModel(store, document)
+            val probeRoute = AppNavigationState().selectTab(AppRoute.OBJECTS)
+                .openProject(project).openCeilingWorkspace(project, id)
+            val previewGuard = MeasurementCreateNavigationGuard()
+            var surfaceBackCalls = 0
+            val previewSurface: () -> Boolean = { surfaceBackCalls++; false }
+            assertFalse(previewGuard.canPreviewExistingEditorBack(probeRoute))
+            previewGuard.bindEdit(model)
+            previewGuard.bindSurface(previewSurface)
+            assertFalse(previewGuard.canPreviewExistingEditorBack(probeRoute))
+            var allowPreview = true
+            previewGuard.bindSurface(previewSurface) { allowPreview }
+            assertTrue(previewGuard.canPreviewExistingEditorBack(probeRoute))
+            assertFalse(previewGuard.canPreviewExistingEditorBack(probeRoute.copy(
+                measurementEdit = MeasurementEdit(project, id + 1))))
+            allowPreview = false
+            assertFalse(previewGuard.canPreviewExistingEditorBack(probeRoute))
+            allowPreview = true
+            previewGuard.fullscreen.value = true
+            assertFalse(previewGuard.canPreviewExistingEditorBack(probeRoute))
+            previewGuard.fullscreen.value = false
             // Change real geometry, not just metadata. Polygon length edits are one multi-field operation.
             when (shape) {
                 "rectangle" -> model.accept(MeasurementCreateIntent.Dimension("length", "6"), grouped = true)
@@ -35,6 +55,10 @@ object MeasurementEditPersistenceProof {
             }
             model.commitInput()
             val changed = model.state.value.draft
+            assertFalse(previewGuard.canPreviewExistingEditorBack(probeRoute), "Dirty editor cannot preview route exit")
+            assertEquals(0, surfaceBackCalls, "Visual eligibility must not consume Back")
+            previewGuard.unbindSurface(previewSurface)
+            previewGuard.unbindEdit(model)
             model.undo(); assertEquals(document.draft, model.state.value.draft)
             model.redo(); assertEquals(changed, model.state.value.draft)
             coroutineScope { repeat(8) { launch { model.save() } } }
