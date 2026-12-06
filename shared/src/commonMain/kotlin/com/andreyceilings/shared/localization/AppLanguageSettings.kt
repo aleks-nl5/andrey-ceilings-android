@@ -30,7 +30,7 @@ import com.andreyceilings.shared.resources.language_ukrainian_short
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-fun AppLanguageSettings(state: AppLanguageState) {
+fun AppLanguageSettings(state: AppLanguageState, enabled: Boolean = true) {
     val system = AppLanguagePreference.System
     val ukrainian = AppLanguagePreference.Explicit(AppLanguage.UKRAINIAN)
     val english = AppLanguagePreference.Explicit(AppLanguage.ENGLISH)
@@ -42,13 +42,13 @@ fun AppLanguageSettings(state: AppLanguageState) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     Box {
         val current = options.first { it.first == state.preference }.second
-        IconButton(
+        IconButton(enabled = enabled,
             onClick = { expanded = true },
             modifier = Modifier.size(48.dp).semantics { stateDescription = current }
         ) {
             Icon(Icons.Default.Language, stringResource(Res.string.app_language))
         }
-        CeilingsPopupMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        CeilingsPopupMenu(expanded = enabled && expanded, onDismissRequest = { expanded = false }) {
             options.forEach { (preference, label) ->
                 DropdownMenuItem(
                     text = {
@@ -63,7 +63,7 @@ fun AppLanguageSettings(state: AppLanguageState) {
                     },
                     leadingIcon = { RadioButton(selected = state.preference == preference, onClick = null) },
                     onClick = {
-                        state.select(preference)
+                        if (enabled) state.select(preference)
                         expanded = false
                     }
                 )

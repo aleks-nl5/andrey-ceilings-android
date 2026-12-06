@@ -74,6 +74,8 @@ internal fun ObjectsClientsHost(
     onClientRequestConsumed: () -> Unit = {},
     onCalendarEdit: ((com.andreyceilings.shared.calendar.CalendarEditorRoute) -> Unit)? = null,
     onProjectCalendar: ((String) -> Unit)? = null,
+    foreground: Boolean = true,
+    onOpenQuoteRevision: ((String?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val store = remember(database) {
@@ -82,7 +84,8 @@ internal fun ObjectsClientsHost(
     var retry by remember(store) { mutableIntStateOf(0) }
     val read = key(store, retry) {
         produceState<ObjectRowsRead>(store?.cachedRows?.let { ObjectRowsRead.Ready(it) }
-            ?: if (store == null) ObjectRowsRead.Failed else ObjectRowsRead.Loading) {
+            ?: if (store == null) ObjectRowsRead.Failed else ObjectRowsRead.Loading, foreground) {
+            if (!foreground) return@produceState
             if (store == null) value = ObjectRowsRead.Failed
             else try {
                 store.observeRowsForUi().collect { result ->
@@ -108,6 +111,8 @@ internal fun ObjectsClientsHost(
     fun openIntent(uri: Uri, dial: Boolean = false) = openIntents(listOf(uri.toString()), dial)
 
     ObjectsClientsScreen(
+        foreground = foreground,
+        onOpenQuoteRevision = onOpenQuoteRevision,
         rows = rows,
         rowsReady = loadedRows != null,
         rowsReadFailed = read == ObjectRowsRead.Failed,

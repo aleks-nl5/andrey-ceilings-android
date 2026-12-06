@@ -27,6 +27,16 @@ data class MeasurementEdit(val projectId: Long, val measurementId: Long) {
     init { require(projectId > 0 && measurementId > 0) }
 }
 
+/** Immutable consolidated revision selected in the registry. */
+data class QuoteRevision(val projectId: Long, val seriesId: String, val revisionId: String) {
+    internal fun isValid(): Boolean = projectId > 0 && listOf(seriesId, revisionId).all(::isRevisionId)
+}
+
+data class ProjectQuote(val projectId: Long, val revisionId: String? = null)
+
+private fun isRevisionId(id: String): Boolean =
+    id.length in 1..64 && id.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' }
+
 /** One bounded return context, with no business fields or recursive history. */
 data class CalendarLinkReturn(val projectId: Long, val measurementId: Long?, val origin: List<String>)
 
@@ -60,13 +70,15 @@ data class AppNavigationState(
     val registrySourceProject: ProjectDetails? = null,
     val calendarLinkReturn: CalendarLinkReturn? = null,
     val settingsPage: SettingsPage = SettingsPage.ROOT,
+    val quoteRevision: QuoteRevision? = null,
+    val projectQuote: ProjectQuote? = null,
 ) {
     fun selectTab(target: AppRoute, available: Set<AppRoute> = allRoutes): AppNavigationState {
         if (target !in available || current == target) return this
         return copy(
             current = target,
             backStack = if (target == AppRoute.DASHBOARD) emptyList() else listOf(AppRoute.DASHBOARD),
-            settingsPage = SettingsPage.ROOT, pendingQuickCreate = null, projectDetails = null, measurementDetails = null, measurementQuote = false, measurementCreate = null, measurementEdit = null, measurementProjectPicker = false, quickMeasurement = false, registrySourceProject = null, calendarLinkReturn = null
+            settingsPage = SettingsPage.ROOT, quoteRevision = null, projectQuote = null, pendingQuickCreate = null, projectDetails = null, measurementDetails = null, measurementQuote = false, measurementCreate = null, measurementEdit = null, measurementProjectPicker = false, quickMeasurement = false, registrySourceProject = null, calendarLinkReturn = null
         )
     }
 
@@ -75,7 +87,7 @@ data class AppNavigationState(
         return copy(
             current = target,
             backStack = (backStack.filterNot { it == target } + current).takeLast(maxHistory),
-            settingsPage = SettingsPage.ROOT, pendingQuickCreate = null, projectDetails = null, measurementDetails = null, measurementQuote = false, measurementCreate = null, measurementEdit = null, measurementProjectPicker = false, quickMeasurement = false, registrySourceProject = when {
+            settingsPage = SettingsPage.ROOT, quoteRevision = null, projectQuote = null, pendingQuickCreate = null, projectDetails = null, measurementDetails = null, measurementQuote = false, measurementCreate = null, measurementEdit = null, measurementProjectPicker = false, quickMeasurement = false, registrySourceProject = when {
                 target == AppRoute.OBJECTS -> null
                 current == AppRoute.OBJECTS -> projectDetails
                 else -> registrySourceProject
@@ -86,8 +98,19 @@ data class AppNavigationState(
 
     fun replace(target: AppRoute, available: Set<AppRoute> = allRoutes): AppNavigationState {
         if (target !in available || current == target) return this
-        return copy(current = target, settingsPage = SettingsPage.ROOT, pendingQuickCreate = null, projectDetails = null, measurementDetails = null, measurementQuote = false, measurementCreate = null, measurementEdit = null, measurementProjectPicker = false, quickMeasurement = false, registrySourceProject = null, calendarLinkReturn = null)
+        return copy(current = target, settingsPage = SettingsPage.ROOT, quoteRevision = null, projectQuote = null, pendingQuickCreate = null, projectDetails = null, measurementDetails = null, measurementQuote = false, measurementCreate = null, measurementEdit = null, measurementProjectPicker = false, quickMeasurement = false, registrySourceProject = null, calendarLinkReturn = null)
     }
+
+    fun openProjectQuote(revisionId: String?): AppNavigationState {
+        val project = projectDetails ?: return this
+        if (current != AppRoute.OBJECTS || quickMeasurement || measurementEdit != null ||
+            measurementCreate != null || measurementDetails != null || revisionId?.let(::isRevisionId) == false) return this
+        return copy(projectQuote = ProjectQuote(project.projectId, revisionId))
+    }
+
+    fun openQuoteRevision(revision: QuoteRevision): AppNavigationState =
+        if (current == AppRoute.ESTIMATES && !quickMeasurement && revision.isValid())
+            copy(quoteRevision = revision) else this
 
     fun openSettingsPage(page: SettingsPage): AppNavigationState =
         if (current == AppRoute.SETTINGS && !quickMeasurement && page.parent == settingsPage) {
@@ -97,7 +120,7 @@ data class AppNavigationState(
     fun openProject(projectId: Long): AppNavigationState =
         if (current != AppRoute.OBJECTS || projectId <= 0) this
         else if (projectDetails?.projectId == projectId && measurementDetails == null && measurementCreate == null && measurementEdit == null) this
-        else copy(projectDetails = ProjectDetails(projectId), measurementDetails = null, measurementQuote = false, measurementCreate = null, measurementEdit = null, measurementProjectPicker = false, pendingQuickCreate = null)
+        else copy(projectDetails = ProjectDetails(projectId), projectQuote = null, measurementDetails = null, measurementQuote = false, measurementCreate = null, measurementEdit = null, measurementProjectPicker = false, pendingQuickCreate = null)
 
     private fun hasMeasurementParent(projectId: Long): Boolean = projectId > 0 &&
         (quickMeasurement || current == AppRoute.MEASUREMENTS ||
@@ -189,6 +212,8 @@ data class AppNavigationState(
 
     fun back(available: Set<AppRoute> = allRoutes): AppNavigationState {
         if (current !in available) return restore(snapshot(), available)
+        if (projectQuote != null && !quickMeasurement) return copy(projectQuote = null)
+        if (quoteRevision != null && !quickMeasurement) return copy(quoteRevision = null)
         if (measurementQuote) return copy(measurementQuote = false)
         calendarLinkReturn?.takeIf { it.matches(this) }?.let { return restore(it.origin, available) }
         if (quickMeasurement) return copy(quickMeasurement = false, measurementDetails = null,
@@ -244,7 +269,9 @@ data class AppNavigationState(
             (calendarLinkReturn?.let { listOf("CALENDAR_LINK_RETURN:${it.projectId}:${it.measurementId ?: 0}:" + it.origin.joinToString("~")) } ?: emptyList()) +
             (if (current == AppRoute.SETTINGS && settingsPage != SettingsPage.ROOT)
                 listOf("SETTINGS_PAGE:${settingsPage.name}") else emptyList()) +
+            (quoteRevision?.let { listOf("QUOTE_REVISION:${it.projectId}:${it.seriesId}:${it.revisionId}") } ?: emptyList()) +
             (if (quickMeasurement) listOf("QUICK_MEASUREMENT") else emptyList()) +
+            (projectQuote?.let { listOf("PROJECT_QUOTE:${it.projectId}:${it.revisionId.orEmpty()}") } ?: emptyList()) +
             (projectDetails?.let { listOf("PROJECT_DETAILS:${it.projectId}") } ?: emptyList()) +
             (measurementDetails?.let { listOf("${if (measurementQuote) "MEASUREMENT_QUOTE" else "MEASUREMENT_DETAILS"}:${it.projectId}:${it.measurementId}") } ?: emptyList()) +
             (measurementCreate?.let { listOf("MEASUREMENT_CREATE:${it.projectId}") } ?: emptyList()) +
@@ -306,19 +333,31 @@ data class AppNavigationState(
                 val id = snapshot.singleOrNull { it.startsWith("SETTINGS_PAGE:") }?.substringAfter(':')
                 SettingsPage.entries.firstOrNull { it.name == id } ?: SettingsPage.ROOT
             } else SettingsPage.ROOT
+            val quoteRevision = snapshot.singleOrNull { it.startsWith("QUOTE_REVISION:") }
+                ?.split(':')?.takeIf { it.size == 4 && route == AppRoute.ESTIMATES }
+                ?.let { parts -> canonicalId(parts[1])?.let { QuoteRevision(it, parts[2], parts[3]) } }
+                ?.takeIf(QuoteRevision::isValid)
+            val projectQuote = snapshot.singleOrNull { it.startsWith("PROJECT_QUOTE:") }
+                ?.split(':')?.takeIf { it.size == 3 && details != null && !quick && childCount == 0 && !picker }
+                ?.let { parts ->
+                    val id = canonicalId(parts[1])
+                    val revision = parts[2].takeUnless(String::isEmpty)
+                    if (id == details?.projectId && id != null && revision?.let(::isRevisionId) != false)
+                        ProjectQuote(id, revision) else null
+                }
             val restored = AppNavigationState(route, history, projectDetails = details,
                 measurementDetails = measurement, measurementCreate = create, measurementEdit = edit,
                 measurementQuote = hasQuoteTail && measurement != null,
                 measurementProjectPicker = picker && childCount == 0 &&
                     (quick || route == AppRoute.MEASUREMENTS && details == null),
                 quickMeasurement = quick && (picker || create != null || edit != null),
-                registrySourceProject = source, settingsPage = settings)
+                registrySourceProject = source, settingsPage = settings, quoteRevision = quoteRevision, projectQuote = projectQuote)
             val linked = snapshot.singleOrNull { it.startsWith("CALENDAR_LINK_RETURN:") }?.split(':', limit = 4)?.let { parts ->
                 if (parts.size != 4) null else {
                     val parent = canonicalId(parts[1])
                     val child = canonicalId(parts[2])
                     val origin = parts[3].split('~')
-                    if (parent == null || (parts[2] != "0" && child == null) || origin.size > maxHistory + 5 ||
+                    if (parent == null || (parts[2] != "0" && child == null) || origin.size > maxHistory + 6 ||
                         origin.any { it.startsWith("CALENDAR_LINK_RETURN:") || it.startsWith("CALCULATOR_ORIGIN:") } ||
                         origin.firstOrNull()?.let(AppRoute::fromId) !in available) null
                     else CalendarLinkReturn(parent, child, origin)

@@ -68,6 +68,7 @@ fun SettingsScreen(
     issuerImagePicker: com.andreyceilings.shared.profile.IssuerImagePicker? = null,
     onDocumentEdit: (dirty: Boolean, busy: Boolean) -> Unit = { _, _ -> },
     rootBodyModifier: Modifier = Modifier,
+    foreground: Boolean = true,
 
 ) {
     val pages = rememberSaveableStateHolder()
@@ -107,8 +108,8 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.titleLarge,
                     )
                     if (page == SettingsPage.ROOT) {
-                        ThemeCycleAction(themeMode, onThemeChange, Modifier.size(48.dp))
-                        AppLanguageSettings(appLanguage)
+                        ThemeCycleAction(themeMode, onThemeChange, Modifier.size(48.dp), enabled = foreground)
+                        AppLanguageSettings(appLanguage, enabled = foreground)
                     }
                 }
             }
@@ -181,7 +182,7 @@ fun SettingsScreen(
                         SettingsPage.NUMBERING -> NumberingSettings(documentSettings, onDocumentEdit)
                         SettingsPage.PDF -> PdfSettings(documentSettings, onDocumentEdit)
                         SettingsPage.APPEARANCE -> {
-                            SettingsCard { AppRegionSetting() }
+                            SettingsCard { AppRegionSetting(enabled = foreground) }
                             SettingsLink(SettingsPage.PALETTE, Res.string.p8a_palette_description, Icons.Default.Palette, onOpen)
                             SettingsLink(SettingsPage.DASHBOARD, Res.string.p8a_appearance_description, Icons.Default.Dashboard, onOpen)
                         }
@@ -210,7 +211,7 @@ fun SettingsScreen(
             }
         }
     }
-    if (platform.restore.blocksNavigation) {
+    if (foreground && platform.restore.blocksNavigation) {
         AlertDialog(
             onDismissRequest = {},
             title = { Text(stringResource(Res.string.p8a_restore_in_progress)) },

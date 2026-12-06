@@ -10,6 +10,29 @@ class Nav3PreviewAttemptTest {
     private val ceiling = project.openCeilingWorkspace(7, 42)
     private val origin = Nav3PreviewOrigin(ceiling, 1, 2, 3L)
 
+    @Test fun projectedGestureCommitsOnlyOnceAndRejectsSessionReplacement() {
+        val settings = project.navigate(AppRoute.SETTINGS)
+        val child = settings.openSettingsPage(SettingsPage.DATA).openSettingsPage(SettingsPage.BACKUP)
+        val settingsOrigin = origin.copy(route = child)
+        val gesture = Nav3PreviewAttempt(settingsOrigin, true, ::nav3AppHasParent)
+        assertTrue(gesture.check(settingsOrigin, true))
+        assertTrue(gesture.approved(settingsOrigin, true, child.back()))
+        assertFalse(gesture.approved(settingsOrigin, true, child.back()))
+
+        val cancelled = Nav3PreviewAttempt(settingsOrigin, true, ::nav3AppHasParent)
+        assertTrue(cancelled.check(settingsOrigin, true))
+        cancelled.cancel()
+        assertFalse(cancelled.approved(settingsOrigin, true, child.back()))
+
+        val busyOrModal = Nav3PreviewAttempt(settingsOrigin, true, ::nav3AppHasParent)
+        assertFalse(busyOrModal.check(settingsOrigin, false))
+        assertFalse(busyOrModal.approved(settingsOrigin, true, child.back()))
+
+        val reopened = Nav3PreviewAttempt(settingsOrigin, true, ::nav3AppHasParent)
+        assertFalse(reopened.check(settingsOrigin.copy(sessionGeneration = 2), true))
+        assertFalse(reopened.approved(settingsOrigin, true, child.back()))
+    }
+
     @Test fun onlyActualAuthorizedBackDestinationCanComplete() {
         assertTrue(Nav3PreviewAttempt(origin, true).approved(origin, true, project))
         assertFalse(Nav3PreviewAttempt(origin, true).approved(origin, true, ceiling))

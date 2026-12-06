@@ -18,6 +18,66 @@ class Nav3ObjectsSceneTest {
     private val project = registry.openProject(7)
     private val ceiling = project.openCeilingWorkspace(7, 42)
 
+    @Test fun projectedParentsFollowSettingsAndRealLinkedReturns() {
+        val settings = project.navigate(AppRoute.SETTINGS)
+        val appearance = settings.openSettingsPage(SettingsPage.APPEARANCE)
+        val palette = appearance.openSettingsPage(SettingsPage.PALETTE)
+        val projected = nav3AppEntries(palette)
+        assertEquals(palette, projected.values.last())
+        assertEquals(appearance, projected.values.toList()[projected.size - 2])
+        assertEquals(project, projected[Nav3AppKey.Section(AppRoute.OBJECTS)])
+        assertTrue(nav3AppHasParent(palette))
+        assertEquals(settings, nav3AppEntries(settings.navigate(AppRoute.PRICES)).values.toList().let { it[it.lastIndex - 1] })
+
+        val calendar = AppNavigationState().selectTab(AppRoute.CALENDAR)
+        val linkedProject = calendar.openCalendarProject(7)
+        val linkedCeiling = calendar.openCalendarCeiling(7, 42)
+        assertEquals(listOf(Nav3ObjectsKey.Project(7)), nav3ObjectsFamilyKeys(linkedProject))
+        assertEquals(listOf(Nav3ObjectsKey.Project(7), Nav3ObjectsKey.Ceiling(7, 42)),
+            nav3ObjectsFamilyKeys(linkedProject.openCeilingWorkspace(7, 42)))
+        assertNull(nav3ObjectsFamilyKeys(linkedCeiling))
+        for (link in listOf(linkedProject, linkedCeiling)) {
+            val entries = nav3AppEntries(link)
+            assertEquals(calendar, entries.values.toList()[entries.size - 2])
+            assertEquals(link, AppNavigationState.restore(link.snapshot()))
+        }
+        val nestedObjects = calendar.navigate(AppRoute.OBJECTS)
+        assertEquals(listOf(Nav3ObjectsKey.Registry, Nav3ObjectsKey.Project(7)),
+            nav3ObjectsFamilyKeys(nestedObjects.openProject(7)))
+    }
+
+    @Test fun pickerDraftReceiptAndReopeningKeepAuthoritativeIdentity() {
+        val picker = project.requestQuickCreate(AppQuickCreate.MEASUREMENT)
+        val create = picker.createMeasurement(7)
+        val saved = create.measurementCreatedInEditor(7, 42)
+        assertEquals(Nav3AppKey.Picker(AppRoute.OBJECTS, quick = true), nav3AppKey(picker))
+        assertEquals(Nav3AppKey.Create(AppRoute.OBJECTS, 7, quick = true), nav3AppKey(create))
+        assertEquals(Nav3AppKey.Ceiling(AppRoute.OBJECTS, 7, 42, quick = true), nav3AppKey(saved))
+        assertEquals(project, saved.back())
+        assertEquals(saved, saved.measurementCreatedInEditor(7, 42))
+        assertEquals(saved, AppNavigationState.restore(saved.snapshot()))
+        assertEquals(project, nav3AppEntries(saved)[Nav3AppKey.Section(AppRoute.OBJECTS)])
+        val commands = registry.requestQuickCreate(AppQuickCreate.OBJECT)
+        assertEquals(nav3AppKey(registry), nav3AppKey(commands))
+        assertEquals(registry, commands.consumeQuickCreate(AppQuickCreate.OBJECT))
+        assertEquals(registry, AppNavigationState.restore(commands.snapshot()))
+    }
+
+    @Test fun quoteKeysRoundTripExactRevisionAndKeepBothReturnOrigins() {
+        val estimates = project.navigate(AppRoute.ESTIMATES)
+        val revision = QuoteRevision(7, "series-1", "revision-2")
+        val opened = estimates.openQuoteRevision(revision)
+        assertEquals(revision, AppNavigationState.restore(opened.snapshot()).quoteRevision)
+        assertEquals(estimates, opened.back())
+        assertEquals(project, opened.back().back())
+        assertTrue(nav3AppKey(opened) != nav3AppKey(estimates.openQuoteRevision(revision.copy(revisionId = "revision-1"))))
+        assertEquals(estimates, AppNavigationState.restore(estimates.snapshot() + "QUOTE_REVISION:7:series-1:invalid~token"))
+        val projectRevision = project.openProjectQuote("revision-2")
+        assertEquals(projectRevision, AppNavigationState.restore(projectRevision.snapshot()))
+        assertEquals(project, projectRevision.back())
+        assertTrue(nav3AppKey(projectRevision) != nav3AppKey(project.openProjectQuote(null)))
+    }
+
     @Test fun legacyRegistryInputChangesIncarnationEvenWithoutNav3Keys() {
         val calendar = AppNavigationState().selectTab(AppRoute.CALENDAR)
         val legacyRegistry = calendar.navigate(AppRoute.OBJECTS)

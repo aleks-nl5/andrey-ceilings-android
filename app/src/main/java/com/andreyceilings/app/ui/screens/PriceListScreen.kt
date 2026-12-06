@@ -32,7 +32,8 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PriceListScreen(database: CeilingsDatabase?, darkTheme: Boolean, onBack: () -> Unit,
-    databaseOpening: Boolean = false) {
+    databaseOpening: Boolean = false, ownsEntry: () -> Boolean = { true },
+    onBusy: (Boolean) -> Unit = {}) {
     val store = remember(database) {
         database?.let {
             PriceCatalogStore(PriceRepository(it.database), nowMillis = System::currentTimeMillis)
@@ -56,6 +57,8 @@ internal fun PriceListScreen(database: CeilingsDatabase?, darkTheme: Boolean, on
             csvStore = database?.priceCsv,
             csvFiles = csvFiles,
             onBack = onBack,
+            ownsEntry = ownsEntry,
+            onBusy = onBusy,
             // The catalog owns its header and horizontal spacing, like Settings.
             contentPadding = PaddingValues(
                 start = 16.dp,

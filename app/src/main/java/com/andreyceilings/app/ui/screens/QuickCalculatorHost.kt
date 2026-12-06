@@ -23,12 +23,16 @@ internal fun QuickCalculatorHost(
     headerVisibleFraction: Float = 0f,
     onResetScroll: () -> Unit = {},
     session: QuickCalculatorSession? = null,
+    foreground: Boolean = true,
+    ownsEntry: () -> Boolean = { true },
 ) {
     val context = LocalContext.current
     QuickCalculatorScreen(store, precision, padding, darkTheme, modifier,
         headerVisibleFraction = headerVisibleFraction,
         onResetScroll = onResetScroll,
         session = session,
+        foreground = foreground,
+        ownsEntry = ownsEntry,
         backHandler = { enabled, close -> BackHandler(enabled, close) },
         shareText = { text ->
             val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)

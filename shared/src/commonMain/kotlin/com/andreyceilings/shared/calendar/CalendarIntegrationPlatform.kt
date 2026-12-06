@@ -70,6 +70,13 @@ interface CalendarIntegrationPlatform {
 
 val LocalCalendarIntegrationPlatform = compositionLocalOf<CalendarIntegrationPlatform?> { null }
 
+/** External busy intervals belong only to the unsearched global calendar.
+ * The lazy read also prevents cache/provider work for ineligible views. */
+internal inline fun calendarAvailabilityForView(
+    projectFilter: String?, queryBlank: Boolean, read: () -> CalendarAvailability,
+): CalendarAvailability =
+    if (projectFilter == null && queryBlank) read() else CalendarAvailability.Disabled
+
 /** Only actionable issues, not unconfigured/disabled features or routine work. */
 data class CalendarIntegrationWarnings(
     val system: Boolean = false,

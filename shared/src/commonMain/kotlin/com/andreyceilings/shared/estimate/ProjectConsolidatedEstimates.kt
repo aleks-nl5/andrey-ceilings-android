@@ -36,6 +36,7 @@ internal fun ProjectConsolidatedEstimates(
     operationError: MutableState<Boolean>? = null,
     operationScope: CoroutineScope? = null,
     operationGate: com.andreyceilings.shared.navigation.ProjectOperationGate? = null,
+    onOpenRevision: ((String?) -> Unit)? = null,
 ) {
     val localBusy = remember(store, projectId) { mutableStateOf(false) }
     val localError = remember(store, projectId) { mutableStateOf(false) }
@@ -44,6 +45,11 @@ internal fun ProjectConsolidatedEstimates(
     var error by remember(store, projectId) { mutableStateOf(false) }
     fun canInteract() = interactive && !busy && nav3Ownership?.invoke() != false
     var confirming by remember(store, projectId) { mutableStateOf<Map<String, Long>?>(null) }
+    fun open(revision: String?) {
+        if (!canInteract()) return
+        if (onOpenRevision == null) elements.openConsolidatedComposer(projectId, revisionUuid = revision)
+        else onOpenRevision(revision)
+    }
     val nav3Scene = nav3Ownership != null
     val versions by key(store, projectId) {
         val cached = if (nav3Scene) store.cachedConsolidatedVersions(projectId) else null
@@ -64,7 +70,7 @@ internal fun ProjectConsolidatedEstimates(
                 val reason = stringResource(Res.string.p6b_failed)
                 ContextFeedbackIcon(reason, reason, ContextFeedbackKind.ERROR)
             }
-            IconButton(onClick = { if (canInteract()) elements.openConsolidatedComposer(projectId) }, enabled = interactive && !busy) {
+            IconButton(onClick = { open(null) }, enabled = interactive && !busy) {
                 Icon(Icons.Default.Add, stringResource(Res.string.p6b_new))
             }
         }
@@ -85,7 +91,7 @@ internal fun ProjectConsolidatedEstimates(
                 rows.forEach { row ->
                     HorizontalDivider()
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = interactive && !busy) {
-                        if (canInteract()) elements.openConsolidatedComposer(projectId, revisionUuid = row.revisionUuid)
+                        open(row.revisionUuid)
                     }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(Res.string.p5d_version, row.versionNumber), style = MaterialTheme.typography.labelLarge)
                         Text(row.title, Modifier.weight(1f).padding(horizontal = 8.dp),

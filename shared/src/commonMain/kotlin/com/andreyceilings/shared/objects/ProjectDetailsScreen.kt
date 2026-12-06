@@ -206,6 +206,7 @@ internal fun ProjectDetailsScreen(
     onProjectCalendar: ((String) -> Unit)? = null,
     nav3Ownership: (() -> Boolean)? = null,
     projectOperations: com.andreyceilings.shared.navigation.ProjectOperationGate? = null,
+    onOpenQuoteRevision: ((String?) -> Unit)? = null,
     chrome: @Composable (Float) -> Unit = {},
 ) {
     val nav3Scene = nav3Ownership != null
@@ -231,7 +232,7 @@ internal fun ProjectDetailsScreen(
     val uriHandler = LocalUriHandler.current
     val visibleProject = (state as? DetailsState.Loaded)?.data?.project
     val elements = store?.measurementDetails?.elements
-    val composer = if (interactive) elements?.consolidatedSession?.collectAsState()?.value else null
+    val composer = if (interactive && onOpenQuoteRevision == null) elements?.consolidatedSession?.collectAsState()?.value else null
     LaunchedEffect(active, composer, projectId, visibleProject?.id, nav3Scene) {
         if (nav3Scene && !ownsInteraction()) return@LaunchedEffect
         if (elements != null && composer != null) {
@@ -728,7 +729,8 @@ internal fun ProjectDetailsScreen(
                                 operationBusy = consolidatedBusy.takeIf { nav3Scene },
                                 operationError = consolidatedDeleteError.takeIf { nav3Scene },
                                 operationScope = scope.takeIf { nav3Scene },
-                                operationGate = projectOperations)
+                                operationGate = projectOperations,
+                                onOpenRevision = onOpenQuoteRevision)
                         }
                     }
                 }

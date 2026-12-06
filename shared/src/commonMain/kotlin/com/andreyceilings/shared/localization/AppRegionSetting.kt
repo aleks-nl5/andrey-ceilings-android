@@ -34,7 +34,7 @@ private fun RegionExample(format: RegionalFormat) {
 }
 
 @Composable
-fun AppRegionSetting() {
+fun AppRegionSetting(enabled: Boolean = true) {
     val state = LocalAppRegionState.current ?: return
     val current = LocalRegionalFormat.current
     val system = LocalSystemRegionalFormat.current
@@ -46,12 +46,12 @@ fun AppRegionSetting() {
             RegionExample(current)
         }
         Box(Modifier.weight(1.1f)) {
-            OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth(),
+            OutlinedButton(enabled = enabled, onClick = { open = true }, modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
                 Text(regionLabel(state.preference), Modifier.weight(1f))
                 Icon(Icons.Default.ArrowDropDown, null)
             }
-            CeilingsPopupMenu(expanded = open, onDismissRequest = { open = false },
+            CeilingsPopupMenu(expanded = enabled && open, onDismissRequest = { open = false },
                 modifier = Modifier.widthIn(min = 260.dp, max = 340.dp)) {
                 AppRegion.entries.forEach { region ->
                     val format = region.tag?.let(RegionalFormat::forTag) ?: system
@@ -61,7 +61,7 @@ fun AppRegionSetting() {
                             Text(regionLabel(region), Modifier.weight(1f))
                             Column { RegionExample(format) }
                         }
-                    }, onClick = { open = false; state.select(region) })
+                    }, onClick = { open = false; if (enabled) state.select(region) })
                 }
             }
         }

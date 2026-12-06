@@ -1,5 +1,7 @@
 package com.andreyceilings.shared.registry
 
+import com.andreyceilings.shared.navigation.QuoteRevision
+import com.andreyceilings.shared.estimate.QuoteRouteExit
 import com.andreyceilings.shared.localization.LocalRegionalFormat
 import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
@@ -93,9 +95,12 @@ fun CeilingRegistryScreen(
     initialSearch: String = "",
     searchRequest: Int = 0,
     headerVisibleFraction: Float = 1f,
+    foreground: Boolean = true,
+    ownsEntry: () -> Boolean = { true },
+    onDeleteBusy: (Boolean) -> Unit = {},
     onOpen: (Long, Long) -> Unit
 ) {
-    val controls = rememberRegistryControls(RegistrySort.CREATED, initialSearch, searchRequest)
+    val controls = rememberRegistryControls(RegistrySort.CREATED, initialSearch, searchRequest, foreground, ownsEntry)
     var retry by remember { mutableIntStateOf(0) }
     val baseFlow = remember(store) { store?.uiRegistryCeilings() }
     val financeFlow = remember(store) { store?.uiRegistryCeilingFinance() }
@@ -167,9 +172,11 @@ fun CeilingRegistryScreen(
             val rowWasOpen = openSwipe?.id == swipeId
             val deleteLabel = stringResource(Res.string.p6a_delete_swipe)
             val requestDelete = {
-                swipeState.dismiss()
-                deleteError = null
-                deleting = row
+                if (foreground && ownsEntry()) {
+                    swipeState.dismiss()
+                    deleteError = null
+                    deleting = row
+                }
             }
             SwipeActionsSurface(
                 id = swipeId, actions = emptyList(), openSwipe = openSwipe,
@@ -186,14 +193,14 @@ fun CeilingRegistryScreen(
                     address = row.address.ifBlank { row.projectTitle },
                     onOpen = {
                         swipeState.dismiss()
-                        if (!rowWasOpen) onOpen(row.projectId, row.id)
+                        if (foreground && ownsEntry() && !rowWasOpen) onOpen(row.projectId, row.id)
                     })
             }
         }
     }
     }
     }
-    deleting?.let { target ->
+    if (foreground) deleting?.let { target ->
         var calendarImpact by remember(target) { mutableStateOf<CalendarDeletionImpact?>(null) }
         val approvedError = Res.string.p6a_delete_ceiling_approved
         val generalError = Res.string.p6a_delete_ceiling_failed
@@ -210,7 +217,9 @@ fun CeilingRegistryScreen(
             },
             dismissButton = {
                 TextButton(enabled = !deletingBusy, onClick = {
+                    if (!ownsEntry()) return@TextButton
                     deletingBusy = true
+                    onDeleteBusy(true)
                     deleteError = null
                     scope.launch {
                         try {
@@ -220,7 +229,10 @@ fun CeilingRegistryScreen(
                         catch (confirmation: CalendarDeletionConfirmationRequired) { calendarImpact = confirmation.impact }
                         catch (_: CeilingHasApprovedQuote) { deleteError = approvedError }
                         catch (_: Exception) { deleteError = generalError }
-                        finally { deletingBusy = false }
+                        finally {
+                            deletingBusy = false
+                            onDeleteBusy(false)
+                        }
                     }
                 }) { Text(stringResource(Res.string.p6a_delete_ceiling), color = MaterialTheme.colorScheme.error) }
             },
@@ -231,7 +243,7 @@ fun CeilingRegistryScreen(
             }
         )
     }
-    if (controls.open) {
+    if (foreground && controls.open) {
         val projects = remember(rows) { rows.orEmpty().associate { it.projectId to it.address.ifBlank { it.projectTitle } } }
         RegistryOptions(controls, projects, quotes = false)
     }
@@ -242,9 +254,22 @@ fun QuoteRegistryScreen(store: ObjectsClientsStore?, contentPadding: PaddingValu
     searchRequest: Int = 0,
     headerVisibleFraction: Float = 1f,
     requestedQuote: GlobalRegistryTarget.Quote? = null,
-    onQuoteRequestConsumed: () -> Unit = {}
+    onQuoteRequestConsumed: () -> Unit = {},
+    revision: QuoteRevision? = null,
+    onRevision: ((QuoteRevision?) -> Unit)? = null,
+    foreground: Boolean = true,
+    ownsEntry: () -> Boolean = { true },
+    onExitHandler: ((QuoteRouteExit?) -> Unit)? = null,
+    onRevisionBusy: ((Boolean) -> Unit)? = null,
+    onRevisionSaved: (QuoteRevision) -> Unit = {},
 ) {
-    val controls = rememberRegistryControls(RegistrySort.LATEST, initialSearch, searchRequest)
+    if (revision != null) {
+        val editor = store?.measurementDetails?.elements ?: return
+        if (foreground) ConsolidatedQuoteRoute(editor, revision.projectId, revision.revisionId, revision.seriesId, { onRevision?.invoke(null) },
+            ownsEntry, onExitHandler, onRevisionBusy, onRevisionSaved)
+        return
+    }
+    val controls = rememberRegistryControls(RegistrySort.LATEST, initialSearch, searchRequest, foreground, ownsEntry)
     var retry by remember { mutableIntStateOf(0) }
     val flow = remember(store) { store?.uiRegistryQuotes() }
     val result = registryRead(flow, retry)
@@ -259,7 +284,7 @@ fun QuoteRegistryScreen(store: ObjectsClientsStore?, contentPadding: PaddingValu
     val visible = filtered?.second.takeIf { series != null }
     var document by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     LaunchedEffect(requestedQuote, store) {
-        if (requestedQuote != null && store != null) {
+        if (foreground && ownsEntry() && requestedQuote != null && store != null) {
             document = arrayListOf(requestedQuote.revisionId, requestedQuote.seriesId, requestedQuote.projectId.toString(),
                 if (requestedQuote.consolidated) "consolidated" else "individual")
             onQuoteRequestConsumed()
@@ -273,19 +298,8 @@ fun QuoteRegistryScreen(store: ObjectsClientsStore?, contentPadding: PaddingValu
     val keys = remember(visible) { visible?.map { row -> row.id } }
     val list = rememberRegistryScroll(keys, visible = !consolidated, resetKey = filtered?.first?.query)
     if (consolidated && revision != null && seriesId != null && projectId != null && editor != null) {
-        var carriedFrom by remember(revision) { mutableStateOf<String?>(null) }
-        val session = remember(editor, revision, carriedFrom) {
-            ConsolidatedComposerSession(projectId, revision.takeIf { carriedFrom == null }, carriedFrom)
-        }
-        Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
-            ConsolidatedEstimateScreen(editor, session,
-                onClose = {
-                    if (carriedFrom != null && session.savedRevision.value == null) carriedFrom = null
-                    else document = arrayListOf()
-                },
-                onCarry = { carriedFrom = it },
-                expectedSeriesUuid = seriesId)
-        }
+        if (foreground) ConsolidatedQuoteRoute(editor, projectId, revision, seriesId,
+            { document = arrayListOf() }, ownsEntry)
         return
     }
     RegistryScaffold(contentPadding, headerVisibleFraction, Res.string.p6c_quotes, controls, list) { padding ->
@@ -298,16 +312,55 @@ fun QuoteRegistryScreen(store: ObjectsClientsStore?, contentPadding: PaddingValu
         }
         items(visible.orEmpty(), key = { it.id }) { row ->
             QuoteSeriesCard(row) { version ->
-                document = arrayListOf(version.id, row.id, row.projectId.toString(),
-                    if (row.consolidated) "consolidated" else "individual")
+                if (foreground && ownsEntry()) {
+                    if (row.consolidated && onRevision != null) onRevision(QuoteRevision(row.projectId, row.id, version.id))
+                    else document = arrayListOf(version.id, row.id, row.projectId.toString(),
+                        if (row.consolidated) "consolidated" else "individual")
+                }
             }
         }
     }
     }
-    if (controls.open) RegistryOptions(controls, emptyMap(), quotes = true)
-    if (revision != null && seriesId != null && projectId != null && !consolidated) {
+    if (foreground && controls.open) RegistryOptions(controls, emptyMap(), quotes = true)
+    if (foreground && revision != null && seriesId != null && projectId != null && !consolidated) {
         SavedIndividualQuoteDialog(editor, seriesId, revision, onDismiss = { document = arrayListOf() },
             expectedProjectId = projectId)
+    }
+}
+
+@Composable
+fun ConsolidatedQuoteRoute(
+    editor: com.andreyceilings.shared.measurement.MeasurementElementsStore,
+    projectId: Long,
+    revisionId: String?,
+    seriesId: String?,
+    close: () -> Unit,
+    ownsEntry: () -> Boolean,
+    onExitHandler: ((QuoteRouteExit?) -> Unit)? = null,
+    onRevisionBusy: ((Boolean) -> Unit)? = null,
+    onRevisionSaved: (QuoteRevision) -> Unit = {},
+) {
+    var carriedFrom by remember(projectId, revisionId) { mutableStateOf<String?>(null) }
+    val session = remember(editor, projectId, revisionId, carriedFrom) {
+        ConsolidatedComposerSession(projectId, revisionId.takeIf { carriedFrom == null }, carriedFrom)
+    }
+    Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
+        ConsolidatedEstimateScreen(editor, session,
+            onClose = {
+                if (ownsEntry()) {
+                    if (carriedFrom != null && session.savedRevision.value == null) carriedFrom = null
+                    else close()
+                }
+            },
+            onCarry = { if (ownsEntry()) carriedFrom = it },
+            expectedSeriesUuid = seriesId,
+            requireProjectMatch = true,
+            onExitHandler = onExitHandler,
+            onBusy = onRevisionBusy,
+            ownsEntry = ownsEntry,
+            onSavedRevision = { receipt ->
+                onRevisionSaved(QuoteRevision(projectId, receipt.seriesUuid, receipt.revisionUuid))
+            })
     }
 }
 
@@ -366,11 +419,14 @@ private class RegistryControls(val filter: RegistryFilter, val open: Boolean, va
                                val update: (RegistryFilter) -> Unit, val defaultSort: RegistrySort)
 
 @Composable
-private fun rememberRegistryControls(defaultSort: RegistrySort, initialSearch: String, searchRequest: Int): RegistryControls {
+private fun rememberRegistryControls(
+    defaultSort: RegistrySort, initialSearch: String, searchRequest: Int,
+    foreground: Boolean, ownsEntry: () -> Boolean,
+): RegistryControls {
     var query by rememberSaveable { mutableStateOf(initialSearch) }
     var appliedSearch by rememberSaveable { mutableIntStateOf(searchRequest) }
-    LaunchedEffect(searchRequest) {
-        if (searchRequest > appliedSearch) {
+    LaunchedEffect(searchRequest, foreground) {
+        if (foreground && ownsEntry() && searchRequest > appliedSearch) {
             appliedSearch = searchRequest
             query = initialSearch
         }
