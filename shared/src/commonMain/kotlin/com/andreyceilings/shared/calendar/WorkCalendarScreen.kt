@@ -116,12 +116,19 @@ fun WorkCalendarScreen(
     val weekendBackground = if (light) Color(0xFFFCEEF1) else Color(0xFF3D3036)
     val range = periodOf(date, mode, firstDay)
     val integration = LocalCalendarIntegrationPlatform.current
-    val cachedAvailability = integration?.cachedAvailability(range, zone) ?: CalendarAvailability.Disabled
-    val availability by produceState(cachedAvailability, integration?.revision, range, zone,
-        projectFilter, query.isBlank(), foreground) {
-        value = if (foreground && integration != null && projectFilter == null && query.isBlank())
-            integration.refreshAvailability(range, zone) else cachedAvailability
+    val cachedAvailability = calendarAvailabilityForView(projectFilter, query.isBlank()) {
+        integration?.cachedAvailability(range, zone) ?: CalendarAvailability.Disabled
     }
+    val loadedAvailability by produceState(cachedAvailability, integration, integration?.revision, range, zone,
+        projectFilter, query.isBlank(), foreground) {
+        value = calendarAvailabilityForView(projectFilter, query.isBlank()) {
+            if (foreground && integration != null) integration.refreshAvailability(range, zone)
+            else cachedAvailability
+        }
+    }
+    // produceState retains its last value across key changes. Filter at render time
+    // as well, so entering search or a project view cannot expose stale external busy data.
+    val availability = calendarAvailabilityForView(projectFilter, query.isBlank()) { loadedAvailability }
     val busyByDate = remember(availability, range, zone) {
         val busy = (availability as? CalendarAvailability.Available)?.busy.orEmpty()
         generateSequence(range.from) { it.shift(1).takeIf { next -> next <= range.through } }.associateWith { day ->

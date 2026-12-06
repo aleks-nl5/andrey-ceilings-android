@@ -42,3 +42,9 @@ Use the trusted signed APK from the final source on Xiaomi 12X and Redmi Pad 2 P
 3. Open an exact consolidated revision from the project and the registry. Check revision and Back target, carry a draft and cancel it, and verify PDF/confirmation windows keep their Back priority.
 4. Open calendar work and project calendar, follow the linked project or measurement, then return to the intended work occasion. Rotate or background/resume one linked flow and one editor. Confirm work edits and notification actions occur once.
 5. Exercise Settings from a root and a project. Check Appearance/Theme, Data/Backup/Restore and Prices, stable shell chrome between peers, no stale FAB, dirty Settings discard and blocked restore. Verify a Settings predictive parent remains live after cancel and after repeat/commit.
+
+## Independent review follow-up (06.12.2026)
+
+- P2.1: restore the existing external-availability policy for project-scoped calendars and search. Only the unsearched global calendar can access cached availability or refresh it; an inactive eligible preview is cache-only. Gate the rendered value immediately as well, since produceState retains its value across key changes. Added a focused policy regression to CalendarIntegrationPolicyTest. No change to scheduling, synchronization, database or navigation policy.
+- P3.1: possible early outgoing content retirement for non-previewable routes is a physical acceptance check, not a confirmed defect. No speculative motion rewrite. Check ordinary transitions involving Calculator, Prices and Settings leaf pages for blank frames or FAB/chrome flashes.
+- Prior exact-source CI evidence belongs to 65a6fcca; the follow-up requires its own automatic QUICK and trusted signed APK before acceptance. No manual FULL, Ready or merge action taken.

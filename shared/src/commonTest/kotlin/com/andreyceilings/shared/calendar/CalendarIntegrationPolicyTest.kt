@@ -13,6 +13,26 @@ class CalendarIntegrationPolicyTest {
     private val date = LocalDate(2026, 11, 27)
     private val key = WorkOccurrenceKey("work", date)
 
+    @Test fun externalAvailabilityIsSuppressedInProjectCalendarAndSearchEvenWithCachedData() {
+        val cached = CalendarAvailability.Available(emptySet())
+        var reads = 0
+        fun read(): CalendarAvailability {
+            reads++
+            return cached
+        }
+        assertEquals(CalendarAvailability.Disabled, calendarAvailabilityForView("project", true, ::read))
+        assertEquals(CalendarAvailability.Disabled, calendarAvailabilityForView(null, false, ::read))
+        assertEquals(CalendarAvailability.Disabled, calendarAvailabilityForView("project", false, ::read))
+        assertEquals(0, reads)
+        assertEquals(cached, calendarAvailabilityForView(null, true, ::read))
+        assertEquals(1, reads)
+        // The same render gate suppresses a previously retained result, including Unknown.
+        assertEquals(CalendarAvailability.Disabled,
+            calendarAvailabilityForView(null, false) { CalendarAvailability.Unknown })
+        assertEquals(CalendarAvailability.Unknown,
+            calendarAvailabilityForView(null, true) { CalendarAvailability.Unknown })
+    }
+
     @Test fun followingChangesKeepIndependentOccurrenceAndFieldOverrides() {
         val custom = ReminderRule(ReminderDay.FIRST, 0, 30)
         val first = CalendarWorkIntegration(ReminderMode.ADD, setOf(custom), CalendarSyncMode.ON)
