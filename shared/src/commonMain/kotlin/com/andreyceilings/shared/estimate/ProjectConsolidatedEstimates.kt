@@ -35,7 +35,7 @@ internal fun ProjectConsolidatedEstimates(
     operationBusy: MutableState<Boolean>? = null,
     operationError: MutableState<Boolean>? = null,
     operationScope: CoroutineScope? = null,
-    operationGate: com.andreyceilings.shared.navigation.N0ProjectOperationGate? = null,
+    operationGate: com.andreyceilings.shared.navigation.ProjectOperationGate? = null,
 ) {
     val localBusy = remember(store, projectId) { mutableStateOf(false) }
     val localError = remember(store, projectId) { mutableStateOf(false) }
@@ -55,7 +55,7 @@ internal fun ProjectConsolidatedEstimates(
         }
     }
     val localScope = rememberCoroutineScope()
-    // N0 deletion outlives LazyColumn item disposal, not the owning project.
+    // Deletion outlives LazyColumn item disposal, not the owning project.
     val scope = operationScope ?: localScope
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

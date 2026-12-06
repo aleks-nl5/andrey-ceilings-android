@@ -62,9 +62,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.andreyceilings.shared.navigation.rememberRegistryScroll
-import com.andreyceilings.shared.navigation.LocalNav3ObjectsExperiment
-import com.andreyceilings.shared.navigation.Nav3ObjectsSceneProbe
-import com.andreyceilings.shared.navigation.Nav3ObjectsExperiment
+import com.andreyceilings.shared.navigation.LocalNav3ObjectsHost
+import com.andreyceilings.shared.navigation.Nav3ObjectsScene
+import com.andreyceilings.shared.navigation.Nav3ObjectsHost
 import com.andreyceilings.shared.navigation.Nav3ObjectsKey
 import com.andreyceilings.shared.navigation.Nav3ObjectsRole
 import com.andreyceilings.shared.navigation.nav3ObjectsSceneMatches
@@ -211,18 +211,18 @@ fun ObjectsClientsScreen(
     onRetryRows: (() -> Unit)? = null,
     editorContentPadding: PaddingValues = contentPadding,
 ) {
-    // Internal N0 opt-in only; ordinary Android/Desktop hosts never provide it.
-    val experiment = LocalNav3ObjectsExperiment.current
-    val probe = experiment?.takeIf {
+    // Only a platform host with Objects navigation enabled supplies this context.
+    val host = LocalNav3ObjectsHost.current
+    val navigationHost = host?.takeIf {
         nav3ObjectsSceneMatches(
             it.state, detailsProjectId, measurementEdit, measurementCreate != null,
             requestCreateProject || requestedClientId != null,
         ) && detailsStore != null && measurementCreateNavigationGuard != null
     }
-    val registryInteractive = probe == null || detailsProjectId == null
-    val registryGeneration = probe?.generation
+    val registryInteractive = navigationHost == null || detailsProjectId == null
+    val registryGeneration = navigationHost?.generation
     fun registryOwnsInput() = registryInteractive &&
-        (probe == null || probe.owns(Nav3ObjectsKey.Registry, checkNotNull(registryGeneration)))
+        (navigationHost == null || navigationHost.owns(Nav3ObjectsKey.Registry, checkNotNull(registryGeneration)))
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -602,7 +602,7 @@ fun ObjectsClientsScreen(
     }
     }
 
-    val projectContent: @Composable (Long, Boolean, Nav3ObjectsExperiment?) -> Unit = { projectId, active, scene ->
+    val projectContent: @Composable (Long, Boolean, Nav3ObjectsHost?) -> Unit = { projectId, active, scene ->
         val generation = scene?.generation
         val ownsInteraction: (() -> Boolean)? = scene?.let {
             { active && it.owns(Nav3ObjectsKey.Project(projectId), checkNotNull(generation)) }
@@ -621,7 +621,7 @@ fun ObjectsClientsScreen(
             onHeaderProgress = { if (projectOwnsInput()) onProjectHeaderProgress(it) },
             active = active,
             nav3Ownership = ownsInteraction,
-            nav3ProjectOperations = scene?.projectOperations,
+            projectOperations = scene?.projectOperations,
             chrome = { titleProgress ->
                 // The project shares chrome with the registry. When a ceiling owns
                 // the route, only its own project scene may carry that chrome.
@@ -643,23 +643,23 @@ fun ObjectsClientsScreen(
     }
 
     Box(modifier.fillMaxSize().then(if (swipeState == null) Modifier.dismissCardSwipeOnInteraction(cardSwipes) else Modifier)) {
-    if (probe != null) {
+    if (navigationHost != null) {
         androidx.compose.runtime.key(detailsStore, measurementCreateNavigationGuard) {
-        Nav3ObjectsSceneProbe(
-            state = probe.state,
+        Nav3ObjectsScene(
+            state = navigationHost.state,
             store = checkNotNull(detailsStore),
             guard = checkNotNull(measurementCreateNavigationGuard),
             contentPadding = editorContentPadding,
             systemTopInset = editorContentPadding.calculateTopPadding(),
-            onGuardedBack = probe.onGuardedBack,
-            experiment = probe,
+            onGuardedBack = navigationHost.onGuardedBack,
+            host = navigationHost,
             registryContent = { role ->
                 registryContent()
                 if (role == Nav3ObjectsRole.FOREGROUND) {
-                    probe.parentChrome.value?.invoke(false, 0f, true, ::registryOwnsInput)
+                    navigationHost.parentChrome.value?.invoke(false, 0f, true, ::registryOwnsInput)
                 }
             },
-            projectContent = { id, role -> projectContent(id, role == Nav3ObjectsRole.FOREGROUND, probe) },
+            projectContent = { id, role -> projectContent(id, role == Nav3ObjectsRole.FOREGROUND, navigationHost) },
         )
         }
     } else {

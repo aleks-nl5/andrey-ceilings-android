@@ -6,8 +6,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import com.andreyceilings.shared.objects.ObjectsClientsStore
 
-/** Narrow, Android debug-only N0 host boundary; no independent route stack. */
-class AndroidNav3ObjectsProbe internal constructor(private val bridge: Nav3ObjectsPreviewBridge) {
+/** Narrow Android navigation host boundary; no independent route stack. */
+class AndroidObjectsNavigation internal constructor(private val bridge: Nav3ObjectsPreviewBridge) {
     fun supports(state: AppNavigationState): Boolean = nav3ObjectsKeys(state) != null
 
     fun hasLoadedParent(state: AppNavigationState, store: ObjectsClientsStore?): Boolean {
@@ -46,7 +46,7 @@ class AndroidNav3ObjectsProbe internal constructor(private val bridge: Nav3Objec
         currentRoute: () -> AppNavigationState?,
         currentGeneration: () -> Long,
         onGuardedBack: (AppNavigationState) -> Unit,
-        projectOperations: N0ProjectOperationGate? = null,
+        projectOperations: ProjectOperationGate? = null,
         parentChrome: (@Composable (project: Boolean, titleProgress: Float, interactive: Boolean, ownsInput: () -> Boolean) -> Unit)? = null,
         content: @Composable () -> Unit,
     ) {
@@ -54,21 +54,21 @@ class AndroidNav3ObjectsProbe internal constructor(private val bridge: Nav3Objec
         val latestBack = rememberUpdatedState(onGuardedBack)
         val latestCurrentRoute = rememberUpdatedState(currentRoute)
         val latestGeneration = rememberUpdatedState(currentGeneration)
-        val fallbackOperations = remember { N0ProjectOperationGate() }
+        val fallbackOperations = remember { ProjectOperationGate() }
         val operations = projectOperations ?: fallbackOperations
         val latestParentChrome = rememberUpdatedState(parentChrome)
-        val experiment = remember(bridge, operations) {
-            Nav3ObjectsExperiment(latestRoute, latestBack, latestCurrentRoute, latestGeneration, bridge, operations, latestParentChrome)
+        val host = remember(bridge, operations) {
+            Nav3ObjectsHost(latestRoute, latestBack, latestCurrentRoute, latestGeneration, bridge, operations, latestParentChrome)
         }
         CompositionLocalProvider(
-            LocalNav3ObjectsExperiment provides experiment,
+            LocalNav3ObjectsHost provides host,
             content = content,
         )
     }
 }
 
 @Composable
-fun rememberAndroidNav3ObjectsProbe(): AndroidNav3ObjectsProbe {
+fun rememberAndroidObjectsNavigation(): AndroidObjectsNavigation {
     val bridge = rememberNav3ObjectsPreviewBridge()
-    return remember(bridge) { AndroidNav3ObjectsProbe(bridge) }
+    return remember(bridge) { AndroidObjectsNavigation(bridge) }
 }

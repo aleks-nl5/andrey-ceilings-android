@@ -111,7 +111,7 @@ class Nav3AppRootVisualDiagnosticTest {
                             compose.onAllNodesWithText("N0 ceiling").fetchSemanticsNodes().isNotEmpty()
                         }
                         val gate = compose.runOnIdle {
-                            ViewModelProvider(compose.activity)[MeasurementEditorSession::class.java].nav3ProjectOperations
+                            ViewModelProvider(compose.activity)[MeasurementEditorSession::class.java].projectOperations
                         }
                         val token = compose.runOnIdle { checkNotNull(gate.tryAcquire()) }
                         try {

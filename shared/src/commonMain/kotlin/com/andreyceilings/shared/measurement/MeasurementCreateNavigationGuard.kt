@@ -35,7 +35,7 @@ class MeasurementCreateNavigationGuard {
         }
     }
 
-    /** Read-only N0 eligibility. Never invoke surfaceBack/requestExit to inspect a gesture. */
+    /** Read-only predictive Back eligibility. Never invoke surfaceBack/requestExit to inspect a gesture. */
     fun canPreviewExistingEditorBack(current: AppNavigationState): Boolean {
         val route = current.measurementEdit ?: return false
         val state = edit?.state?.value ?: return false

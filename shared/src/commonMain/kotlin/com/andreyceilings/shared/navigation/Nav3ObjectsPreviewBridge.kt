@@ -11,7 +11,7 @@ import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
 
-/** N0 only. Capture these at system gesture start, not at commit. */
+/** Capture these at system gesture start, not at commit. */
 internal data class Nav3PreviewOrigin(
     val route: AppNavigationState,
     val sessionGeneration: Int,

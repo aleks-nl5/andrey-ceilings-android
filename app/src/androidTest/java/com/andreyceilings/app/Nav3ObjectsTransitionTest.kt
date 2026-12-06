@@ -18,10 +18,10 @@ import com.andreyceilings.shared.measurement.MeasurementCreateDraft
 import com.andreyceilings.shared.measurement.MeasurementCreateNavigationGuard
 import com.andreyceilings.shared.measurement.MeasurementCreateStore
 import com.andreyceilings.shared.measurement.MeasurementOutlineDraft
-import com.andreyceilings.shared.navigation.AndroidNav3ObjectsProbe
+import com.andreyceilings.shared.navigation.AndroidObjectsNavigation
 import com.andreyceilings.shared.navigation.AppNavigationState
 import com.andreyceilings.shared.navigation.AppRoute
-import com.andreyceilings.shared.navigation.rememberAndroidNav3ObjectsProbe
+import com.andreyceilings.shared.navigation.rememberAndroidObjectsNavigation
 import com.andreyceilings.shared.objects.ObjectsClientsRows
 import com.andreyceilings.shared.objects.ObjectsClientsScreen
 import com.andreyceilings.shared.objects.ObjectsClientsStore
@@ -53,10 +53,10 @@ class Nav3ObjectsTransitionTest {
                 val route = mutableStateOf(project)
                 val generation = mutableLongStateOf(0)
                 val guard = MeasurementCreateNavigationGuard()
-                lateinit var probe: AndroidNav3ObjectsProbe
+                lateinit var navigationHost: AndroidObjectsNavigation
                 compose.setContent {
-                    val adapter = rememberAndroidNav3ObjectsProbe()
-                    SideEffect { probe = adapter }
+                    val adapter = rememberAndroidObjectsNavigation()
+                    SideEffect { navigationHost = adapter }
                     adapter.Provide(
                         route.value, { route.value }, { generation.longValue },
                         onGuardedBack = { error("The retained entry cannot request Back") },
@@ -81,29 +81,29 @@ class Nav3ObjectsTransitionTest {
                 }
                 compose.waitUntil(5_000) { compose.onAllNodesWithText("N0 ceiling").fetchSemanticsNodes().isNotEmpty() }
                 compose.runOnIdle {
-                    check(probe.hasLoadedParent(ceiling, store))
+                    check(navigationHost.hasLoadedParent(ceiling, store))
                     route.value = ceiling
                     generation.longValue++
                 }
                 compose.waitUntil(5_000) { compose.runOnIdle { guard.canPreviewExistingEditorBack(ceiling) } }
                 val editorGeneration = generation.longValue
                 compose.runOnIdle {
-                    probe.begin(ceiling, 0, 0, editorGeneration, true)
-                    probe.progress(ceiling, 0, 0, editorGeneration, true, 0.6f, true)
+                    navigationHost.begin(ceiling, 0, 0, editorGeneration, true)
+                    navigationHost.progress(ceiling, 0, 0, editorGeneration, true, 0.6f, true)
                 }
                 compose.waitForIdle()
-                compose.runOnIdle { probe.cancel() }
+                compose.runOnIdle { navigationHost.cancel() }
                 compose.onNodeWithTag("measurement-edit-back").assertIsDisplayed()
                 compose.runOnIdle {
                     assertEquals(ceiling, route.value)
-                    probe.begin(ceiling, 0, 0, editorGeneration, true)
-                    probe.progress(ceiling, 0, 0, editorGeneration, true, 0.6f, false)
+                    navigationHost.begin(ceiling, 0, 0, editorGeneration, true)
+                    navigationHost.progress(ceiling, 0, 0, editorGeneration, true, 0.6f, false)
                 }
                 compose.waitForIdle()
                 compose.runOnIdle {
                     route.value = guard.transition(ceiling, project)
                     generation.longValue++
-                    probe.finish(ceiling, 0, 0, editorGeneration, true, route.value)
+                    navigationHost.finish(ceiling, 0, 0, editorGeneration, true, route.value)
                 }
                 compose.onNodeWithTag("measurement-edit-back").assertDoesNotExist()
                 compose.runOnIdle {

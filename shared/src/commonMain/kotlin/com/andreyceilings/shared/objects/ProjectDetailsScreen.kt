@@ -205,7 +205,7 @@ internal fun ProjectDetailsScreen(
     onCalendarEdit: ((CalendarEditorRoute) -> Unit)? = null,
     onProjectCalendar: ((String) -> Unit)? = null,
     nav3Ownership: (() -> Boolean)? = null,
-    nav3ProjectOperations: com.andreyceilings.shared.navigation.N0ProjectOperationGate? = null,
+    projectOperations: com.andreyceilings.shared.navigation.ProjectOperationGate? = null,
     chrome: @Composable (Float) -> Unit = {},
 ) {
     val nav3Scene = nav3Ownership != null
@@ -266,7 +266,7 @@ internal fun ProjectDetailsScreen(
     val consolidatedBusy = remember(store, projectId) { mutableStateOf(false) }
     val consolidatedDeleteError = remember(store, projectId) { mutableStateOf(false) }
     fun canStartProjectAction() = ownsInteraction() && (!nav3Scene ||
-        (!updatingStatus && !deletingBusy && !consolidatedBusy.value && nav3ProjectOperations?.busy != true))
+        (!updatingStatus && !deletingBusy && !consolidatedBusy.value && projectOperations?.busy != true))
     LaunchedEffect(detailsListState, active, composer) {
         if (!ownsInteraction()) return@LaunchedEffect
         openCeilingSwipe = null
@@ -400,8 +400,8 @@ internal fun ProjectDetailsScreen(
             dismissButton = {
                 TextButton(enabled = !deletingBusy, onClick = {
                     if (!canStartProjectAction() || deletingBusy || deletingCeiling != target) return@TextButton
-                    val token = nav3ProjectOperations?.tryAcquire()
-                    if (nav3ProjectOperations != null && token == null) return@TextButton
+                    val token = projectOperations?.tryAcquire()
+                    if (projectOperations != null && token == null) return@TextButton
                     deletingBusy = true
                     deleteError = null
                     scope.launch(start = if (token != null) kotlinx.coroutines.CoroutineStart.UNDISPATCHED else kotlinx.coroutines.CoroutineStart.DEFAULT) {
@@ -417,7 +417,7 @@ internal fun ProjectDetailsScreen(
                             if (ownsInteraction()) deleteError = generalDeleteError
                         } finally {
                             deletingBusy = false
-                            nav3ProjectOperations?.release(token)
+                            projectOperations?.release(token)
                         }
                     }
                 }) { Text(stringResource(Res.string.p6a_delete_ceiling), color = MaterialTheme.colorScheme.error) }
@@ -436,8 +436,8 @@ internal fun ProjectDetailsScreen(
     // possibly stale UI values. One operation at a time and no optimistic fake status.
     val updateStatus: (InlineStatusKind, String) -> Unit = update@{ kind, value ->
         if (canStartProjectAction() && !updatingStatus) {
-            val token = nav3ProjectOperations?.tryAcquire()
-            if (nav3ProjectOperations != null && token == null) return@update
+            val token = projectOperations?.tryAcquire()
+            if (projectOperations != null && token == null) return@update
             updatingStatus = true
             statusError = null
             scope.launch(start = if (token != null) kotlinx.coroutines.CoroutineStart.UNDISPATCHED else kotlinx.coroutines.CoroutineStart.DEFAULT) {
@@ -457,7 +457,7 @@ internal fun ProjectDetailsScreen(
                     if (ownsInteraction()) statusError = statusSaveFailed
                 } finally {
                     updatingStatus = false
-                    nav3ProjectOperations?.release(token)
+                    projectOperations?.release(token)
                 }
             }
         }
@@ -728,7 +728,7 @@ internal fun ProjectDetailsScreen(
                                 operationBusy = consolidatedBusy.takeIf { nav3Scene },
                                 operationError = consolidatedDeleteError.takeIf { nav3Scene },
                                 operationScope = scope.takeIf { nav3Scene },
-                                operationGate = nav3ProjectOperations)
+                                operationGate = projectOperations)
                         }
                     }
                 }

@@ -54,7 +54,7 @@ import com.andreyceilings.shared.objects.ObjectsClientsStore
 import kotlinx.serialization.Serializable
 
 /**
- * N0 only: identity of actual screen slots, independent of the history snapshot.
+ * Identity of actual screen slots, independent of the history snapshot.
  * Session identity is deliberately external: the eventual host must scope the
  * entire display and saved state to the unlocked database generation.
  */
@@ -71,7 +71,7 @@ internal sealed interface Nav3ObjectsKey : NavKey {
 }
 
 /**
- * Restrict the first real-screen spike to the ordinary Objects tab path.
+ * Restrict this host to the ordinary Objects tab path.
  * Refuse every other return context, pending command, creation/legacy route
  * and noncanonical combination instead of guessing its parent.
  * This is a projection of AppNavigationState, never an independent stack.
@@ -102,15 +102,15 @@ internal fun nav3ObjectsSceneMatches(
         state.projectDetails?.projectId == detailsProjectId &&
         state.measurementEdit == measurementEdit
 
-// Android debug N0 can opt in via its narrow platform adapter; ordinary hosts do not.
+// The Android platform adapter supplies the narrow shared navigation host.
 @Stable
-internal class Nav3ObjectsExperiment(
+internal class Nav3ObjectsHost(
     private val route: State<AppNavigationState>,
     private val back: State<(AppNavigationState) -> Unit>,
     private val currentRoute: State<() -> AppNavigationState?>,
     private val currentGeneration: State<() -> Long>,
     val previewBridge: Nav3ObjectsPreviewBridge,
-    val projectOperations: N0ProjectOperationGate,
+    val projectOperations: ProjectOperationGate,
     val parentChrome: State<(@Composable (Boolean, Float, Boolean, () -> Boolean) -> Unit)?>,
 ) {
     val state get() = route.value
@@ -127,8 +127,8 @@ internal fun nav3OwnsGeneration(
 ): Boolean = currentGeneration == capturedGeneration &&
     currentRoute?.let(::nav3ObjectsKeys)?.lastOrNull() == key
 
-/** Main-thread-only admission for the narrow N0 project writes. */
-class N0ProjectOperationGate {
+/** Main-thread-only admission for guarded project writes. */
+class ProjectOperationGate {
     private var active by mutableStateOf<Long?>(null)
     var revision by mutableLongStateOf(0L)
         private set
@@ -146,7 +146,7 @@ class N0ProjectOperationGate {
     }
 }
 
-internal val LocalNav3ObjectsExperiment = staticCompositionLocalOf<Nav3ObjectsExperiment?> { null }
+internal val LocalNav3ObjectsHost = staticCompositionLocalOf<Nav3ObjectsHost?> { null }
 
 @Composable
 private fun Nav3ObjectsSurface(role: Nav3ObjectsRole, content: @Composable () -> Unit) {
@@ -176,7 +176,7 @@ internal fun nav3ObjectsRole(
     }
 
 /**
- * Debug-gated prototype for the narrow Objects flow. The real ceiling
+ * Navigation host for the supported Objects flow. The ceiling
  * workspace is wired, but only the authoritative foreground key may own it.
  *
  * Registry and project slots use the existing shared screen content from
@@ -189,21 +189,21 @@ internal fun nav3ObjectsRole(
  * A private visual dispatcher receives forwarded events only; the future host
  * remains the sole system Back owner and must validate the gesture origin and
  * invoke the existing exit guard. UI Back requests still go through the host.
- * Only the explicit N0 Android test variants provide this context.
+ * The Android host supplies this context when the feature is enabled.
  */
 @Composable
-internal fun Nav3ObjectsSceneProbe(
+internal fun Nav3ObjectsScene(
     state: AppNavigationState,
     store: ObjectsClientsStore,
     guard: MeasurementCreateNavigationGuard,
     contentPadding: PaddingValues,
     systemTopInset: Dp,
     onGuardedBack: (AppNavigationState) -> Unit,
-    experiment: Nav3ObjectsExperiment,
+    host: Nav3ObjectsHost,
     registryContent: @Composable (Nav3ObjectsRole) -> Unit,
     projectContent: @Composable (Long, Nav3ObjectsRole) -> Unit,
 ) {
-    val previewBridge = experiment.previewBridge
+    val previewBridge = host.previewBridge
     val keys = remember(state) { nav3ObjectsKeys(state) } ?: return
     val latestKeys by rememberUpdatedState(keys)
     val latestState by rememberUpdatedState(state)
@@ -217,7 +217,7 @@ internal fun Nav3ObjectsSceneProbe(
     val decorators = remember(decorator) { listOf(decorator) }
     val strategies = remember { listOf(SinglePaneSceneStrategy<Nav3ObjectsKey>()) }
     // A changing header/scroll lambda must not rebuild NavEntry identity.
-    val entryProvider: (Nav3ObjectsKey) -> NavEntry<Nav3ObjectsKey> = remember(store, guard, experiment) {
+    val entryProvider: (Nav3ObjectsKey) -> NavEntry<Nav3ObjectsKey> = remember(store, guard, host) {
         { key ->
             NavEntry(key) {
                 val role = nav3ObjectsRole(latestKeys, key)
@@ -229,9 +229,9 @@ internal fun Nav3ObjectsSceneProbe(
                         Nav3ObjectsSurface(role) {
                             var hasOwnedEntry by remember { mutableStateOf(false) }
                             if (!active && !hasOwnedEntry) return@Nav3ObjectsSurface
-                            var boundGeneration by remember { mutableLongStateOf(experiment.generation) }
+                            var boundGeneration by remember { mutableLongStateOf(host.generation) }
                             var incarnation by rememberSaveable { mutableIntStateOf(0) }
-                            val generation = if (active) experiment.generation else boundGeneration
+                            val generation = if (active) host.generation else boundGeneration
                             // A rapid pop/reopen can reuse a NavEntry with the same typed key.
                             // The new route must open a new editor, even if Nav3 retained the old visual.
                             val currentIncarnation = if (generation == boundGeneration) incarnation else incarnation + 1
@@ -241,7 +241,7 @@ internal fun Nav3ObjectsSceneProbe(
                                 incarnation = currentIncarnation
                             }
                             androidx.compose.runtime.key(currentIncarnation) {
-                                fun ownsEditor() = experiment.owns(key, generation)
+                                fun ownsEditor() = host.owns(key, generation)
                                 ExistingMeasurementEditEntry(
                                     projectId = key.projectId,
                                     measurementId = key.measurementId,

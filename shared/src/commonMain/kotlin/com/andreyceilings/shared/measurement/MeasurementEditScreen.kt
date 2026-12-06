@@ -388,7 +388,7 @@ private fun MeasurementEditContent(
     }
     var quoteStartPending by remember { mutableStateOf<(() -> Unit)?>(null) }
     var quoteStarting by remember { mutableStateOf(false) }
-    // Conservative N0 visual eligibility, not another exit policy. Keep the
+    // Conservative predictive Back visual eligibility, not another exit policy. Keep the
     // normal surfaceBack/quoteRouteExit/model.requestExit path authoritative.
     val surfaceQuiescent =
         !fullscreen && !showAdd &&

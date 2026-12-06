@@ -8,7 +8,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class Nav3ObjectsSceneProbeTest {
+class Nav3ObjectsSceneTest {
     private val registry = AppNavigationState().selectTab(AppRoute.OBJECTS)
     private val project = registry.openProject(7)
     private val ceiling = project.openCeilingWorkspace(7, 42)
@@ -65,7 +65,7 @@ class Nav3ObjectsSceneProbeTest {
     }
 
     @Test fun projectOperationAdmissionRejectsOverlapAndStaleRelease() {
-        val gate = N0ProjectOperationGate()
+        val gate = ProjectOperationGate()
         val first = assertNotNull(gate.tryAcquire())
         assertTrue(gate.busy)
         assertNull(gate.tryAcquire())
