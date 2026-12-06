@@ -27,6 +27,7 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
@@ -98,13 +99,17 @@ internal class Nav3ObjectsHost(
     val previewBridge: Nav3ObjectsPreviewBridge,
     val projectOperations: ProjectOperationGate,
     val parentChrome: State<(@Composable (Boolean, Float, Boolean, () -> Boolean) -> Unit)?>,
+    val registryBodyModifier: State<Modifier>,
 ) {
     val state get() = route.value
     val onGuardedBack get() = back.value
     val generation get() = currentGeneration.value()
 
     fun owns(key: Nav3ObjectsKey, capturedGeneration: Long): Boolean =
-        nav3OwnsGeneration(currentRoute.value(), generation, key, capturedGeneration)
+        !previewBridge.disposed && nav3OwnsGeneration(currentRoute.value(), generation, key, capturedGeneration)
+
+    fun ownsRoute(capturedRoute: AppNavigationState, capturedGeneration: Long): Boolean =
+        !previewBridge.disposed && generation == capturedGeneration && currentRoute.value() == capturedRoute
 }
 
 internal fun nav3OwnsGeneration(
@@ -228,6 +233,8 @@ internal fun Nav3ObjectsScene(
         }
     }
     val entries = rememberDecoratedNavEntries(keys, decorators, entryProvider)
+    // Both installed UI variants provide entry lifecycle owners through SceneState.
+    // A previous entry can still be in the back stack, so lifecycle is not write authority.
     val scene = rememberSceneState(entries, strategies, onBack = {})
     val eventState = rememberNavigationEventState(
         currentInfo = SceneInfo(scene.currentScene),

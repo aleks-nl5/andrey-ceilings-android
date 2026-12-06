@@ -94,6 +94,7 @@ import com.andreyceilings.shared.navigation.AppPredictiveBackSurface
 import com.andreyceilings.shared.navigation.AppQuickCreate
 import com.andreyceilings.shared.navigation.AppRoute
 import com.andreyceilings.shared.navigation.GuardedBackGesture
+import com.andreyceilings.shared.navigation.navigationPeerSection
 import com.andreyceilings.shared.navigation.rememberAndroidObjectsNavigation
 import com.andreyceilings.shared.localization.localizedAndroidContext
 import com.andreyceilings.shared.theme.LocalPaletteEnvironment
@@ -284,6 +285,9 @@ private fun CeilingsAppContent(
     val previewSession = remember(database, sessionGeneration, useDarkTheme, palette, colorScheme,
         configuration, density, layoutDirection, language, formatting, calendarWarnings) { Any() }
     val backPreview = rememberAppBackPreview(previewSession)
+    var backLifecycleGeneration by remember { mutableIntStateOf(0) }
+    val peerVisualSession = remember(previewSession, backLifecycleGeneration) { Any() }
+    val peerMotion = rememberPeerSectionMotion(peerVisualSession)
 
     // Each tab opens with the app header visible. Previously the same TopAppBar
     // scroll state survived tab changes, so opening Price List after scrolling
@@ -358,7 +362,7 @@ private fun CeilingsAppContent(
         if (next != navigation && nav3ProjectBusy()) return
         if (navigation != next) {
             if (objectsNavigation != null) editorSession.nav3RouteGeneration++
-            val visibleSettings = navigation.takeIf { settingsVisible && !databaseOpening &&
+            val visibleSettings = navigation.takeIf { settingsVisible && !databaseOpening && !peerMotion.drewOutgoingBody &&
                 !settingsPlatform.restore.blocksNavigation && calendarEditor == null &&
                 projectCalendar == null && calendarReturnOverlay == null }
             backPreview.depart(visibleSettings, next)
@@ -596,7 +600,6 @@ private fun CeilingsAppContent(
     }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var backLifecycleGeneration by remember { mutableIntStateOf(0) }
     DisposableEffect(lifecycle, backPreview, objectsNavigation) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) {
@@ -629,6 +632,7 @@ private fun CeilingsAppContent(
     // Do not unmount an editor merely because a dialog or IME opens.
     val nav3Mounted = objectsNavigation != null && database != null && !databaseOpening &&
         objectsNavigation.supports(navigation) && requestedClientId == null
+    val nav3OwnsChrome = nav3Mounted && isProjectDetailsOpen
     val latestNav3Mounted by rememberUpdatedState(nav3Mounted)
     val latestImeVisible by rememberUpdatedState(WindowInsets.isImeVisible)
     val latestDb by rememberUpdatedState(database)
@@ -847,6 +851,10 @@ private fun CeilingsAppContent(
     }
     val previewScene = navigation.takeUnless { backOverlay || databaseOpening ||
         settingsPlatform.restore.blocksNavigation || calendarReturnOverlay != null }
+    val peerBodyModifier = peerMotion.bodyModifier(
+        previewScene?.takeIf { database != null && !latestImeVisible && requestedClientId == null }
+            ?.let(::navigationPeerSection),
+    )
     AppPredictiveBackSurface(
         progress = predictiveBackProgress,
         fromLeftEdge = predictiveBackFromLeft,
@@ -909,10 +917,11 @@ private fun CeilingsAppContent(
                     },
                     bottomBarPadding = PaddingValues(bottom = if (WindowInsets.isImeVisible) 0.dp else 72.dp),
                     modifier = Modifier.nestedScroll(screenScrollConnection),
+                    rootBodyModifier = peerBodyModifier,
                 )
             } else if (tab == AppTab.OBJECTS || tab == AppTab.MEASUREMENTS || tab == AppTab.ESTIMATES || tab == AppTab.PRICES || tab == AppTab.CALENDAR) {
                 Box(
-                    Modifier.fillMaxSize().nestedScroll(screenScrollConnection)
+                    (if (nav3Mounted) Modifier else peerBodyModifier).fillMaxSize().nestedScroll(screenScrollConnection)
                         .padding(horizontal = if (tab == AppTab.OBJECTS || tab == AppTab.MEASUREMENTS || tab == AppTab.PRICES || tab == AppTab.CALENDAR) 0.dp else 16.dp)
                 ) {
                     when (tab) {
@@ -958,7 +967,9 @@ private fun CeilingsAppContent(
                             openCreateProject = navigation.pendingQuickCreate == AppQuickCreate.OBJECT,
                             onCreateProjectConsumed = { updateNavigation(navigation.consumeQuickCreate(AppQuickCreate.OBJECT)) }
                         ) }
-                            if (nav3Mounted && objectsNavigation != null) {
+                            // Keep the registry owner mounted while its one-shot request makes
+                            // the scene temporarily ineligible. Only the inner scene switches.
+                            if (objectsNavigation != null) {
                                 objectsNavigation.Provide(navigation, currentRoute = {
                                     routeState.value.takeIf {
                                         val activeDatabase = editorSession.nav3Database ?: lastDatabase
@@ -966,7 +977,7 @@ private fun CeilingsAppContent(
                                     }
                                 }, currentGeneration = { editorSession.nav3RouteGeneration }, projectOperations = projectOperations, onGuardedBack = { origin ->
                                     if (navigation == origin && canGoBack()) updateNavigation(origin.back())
-                                }, parentChrome = { project, titleProgress, interactive, ownsInput ->
+                                }, parentChrome = if (nav3OwnsChrome) { project, titleProgress, interactive, ownsInput ->
                                     Box(Modifier.fillMaxSize()) {
                                         if (!project || titleProgress < 0.95f) {
                                             RenderHeader(project, titleProgress, picker = false, showSearch = project,
@@ -975,7 +986,7 @@ private fun CeilingsAppContent(
                                         BottomFade()
                                         RenderBottomBar(interactive, ownsInput)
                                     }
-                                }, content = objectsContent)
+                                } else null, registryBodyModifier = peerBodyModifier, content = objectsContent)
                             } else objectsContent()
                         }
                         AppTab.MEASUREMENTS -> MeasurementsHost(
@@ -1000,7 +1011,7 @@ private fun CeilingsAppContent(
             } else if (tab == AppTab.CALCULATOR) {
                 QuickCalculatorHost(database?.quickCalculator, measurementPrecision,
                     PaddingValues(top = topContentPadding, bottom = bottomContentPadding),
-                    useDarkTheme, Modifier.nestedScroll(screenScrollConnection),
+                    useDarkTheme, peerBodyModifier.nestedScroll(screenScrollConnection),
                     session = calculatorSession,
                     headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
                     onResetScroll = {
@@ -1010,7 +1021,7 @@ private fun CeilingsAppContent(
                     })
             } else {
                 Column(
-                    modifier = Modifier.fillMaxSize()
+                    modifier = peerBodyModifier.fillMaxSize()
                         .nestedScroll(screenScrollConnection)
                         .verticalScroll(rememberScrollState())
                         .padding(
@@ -1042,7 +1053,7 @@ private fun CeilingsAppContent(
 
         // As the original address moves into the top safe area, it takes the
         // place of СтеляПро. On a true return to the top, the chrome reappears.
-        if (!nav3Mounted) {
+        if (!nav3OwnsChrome) {
             if (!settingsVisible && tab != AppTab.PRICES && !isMeasurementDetailsOpen &&
                 (!isProjectDetailsOpen || projectTitleProgress < 0.95f) &&
                 (!navigation.measurementProjectPicker || pickerTitleProgress < 0.95f)
@@ -1169,7 +1180,7 @@ private fun CeilingsAppContent(
                 })
         }
 
-        if (!nav3Mounted && !isMeasurementEditOpen && !measurementFullscreen && !navigation.measurementProjectPicker) {
+        if (!nav3OwnsChrome && !isMeasurementEditOpen && !measurementFullscreen && !navigation.measurementProjectPicker) {
             RenderBottomBar()
         }
     }
