@@ -25,6 +25,7 @@ import com.andreyceilings.shared.measurement.MeasurementOutlineDraft
 import com.andreyceilings.shared.navigation.AppNavigationState
 import com.andreyceilings.shared.navigation.AppQuickCreate
 import com.andreyceilings.shared.navigation.AppRoute
+import com.andreyceilings.shared.navigation.SettingsPage
 import java.util.concurrent.ConcurrentLinkedQueue
 import org.junit.Rule
 import org.junit.Test
@@ -64,6 +65,60 @@ class Nav3AppRootBackTest {
                     compose.onNodeWithText("New project").assertDoesNotExist()
                     compose.onNodeWithTag("global-bottom-navigation").assertIsDisplayed()
                     compose.runOnIdle { assertEquals(registry, route.value) }
+                } finally {
+                    compose.runOnIdle { mounted.value = false }
+                    compose.waitForIdle()
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test fun settingsBackCancelsThenCommitsAndReturnsToTheLinkedProject() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "sqldelight_test_nav3_settings_return.db"
+        context.deleteDatabase(name)
+        try {
+            CeilingsDatabase.openIsolatedForTesting(context, name, ByteArray(32) { 0x43 },
+                enableWalForTesting = true).use { database ->
+                val projectId = ProjectRepository(database.database).createReturningId(null, "Settings origin", createdAt = 1)
+                val project = AppNavigationState().selectTab(AppRoute.OBJECTS).openProject(projectId)
+                val settings = project.navigate(AppRoute.SETTINGS)
+                val appearance = settings.openSettingsPage(SettingsPage.APPEARANCE)
+                val palette = appearance.openSettingsPage(SettingsPage.PALETTE)
+                val route = mutableStateOf(AppNavigationState.restore(palette.snapshot()))
+                val mounted = mutableStateOf(true)
+                val language = AppLanguageState(object : AppLanguageStorage {
+                    override fun read(): String = "en"
+                    override fun write(value: String) = Unit
+                })
+                compose.setContent {
+                    if (mounted.value) AndroidAppLanguageResources(language) {
+                        CeilingsTheme(mode = ThemeMode.LIGHT) {
+                            CeilingsApp("test", database, { error("Unexpected database replacement") },
+                                ThemeMode.LIGHT, {}, navigationState = route, appLanguage = language)
+                        }
+                    }
+                }
+                try {
+                    compose.onNodeWithTag("settings-scroll").assertIsDisplayed()
+                    seekBack(BackEventCompat.EDGE_RIGHT)
+                    compose.runOnIdle {
+                        assertEquals(palette, route.value)
+                        compose.activity.onBackPressedDispatcher.dispatchOnBackCancelled()
+                    }
+                    compose.waitForIdle()
+                    compose.runOnIdle { assertEquals(palette, route.value) }
+                    seekBack(BackEventCompat.EDGE_RIGHT)
+                    compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                    compose.waitUntil(10_000) { compose.runOnIdle { route.value == appearance } }
+                    compose.onNodeWithTag("settings-scroll").assertIsDisplayed()
+                    compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                    compose.waitUntil(10_000) { compose.runOnIdle { route.value == settings } }
+                    compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                    compose.waitUntil(10_000) { compose.runOnIdle { route.value == project } }
+                    compose.onNodeWithTag("global-bottom-navigation").assertIsDisplayed()
                 } finally {
                     compose.runOnIdle { mounted.value = false }
                     compose.waitForIdle()
