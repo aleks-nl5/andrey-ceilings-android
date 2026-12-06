@@ -46,11 +46,13 @@ internal fun DashboardScreen(
     onCalendar: () -> Unit,
     onCalendarEdit: (com.andreyceilings.shared.calendar.CalendarEditorRoute) -> Unit,
     databaseOpening: Boolean = false,
+    foreground: Boolean = true,
+    ownsEntry: () -> Boolean = { true },
 ) {
     val store = remember(database) { database?.objectsClientsStore?.let(::DashboardStore) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var calendarActivation by remember { mutableIntStateOf(0) }
-    DisposableEffect(lifecycle) {
+    if (foreground) DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) calendarActivation++
         }
@@ -65,8 +67,8 @@ internal fun DashboardScreen(
         CurrencyRatesStore(gateway, ::dashboardClockMillis)
     }
     val currencyState by currencyStore.state.collectAsState()
-    LaunchedEffect(currencyStore) { currencyStore.start() }
-    LaunchedEffect(currencyStore) {
+    if (foreground) LaunchedEffect(currencyStore) { currencyStore.start() }
+    if (foreground) LaunchedEffect(currencyStore) {
         while (true) {
             delay(30_000L)
             currencyStore.tick()
@@ -87,10 +89,10 @@ internal fun DashboardScreen(
             todayLabel = dashboardTodayLabel(currencyState.nowMillis, region = region),
             nowMillis = currencyState.nowMillis,
             currencyRates = currencyState,
-            onCurrencyRefresh = { scope.launch { currencyStore.refresh() } },
-            onCurrencyMessageDismiss = currencyStore::dismissMessage,
+            onCurrencyRefresh = { if (ownsEntry()) scope.launch { currencyStore.refresh() } },
+            onCurrencyMessageDismiss = { if (ownsEntry()) currencyStore.dismissMessage(it) },
             onMonobank = {
-                runCatching {
+                if (ownsEntry()) runCatching {
                     context.startActivity(
                         Intent(Intent.ACTION_VIEW, Uri.parse("https://monobank.ua/"))
                     )
@@ -100,6 +102,7 @@ internal fun DashboardScreen(
             calendar = database?.objectsClientsStore?.calendar,
             onCalendarEdit = onCalendarEdit,
             calendarActivation = calendarActivation,
+            foreground = foreground,
         )
     }
 }

@@ -67,6 +67,7 @@ import com.andreyceilings.shared.navigation.Nav3ObjectsHost
 import com.andreyceilings.shared.navigation.Nav3ObjectsKey
 import com.andreyceilings.shared.navigation.Nav3ObjectsRole
 import com.andreyceilings.shared.navigation.RegistryInputIncarnation
+import com.andreyceilings.shared.navigation.nav3ObjectsFamilyKeys
 import com.andreyceilings.shared.navigation.nav3ObjectsSceneMatches
 import androidx.compose.ui.layout.layout
 import androidx.compose.runtime.Composable
@@ -212,19 +213,22 @@ fun ObjectsClientsScreen(
     rowsReadFailed: Boolean = false,
     onRetryRows: (() -> Unit)? = null,
     editorContentPadding: PaddingValues = contentPadding,
+    foreground: Boolean = true,
+    onOpenQuoteRevision: ((String?) -> Unit)? = null,
 ) {
     // Only a platform host with Objects navigation enabled supplies this context.
     val host = LocalNav3ObjectsHost.current
     val navigationHost = host?.takeIf {
         nav3ObjectsSceneMatches(
             it.state, detailsProjectId, measurementEdit, measurementCreate != null,
-            requestCreateProject || requestedClientId != null,
+            requestCreateProject || requestedClientId != null, ::nav3ObjectsFamilyKeys,
         ) && detailsStore != null && measurementCreateNavigationGuard != null
     }
-    val registryInteractive = navigationHost == null || detailsProjectId == null
+    val registryInteractive = foreground && (navigationHost == null || detailsProjectId == null)
     val origin = host?.state
     val originGeneration = host?.generation
-    fun ownsOrigin() = host == null || host.ownsRoute(checkNotNull(origin), checkNotNull(originGeneration))
+    fun ownsOrigin() = foreground &&
+        (host == null || host.ownsRoute(checkNotNull(origin), checkNotNull(originGeneration)))
     val registryInputIncarnation = RegistryInputIncarnation(origin, originGeneration, navigationHost != null)
     fun registryOwnsInput() = registryInteractive && if (navigationHost == null) ownsOrigin()
         else navigationHost.owns(Nav3ObjectsKey.Registry, checkNotNull(originGeneration))
@@ -646,6 +650,9 @@ fun ObjectsClientsScreen(
             active = active,
             nav3Ownership = ownsInteraction,
             projectOperations = scene?.projectOperations,
+            onOpenQuoteRevision = onOpenQuoteRevision?.let { open ->
+                { revision -> if (projectOwnsInput()) open(revision) }
+            },
             chrome = { titleProgress ->
                 // The project shares chrome with the registry. When a ceiling owns
                 // the route, only its own project scene may carry that chrome.
@@ -729,7 +736,7 @@ fun ObjectsClientsScreen(
         }
     }
     val currentViewedClient = rows.clients.firstOrNull { it.id == viewedClientId }
-    if (editor == null && deleting == null && currentViewedClient != null) {
+    if (foreground && editor == null && deleting == null && currentViewedClient != null) {
         ClientReadCard(
             item = currentViewedClient,
             onDismiss = { viewedClientId = null; message = null },
@@ -742,7 +749,7 @@ fun ObjectsClientsScreen(
     LaunchedEffect(viewedClientId, currentViewedClient, databaseAvailable) {
         if (viewedClientId != null && (!databaseAvailable || currentViewedClient == null)) viewedClientId = null
     }
-    when (val target = editor) {
+    if (foreground) when (val target = editor) {
         is EditorTarget.Client -> ClientEditor(
             initial = target.item, busy = busy,
             onDismiss = { if (!busy) editor = null },
@@ -793,7 +800,7 @@ fun ObjectsClientsScreen(
         )
         null -> Unit
     }
-    deleting?.let { target ->
+    if (foreground) deleting?.let { target ->
         var calendarImpact by remember(target) { mutableStateOf<CalendarDeletionImpact?>(null) }
         val isClient = target is DeletionTarget.Client
         val name = when (target) {

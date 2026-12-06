@@ -52,22 +52,23 @@ fun DashboardScreen(
     onCalendarEdit: ((CalendarEditorRoute) -> Unit)? = null,
     calendarActivation: Int = 0,
     databaseOpening: Boolean = false,
+    foreground: Boolean = true,
 ) {
     // Calendar time belongs to the dashboard, not to the currency rate refresh state.
     var liveCalendarMillis by remember(calendar, calendarActivation) { mutableLongStateOf(dashboardClockMillis()) }
     val calendarMillis = if (calendar == null) nowMillis else liveCalendarMillis
     val now = Instant.fromEpochMilliseconds(calendarMillis)
-    LaunchedEffect(calendar, calendarActivation) { calendar?.refreshUpcoming() }
+    LaunchedEffect(calendar, calendarActivation, foreground) { if (foreground) calendar?.refreshUpcoming() }
     val optionsRead = calendarOptionsState(calendar)
     val calendarOptions = optionsRead.data()
     val zone = calendarOptions?.settings?.zone ?: TimeZone.currentSystemDefault()
     val today = now.toLocalDateTime(zone).date
     val workRead = if (calendar != null && calendarOptions == null && optionsRead is CalendarRead.Loading)
         calendar.cachedUpcoming(today, limit = 12, includeOngoing = true)?.let { CalendarRead.Ready(it) } ?: CalendarRead.Loading
-    else upcomingCalendarState(calendar, today, null, 12, now, includeOngoing = true)
+    else upcomingCalendarState(calendar, today, null, 12, now, includeOngoing = true, refresh = foreground)
     val nextBoundary = workRead.data().orEmpty().mapNotNull { it.nextDashboardBoundary(now) }.minOrNull()
-    LaunchedEffect(calendar, calendarActivation, nextBoundary) {
-        if (calendar == null) return@LaunchedEffect
+    LaunchedEffect(calendar, calendarActivation, nextBoundary, foreground) {
+        if (calendar == null || !foreground) return@LaunchedEffect
         while (true) {
             val actual = dashboardClockMillis()
             if (actual < liveCalendarMillis) calendar.refreshUpcoming()

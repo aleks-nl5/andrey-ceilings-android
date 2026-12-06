@@ -196,7 +196,7 @@ fun MeasurementEditScreen(
     onCreated, creationParent, quoteStore, active = true, ownsEntry = null)
 
 @Composable
-private fun MeasurementEditContent(
+internal fun MeasurementEditContent(
     model: MeasurementEditModel, contentPadding: PaddingValues,
     systemTopInset: Dp, onBack: () -> Unit,
     navigationGuard: MeasurementCreateNavigationGuard?, imeInsets: WindowInsets?,
