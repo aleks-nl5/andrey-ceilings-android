@@ -89,15 +89,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          config="$(find app/build/generated -path '*/debug/*' -name BuildConfig.java -print -quit)"
+          config="$(find app/build/generated -path '*/debug/com/andreyceilings/app/BuildConfig.java' -print -quit)"
           test -n "$config"
+          echo "App BuildConfig: $config"
+          grep -E 'OBJECTS_NAV3_ENABLED|APPLICATION_ID|boolean DEBUG' "$config" | tee "$RUNNER_TEMP/navigation-contract-evidence/debug-build-config.txt"
           expected=false
+          package=com.andreyceilings.app
           if [ '${{ matrix.mode }}' = nav3 ]; then expected=true; fi
-          grep -Eq "boolean OBJECTS_NAV3_ENABLED = $expected;" "$config"
-          # The default and build-time rollback must exercise the actual ordinary identity.
-          if [ '${{ matrix.mode }}' != baseline ]; then
-            grep -F 'String APPLICATION_ID = "com.andreyceilings.app";' "$config"
-          fi
+          if [ '${{ matrix.mode }}' = baseline ]; then package=com.andreyceilings.app.nav3n0baseline; fi
+          grep -Eq "boolean[[:space:]]+OBJECTS_NAV3_ENABLED[[:space:]]*=[[:space:]]*$expected[[:space:]]*;" "$config"
+          # Verify the packaged identity, not AGP's generated Java formatting.
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          test -f "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/navigation-contract-evidence/debug-badging.txt"
+          grep -F "package: name='$package'" "$RUNNER_TEMP/navigation-contract-evidence/debug-badging.txt"
       - name: Verify ordinary release and rollback flags, manifest and identity
         if: matrix.mode != 'baseline'
         shell: bash
@@ -107,13 +112,14 @@ jobs:
           set -euo pipefail
           read -r -a args <<< "$NAVIGATION_BUILD_ARGS"
           gradle --no-daemon "${args[@]}" -PquickUnsignedRelease=true :app:assembleRelease --stacktrace --warning-mode all
-          config="$(find app/build/generated -path '*/release/*' -name BuildConfig.java -print -quit)"
+          config="$(find app/build/generated -path '*/release/com/andreyceilings/app/BuildConfig.java' -print -quit)"
           test -n "$config"
+          echo "App BuildConfig: $config"
+          grep -E 'OBJECTS_NAV3_ENABLED|APPLICATION_ID|boolean DEBUG' "$config" | tee "$RUNNER_TEMP/navigation-contract-evidence/release-build-config.txt"
           expected=false
           if [ '${{ matrix.mode }}' = nav3 ]; then expected=true; fi
-          grep -Eq "boolean OBJECTS_NAV3_ENABLED = $expected;" "$config"
-          grep -F 'String APPLICATION_ID = "com.andreyceilings.app";' "$config"
-          grep -Eq 'boolean DEBUG = false;' "$config"
+          grep -Eq "boolean[[:space:]]+OBJECTS_NAV3_ENABLED[[:space:]]*=[[:space:]]*$expected[[:space:]]*;" "$config"
+          grep -Eq 'boolean[[:space:]]+DEBUG[[:space:]]*=[[:space:]]*false[[:space:]]*;' "$config"
           apk="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
           test -n "$apk"
           tools="$ANDROID_HOME/build-tools/36.0.0"
