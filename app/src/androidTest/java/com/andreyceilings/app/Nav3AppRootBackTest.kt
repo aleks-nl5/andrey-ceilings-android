@@ -189,11 +189,17 @@ class Nav3AppRootBackTest {
                             compose.mainClock.autoAdvance = false
                             try {
                                 projectFrames.clear()
-                                val full = markerStrength()
+                                val initialMarker = markerSample()
+                                val full = initialMarker.strength
                                 assertTrue(full > 0.95f, "Editor marker missing: $full")
                                 seekBack(edge)
-                                val preview = markerStrength()
+                                val previewMarker = markerSample()
+                                val preview = previewMarker.strength
                                 assertTrue(preview > 0.1f && preview < full - 0.04f, "Expected an intermediate faded editor: $preview")
+                                // English/LTR test fixture: both gesture edges move
+                                // the outgoing editor in the logical Back direction.
+                                assertTrue(previewMarker.centerX > initialMarker.centerX + 2f,
+                                    "Expected horizontal Back motion: ${initialMarker.centerX} → ${previewMarker.centerX}")
                                 assertStableParentFrames(projectFrames, settledParent, "Preview")
                                 compose.runOnIdle { compose.activity.onBackPressedDispatcher.dispatchOnBackCancelled() }
                                 advanceAndDraw(16)
@@ -201,7 +207,10 @@ class Nav3AppRootBackTest {
                                 val firstCancel = markerStrength()
                                 assertTrue(firstCancel > 0.1f && firstCancel < full - 0.02f, "Cancel jumped: $firstCancel")
                                 advanceAndDraw(650)
-                                assertTrue(markerStrength() > 0.95f)
+                                val restoredMarker = markerSample()
+                                assertTrue(restoredMarker.strength > 0.95f)
+                                assertTrue(kotlin.math.abs(restoredMarker.centerX - initialMarker.centerX) <= 2f,
+                                    "Cancel did not restore horizontal position")
                                 assertTrue(editorLifetimes.groupBy { it.first }.count { it.value.last().second } == 1)
 
                                 seekBack(edge)
@@ -330,15 +339,32 @@ class Nav3AppRootBackTest {
         repeat(4) { advanceAndDraw(16) }
     }
 
-    private fun markerStrength(): Float {
+    private data class MarkerSample(val strength: Float, val centerX: Float)
+
+    private fun markerStrength(): Float = markerSample().strength
+
+    private fun markerSample(): MarkerSample {
         val image = compose.onRoot().captureToImage().toPixelMap()
         var strength = 0f
-        for (y in 0 until image.height step 4) for (x in 0 until image.width step 4) {
+        fun chroma(x: Int, y: Int): Float {
             val pixel = image[x, y]
             // Magenta's red/blue combination disappears as the marker blends
             // into the neutral project page underneath the retained editor.
-            strength = maxOf(strength, minOf(pixel.red, pixel.blue) - pixel.green)
+            return minOf(pixel.red, pixel.blue) - pixel.green
         }
-        return strength
+        for (y in 0 until image.height step 2) for (x in 0 until image.width step 2) {
+            strength = maxOf(strength, chroma(x, y))
+        }
+        var xSum = 0.0
+        var count = 0
+        if (strength > 0.1f) {
+            for (y in 0 until image.height step 2) for (x in 0 until image.width step 2) {
+                if (chroma(x, y) >= strength * 0.9f) {
+                    xSum += x
+                    count++
+                }
+            }
+        }
+        return MarkerSample(strength, if (count > 0) (xSum / count).toFloat() else Float.NaN)
     }
 }

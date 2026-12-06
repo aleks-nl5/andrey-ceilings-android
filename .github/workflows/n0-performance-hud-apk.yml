@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   # Bootstrap on the spike only: manual dispatch in the UI requires a
   # workflow on the default branch. Do not merge this experiment to run it.
-  # HUD v3: paired #202 candidate with memory summary and bounded timeline; not production acceptance.
+  # HUD v3 pair #6: Shared Axis X predictive motion comparison; not production acceptance.
   push:
     branches: [spike/n0-performance-hud]
     paths:
