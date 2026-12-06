@@ -120,6 +120,7 @@ jobs:
           --tests '*PriceCsvCodecTest' --tests '*PriceCsvPolicyTest' --tests '*PriceCsvPersistenceTest'
           --tests '*ThemePaletteTest' --tests '*CeilingsThemeTest'
           --tests '*CardSwipeDirectionLockTest' --tests '*CardSwipeStateTest'
+          --tests '*Nav3ObjectsSceneTest' --tests '*Nav3PreviewAttemptTest'
           --stacktrace --warning-mode all
       - name: Verify unsigned release candidate for trusted signing
         shell: bash

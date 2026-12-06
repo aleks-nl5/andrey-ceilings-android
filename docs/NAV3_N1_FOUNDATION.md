@@ -12,3 +12,8 @@
 - Preserve current modal visuals and dismissal/IME/Back priority; general modal motion and sizing deferred to Adaptive UI.
 - Cold start: MainActivity opens DB on IO; AppRoot explicitly blocks safe navigation while databaseOpening. Audit readiness split, never permit writes or null-session editors, preserve restore/session/dirty gates. Startup & Performance proposal requires explicit scope approval; no DB/cache changes here.
 - N2 one package/PR, N3 verification and cleanup. No dependencies/schema/version changes. Required exact-head QUICK, functional contract as appropriate, owner APK acceptance. No autonomous FULL, Ready or merge.
+
+## Second increment — reusable entry ownership (06.12.2026)
+- QUICK #540 (https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47665412516) completed 5/5 SUCCESS on exact `252f34a3340ea5b0455cbda4fbe10f8d5d17fd08`; 300ms motion physical acceptance still pending.
+- Extract the already-used single-pane role classification, generation check and nonforeground visual input boundary into NavigationEntryOwnership.kt. Existing Objects host delegates to it; no change to scene selection, project write gate, visual dispatcher, saved-state decorators or key identity. Existing Objects role alias deliberately retained until N2 call-site migration. No claim that focus/semantics/pointer boundary alone stops effects or modal windows. Explicit effect/admission guards still required; lifecycle and stable chrome integration remain pending.
+- Add deterministic shared policy coverage to existing Nav3ObjectsSceneTest; QUICK selects that class plus Nav3PreviewAttemptTest (previously compiled but not selected by this workflow's filtered task). No new workflow or frame-based tests, no FULL dispatch. New exact-head CI pending.

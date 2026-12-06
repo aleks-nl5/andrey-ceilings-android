@@ -13,6 +13,21 @@ class Nav3ObjectsSceneTest {
     private val project = registry.openProject(7)
     private val ceiling = project.openCeilingWorkspace(7, 42)
 
+    @Test fun sharedEntryPolicyRejectsAbsentRoutesAndRetainedCallbacks() {
+        val root = "root"
+        val child = "child"
+        val keys = listOf(root, child)
+        assertEquals(NavigationEntryRole.PREVIEW, navigationEntryRole(keys, root))
+        assertEquals(NavigationEntryRole.FOREGROUND, navigationEntryRole(keys, child))
+        assertEquals(NavigationEntryRole.OUTGOING, navigationEntryRole(emptyList<String>(), child))
+        assertEquals(NavigationEntryRole.OUTGOING, navigationEntryRole(listOf(root), child))
+        assertTrue(navigationEntryOwnsGeneration(keys, 2, child, 2))
+        assertEquals(false, navigationEntryOwnsGeneration(keys, 2, root, 2))
+        assertEquals(false, navigationEntryOwnsGeneration(keys, 3, child, 2))
+        assertEquals(false, navigationEntryOwnsGeneration(null, 2, child, 2))
+        assertEquals(false, navigationEntryOwnsGeneration(emptyList<String>(), 2, child, 2))
+    }
+
     @Test fun ordinaryPathMatchesAuthoritativeBackAndKeepsStableParentKeys() {
         val registryKeys = assertNotNull(nav3ObjectsKeys(registry))
         val projectKeys = assertNotNull(nav3ObjectsKeys(project))

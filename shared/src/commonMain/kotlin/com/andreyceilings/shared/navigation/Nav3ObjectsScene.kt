@@ -3,14 +3,7 @@ package com.andreyceilings.shared.navigation
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -117,8 +110,9 @@ internal class Nav3ObjectsHost(
 internal fun nav3OwnsGeneration(
     currentRoute: AppNavigationState?, currentGeneration: Long,
     key: Nav3ObjectsKey, capturedGeneration: Long,
-): Boolean = currentGeneration == capturedGeneration &&
-    currentRoute?.let(::nav3ObjectsKeys)?.lastOrNull() == key
+): Boolean = navigationEntryOwnsGeneration(
+    currentRoute?.let(::nav3ObjectsKeys), currentGeneration, key, capturedGeneration,
+)
 
 /** Main-thread-only admission for guarded project writes. */
 class ProjectOperationGate {
@@ -141,32 +135,11 @@ class ProjectOperationGate {
 
 internal val LocalNav3ObjectsHost = staticCompositionLocalOf<Nav3ObjectsHost?> { null }
 
-@Composable
-private fun Nav3ObjectsSurface(role: Nav3ObjectsRole, content: @Composable () -> Unit) {
-    val modifier = if (role == Nav3ObjectsRole.FOREGROUND) Modifier else Modifier
-        .clearAndSetSemantics { }
-        .focusProperties { canFocus = false }
-        .pointerInput(Unit) {
-            awaitPointerEventScope {
-                while (true) {
-                    awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-                }
-            }
-        }
-    Box(Modifier.fillMaxSize().then(modifier)) { content() }
-}
+// Keep existing call-site names until the N2 route family migration.
+internal typealias Nav3ObjectsRole = NavigationEntryRole
 
-internal enum class Nav3ObjectsRole { FOREGROUND, PREVIEW, OUTGOING }
-
-internal fun nav3ObjectsRole(
-    keys: List<Nav3ObjectsKey>,
-    key: Nav3ObjectsKey
-): Nav3ObjectsRole =
-    when {
-        keys.lastOrNull() == key -> Nav3ObjectsRole.FOREGROUND
-        key in keys -> Nav3ObjectsRole.PREVIEW
-        else -> Nav3ObjectsRole.OUTGOING
-    }
+internal fun nav3ObjectsRole(keys: List<Nav3ObjectsKey>, key: Nav3ObjectsKey): Nav3ObjectsRole =
+    navigationEntryRole(keys, key)
 
 /**
  * Navigation host for the supported Objects flow. The ceiling
@@ -215,13 +188,13 @@ internal fun Nav3ObjectsScene(
             NavEntry(key) {
                 val role = nav3ObjectsRole(latestKeys, key)
                 when (key) {
-                    Nav3ObjectsKey.Registry -> Nav3ObjectsSurface(role) { latestRegistry(role) }
-                    is Nav3ObjectsKey.Project -> Nav3ObjectsSurface(role) { latestProject(key.projectId, role) }
+                    Nav3ObjectsKey.Registry -> NavigationEntrySurface(role) { latestRegistry(role) }
+                    is Nav3ObjectsKey.Project -> NavigationEntrySurface(role) { latestProject(key.projectId, role) }
                     is Nav3ObjectsKey.Ceiling -> {
                         val active = role == Nav3ObjectsRole.FOREGROUND
-                        Nav3ObjectsSurface(role) {
+                        NavigationEntrySurface(role) {
                             var hasOwnedEntry by remember { mutableStateOf(false) }
-                            if (!active && !hasOwnedEntry) return@Nav3ObjectsSurface
+                            if (!active && !hasOwnedEntry) return@NavigationEntrySurface
                             var boundGeneration by remember { mutableLongStateOf(host.generation) }
                             var incarnation by rememberSaveable { mutableIntStateOf(0) }
                             val generation = if (active) host.generation else boundGeneration
