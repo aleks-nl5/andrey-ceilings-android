@@ -213,17 +213,32 @@ class Nav3AppRootBackTest {
                                     "Cancel did not restore horizontal position")
                                 assertTrue(editorLifetimes.groupBy { it.first }.count { it.value.last().second } == 1)
 
+                                // A fully opaque screenshot is not sufficient to prove
+                                // the cancelled NavDisplay seek coroutine has settled.
+                                // Drain the test clock with auto-advance before admitting
+                                // a new gesture on the same entry.
+                                compose.mainClock.autoAdvance = true
+                                compose.waitForIdle()
+                                compose.mainClock.autoAdvance = false
+                                val beforeSecondGesture = markerSample()
+                                assertTrue(beforeSecondGesture.strength > 0.95f,
+                                    "Editor not settled before second gesture: $beforeSecondGesture")
                                 seekBack(edge)
-                                val beforeCommit = markerStrength()
+                                val secondPreview = markerSample()
+                                val beforeCommit = secondPreview.strength
+                                assertTrue(beforeCommit > 0.1f && beforeCommit < beforeSecondGesture.strength - 0.04f,
+                                    "Second seek not visibly intermediate: edge=$edge start=$beforeSecondGesture preview=$secondPreview")
+                                assertTrue(secondPreview.centerX > beforeSecondGesture.centerX + 2f,
+                                    "Second seek did not translate: edge=$edge start=$beforeSecondGesture preview=$secondPreview")
                                 draws.clear()
                                 compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
                                 advanceAndDraw(16)
                                 compose.runOnIdle { assertEquals(project, route.value) }
                                 val firstCommit = markerStrength()
                                 assertTrue(draws.contains("CONTOUR" to false), "Commit disposed the editor before an outgoing draw")
-                                assertTrue(firstCommit > 0.1f && firstCommit <= beforeCommit + 0.10f, "Commit jumped: $beforeCommit → $firstCommit")
+                                assertTrue(firstCommit > 0.1f && firstCommit <= beforeCommit + 0.10f, "Commit jumped: edge=$edge $beforeCommit → $firstCommit")
                                 advanceAndDraw(48)
-                                assertTrue(markerStrength() < firstCommit - 0.03f, "Commit did not fade on subsequent frames")
+                                assertTrue(markerStrength() < firstCommit - 0.03f, "Commit did not fade on subsequent frames: edge=$edge first=$firstCommit")
                                 advanceAndDraw(650)
                                 assertTrue(markerStrength() < 0.9f, "The marker survived settlement")
                                 compose.onNodeWithTag("global-bottom-navigation").assertIsDisplayed()
