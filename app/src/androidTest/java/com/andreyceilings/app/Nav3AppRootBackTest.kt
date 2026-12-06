@@ -192,7 +192,12 @@ class Nav3AppRootBackTest {
                                 val initialMarker = markerSample()
                                 val full = initialMarker.strength
                                 assertTrue(full > 0.95f, "Editor marker missing: $full")
-                                seekBack(edge)
+                                val firstTrace = mutableListOf<String>()
+                                fun traceFrame(trace: MutableList<String>, phase: String) {
+                                    val frame = markerSample()
+                                    trace.add("$phase:$frame draws=${draws.size} lastDraw=${draws.lastOrNull()} parent=${projectFrames.lastOrNull()}")
+                                }
+                                seekBack(edge) { phase -> traceFrame(firstTrace, phase) }
                                 val previewMarker = markerSample()
                                 val preview = previewMarker.strength
                                 assertTrue(preview > 0.1f && preview < full - 0.04f, "Expected an intermediate faded editor: $preview")
@@ -223,11 +228,14 @@ class Nav3AppRootBackTest {
                                 val beforeSecondGesture = markerSample()
                                 assertTrue(beforeSecondGesture.strength > 0.95f,
                                     "Editor not settled before second gesture: $beforeSecondGesture")
-                                seekBack(edge)
+                                val secondTrace = mutableListOf<String>()
+                                draws.clear()
+                                projectFrames.clear()
+                                seekBack(edge) { phase -> traceFrame(secondTrace, phase) }
                                 val secondPreview = markerSample()
                                 val beforeCommit = secondPreview.strength
                                 assertTrue(beforeCommit > 0.1f && beforeCommit < beforeSecondGesture.strength - 0.04f,
-                                    "Second seek not visibly intermediate: edge=$edge start=$beforeSecondGesture preview=$secondPreview")
+                                    "Second seek not visibly intermediate: edge=$edge start=$beforeSecondGesture preview=$secondPreview firstTrace=$firstTrace secondTrace=$secondTrace")
                                 assertTrue(secondPreview.centerX > beforeSecondGesture.centerX + 2f,
                                     "Second seek did not translate: edge=$edge start=$beforeSecondGesture preview=$secondPreview")
                                 draws.clear()
@@ -343,15 +351,19 @@ class Nav3AppRootBackTest {
         compose.waitForIdle()
     }
 
-    private fun seekBack(edge: Int) {
+    private fun seekBack(edge: Int, trace: (String) -> Unit = {}) {
         compose.runOnIdle {
             compose.activity.onBackPressedDispatcher.dispatchOnBackStarted(BackEventCompat(0f, 0f, 0f, edge))
         }
         advanceAndDraw(32)
+        trace("start+32ms")
         compose.runOnIdle {
             compose.activity.onBackPressedDispatcher.dispatchOnBackProgressed(BackEventCompat(0f, 0f, 0.42f, edge))
         }
-        repeat(4) { advanceAndDraw(16) }
+        repeat(4) {
+            advanceAndDraw(16)
+            trace("progress42+${(it + 1) * 16}ms")
+        }
     }
 
     private data class MarkerSample(val strength: Float, val centerX: Float)
