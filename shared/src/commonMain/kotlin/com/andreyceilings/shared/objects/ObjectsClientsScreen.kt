@@ -766,10 +766,10 @@ fun ObjectsClientsScreen(
         is EditorTarget.Project -> ProjectEditor(
             initial = target.item, clients = rows.clients, busy = busy,
             onCreateClient = { draft ->
-                if (editor !== target || !ownsOrigin()) throw CancellationException()
+                if (editor !== target || !ownsOrigin()) throw CancellationException("Stale client creation callback")
                 val token = operations?.tryAcquireIf(::ownsOrigin)
                 if (operations == null) onSaveClient(null, draft)
-                else operations.runAdmitted(token ?: throw CancellationException()) {
+                else operations.runAdmitted(token ?: throw CancellationException("Project operation already active or route invalidated")) {
                     onSaveClient(null, draft)
                 }
             },
