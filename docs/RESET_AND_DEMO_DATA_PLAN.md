@@ -1,16 +1,16 @@
 # Libellaro — explicit local reset and demonstration data
 
-06.12.2026. Owner requests two Settings actions: complete clearing with confirmation and a countdown, and populate with test/demo data. Owner clarifies that the only existing demo content is the price list. Before release, the owner will separately request creation of a curated fictional dataset with several clients, objects/projects, ceilings and associated records. Approved feature requests; no runtime implementation authorized in this checkpoint.
+06.12.2026. **10/10 decisions approved.** Supersedes earlier tentative reset/demo requests. Plan only; no destructive actions or runtime work authorized.
 
-## Complete clearing
-- Explicit user action in Settings with a warning, countdown, cancellation and separate final confirmation enabled only after countdown. Countdown expiry must never itself delete data. No automatic clearing on startup, migration or restore failure. Suggested countdown 5 seconds; duration not yet approved.
-- Reuse the existing safe session replacement/admission/recovery mechanisms where suitable; preserve encryption, current schema, transaction integrity and crash recovery. Prevent stale routes, writes, reminders and cached session data after reset. Disclose exactly what is removed before confirmation. Do not silently delete external backups or documents. Exact scope (price list/default catalog, preferences, local backups, integrations, linked calendar events and credentials) and location within Settings remain for owner agreement. Proposed: use existing data management/backup UI and offer voluntary backup first.
-- Safe handling of interruption/error and no partial or misleading successful reset. No destructive changes to existing test or user data during planning.
+1. Settings → Data & backup → Manage data: separate screen for loading demo and clearing all data; destructive control uses red accent.
+2. Clear all business records and price catalog; preserve personalization/theme/language/region, profile, calculation/document preferences, backup and integration settings. Do not delete external backups or exported documents.
+3. Explain exact scope, offer optional backup, 5-second countdown, cancel, then explicit red final confirmation. Countdown alone never deletes. Require fresh system authentication when App Lock enabled (see [policy](APP_LOCK_DECISIONS.md)).
+4. Leave empty business DB; optional standalone standard price list or full demo, no automatic reseeding.
+5. Demo loading only without existing business records; existing price catalog allowed.
+6. Empty catalog: load standard price list. Existing catalog: choose retain or replace, separate consent for replacement. When retaining, generate compatible demo estimates from available entries, no silent overwrite.
+7. Curated small realistic fictional dataset: clients, projects in different stages, ceiling geometry/elements, individual/consolidated estimates, calendar work/statuses and document statuses. Separate load-test datasets. No real data, automatic external events or reminders. Existing demo content is only the price list per owner; create the actual dataset on separate request before release.
+8. Optional external calendar deletion switch OFF by default; only reliably Libellaro-owned events, never unrelated events. Cancel local reminders for deleted works; disclose external deletion failures separately.
+9. Atomic business-data operation in existing encrypted DB; prevent competing writes, show progress, rollback DB changes on failure, invalidate stale cache/navigation/counters/lists; external provider operations separate with explicit result. Preserve crypto, settings and recovery guarantees. No automatic reset on unsupported DB or failure.
+10. Both actions available in production.
 
-## Populate with demonstration data
-- Separate explicit Settings action. The existing price list is the only present demo content per owner; reuse it where appropriate rather than inventing a second catalog.
-- Prepare the actual curated fictional dataset only when the owner requests it before release. Include realistic clients, objects, ceilings/geometry, and related records as approved. No real personal/client data. Preserve domain, geometry, financial, ID, referential integrity and current-schema rules.
-- Proposed safe default: offer loading on an empty business database (existing reference/default price list may be present); do not silently overwrite or remove real records. Prevent duplicates and partial loads. Exact behavior with existing business records, price list reset/preservation and availability of the two actions in production remain to be confirmed. No new automatic demo seeding.
-
-## Scheduling
-Plan alongside historical DB cleanup / pre-release readiness, before final audit #191 and final APK compatibility evidence, subject to owner approval of exact implementation scope. Keep N2 #207 / Draft PR #208 independent; no code, schema, CI, main or N2 branch changes here. Add focused safety/integrity tests and practical acceptance at implementation; no additional broad UI matrix.
+Schedule alongside final DB readiness before #191 and final APK matrix; coordinate with App Lock, whose exact relative ordering remains to be agreed. Focused integrity/negative tests and practical acceptance at implementation, no broad routine UI matrix.

@@ -1,5 +1,19 @@
 # Libellaro — Security, Quality & Release Readiness Audit
 
+## CURRENT — additional owner decisions (06.12.2026)
+
+**5/5 final audit decisions + 1 post-release support decision approved.** Existing SQ0–SQ6 risk model, candidate tools, privacy and approval constraints remain; no scanners or implementation authorized by this checkpoint.
+
+1. Bounded comprehensive Android-first audit: architecture, code quality, security/privacy, DB/crypto/integrity, backup/restore, measured performance/resources, dependencies/licenses, test relevance and release readiness. Existing Windows/iOS shared compatibility only, no native physical acceptance gate.
+2. P0/P1 mandatory fix; P2 assess real impact and remediation risk, residual P2 explicitly approved by owner; P3 fix if simple/safe otherwise document; P4 recommendation nonblocking. Avoid speculative rewrites. Existing known security/data/financial blockers remain binding.
+3. Two independent passes by assistant and Codex under existing private-code/security constraints; deduplicate and substantiate findings, Codex implements agreed fixes, assistant reviews independently. Consolidate report in SECURITY_QUALITY_AUDIT.md with evidence and residual risks, retaining this planning record. After fixes re-audit changed components and related risks, not whole audit every time.
+4. Review tests/CI: remove obsolete/duplicate/unjustified checks, align with actual code, fix flaky root causes, add critical business/security/integrity regressions, optimize QUICK/FULL. No arbitrary coverage target or endless UI tests. CI modifications require separate implementation approval.
+5. Release gates: no unresolved P0/P1, owner-approved P2 risks, successful exact-source Android/CMP FULL, physical acceptance, sequential Android API30–latest stable at release on same signed APK if unchanged (incl 16KiB runtime/native alignment), verified backup/restore/encryption/update, successful closed testing, owner final decision. Renew affected evidence if APK changes. No delay for cosmetic or purely theoretical improvements.
+
+Post-release (1/1): first stabilize Android, fix confirmed issues, monitor stability/performance/data integrity using approved privacy-conscious means, prioritize real installer needs, maintain backup and forward DB migration compatibility; full iOS/Windows adaptation after stable Android.
+
+Before final #191 audit: complete functional stages, final historical DB cleanup with first published stable schema floor, reset/demo and App Lock; #193 later bounded performance control only (main optimization in Startup & Performance). Exact sequence of the new data/lock stages remains to be resolved before execution. Release channel selected separately. This planning text does not claim audit, beta or release completed.
+
 Дата: 29.11.2026. Статус: **погоджено планування**, не запуск чи інтеграцію сканерів. [Issue #191](https://github.com/aleks-nl5/andrey-ceilings-android/issues/191), дочірня задача Android-first release roadmap [#138](https://github.com/aleks-nl5/andrey-ceilings-android/issues/138). Методологічний орієнтир: [Deye Village Security & Quality Audit v2](https://github.com/aleks-nl5/Deye-Village/blob/staging/network-api33-evidence/docs/SECURITY_QUALITY_AUDIT_V2.md); не копіювати Go/network-specific scope, тарифи чи неперевірені висновки.
 
 ## 1. Вихідний стан і ціль
