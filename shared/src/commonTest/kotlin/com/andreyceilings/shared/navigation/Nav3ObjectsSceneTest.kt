@@ -2,6 +2,10 @@ package com.andreyceilings.shared.navigation
 
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.startCoroutine
+import kotlin.coroutines.suspendCoroutine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -12,6 +16,66 @@ class Nav3ObjectsSceneTest {
     private val registry = AppNavigationState().selectTab(AppRoute.OBJECTS)
     private val project = registry.openProject(7)
     private val ceiling = project.openCeilingWorkspace(7, 42)
+
+    @Test fun legacyRegistryInputChangesIncarnationEvenWithoutNav3Keys() {
+        val calendar = AppNavigationState().selectTab(AppRoute.CALENDAR)
+        val legacyRegistry = calendar.navigate(AppRoute.OBJECTS)
+        val legacyProject = legacyRegistry.openProject(7)
+        assertNull(nav3ObjectsKeys(legacyRegistry))
+        assertNull(nav3ObjectsKeys(legacyProject))
+        assertEquals(legacyRegistry, legacyProject.back())
+        val first = RegistryInputIncarnation(legacyRegistry, 10, false)
+        val projectInput = RegistryInputIncarnation(legacyProject, 11, false)
+        val returned = RegistryInputIncarnation(legacyRegistry, 12, false)
+        assertTrue(first != projectInput)
+        assertTrue(first != returned)
+        assertTrue(projectInput != returned)
+        assertTrue(nav3OwnsRouteGeneration(legacyRegistry, 10, legacyRegistry, 10))
+        assertEquals(false, nav3OwnsRouteGeneration(legacyProject, 11, legacyRegistry, 10))
+        assertEquals(false, nav3OwnsRouteGeneration(legacyRegistry, 12, legacyRegistry, 10))
+        assertTrue(nav3OwnsRouteGeneration(legacyRegistry, 12, legacyRegistry, 12))
+        assertEquals(false, nav3OwnsRouteGeneration(null, 12, legacyRegistry, 12))
+    }
+
+    @Test fun modalAdmissionHoldsGateThroughSuspensionAndReleasesOnFailure() {
+        val gate = ProjectOperationGate()
+        val origin = registry
+        var route = origin
+        var generation = 1L
+        fun owns() = nav3OwnsRouteGeneration(route, generation, origin, 1)
+        val token = assertNotNull(gate.tryAcquireIf(::owns))
+        lateinit var paused: Continuation<Unit>
+        var completed: Result<Unit>? = null
+        val write: suspend () -> Unit = {
+            gate.runAdmitted(token) {
+                suspendCoroutine<Unit> { paused = it }
+            }
+        }
+        write.startCoroutine(object : Continuation<Unit> {
+            override val context = EmptyCoroutineContext
+            override fun resumeWith(result: Result<Unit>) { completed = result }
+        })
+        assertTrue(gate.busy)
+        assertNull(completed)
+        assertNull(gate.tryAcquireIf(::owns))
+        val failure = IllegalStateException("test write failure")
+        paused.resumeWith(Result.failure(failure))
+        assertEquals(failure, completed?.exceptionOrNull())
+        assertEquals(false, gate.busy)
+        route = project
+        generation = 2L
+        assertNull(gate.tryAcquireIf(::owns))
+        route = origin
+        generation = 3L
+        assertNull(gate.tryAcquireIf(::owns))
+        val next = assertNotNull(gate.tryAcquireIf {
+            nav3OwnsRouteGeneration(route, generation, origin, 3)
+        })
+        gate.release(token)
+        assertTrue(gate.busy)
+        gate.release(next)
+        assertEquals(false, gate.busy)
+    }
 
     @Test fun crossfadeIsForSectionRootsIncludingSettingsOpenedFromAnotherPeer() {
         val dashboard = AppNavigationState()

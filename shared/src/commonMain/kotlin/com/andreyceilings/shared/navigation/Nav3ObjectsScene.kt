@@ -109,8 +109,22 @@ internal class Nav3ObjectsHost(
         !previewBridge.disposed && nav3OwnsGeneration(currentRoute.value(), generation, key, capturedGeneration)
 
     fun ownsRoute(capturedRoute: AppNavigationState, capturedGeneration: Long): Boolean =
-        !previewBridge.disposed && generation == capturedGeneration && currentRoute.value() == capturedRoute
+        !previewBridge.disposed && nav3OwnsRouteGeneration(currentRoute.value(), generation, capturedRoute, capturedGeneration)
 }
+
+/** The legacy content path still belongs to the same authoritative route incarnation. */
+internal fun nav3OwnsRouteGeneration(
+    currentRoute: AppNavigationState?, currentGeneration: Long,
+    capturedRoute: AppNavigationState, capturedGeneration: Long,
+): Boolean = currentGeneration == capturedGeneration && currentRoute == capturedRoute
+
+/** A registry input callback must be recreated on a route/session incarnation
+ * change even when no canonical Nav3 scene is mounted. */
+internal data class RegistryInputIncarnation(
+    val route: AppNavigationState?,
+    val generation: Long?,
+    val canonical: Boolean,
+)
 
 internal fun nav3OwnsGeneration(
     currentRoute: AppNavigationState?, currentGeneration: Long,
@@ -131,6 +145,20 @@ class ProjectOperationGate {
         revision++
         active = revision
         return revision
+    }
+
+    /** Route admission and operation acquisition are synchronous on the UI thread. */
+    internal fun tryAcquireIf(ownsOrigin: () -> Boolean): Long? =
+        if (ownsOrigin()) tryAcquire() else null
+
+    /** Hold the already admitted token through suspension, failure and cancellation. */
+    internal suspend fun <T> runAdmitted(token: Long, write: suspend () -> T): T {
+        check(active == token)
+        try {
+            return write()
+        } finally {
+            release(token)
+        }
     }
 
     internal fun release(token: Long?) {

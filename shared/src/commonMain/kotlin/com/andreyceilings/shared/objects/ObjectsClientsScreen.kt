@@ -66,6 +66,7 @@ import com.andreyceilings.shared.navigation.Nav3ObjectsScene
 import com.andreyceilings.shared.navigation.Nav3ObjectsHost
 import com.andreyceilings.shared.navigation.Nav3ObjectsKey
 import com.andreyceilings.shared.navigation.Nav3ObjectsRole
+import com.andreyceilings.shared.navigation.RegistryInputIncarnation
 import com.andreyceilings.shared.navigation.nav3ObjectsSceneMatches
 import androidx.compose.ui.layout.layout
 import androidx.compose.runtime.Composable
@@ -224,9 +225,9 @@ fun ObjectsClientsScreen(
     val origin = host?.state
     val originGeneration = host?.generation
     fun ownsOrigin() = host == null || host.ownsRoute(checkNotNull(origin), checkNotNull(originGeneration))
-    val registryGeneration = navigationHost?.generation
+    val registryInputIncarnation = RegistryInputIncarnation(origin, originGeneration, navigationHost != null)
     fun registryOwnsInput() = registryInteractive && if (navigationHost == null) ownsOrigin()
-        else navigationHost.owns(Nav3ObjectsKey.Registry, checkNotNull(registryGeneration))
+        else navigationHost.owns(Nav3ObjectsKey.Registry, checkNotNull(originGeneration))
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -252,14 +253,14 @@ fun ObjectsClientsScreen(
     // until the admitted call returns, even if its dialog is being disposed.
     fun startModalWrite(write: suspend () -> Unit) {
         if (busy || !ownsOrigin()) return
-        val token = operations?.tryAcquire()
+        val token = operations?.tryAcquireIf(::ownsOrigin)
         if (operations != null && token == null) return
         busy = true
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                write()
+                if (operations == null) write()
+                else operations.runAdmitted(checkNotNull(token), write)
             } finally {
-                operations?.release(token)
                 busy = false
             }
         }
@@ -322,8 +323,8 @@ fun ObjectsClientsScreen(
     // Conflated events do not invalidate Compose on every pointer delta.
     // A single collector owns the reveal; fling and list-idle callbacks must
     // never compete to flip fabVisible back and forth.
-    val fabScrollEvents = remember(registryGeneration) { Channel<Unit>(Channel.CONFLATED) }
-    val fabGestureConnection = remember(registryGeneration) {
+    val fabScrollEvents = remember(host, detailsStore, registryInputIncarnation) { Channel<Unit>(Channel.CONFLATED) }
+    val fabGestureConnection = remember(fabScrollEvents) {
         object : NestedScrollConnection {
             override fun onPreScroll(
                 available: Offset,
@@ -370,8 +371,10 @@ fun ObjectsClientsScreen(
             if (registryOwnsInput()) fabVisible = true
         }
     }
-    LaunchedEffect(listState, registryInteractive, registryGeneration) {
+    LaunchedEffect(listState, registryInteractive, fabScrollEvents) {
         if (!registryInteractive) return@LaunchedEffect
+        // An invalidated fling cannot deliver a reveal into the new incarnation.
+        if (registryOwnsInput() && !listState.isScrollInProgress) fabVisible = true
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
             if (scrolling && registryOwnsInput()) {
                 fabVisible = false
@@ -534,7 +537,7 @@ fun ObjectsClientsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .nestedScroll(fabGestureConnection)
-                    .pointerInput(registryGeneration) {
+                    .pointerInput(fabScrollEvents) {
                         // A tap on unused list space dismisses the keyboard;
                         // children with their own clickable actions do likewise.
                         detectTapGestures(onTap = { if (registryOwnsInput()) dismissSearchFocus() })
@@ -764,12 +767,10 @@ fun ObjectsClientsScreen(
             initial = target.item, clients = rows.clients, busy = busy,
             onCreateClient = { draft ->
                 if (editor !== target || !ownsOrigin()) throw CancellationException()
-                val token = operations?.tryAcquire()
-                if (operations != null && token == null) throw CancellationException()
-                try {
+                val token = operations?.tryAcquireIf(::ownsOrigin)
+                if (operations == null) onSaveClient(null, draft)
+                else operations.runAdmitted(token ?: throw CancellationException()) {
                     onSaveClient(null, draft)
-                } finally {
-                    operations?.release(token)
                 }
             },
             onDismiss = { if (!busy) editor = null },
