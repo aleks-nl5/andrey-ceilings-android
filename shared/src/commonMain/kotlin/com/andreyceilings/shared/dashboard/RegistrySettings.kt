@@ -18,8 +18,8 @@ fun DashboardAppearanceSettings(
 }
 
 @Composable
-fun RegistrySearchAction(onClick: () -> Unit) {
-    IconButton(onClick = onClick) {
+fun RegistrySearchAction(enabled: Boolean = true, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled) {
         Icon(Icons.Default.Search, stringResource(Res.string.p6c_global_search))
     }
 }

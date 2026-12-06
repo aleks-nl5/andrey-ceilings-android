@@ -1,0 +1,227 @@
+package com.andreyceilings.app
+
+import android.content.Context
+import androidx.activity.BackEventCompat
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.core.app.ApplicationProvider
+import androidx.lifecycle.ViewModelProvider
+import com.andreyceilings.app.data.db.CeilingsDatabase
+import com.andreyceilings.app.ui.theme.CeilingsTheme
+import com.andreyceilings.app.ui.theme.ThemeMode
+import com.andreyceilings.shared.calculation.MeasurementPrecision
+import com.andreyceilings.shared.db.MeasurementRepository
+import com.andreyceilings.shared.db.ProjectRepository
+import com.andreyceilings.shared.localization.AndroidAppLanguageResources
+import com.andreyceilings.shared.localization.AppLanguageState
+import com.andreyceilings.shared.localization.AppLanguageStorage
+import com.andreyceilings.shared.measurement.LocalMeasurementEditorLifecycleObserver
+import com.andreyceilings.shared.measurement.MeasurementCreateDraft
+import com.andreyceilings.shared.measurement.MeasurementCreateStore
+import com.andreyceilings.shared.measurement.MeasurementOutlineDraft
+import com.andreyceilings.shared.navigation.AppNavigationState
+import com.andreyceilings.shared.navigation.AppRoute
+import java.util.concurrent.ConcurrentLinkedQueue
+import org.junit.Rule
+import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** Real AppRoot, real isolated SQLCipher store, actual Activity ordinary Back entry. */
+class Nav3AppRootBackTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun ordinaryBackPreservesQuiescentPanelsAndGuardsDirtyExitWithoutWrites() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "sqldelight_test_nav3_app_root_back.db"
+        context.deleteDatabase(name)
+        try {
+            CeilingsDatabase.openIsolatedForTesting(context, name, ByteArray(32) { 0x43 },
+                enableWalForTesting = true).use { database ->
+                val projectId = ProjectRepository(database.database).createReturningId(null, "N0 project", createdAt = 1)
+                val ceilingId = MeasurementCreateStore(database.database) { 2 }.create(MeasurementCreateDraft(
+                    projectId, MeasurementPrecision.ONE_MILLIMETER, "N0 ceiling", "",
+                    MeasurementOutlineDraft.Template("rectangle", mapOf("length" to "5", "width" to "4")),
+                ))
+                val repository = MeasurementRepository(database.database)
+                val original = repository.find(ceilingId)
+                val project = AppNavigationState().selectTab(AppRoute.OBJECTS).openProject(projectId)
+                val ceiling = project.openCeilingWorkspace(projectId, ceilingId)
+                val route = mutableStateOf(project)
+                val mounted = mutableStateOf(true)
+                val editorLifetimes = ConcurrentLinkedQueue<Pair<String, Boolean>>()
+                val language = AppLanguageState(object : AppLanguageStorage {
+                    override fun read(): String = "en"
+                    override fun write(value: String) = Unit
+                })
+                compose.setContent {
+                    if (mounted.value) AndroidAppLanguageResources(language) {
+                        CeilingsTheme(mode = ThemeMode.LIGHT) {
+                            CompositionLocalProvider(
+                                LocalMeasurementEditorLifecycleObserver provides { token, mounted ->
+                                    editorLifetimes.add(token to mounted)
+                                },
+                            ) {
+                                CeilingsApp("test", database, { error("Unexpected database replacement") },
+                                    ThemeMode.LIGHT, {}, navigationState = route, appLanguage = language)
+                            }
+                        }
+                    }
+                }
+                try {
+                    // Exercise the real host admission check independently of
+                    // repository scheduling. This holds the exact shared gate,
+                    // not a fake navigation flag; it is not a real write test.
+                    if (BuildConfig.OBJECTS_NAV3_ENABLED) {
+                        compose.waitUntil(10_000) {
+                            compose.onAllNodesWithText("N0 ceiling").fetchSemanticsNodes().isNotEmpty()
+                        }
+                        val gate = compose.runOnIdle {
+                            ViewModelProvider(compose.activity)[MeasurementEditorSession::class.java].projectOperations
+                        }
+                        val token = compose.runOnIdle { checkNotNull(gate.tryAcquire()) }
+                        try {
+                            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                            compose.waitForIdle()
+                            compose.runOnIdle { assertEquals(project, route.value) }
+                            compose.onNodeWithText("N0 ceiling").performClick()
+                            compose.waitForIdle()
+                            compose.runOnIdle { assertEquals(project, route.value) }
+                            assertEquals(original, repository.find(ceilingId))
+                        } finally {
+                            compose.runOnIdle { gate.release(token) }
+                        }
+                    }
+                    fun activeEditors(): Set<String> = editorLifetimes.groupBy { it.first }
+                        .filterValues { it.last().second }.keys
+
+                    fun openEditor(): Set<String> {
+                        compose.waitUntil(10_000) {
+                            compose.onAllNodesWithText("N0 ceiling").fetchSemanticsNodes().isNotEmpty()
+                        }
+                        compose.onNodeWithText("N0 ceiling").assertIsDisplayed().performClick()
+                        compose.waitUntil(10_000) { compose.runOnIdle { route.value == ceiling } }
+                        compose.waitUntil(10_000) {
+                            compose.onAllNodesWithTag("measurement-edit-back").fetchSemanticsNodes().isNotEmpty()
+                        }
+                        compose.waitForIdle()
+                        compose.onNodeWithTag("measurement-edit-back").assertIsDisplayed()
+                        return activeEditors().also { assertEquals(1, it.size) }
+                    }
+
+                    fun assertProjectSettled() {
+                        compose.waitForIdle()
+                        compose.runOnIdle { assertEquals(project, route.value) }
+                        compose.onNodeWithTag("global-bottom-navigation").assertIsDisplayed()
+                        compose.onNodeWithTag("measurement-edit-back").assertDoesNotExist()
+                        assertTrue(activeEditors().isEmpty(), "Editor survived settled pop")
+                        assertEquals(original, repository.find(ceilingId))
+                    }
+
+                    for (panel in listOf("CONTOUR", "ELEMENTS", "COST", "QUOTES")) {
+                        val active = openEditor()
+                        compose.onNodeWithTag("measurement-edit-context-${panel.lowercase()}").performClick()
+                        compose.waitForIdle()
+                        assertEquals(active, activeEditors(), panel)
+                        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                        assertProjectSettled()
+                    }
+
+                    if (BuildConfig.OBJECTS_NAV3_ENABLED) {
+                        for (edge in listOf(BackEventCompat.EDGE_LEFT, BackEventCompat.EDGE_RIGHT)) {
+                            val active = openEditor()
+                            // Real Activity input and guarded route, with the Compose
+                            // clock auto-advancing. No screenshot or frame-time oracle.
+                            seekBack(edge)
+                            compose.runOnIdle { assertEquals(ceiling, route.value) }
+                            assertEquals(active, activeEditors())
+                            assertEquals(original, repository.find(ceilingId))
+                            compose.runOnIdle { compose.activity.onBackPressedDispatcher.dispatchOnBackCancelled() }
+                            compose.waitForIdle()
+                            compose.runOnIdle { assertEquals(ceiling, route.value) }
+                            compose.onNodeWithTag("measurement-edit-back").assertIsDisplayed()
+                            assertEquals(active, activeEditors())
+                            assertEquals(original, repository.find(ceilingId))
+
+                            // Do not reopen or replace the same editor between gestures.
+                            seekBack(edge)
+                            compose.runOnIdle { assertEquals(ceiling, route.value) }
+                            assertEquals(active, activeEditors())
+                            assertEquals(original, repository.find(ceilingId))
+                            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                            assertProjectSettled()
+                        }
+                    }
+
+                    // Reopen the very same key, edit real form input, and verify
+                    // ordinary Back cannot retire the editor before consent.
+                    compose.onNodeWithText("N0 ceiling").performClick()
+                    compose.waitUntil(10_000) { compose.runOnIdle { route.value == ceiling } }
+                    compose.waitUntil(10_000) {
+                        compose.onAllNodesWithTag("measurement-edit-back").fetchSemanticsNodes().isNotEmpty()
+                    }
+                    compose.onNodeWithTag("measurement-edit-context-contour").performClick()
+                    val nameField = compose.onNodeWithTag("measurement-edit-contour-name")
+                    nameField.performScrollTo().performTextReplacement("Unsaved ceiling")
+                    // Leaving the field commits its input group, not a database write.
+                    compose.onNodeWithTag("measurement-edit-context-cost").performClick()
+                    compose.waitForIdle()
+                    val dirtyEditor = activeEditors()
+                    assertEquals(1, dirtyEditor.size)
+                    compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                    compose.onNodeWithTag("measurement-exit-continue").assertIsDisplayed()
+                    compose.runOnIdle { assertEquals(ceiling, route.value) }
+                    assertEquals(dirtyEditor, activeEditors(), "Dirty Back retired an editor before consent")
+                    assertEquals(original, repository.find(ceilingId))
+                    compose.onNodeWithTag("measurement-exit-continue").performClick()
+                    compose.onNodeWithTag("measurement-edit-context-contour").performClick()
+                    nameField.performScrollTo().assertTextContains("Unsaved ceiling")
+                    compose.onNodeWithTag("measurement-edit-context-cost").performClick()
+                    compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                    compose.onNodeWithTag("measurement-exit-discard").assertIsDisplayed().performClick()
+                    compose.waitUntil(10_000) { compose.runOnIdle { route.value == project } }
+                    compose.onNodeWithTag("measurement-edit-back").assertDoesNotExist()
+                    assertEquals(original, repository.find(ceilingId))
+
+                    // Same route ID, new incarnation: discarded form state must
+                    // not be restored by a retained entry or deferred callback.
+                    compose.onNodeWithText("N0 ceiling").performClick()
+                    compose.waitUntil(10_000) { compose.runOnIdle { route.value == ceiling } }
+                    compose.waitUntil(10_000) {
+                        compose.onAllNodesWithTag("measurement-edit-back").fetchSemanticsNodes().isNotEmpty()
+                    }
+                    compose.onNodeWithTag("measurement-edit-context-contour").performClick()
+                    nameField.performScrollTo().assertTextContains("N0 ceiling")
+                    compose.onNodeWithTag("measurement-edit-context-cost").performClick()
+                    compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                    compose.waitUntil(10_000) { compose.runOnIdle { route.value == project } }
+                    compose.onNodeWithTag("measurement-exit-continue").assertDoesNotExist()
+                    assertEquals(original, repository.find(ceilingId))
+                    compose.waitForIdle()
+                    val lifetimes = editorLifetimes.groupBy { it.first }.values
+                    assertTrue(lifetimes.size >= 6)
+                    assertTrue(lifetimes.all { events -> events.map { it.second } == listOf(true, false) })
+                } finally {
+                    compose.runOnIdle { mounted.value = false }
+                    compose.waitForIdle()
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    private fun seekBack(edge: Int) {
+        compose.runOnIdle {
+            compose.activity.onBackPressedDispatcher.dispatchOnBackStarted(BackEventCompat(0f, 0f, 0f, edge))
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            compose.activity.onBackPressedDispatcher.dispatchOnBackProgressed(BackEventCompat(0f, 0f, 0.42f, edge))
+        }
+        compose.waitForIdle()
+    }
+}

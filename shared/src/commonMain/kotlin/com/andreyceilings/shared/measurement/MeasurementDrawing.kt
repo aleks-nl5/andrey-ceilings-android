@@ -156,8 +156,12 @@ fun MeasurementDrawing(
     diagnosticContour: MeasurementDrawingContour? = null,
     problemWalls: Set<Int> = emptySet(),
     diagnosticDescription: String? = null,
-    workspaceOrientation: Boolean = false
+    workspaceOrientation: Boolean = false,
+    inputEnabled: Boolean = interactive,
+    ownsInput: (() -> Boolean)? = null,
 ) {
+    val latestOwnership by rememberUpdatedState(ownsInput)
+    fun acceptsInput() = latestOwnership?.invoke() != false
     val contour = remember(geometry, diagnosticContour) { diagnosticContour ?: measurementDrawingContour(geometry) }
     val rotateActionLabel = stringResource(Res.string.p5c_rotate_drawing)
     val fitActionLabel = stringResource(Res.string.p5b_fit_drawing)
@@ -388,6 +392,7 @@ fun MeasurementDrawing(
     val currentFinishDrag by rememberUpdatedState(onFinishPointDrag)
     val currentCancelDrag by rememberUpdatedState(onCancelPointDrag)
     fun openSelected(): Boolean {
+        if (!acceptsInput()) return false
         val open = currentOpenSelection ?: return false
         val wall = currentSelectedSide != null
         if (!wall && currentSelectedPoint == null && currentSelectedLine == null && currentSelectedArea == null) return false
@@ -410,9 +415,9 @@ fun MeasurementDrawing(
         if (contour.historical) Text(
             stringResource(Res.string.measurement_legacy_rectangle),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        val inputModifier = if (!interactive) Modifier else Modifier
+        val inputModifier = if (!inputEnabled) Modifier else Modifier
             .focusRequester(focusRequester).onKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) false else when (event.key) {
+                if (!acceptsInput() || event.type != KeyEventType.KeyDown) false else when (event.key) {
                     Key.Equals, Key.Plus, Key.NumPadAdd -> { move(0f, 0f, 1.25f); true }
                     Key.Minus, Key.NumPadSubtract -> { move(0f, 0f, 1 / 1.25f); true }
                     Key.MoveHome -> { fit(); true }
@@ -428,6 +433,7 @@ fun MeasurementDrawing(
                 var lastTap: DrawingTap? = null
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    if (!acceptsInput()) return@awaitEachGesture
                     val previousTap = lastTap
                     lastTap = null
                     val width = canvasSize.width.toFloat(); val height = canvasSize.height.toFloat()
@@ -649,7 +655,7 @@ fun MeasurementDrawing(
                                         if (wallHit != null) selectTarget(DrawingTarget.WALL, wallHit.toString()) { currentSelection(wallHit) }
                                         else if (!currentMode && marker == null) currentEmptyTap()
                                     }
-                                    focusRequester.requestFocus()
+                                    if (acceptsInput()) focusRequester.requestFocus()
                                 }
                                 break
                             }
@@ -871,17 +877,17 @@ fun MeasurementDrawing(
             }
             if (interactive && verticalViewControls) {
                 val actions: @Composable () -> Unit = {
-                    MeasurementIconAction(fitActionLabel, Icons.Default.CenterFocusStrong, !markerGesture, true, onClick = { fit() })
-                    MeasurementIconAction(stringResource(Res.string.measurement_zoom_in), Icons.Default.ZoomIn, !markerGesture, true) {
-                        move(0f, 0f, 1.25f)
+                    MeasurementIconAction(fitActionLabel, Icons.Default.CenterFocusStrong, inputEnabled && !markerGesture, true, onClick = { if (acceptsInput()) fit() })
+                    MeasurementIconAction(stringResource(Res.string.measurement_zoom_in), Icons.Default.ZoomIn, inputEnabled && !markerGesture, true) {
+                        if (acceptsInput()) move(0f, 0f, 1.25f)
                     }
-                    MeasurementIconAction(stringResource(Res.string.measurement_zoom_out), Icons.Default.ZoomOut, !markerGesture, true) {
-                        move(0f, 0f, 1 / 1.25f)
+                    MeasurementIconAction(stringResource(Res.string.measurement_zoom_out), Icons.Default.ZoomOut, inputEnabled && !markerGesture, true) {
+                        if (acceptsInput()) move(0f, 0f, 1 / 1.25f)
                     }
                     if (workspaceOrientation) MeasurementIconAction(
-                        rotateActionLabel, Icons.Default.RotateRight, !markerGesture, true,
+                        rotateActionLabel, Icons.Default.RotateRight, inputEnabled && !markerGesture, true,
                         modifier = Modifier.testTag("measurement-edit-rotate")
-                    ) { quarterTurns = (quarterTurns + 1) % 4 }
+                    ) { if (acceptsInput()) quarterTurns = (quarterTurns + 1) % 4 }
                 }
                 val rail = Modifier.testTag("measurement-edit-zoom-rail")
                 val railHeight = maxHeight - viewportPadding.calculateTopPadding() - viewportPadding.calculateBottomPadding()

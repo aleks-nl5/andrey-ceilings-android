@@ -1,0 +1,202 @@
+name: Objects Navigation Contract
+on:
+  workflow_dispatch:
+  push:
+    branches: [spike/nav3-n0, main]
+    paths:
+      - '.github/workflows/objects-navigation-contract.yml'
+      - 'app/src/androidTest/java/com/andreyceilings/app/Nav3AppRootBackTest.kt'
+      - 'app/src/androidTest/java/com/andreyceilings/app/Nav3ObjectsTransitionTest.kt'
+      - 'app/src/main/java/com/andreyceilings/app/AppRoot.kt'
+      - 'shared/src/androidMain/kotlin/com/andreyceilings/shared/navigation/**'
+      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/navigation/**'
+      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/objects/**'
+      - 'shared/src/commonTest/kotlin/com/andreyceilings/shared/navigation/**'
+      - 'shared/build.gradle.kts'
+      - 'app/build.gradle.kts'
+      - 'app/src/main/AndroidManifest.xml'
+      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/measurement/**'
+      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/estimate/**'
+      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/ui/**'
+permissions:
+  contents: read
+concurrency:
+  group: objects-navigation-contract-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  contract:
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/spike/nav3-n0' || github.ref == 'refs/heads/main'
+    name: Targeted navigation transition contract (${{ matrix.mode }}, not FULL)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: nav3
+            build_args: ''
+          - mode: rollback
+            build_args: '-PobjectsNavigationRollback=true'
+          - mode: baseline
+            build_args: '-PobjectsLegacyTest=true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify exact source
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Install stable API37 and build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          sdkmanager --list --channel=0 > "$RUNNER_TEMP/navigation-sdk-packages.txt"
+          platform_package="$(awk -F'|' '/platforms;android-37(\.0)?[[:space:]]*\|/ { gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1); print $1; exit }' "$RUNNER_TEMP/navigation-sdk-packages.txt")"
+          test -n "$platform_package"
+          sdkmanager --channel=0 "$platform_package"
+          test -d "$ANDROID_HOME/platforms/${platform_package#platforms;}"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.7.0'
+          cache-read-only: true
+      - name: Resolve Android navigation dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/navigation-contract-evidence"
+          for cfg in releaseRuntimeClasspath debugAndroidTestRuntimeClasspath; do
+            gradle --no-daemon :app:dependencyInsight --configuration "$cfg" --dependency navigationevent --console=plain | tee "$RUNNER_TEMP/navigation-contract-evidence/$cfg-navigationevent.txt"
+            gradle --no-daemon :app:dependencyInsight --configuration "$cfg" --dependency navigation3 --console=plain | tee "$RUNNER_TEMP/navigation-contract-evidence/$cfg-navigation3.txt"
+          done
+      - name: Verify resolved Android versions on both classpaths
+        shell: bash
+        run: |
+          set -euo pipefail
+          for cfg in releaseRuntimeClasspath debugAndroidTestRuntimeClasspath; do
+            d="$RUNNER_TEMP/navigation-contract-evidence/$cfg-navigationevent.txt"
+            n="$RUNNER_TEMP/navigation-contract-evidence/$cfg-navigation3.txt"
+            grep -Eq '^androidx.navigationevent:navigationevent-android:1\.2\.0([[:space:]]|$)' "$d"
+            grep -Eq '^androidx.navigationevent:navigationevent-compose-android:1\.2\.0([[:space:]]|$)' "$d"
+            grep -Eq '^androidx.navigation3:navigation3-runtime-android:1\.2\.2([[:space:]]|$)' "$n"
+            grep -Eq '^androidx.navigation3:navigation3-ui-android:1\.2\.2([[:space:]]|$)' "$n"
+          done
+      - name: Compile app and focused instrumentation
+        run: gradle --no-daemon ${{ matrix.build_args }} :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace --warning-mode all
+      - name: Verify selected runtime flag
+        shell: bash
+        run: |
+          set -euo pipefail
+          config="$(find app/build/generated -path '*/debug/com/andreyceilings/app/BuildConfig.java' -print -quit)"
+          test -n "$config"
+          echo "App BuildConfig: $config"
+          grep -E 'OBJECTS_NAV3_ENABLED|APPLICATION_ID|boolean DEBUG' "$config" | tee "$RUNNER_TEMP/navigation-contract-evidence/debug-build-config.txt"
+          expected=false
+          package=com.andreyceilings.app
+          if [ '${{ matrix.mode }}' = nav3 ]; then expected=true; fi
+          if [ '${{ matrix.mode }}' = baseline ]; then package=com.andreyceilings.app.nav3n0baseline; fi
+          grep -Eq "boolean[[:space:]]+OBJECTS_NAV3_ENABLED[[:space:]]*=[[:space:]]*$expected[[:space:]]*;" "$config"
+          # Verify the packaged identity, not AGP's generated Java formatting.
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          test -f "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/navigation-contract-evidence/debug-badging.txt"
+          grep -F "package: name='$package'" "$RUNNER_TEMP/navigation-contract-evidence/debug-badging.txt"
+      - name: Verify ordinary release and rollback flags, manifest and identity
+        if: matrix.mode != 'baseline'
+        shell: bash
+        env:
+          NAVIGATION_BUILD_ARGS: ${{ matrix.build_args }}
+        run: |
+          set -euo pipefail
+          read -r -a args <<< "$NAVIGATION_BUILD_ARGS"
+          gradle --no-daemon "${args[@]}" -PquickUnsignedRelease=true :app:assembleRelease --stacktrace --warning-mode all
+          config="$(find app/build/generated -path '*/release/com/andreyceilings/app/BuildConfig.java' -print -quit)"
+          test -n "$config"
+          echo "App BuildConfig: $config"
+          grep -E 'OBJECTS_NAV3_ENABLED|APPLICATION_ID|boolean DEBUG' "$config" | tee "$RUNNER_TEMP/navigation-contract-evidence/release-build-config.txt"
+          expected=false
+          if [ '${{ matrix.mode }}' = nav3 ]; then expected=true; fi
+          grep -Eq "boolean[[:space:]]+OBJECTS_NAV3_ENABLED[[:space:]]*=[[:space:]]*$expected[[:space:]]*;" "$config"
+          grep -Eq 'boolean[[:space:]]+DEBUG[[:space:]]*=[[:space:]]*false[[:space:]]*;' "$config"
+          apk="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$apk"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/navigation-contract-evidence/ordinary-release-badging.txt"
+          grep -F "package: name='com.andreyceilings.app'" "$RUNNER_TEMP/navigation-contract-evidence/ordinary-release-badging.txt"
+          "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/navigation-contract-evidence/ordinary-release-manifest.txt"
+          grep -E 'enableOnBackInvokedCallback.*0xffffffff' "$RUNNER_TEMP/navigation-contract-evidence/ordinary-release-manifest.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/navigation-contract-evidence/ordinary-release-badging.txt"; then exit 1; fi
+      - name: Enable KVM
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Execute required functional scene and actual AppRoot tests (no pixel oracle)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          force-avd-creation: true
+          emulator-options: -no-snapshot -no-window -gpu swiftshader -feature -Vulkan -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: >-
+            gradle --no-daemon ${{ matrix.build_args }} :app:connectedDebugAndroidTest
+            -Pandroid.testInstrumentationRunnerArguments.class=com.andreyceilings.app.Nav3AppRootBackTest,com.andreyceilings.app.Nav3ObjectsTransitionTest
+            --stacktrace
+      - name: Upload focused test and dependency evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: objects-navigation-contract-${{ matrix.mode }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/navigation-contract-evidence/
+            app/build/outputs/androidTest-results/connected/
+            app/build/reports/androidTests/connected/
+          if-no-files-found: warn
+          retention-days: 7
+  cmp-resolution:
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/spike/nav3-n0' || github.ref == 'refs/heads/main'
+    name: Exact-source Desktop and iOS navigation dependency evidence (not FULL)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager 'platforms;android-37.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.7.0'
+          cache-read-only: true
+      - name: Resolve actual shared target configurations
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/navigation-cmp-dependencies"
+          for cfg in jvmRuntimeClasspath iosArm64CompileKlibraries iosSimulatorArm64CompileKlibraries; do
+            for dep in navigation3 navigationevent; do
+              report="$RUNNER_TEMP/navigation-cmp-dependencies/$cfg-$dep.txt"
+              gradle --no-daemon :shared:dependencyInsight --configuration "$cfg" --dependency "$dep" --console=plain | tee "$report"
+              if grep -Eqi 'No dependencies matching|FAILED|Could not resolve' "$report"; then exit 1; fi
+              grep -Eq 'androidx\.navigation(3|event):' "$report"
+            done
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: navigation-cmp-dependencies-${{ github.sha }}
+          path: ${{ runner.temp }}/navigation-cmp-dependencies/
+          if-no-files-found: error
+          retention-days: 7

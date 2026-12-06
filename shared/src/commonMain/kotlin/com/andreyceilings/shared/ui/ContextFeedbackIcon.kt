@@ -34,11 +34,14 @@ internal fun ContextFeedbackIcon(
     compact: Boolean = false,
     expanded: Boolean? = null,
     onExpanded: ((Boolean) -> Unit)? = null,
-    tint: Color? = null
+    tint: Color? = null,
+    interactive: Boolean = true,
+    ownsInput: () -> Boolean = { true },
 ) {
     var localOpen by remember(text, kind) { mutableStateOf(false) }
-    val open = expanded ?: localOpen
+    val open = interactive && (expanded ?: localOpen)
     fun setOpen(value: Boolean) {
+        if (!interactive || !ownsInput()) return
         if (onExpanded != null) onExpanded(value) else localOpen = value
     }
     val scheme = MaterialTheme.colorScheme
@@ -59,12 +62,12 @@ internal fun ContextFeedbackIcon(
     }
     Box(modifier) {
         if (compact) {
-            Box(Modifier.size(24.dp).clip(CircleShape).clickable(role = Role.Button) { setOpen(!open) },
+            Box(Modifier.size(24.dp).clip(CircleShape).clickable(enabled = interactive, role = Role.Button) { setOpen(!open) },
                 contentAlignment = Alignment.Center) {
                 Icon(icon, accessibleLabel, Modifier.size(18.dp), tint = ink)
             }
         } else {
-            IconButton(onClick = { setOpen(!open) }) {
+            IconButton(onClick = { setOpen(!open) }, enabled = interactive) {
                 Icon(icon, accessibleLabel, Modifier.size(21.dp), tint = ink)
             }
         }

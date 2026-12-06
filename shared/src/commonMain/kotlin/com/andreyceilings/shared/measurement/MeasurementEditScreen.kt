@@ -52,6 +52,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -62,7 +63,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -100,6 +100,13 @@ private val WorkspacePanelShape = RoundedCornerShape(topStart = 20.dp, topEnd = 
 
 private enum class MeasurementEditContext { CONTOUR, ELEMENTS, COST, QUOTES }
 
+// Internal instrumentation hook; null in every ordinary host. Observes actual
+// panel drawing, not merely a retained composition or a semantic node.
+internal val LocalMeasurementPanelDrawObserver =
+    staticCompositionLocalOf<(androidx.compose.ui.graphics.drawscope.DrawScope.(String, Boolean) -> Unit)?> { null }
+internal val LocalMeasurementEditorLifecycleObserver =
+    staticCompositionLocalOf<((String, Boolean) -> Unit)?> { null }
+
 private fun MeasurementEditContext.tabIcon(): ImageVector = when (this) {
     MeasurementEditContext.CONTOUR -> Icons.Default.CropSquare
     MeasurementEditContext.ELEMENTS -> Icons.Default.Category
@@ -120,11 +127,21 @@ fun MeasurementEditScreen(
     projectId: Long, measurementId: Long, store: MeasurementEditStore?,
     contentPadding: PaddingValues, systemTopInset: Dp, onBack: () -> Unit,
     navigationGuard: MeasurementCreateNavigationGuard?, quoteStore: MeasurementElementsStore? = null,
+) = ExistingMeasurementEditEntry(projectId, measurementId, store, contentPadding, systemTopInset, onBack,
+    navigationGuard, quoteStore, active = true, ownsEntry = null)
+
+@Composable
+internal fun ExistingMeasurementEditEntry(
+    projectId: Long, measurementId: Long, store: MeasurementEditStore?,
+    contentPadding: PaddingValues, systemTopInset: Dp, onBack: () -> Unit,
+    navigationGuard: MeasurementCreateNavigationGuard?, quoteStore: MeasurementElementsStore?,
+    active: Boolean, ownsEntry: (() -> Boolean)?,
 ) {
     val editorPadding = measurementEditorPadding(contentPadding, systemTopInset)
     // Do not consume restored form state against Android's temporary null session
     // during Activity startup. The unlocked-session store can reattach a pending write.
     if (store == null) {
+        if (!active) return
         Column(Modifier.fillMaxSize().padding(editorPadding)) {
             Text(stringResource(Res.string.p5c_database_unavailable), color = MaterialTheme.colorScheme.onSurface)
             TextButton(onClick = onBack) { Text(stringResource(Res.string.p5c_back)) }
@@ -136,9 +153,10 @@ fun MeasurementEditScreen(
             restore = { MeasurementEditModel.restore(store, it, projectId, measurementId) }) }
         var model by rememberSaveable(store, stateSaver = saver) { mutableStateOf<MeasurementEditModel?>(null) }
         var unavailable by remember(store) { mutableStateOf(false) }
-        LaunchedEffect(store) {
-            if (model == null) try {
+        LaunchedEffect(store, active) {
+            if (active && ownsEntry?.invoke() != false && model == null) try {
                 val document = withContext(Dispatchers.Default) { checkNotNull(store).load(projectId, measurementId) }
+                if (ownsEntry?.invoke() == false) return@LaunchedEffect
                 model = MeasurementEditModel(store, document).also {editor ->
                     navigationGuard?.requestedLinePlacement?.takeIf {it.first==document.draft.recordUuid}?.let {editor.beginLine(it.second)}
                     navigationGuard?.requestedLinePlacement=null
@@ -153,12 +171,15 @@ fun MeasurementEditScreen(
             }
         }
         val editor = model
-        if (editor == null) Column(Modifier.fillMaxSize().padding(editorPadding)) {
-            Text(stringResource(if (unavailable) Res.string.p6a_workspace_unavailable else Res.string.p6a_workspace_loading),
-                color = MaterialTheme.colorScheme.onSurface)
-            TextButton(onClick = onBack) { Text(stringResource(Res.string.p5c_back)) }
-        } else MeasurementEditScreen(checkNotNull(editor), contentPadding, systemTopInset, onBack, navigationGuard,
-            quoteStore = quoteStore)
+        if (editor == null) {
+            if (active) Column(Modifier.fillMaxSize().padding(editorPadding)) {
+                Text(stringResource(if (unavailable) Res.string.p6a_workspace_unavailable else Res.string.p6a_workspace_loading),
+                    color = MaterialTheme.colorScheme.onSurface)
+                TextButton(onClick = onBack) { Text(stringResource(Res.string.p5c_back)) }
+            }
+        } else MeasurementEditContent(editor, contentPadding, systemTopInset, onBack, navigationGuard,
+            imeInsets = null, onCreated = null, creationParent = null, quoteStore = quoteStore,
+            active = active, ownsEntry = ownsEntry)
     }
 }
 
@@ -171,15 +192,32 @@ fun MeasurementEditScreen(
     onCreated: ((Long) -> Unit)? = null,
     creationParent: MeasurementCreateParent? = null,
     quoteStore: MeasurementElementsStore? = null,
+) = MeasurementEditContent(model, contentPadding, systemTopInset, onBack, navigationGuard, imeInsets,
+    onCreated, creationParent, quoteStore, active = true, ownsEntry = null)
+
+@Composable
+private fun MeasurementEditContent(
+    model: MeasurementEditModel, contentPadding: PaddingValues,
+    systemTopInset: Dp, onBack: () -> Unit,
+    navigationGuard: MeasurementCreateNavigationGuard?, imeInsets: WindowInsets?,
+    onCreated: ((Long) -> Unit)?, creationParent: MeasurementCreateParent?,
+    quoteStore: MeasurementElementsStore?, active: Boolean, ownsEntry: (() -> Boolean)?,
 ) {
-    val state by model.state.collectAsState()
+    fun ownsEditor() = active && ownsEntry?.invoke() != false
+    val state by key(model) {
+        produceState(model.state.value, active) {
+            if (active && ownsEditor()) model.state.collect { value = it }
+        }
+    }
     val validation = remember(state.draft) { validateMeasurementCreate(state.draft) }
     val overlay = key(model, state.original) {
-        val pointFlow = remember { model.observePoints() }
-        pointFlow.collectAsState(if (state.creating) PointOverlayState.Loaded(emptyList(), null)
-            else PointOverlayState.Loading).value
+        val initial = if (state.creating) PointOverlayState.Loaded(emptyList(), null) else PointOverlayState.Loading
+        produceState<PointOverlayState>(initial, active) {
+            if (active && ownsEditor()) model.observePoints().collect { value = it }
+        }.value
     }
-    LaunchedEffect(overlay,state.original) {
+    if (active) LaunchedEffect(overlay,state.original) {
+        if (!ownsEditor()) return@LaunchedEffect
         val incoming=(overlay as? PointOverlayState.Loaded)?.points
         if(incoming!=null && !state.saving && !state.saved && !state.checking && !state.uncertain && (incoming.map {it.uuid}.toSet()!=state.original.placements.points.map {it.uuid}.toSet() ||
             incoming.any { p -> state.original.placements.points.any { it.uuid==p.uuid && p.updatedAt>it.updatedAt } })) model.markPointsChanged()
@@ -190,7 +228,11 @@ fun MeasurementEditScreen(
     var fullscreen by rememberSaveable(measurementUuid) { mutableStateOf(navigationGuard?.fullscreen?.value == true) }
     val draft = state.draft
     val pricingBasis by key(model, draft.projectId, measurementUuid, state.creating) {
-        remember { model.observeDraftPricingBasis(draft.projectId, measurementUuid, state.creating) }.collectAsState(null)
+        produceState<DraftPricingBasis?>(null, active) {
+            if (active && ownsEditor()) {
+                model.observeDraftPricingBasis(draft.projectId, measurementUuid, state.creating).collect { value = it }
+            }
+        }
     }
     val draftPricing = remember(model, state, pricingBasis) {
         pricingBasis?.let { projectDraftPricing(model, state, it) }
@@ -206,13 +248,19 @@ fun MeasurementEditScreen(
     var fullscreenContext by rememberSaveable(measurementUuid) { mutableStateOf(MeasurementEditContext.CONTOUR) }
     var sheet by rememberSaveable(measurementUuid) { mutableStateOf(MeasurementSheet.CLOSED) }
     var lastOpenSheet by rememberSaveable(measurementUuid) { mutableStateOf(MeasurementSheet.COMPACT) }
-    SideEffect { if (sheet != MeasurementSheet.CLOSED) lastOpenSheet = sheet }
+    if (active) SideEffect { if (ownsEditor() && sheet != MeasurementSheet.CLOSED) lastOpenSheet = sheet }
     var lastDrawingContext by rememberSaveable(measurementUuid) { mutableStateOf(MeasurementEditContext.CONTOUR) }
     val context = if (fullscreen) fullscreenContext else normalContext
+    val panelDrawObserver = LocalMeasurementPanelDrawObserver.current
+    val lifecycleObserver = LocalMeasurementEditorLifecycleObserver.current
+    if (lifecycleObserver != null) DisposableEffect(model, lifecycleObserver) {
+        lifecycleObserver(model.token, true)
+        onDispose { lifecycleObserver(model.token, false) }
+    }
     val quotes = remember(model, quoteStore) { WorkspaceQuoteSession() }
     val sourceStale = (draftPricing as? DraftPricingResult.Unavailable)?.reason == PricingProblemCode.STALE_SOURCE
     val quotePresenter = quotes.presenter
-    if (quotePresenter != null && quoteStore != null && !state.creating) {
+    if (active && quotePresenter != null && quoteStore != null && !state.creating) {
         val route = ElementRoute(draft.projectId, state.original.measurementId, measurementUuid)
         val current = !sourceStale && !state.dirty && !state.conflict && !state.uncertain && !state.saving &&
             quotes.measurementVersion == state.original.updatedAt
@@ -226,7 +274,8 @@ fun MeasurementEditScreen(
     var pendingQuoteExit by remember(quotes) { mutableStateOf<(() -> Unit)?>(null) }
     val quoteRouteExit = remember(quotes) {
         { proceed: () -> Unit ->
-            if (quotes.presenter?.hasUserChanges == true) {
+            if (ownsEntry != null && quotes.listBusy) true
+            else if (quotes.presenter?.hasUserChanges == true) {
                 if (pendingQuoteExit == null) pendingQuoteExit = proceed
                 true
             } else false
@@ -234,6 +283,7 @@ fun MeasurementEditScreen(
     }
     val handleQuoteBack by rememberUpdatedState<() -> Boolean>({
         when {
+            ownsEntry != null && quotes.listBusy -> true
             context != MeasurementEditContext.QUOTES -> false
             quotes.presenter?.saveState?.value?.saving == true -> true
             quotes.presenter != null -> {
@@ -246,15 +296,17 @@ fun MeasurementEditScreen(
             else -> false
         }
     })
-    DisposableEffect(quotes) {
+    if (active) DisposableEffect(quotes) {
         onDispose {
             if (quotes.presenter?.saveState?.value?.saving != true) quotes.closeDraft(quoteStore)
         }
     }
     var statusDetails by rememberSaveable(measurementUuid) { mutableStateOf(false) }
     var saveBlockOpen by remember { mutableStateOf(false) }
+    var shapePickerOpen by remember { mutableStateOf(false) }
     var pendingShape by rememberSaveable(measurementUuid) { mutableStateOf<String?>(null) }
     fun applyShape(shape: String) {
+        if (!ownsEditor()) return
         focus.clearFocus()
         model.accept(MeasurementCreateIntent.Shape(shape))
         selected = null
@@ -278,7 +330,7 @@ fun MeasurementEditScreen(
     // within the Elements list must never move that list.
     var drawingRelocationTarget by remember(measurementUuid) { mutableStateOf<String?>(null) }
     var drawingSelectionRequest by remember(measurementUuid) { mutableIntStateOf(0) }
-    LaunchedEffect(highlightedWorkId) {
+    if (active) LaunchedEffect(highlightedWorkId) {
         if (highlightedWorkId != null) {
             delay(1800)
             highlightedWorkId = null
@@ -334,35 +386,67 @@ fun MeasurementEditScreen(
             }
         }
     }
-    DisposableEffect(model, navigationGuard, quoteRouteExit) {
-        navigationGuard?.bindEdit(model); navigationGuard?.bindSurface(surfaceBack)
-        navigationGuard?.bindQuoteExit(quoteRouteExit)
+    var quoteStartPending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var quoteStarting by remember { mutableStateOf(false) }
+    // Conservative predictive Back visual eligibility, not another exit policy. Keep the
+    // normal surfaceBack/quoteRouteExit/model.requestExit path authoritative.
+    val surfaceQuiescent =
+        !fullscreen && !showAdd &&
+            !pointToolActive && !lineToolActive && !areaToolActive &&
+            currentEditorState.lineProperties == null && currentEditorState.area.properties == null &&
+            currentEditorState.mountingInput == null && currentSelectedWork == null &&
+            currentEditorState.selectedPointUuid == null && currentEditorState.selectedLineUuid == null &&
+            currentEditorState.area.selected == null && quotes.presenter == null && quotes.opened == null &&
+            !quotes.expanded && !quotes.listBusy &&
+            pendingQuoteExit == null && quoteStartPending == null && !quoteStarting &&
+            !statusDetails && !saveBlockOpen && !shapePickerOpen && pendingShape == null && !reloadConfirm
+    // Expand ordinary outgoing continuity independently of predictive eligibility.
+    val contourCanPreview = context == MeasurementEditContext.CONTOUR && surfaceQuiescent
+    val surfaceCanRetire = surfaceQuiescent
+    val surfaceCanPreview by rememberUpdatedState(contourCanPreview)
+    if (active) DisposableEffect(model, navigationGuard, quoteRouteExit) {
+        val attached = ownsEditor()
+        if (attached) {
+            navigationGuard?.bindEdit(model)
+            navigationGuard?.bindSurface(surfaceBack) { ownsEditor() && surfaceCanPreview }
+            navigationGuard?.bindQuoteExit(quoteRouteExit)
+        }
         onDispose {
-            model.cancelPointDrag(); model.cancelLineDrag(); model.cancelAreaDrag()
-            navigationGuard?.unbindEdit(model); navigationGuard?.unbindSurface(surfaceBack)
-            navigationGuard?.unbindQuoteExit(quoteRouteExit)
+            if (attached) {
+                model.cancelPointDrag()
+                model.cancelLineDrag()
+                model.cancelAreaDrag()
+                navigationGuard?.unbindEdit(model)
+                navigationGuard?.unbindSurface(surfaceBack)
+                navigationGuard?.unbindQuoteExit(quoteRouteExit)
+            }
         }
     }
-    SideEffect { navigationGuard?.fullscreen?.value = fullscreen }
-    LaunchedEffect(model) { model.reconcile(keepEditing = true) }
+    if (active) SideEffect { if (ownsEditor()) navigationGuard?.fullscreen?.value = fullscreen }
+    if (active) LaunchedEffect(model) { if (ownsEditor()) model.reconcile(keepEditing = true) }
     val currentOnCreated by rememberUpdatedState(onCreated)
-    LaunchedEffect(model, state.saved) {
+    if (active) LaunchedEffect(model, state.saved) {
+        if (!ownsEditor()) return@LaunchedEffect
         if (state.saved && state.creating) {
             state.createdId?.let { currentOnCreated?.invoke(it) }
             model.delivered()
         } else if (state.saved) model.resumeDetailsAfterSave()
     }
-    LaunchedEffect(model, state.exitReady) { model.deliverPendingExit() }
+    if (active) LaunchedEffect(model, state.exitReady) { if (ownsEditor()) model.deliverPendingExit() }
     var savedFeedback by remember(model) { mutableStateOf(false) }
-    LaunchedEffect(state.original.updatedAt, state.workspaceSaveConfirmed) {
+    if (active) LaunchedEffect(state.original.updatedAt, state.workspaceSaveConfirmed) {
         savedFeedback = state.workspaceSaveConfirmed
         if (savedFeedback) {
             delay(2200)
             savedFeedback = false
         }
     }
-    val quoteSaving = quotes.presenter?.saveState?.collectAsState()?.value?.saving == true
-    val canLeaveSurface = !quoteSaving && !state.saving && !state.checking && !state.saved && !state.exitReady
+    // Retain quiescent panels, including the saved quote list. Active quote
+    // sessions, tools and dialogs still require their own inert retirement path.
+    if (!active && !surfaceCanRetire) return
+
+    val quoteSaving = active && quotes.presenter?.saveState?.collectAsState()?.value?.saving == true
+    val canLeaveSurface = active && !quoteSaving && (ownsEntry == null || !quotes.listBusy) && !state.saving && !state.checking && !state.saved && !state.exitReady
     val enabled = canLeaveSurface && !state.uncertain
     val saveConfirmed = savedFeedback && !state.dirty && !state.saving
     val parentReady = creationParent == null || creationParent is MeasurementCreateParent.Active
@@ -399,13 +483,16 @@ fun MeasurementEditScreen(
             ?: stringResource(Res.string.p5b_save_check_elements)
         else -> null
     }
+    fun canStartEditorAction() = ownsEditor() && (ownsEntry == null || !quotes.listBusy)
     fun save(exit: Boolean = false) {
+        if (!canStartEditorAction()) return
         focus.clearFocus(); model.commitInput()
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             if (exit) model.saveAndExit() else model.saveInWorkspace()
         }
     }
     fun openContext(mode: MeasurementEditContext, extent: MeasurementSheet = MeasurementSheet.COMPACT) {
+        if (!canStartEditorAction()) return
         if (mode == MeasurementEditContext.CONTOUR || mode == MeasurementEditContext.ELEMENTS) lastDrawingContext = mode
         if (fullscreen) {
             if (fullscreenContext != mode) focus.clearFocus()
@@ -415,15 +502,14 @@ fun MeasurementEditScreen(
             normalContext = mode
         }
     }
-    var quoteStartPending by remember { mutableStateOf<(() -> Unit)?>(null) }
     var quoteSeriesBlocked by remember { mutableStateOf(false) }
     var quoteActionError by remember { mutableStateOf(false) }
-    var quoteStarting by remember { mutableStateOf(false) }
     fun prepareQuote(opened: SavedIndividualQuote?, refresh: Boolean = false) {
-        if (quoteStore == null || quoteStarting || model.promptForDirtyElementBeforeNavigation()) return
+        if (!canStartEditorAction() || quoteStore == null || quoteStarting || model.promptForDirtyElementBeforeNavigation()) return
         val current = model.state.value
         val needsSave = current.creating || current.dirty || current.uncertain
-        val proceed: () -> Unit = {
+        val proceed: () -> Unit = proceed@{
+            if (!canStartEditorAction() || quoteStarting) return@proceed
             quoteStarting = true
             quoteActionError = false
             quoteSeriesBlocked = false
@@ -432,6 +518,7 @@ fun MeasurementEditScreen(
                 try {
                     val saved = if (needsSave) model.saveInWorkspace(forQuote = true) else true
                     if (!needsSave && sourceStale && !current.conflict) model.reloadDrawing()
+                    if (!ownsEditor()) return@launch
                     val committed = model.state.value
                     if (!saved || committed.creating || committed.dirty || committed.conflict || committed.uncertain) {
                         quoteActionError = true
@@ -440,6 +527,7 @@ fun MeasurementEditScreen(
                     if (!refresh) {
                         val seriesIds = if (opened == null) quoteStore.individualSeriesForCeiling(
                             committed.draft.projectId, committed.draft.recordUuid) else listOf(opened.seriesUuid)
+                        if (!ownsEditor()) return@launch
                         if (seriesIds.size > 1) {
                             quoteSeriesBlocked = true
                             return@launch
@@ -451,6 +539,7 @@ fun MeasurementEditScreen(
                                 return@launch
                             }
                         }
+                        if (!ownsEditor()) return@launch
                         quotes.presenter = quoteStore.newQuote(committed.draft.recordUuid, base, opened)
                         quotes.opened = null
                     }
@@ -467,7 +556,7 @@ fun MeasurementEditScreen(
         if (needsSave) quoteStartPending = proceed else proceed()
     }
     fun trySelectSide(side: Int): Boolean {
-        if (!enabled || model.promptForDirtyElementBeforeNavigation()) return false
+        if (!ownsEditor() || !enabled || model.promptForDirtyElementBeforeNavigation()) return false
         selected = side
         selectedWork = null
         highlightedWorkId = null
@@ -487,7 +576,7 @@ fun MeasurementEditScreen(
     }
     fun showElements() = openContext(MeasurementEditContext.ELEMENTS)
     fun selectElement(uuid: String, select: (String) -> Unit) {
-        if (!enabled || model.promptForDirtyElementBeforeNavigation()) return
+        if (!ownsEditor() || !enabled || model.promptForDirtyElementBeforeNavigation()) return
         select(uuid)
         if (showAdd) dismissCatalog()
         val placedWork = (model.displayPoints().firstOrNull { it.uuid == uuid }?.elementUuid
@@ -534,10 +623,8 @@ fun MeasurementEditScreen(
     val statusIsProblem = state.error != null || state.uncertain || state.conflict ||
         overlay is PointOverlayState.Missing || overlay is PointOverlayState.Unavailable
     val editorPadding = measurementEditorPadding(contentPadding, systemTopInset)
-    val density = LocalDensity.current
-    var tabRowPx by remember { mutableIntStateOf(0) }
-    val tabRowHeight = if (tabRowPx == 0) 48.dp else with(density) { tabRowPx.toDp() }
-    val keyboard = imeInsets ?: WindowInsets.ime
+    val tabRowHeight = 48.dp
+    val keyboard = if (active) imeInsets ?: WindowInsets.ime else WindowInsets(0, 0, 0, 0)
     val keyboardVisible = keyboard.getBottom(LocalDensity.current) > 0
     val inputFocus = remember(imeInsets) { MeasurementInputFocus(imeInsets) }
     fun BoxWithConstraintsScope.bodyHeight(headerHeight: Dp) = (maxHeight - headerHeight).coerceAtLeast(0.dp)
@@ -565,7 +652,7 @@ fun MeasurementEditScreen(
         safePadding = editorPadding,
         keyboard = keyboard,
         fullscreen = fullscreen,
-        header = { _ ->
+        header = {
             val inlineKeyboardPanel = inlineKeyboardPanel()
             Column(Modifier.fillMaxWidth().testTag("measurement-edit-header")) {
                 Row(
@@ -578,7 +665,7 @@ fun MeasurementEditScreen(
                         enabled = canLeaveSurface,
                         modifier = Modifier.testTag("measurement-edit-back")
                     ) {
-                        if (!surfaceBack()) {
+                        if (ownsEditor() && !surfaceBack()) {
                             if (navigationGuard != null) onBack()
                             else if (!quoteRouteExit { model.requestExit(onBack) }) model.requestExit(onBack)
                         }
@@ -589,19 +676,23 @@ fun MeasurementEditScreen(
                     }
                     if (!inlineKeyboardPanel) {
                         MeasurementIconAction(stringResource(Res.string.measurement_undo), Icons.AutoMirrored.Filled.Undo, enabled && state.canUndo) {
-                            focus.clearFocus()
-                            model.undo()
+                            if (ownsEditor()) {
+                                focus.clearFocus()
+                                model.undo()
+                            }
                         }
                         MeasurementIconAction(stringResource(Res.string.measurement_redo), Icons.AutoMirrored.Filled.Redo, enabled && state.canRedo) {
-                            focus.clearFocus()
-                            model.redo()
+                            if (ownsEditor()) {
+                                focus.clearFocus()
+                                model.redo()
+                            }
                         }
                         MeasurementIconAction(
                             if (fullscreen) stringResource(Res.string.measurement_exit_fullscreen) else stringResource(Res.string.measurement_fullscreen),
                             if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
                             canLeaveSurface
                         ) {
-                            if (model.promptForDirtyElementBeforeNavigation()) return@MeasurementIconAction
+                            if (!ownsEditor() || model.promptForDirtyElementBeforeNavigation()) return@MeasurementIconAction
                             if (fullscreen) exitFullscreen() else {
                                 focus.clearFocus()
                                 fullscreenContext = when (normalContext) {
@@ -615,14 +706,14 @@ fun MeasurementEditScreen(
                     }
                     val showContourIssues = contourDescription != null && !state.conflict && parentReady
                     val feedback = if (showContourIssues) contourDescription else saveBlockedReason
-                    LaunchedEffect(feedback, issues, context) { saveBlockOpen = false }
+                    if (active) LaunchedEffect(feedback, issues, context) { saveBlockOpen = false }
                     if (feedback != null && enabled) {
                         val explanations = if (showContourIssues) issues.map { it.displayMessage(draft) }.distinct()
                         else listOf(feedback)
                         val warningInk = ceilingsStatusColors(MaterialTheme.colorScheme.surface.luminance() < 0.5f).warning
                         MeasurementValidationFeedback(
                             label = if (showContourIssues) feedback else stringResource(Res.string.p5b_save_show_reason),
-                            messages = explanations, expanded = saveBlockOpen, onExpanded = { saveBlockOpen = it },
+                            messages = explanations, expanded = saveBlockOpen, onExpanded = { if (ownsEditor()) saveBlockOpen = it },
                             tint = if (showContourIssues && !contourError) warningInk else MaterialTheme.colorScheme.error
                         )
                     }
@@ -647,7 +738,7 @@ fun MeasurementEditScreen(
                             }
                             liveRegion = LiveRegionMode.Polite
                         },
-                        onClick = { if (canSave) save() else saveBlockOpen = true }
+                        onClick = { if (ownsEditor()) { if (canSave) save() else saveBlockOpen = true } }
                     )
                 }
                 val live = (draftPricing as? DraftPricingResult.Loaded)?.preview
@@ -679,12 +770,13 @@ fun MeasurementEditScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         MeasurementIconAction(stringResource(Res.string.measurement_show_message), Icons.Default.Info,
+                            enabled = active,
                             modifier = Modifier.testTag("measurement-edit-status").semantics {
                                 stateDescription = status
                                 liveRegion = LiveRegionMode.Polite
                             },
                             tint = if (statusIsProblem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                        ) { statusDetails = true }
+                        ) { if (ownsEditor()) statusDetails = true }
                         if (critical) Text(stringResource(when {
                             state.conflict -> Res.string.p5c_save_conflict
                             state.uncertain -> Res.string.p5c_save_uncertain
@@ -709,7 +801,12 @@ fun MeasurementEditScreen(
             val visibleSheet = if (sheet == MeasurementSheet.CLOSED) lastOpenSheet else sheet
             val sheetMaxHeight = if (expandedQuote || visibleSheet == MeasurementSheet.EXPANDED || keyboardVisible)
                 sheetContentHeight else minOf(sheetContentHeight, maxHeight * 0.32f)
-            val contextPanel: @Composable (Modifier) -> Unit = { panelModifier ->
+            val contextPanel: @Composable (Modifier) -> Unit = { basePanelModifier ->
+                val panelModifier = if (panelDrawObserver == null) basePanelModifier else
+                    basePanelModifier.drawWithContent {
+                        drawContent()
+                        if (size.width > 0f && size.height > 0f) panelDrawObserver(context.name, active)
+                    }
                 val type = MaterialTheme.typography
                 MaterialTheme(typography = type.copy(
                     bodyMedium = type.bodyMedium.copy(fontSize = type.bodyMedium.fontSize * 1.07f),
@@ -727,12 +824,16 @@ fun MeasurementEditScreen(
                                 color = MaterialTheme.colorScheme.error)
                             if (quoteStarting) LinearProgressIndicator(Modifier.fillMaxWidth())
                             WorkspaceQuotes(quoteStore, quotes, state, Modifier.weight(1f, fill = false),
-                                normalNavigationUnderlay, currentSource = !sourceStale, pricingBasis = pricingBasis, onStart = { prepareQuote(it) }, onRefresh = { prepareQuote(null, refresh = true) })
+                                normalNavigationUnderlay, currentSource = !sourceStale, pricingBasis = pricingBasis,
+                                onStart = { prepareQuote(it) }, onRefresh = { prepareQuote(null, refresh = true) },
+                                surfaceActive = active, ownsInput = ::ownsEditor, protectListExit = ownsEntry != null)
                         }
                         return@SaveableStateProvider
                     }
                     if (context == MeasurementEditContext.COST) {
-                        WorkspaceLiveCost(draftPricing, panelModifier, normalNavigationUnderlay) { id ->
+                        WorkspaceLiveCost(draftPricing, panelModifier, normalNavigationUnderlay,
+                            surfaceActive = active, ownsInput = ::ownsEditor) cost@{ id ->
+                            if (!ownsEditor()) return@cost false
                             val work = model.workspaceWorks().any { it.uuid == id }
                             val material = listOf(BusinessRole.CANVAS, BusinessRole.PRIMARY_PROFILE)
                                 .any { role -> model.materials(role).any { it.uuid == id } }
@@ -758,7 +859,7 @@ fun MeasurementEditScreen(
                     var lastPlacementTool by rememberSaveable {
                         mutableStateOf(activePlacementTool)
                     }
-                    LaunchedEffect(context, activePlacementTool) {
+                    if (active) LaunchedEffect(context, activePlacementTool) {
                         // An actual new placement tool belongs at the top. Selection
                         // changes (from either the drawing or the list) do not.
                         if (context == MeasurementEditContext.ELEMENTS &&
@@ -778,7 +879,7 @@ fun MeasurementEditScreen(
                                 enabled = enabled && overlay is PointOverlayState.Loaded &&
                                     (state.creating || validation.geometry != null),
                                 onMaterial = { role ->
-                                    if (!model.promptForDirtyElementBeforeNavigation()) {
+                                    if (ownsEditor() && !model.promptForDirtyElementBeforeNavigation()) {
                                         focus.clearFocus()
                                         materialPicker = role
                                         showAdd = true
@@ -787,7 +888,7 @@ fun MeasurementEditScreen(
                                     }
                                 },
                                 onAdd = {
-                                    if (!model.promptForDirtyElementBeforeNavigation()) {
+                                    if (ownsEditor() && !model.promptForDirtyElementBeforeNavigation()) {
                                         focus.clearFocus()
                                         materialPicker = null
                                         showAdd = true
@@ -798,40 +899,47 @@ fun MeasurementEditScreen(
                             )
                             val scrollBounds = if (!elementsContext && !fullscreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
                             Column(scrollBounds.then(if (elementsContext) Modifier else panelTag)
-                                .verticalScroll(scroll)
+                                .verticalScroll(scroll, enabled = active)
                                 .then(if (elementsContext) Modifier.testTag("p5b-elements-scroll") else Modifier)
                                 .padding(start = 10.dp, end = 10.dp, top = if (context == MeasurementEditContext.CONTOUR) 14.dp else 6.dp,
                                     bottom = 12.dp + normalNavigationUnderlay),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             when (context) {
                                 MeasurementEditContext.CONTOUR -> {
-                                    MeasurementShapePicker(draft.shape, enabled) { shape ->
-                                        if (shape != draft.shape && !model.promptForDirtyElementBeforeNavigation()) {
+                                    MeasurementShapePicker(
+                                        draft.shape, enabled && active, showDialogs = active,
+                                        onDialogVisibilityChanged = { if (ownsEditor()) shapePickerOpen = it },
+                                    ) { shape ->
+                                        if (ownsEditor() && shape != draft.shape && !model.promptForDirtyElementBeforeNavigation()) {
                                             if (draft.outline.hasEnteredDimensions()) pendingShape = shape
                                             else applyShape(shape)
                                         }
                                     }
                                     val nameFocus = remember { FocusRequester() }
                                     val notesFocus = remember { FocusRequester() }
-                                    MeasurementSelectedFields(model, selected, validation, enabled, ::selectSideFromField,
-                                        followingField = nameFocus)
+                                    MeasurementSelectedFields(model, draft, selected, validation, enabled && active, ::selectSideFromField,
+                                        followingField = nameFocus, showDialogs = active, ownsEditor = ::ownsEditor)
                                     CompactOutlinedStringField(draft.name,
-                                        { model.accept(MeasurementCreateIntent.Name(it), grouped = true) },
+                                        { if (ownsEditor()) model.accept(MeasurementCreateIntent.Name(it), grouped = true) },
                                         label = stringResource(Res.string.p5b_measurement_name),
-                                        enabled = enabled,
+                                        enabled = enabled && active,
                                         modifier = Modifier.fillMaxWidth()
                                             .testTag("measurement-edit-contour-name").focusRequester(nameFocus)
-                                            .onFocusChanged { if (it.isFocused) model.beginInput() else model.commitInput() },
+                                            .onFocusChanged { if (ownsEditor()) {
+                                                if (it.isFocused) model.beginInput() else model.commitInput()
+                                            } },
                                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                                        keyboardActions = KeyboardActions(onNext = { notesFocus.requestFocus() }),
+                                        keyboardActions = KeyboardActions(onNext = { if (ownsEditor()) notesFocus.requestFocus() }),
                                         isError = validation.nameMissing)
                                     CompactOutlinedStringField(draft.notes,
-                                        { model.accept(MeasurementCreateIntent.Notes(it), grouped = true) },
+                                        { if (ownsEditor()) model.accept(MeasurementCreateIntent.Notes(it), grouped = true) },
                                         label = stringResource(Res.string.p5b_measurement_notes),
-                                        enabled = enabled, maxLines = 3,
+                                        enabled = enabled && active, maxLines = 3,
                                         modifier = Modifier.fillMaxWidth()
                                             .testTag("measurement-edit-contour-notes").focusRequester(notesFocus)
-                                            .onFocusChanged { if (it.isFocused) model.beginInput() else model.commitInput() })
+                                            .onFocusChanged { if (ownsEditor()) {
+                                                if (it.isFocused) model.beginInput() else model.commitInput()
+                                            } })
                                 }
                                 MeasurementEditContext.ELEMENTS -> {
                                     val canEdit = enabled && validation.geometry != null && overlay is PointOverlayState.Loaded
@@ -871,8 +979,9 @@ fun MeasurementEditScreen(
                                             WorkspaceWorkList(
                                                 model, canEdit, selectedWork, highlightedWorkId,
                                                 drawingRelocationTarget, drawingSelectionRequest, normalNavigationUnderlay,
+                                                surfaceActive = active, ownsInput = ::ownsEditor,
                                                 onSelect = { work ->
-                                                    if (!model.promptForDirtyElementBeforeNavigation()) {
+                                                    if (ownsEditor() && !model.promptForDirtyElementBeforeNavigation()) {
                                                         // List-origin tap: preserve the exact scroll position.
                                                         drawingRelocationTarget = null
                                                         highlightedWorkId = null
@@ -881,15 +990,18 @@ fun MeasurementEditScreen(
                                                     }
                                                 },
                                                 onOpenGeometry = {
-                                                    selectedWork = null
-                                                    scope.launch { scroll.animateScrollTo(0) }
+                                                    if (ownsEditor()) {
+                                                        selectedWork = null
+                                                        scope.launch { scroll.animateScrollTo(0) }
+                                                    }
                                                 }
                                             )
                                             WorkspaceStandaloneAreaList(
                                                 model, canEdit, state.area.selected,
                                                 drawingRelocationTarget, drawingSelectionRequest, normalNavigationUnderlay,
+                                                surfaceActive = active, ownsInput = ::ownsEditor,
                                                 onSelect = { id ->
-                                                    if (!model.promptForDirtyElementBeforeNavigation()) {
+                                                    if (ownsEditor() && !model.promptForDirtyElementBeforeNavigation()) {
                                                         // A note tapped within the list should only highlight;
                                                         // never auto-scroll or return to the beginning.
                                                         drawingRelocationTarget = null
@@ -900,7 +1012,7 @@ fun MeasurementEditScreen(
                                                     }
                                                 },
                                                 onOpenGeometry = { id ->
-                                                    if (!model.promptForDirtyElementBeforeNavigation()) {
+                                                    if (ownsEditor() && !model.promptForDirtyElementBeforeNavigation()) {
                                                         drawingRelocationTarget = null
                                                         model.selectArea(id)
                                                         model.openAreaProperties()
@@ -909,7 +1021,7 @@ fun MeasurementEditScreen(
                                                     }
                                                 },
                                                 onDelete = { id ->
-                                                    if (!model.promptForDirtyElementBeforeNavigation()) {
+                                                    if (ownsEditor() && !model.promptForDirtyElementBeforeNavigation()) {
                                                         drawingRelocationTarget = null
                                                         model.selectArea(id)
                                                         model.deleteArea() // Draft + Undo; SQL only on global Save.
@@ -938,7 +1050,7 @@ fun MeasurementEditScreen(
             ).then(if (inlineKeyboardPanel) Modifier.padding(start = 60.dp,
                 end = if (statusIsProblem) 112.dp else 60.dp) else Modifier)) {
                 if (showNormalTabs) Row(
-                    Modifier.fillMaxWidth().onSizeChanged { tabRowPx = it.height }.testTag("measurement-edit-tab-row"),
+                    Modifier.fillMaxWidth().testTag("measurement-edit-tab-row"),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -947,7 +1059,7 @@ fun MeasurementEditScreen(
                         val label = mode.displayLabel()
                         Surface(
                             modifier = (if (active) Modifier.weight(1f) else Modifier.width(48.dp))
-                                .height(48.dp).padding(vertical = 4.dp)
+                                .height(tabRowHeight).padding(vertical = 4.dp)
                                 .testTag("measurement-edit-context-${mode.name.lowercase()}"),
                             color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
@@ -955,8 +1067,8 @@ fun MeasurementEditScreen(
                             border = BorderStroke(1.dp, if (active) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Row(
-                                Modifier.fillMaxSize().selectable(active, enabled = canLeaveSurface, role = Role.Tab) {
-                                    if (!active && !model.promptForDirtyElementBeforeNavigation()) {
+                                Modifier.fillMaxSize().selectable(active, enabled = canLeaveSurface && ownsEditor(), role = Role.Tab) {
+                                    if (ownsEditor() && !active && !model.promptForDirtyElementBeforeNavigation()) {
                                         focus.clearFocus()
                                         openContext(mode)
                                     }
@@ -1062,7 +1174,9 @@ fun MeasurementEditScreen(
                         MeasurementDrawing(geometry?.let { MeasurementGeometryView.Captured(it) } ?: MeasurementGeometryView.Unavailable,
                             diagnosticContour = diagnostic, diagnosticDescription = contourDescription,
                             problemWalls = problemWalls, workspaceOrientation = true,
-                            modifier = Modifier.fillMaxSize(), interactive = true, fillAvailableHeight = true, showSideLegend = false,
+                            modifier = Modifier.fillMaxSize(), interactive = true, inputEnabled = active,
+                            ownsInput = ::ownsEditor,
+                            fillAvailableHeight = true, showSideLegend = false,
                             retainCameraOnResize = true, autoFitOnFullscreenChange = true,
                             verticalViewControls = !keyboardVisible, showWorkspaceGrid = true,
                             // The Spacer below already reserves the panel EXCEPT its
@@ -1102,7 +1216,7 @@ fun MeasurementEditScreen(
                             cameraFitReady = overlay !is PointOverlayState.Loading && !state.checking,
                             selectedSide = selected, onSelectSide = ::select, fullscreen = fullscreen,
                             onEmptyTap = {
-                                if (enabled && !model.promptForDirtyElementBeforeNavigation()) {
+                                if (ownsEditor() && enabled && !model.promptForDirtyElementBeforeNavigation()) {
                                     selected = null
                                     selectedWork = null
                                     model.clearDrawingSelection()
@@ -1114,17 +1228,17 @@ fun MeasurementEditScreen(
                             placementMode = enabled && geometry != null && state.pointElementUuid != null,
                             workspacePointPlacement = true,
                             relatedElementUuid = selectedWork,
-                            onBeginLineHandleDrag = model::beginLineHandleDrag,
-                            onBeginAreaHandleDrag = model::beginAreaHandleDrag,
+                            onBeginLineHandleDrag = { id, handle -> if (ownsEditor()) model.beginLineHandleDrag(id, handle) },
+                            onBeginAreaHandleDrag = { id, vertex -> if (ownsEditor()) model.beginAreaHandleDrag(id, vertex) },
                             onPlacePoint = { x, y ->
-                                if (model.placeWorkspacePoint(x, y)) {
+                                if (ownsEditor() && model.placeWorkspacePoint(x, y)) {
                                     selected = null
                                     showElements()
                                 }
                             },
                             pointEditingEnabled=enabled && overlay is PointOverlayState.Loaded && validation.geometry!=null,editPointsInFullscreen=true,
-                            pointDrag=state.drag,onBeginPointDrag=model::beginPointDrag,onPreviewPointDrag=model::previewPointDrag,
-                            onFinishPointDrag=model::finishPointDrag,onCancelPointDrag=model::cancelPointDrag,
+                            pointDrag=state.drag,onBeginPointDrag={ id -> if (ownsEditor()) model.beginPointDrag(id) },onPreviewPointDrag={ x, y -> if (ownsEditor()) model.previewPointDrag(x, y) },
+                            onFinishPointDrag={ if (ownsEditor()) model.finishPointDrag() },onCancelPointDrag={ if (ownsEditor()) model.cancelPointDrag() },
                             mountingDimensions=if(geometry==null) emptyList() else mountingDimensions(model.displayPoints().find { it.uuid==state.selectedPointUuid },geometry,model.draftWalls())+
                                 model.displayLines().find {it.uuid==state.selectedLineUuid}?.takeUnless {it.unresolved}?.let {line ->
                                     mountingDimensions(line.endpoint(true),geometry,model.draftWalls())+mountingDimensions(line.endpoint(false),geometry,model.draftWalls())
@@ -1135,23 +1249,23 @@ fun MeasurementEditScreen(
                                 listOfNotNull(model.areaCreationShape()?.let { shape ->
                                     AreaFeature("area-preview", state.draft.recordUuid, shape, state.original.updatedAt, 0, 0, role = state.area.role)
                                 }),
-                            selectedAreaUuid=state.area.selected,areaPlacementMode=enabled && geometry!=null && state.area.tool!=null,onAreaTap=model::areaTap,onSelectArea = { selectElement(it, model::selectArea) },
+                            selectedAreaUuid=state.area.selected,areaPlacementMode=enabled && geometry!=null && state.area.tool!=null,onAreaTap={ x, y -> if (ownsEditor()) model.areaTap(x, y) },onSelectArea = { selectElement(it, model::selectArea) },
                             areaEditingEnabled=enabled && validation.geometry!=null,areaDrag=state.area.drag,areaCreationPoints=state.area.vertices,
-                            onBeginAreaDrag=model::beginAreaDrag,onPreviewAreaDrag=model::previewAreaDrag,onFinishAreaDrag=model::finishAreaDrag,onCancelAreaDrag=model::cancelAreaDrag,
+                            onBeginAreaDrag={ id -> if (ownsEditor()) model.beginAreaDrag(id) },onPreviewAreaDrag={ x, y -> if (ownsEditor()) model.previewAreaDrag(x, y) },onFinishAreaDrag={ if (ownsEditor()) model.finishAreaDrag() },onCancelAreaDrag={ if (ownsEditor()) model.cancelAreaDrag() },
                             linePlacements=if (geometry == null) emptyList() else model.displayLines() + listOfNotNull(state.linePreview),selectedLineUuid=state.selectedLineUuid,
-                            linePlacementMode=enabled && geometry!=null && state.lineElementUuid!=null,onLineTap=model::lineTap,onSelectLine = { selectElement(it, model::selectLine) },
+                            linePlacementMode=enabled && geometry!=null && state.lineElementUuid!=null,onLineTap={ x, y -> if (ownsEditor()) model.lineTap(x, y) },onSelectLine = { selectElement(it, model::selectLine) },
                             lineCreationKey = state.lineElementUuid,
                             lineSnapEnabled = lineSnapEnabled,
                             onFinishLineCreation = { start, end ->
-                                model.finishWorkspaceLine(start, end).also { completed ->
+                                (ownsEditor() && model.finishWorkspaceLine(start, end)).also { completed ->
                                     if (completed) {
                                         selected = null
                                         showElements()
                                     }
                                 }
                             },
-                            lineStartPoint=state.lineStart,lineEditingEnabled=enabled && validation.geometry!=null,lineDrag=state.lineDrag,onBeginLineDrag=model::beginLineDrag,
-                            onPreviewLineDrag=model::previewLineDrag,onFinishLineDrag=model::finishLineDrag,onCancelLineDrag=model::cancelLineDrag,
+                            lineStartPoint=state.lineStart,lineEditingEnabled=enabled && validation.geometry!=null,lineDrag=state.lineDrag,onBeginLineDrag={ id -> if (ownsEditor()) model.beginLineDrag(id) },
+                            onPreviewLineDrag={ x, y -> if (ownsEditor()) model.previewLineDrag(x, y) },onFinishLineDrag={ if (ownsEditor()) model.finishLineDrag() },onCancelLineDrag={ if (ownsEditor()) model.cancelLineDrag() },
                             mountingWallOrdinals=if(validation.geometry==null) emptyList() else model.displayPoints().find { it.uuid==state.selectedPointUuid }?.mounting?.anchor?.let { a ->
                                 model.draftWalls().filter { it.uuid==a.firstWall || it.uuid==a.secondWall }.map { it.ordinal } }.orEmpty())
                     }
@@ -1160,24 +1274,31 @@ fun MeasurementEditScreen(
             if (!fullscreen) Spacer(Modifier.height(normalPanelHeight - tabBleed))
         }
     }
+    if (!active) return
     // Confirmation belongs to the entire workspace, not to a selected row.
     // A hidden/unmounted editor must never make a dirty draft impossible to dismiss.
     val lineDismiss = state.linePropertiesDismiss && state.lineProperties != null
     val areaDismiss = state.area.dismissProperties && state.area.properties != null
     if (lineDismiss || areaDismiss) AlertDialog(
         onDismissRequest = {
-            if (lineDismiss) model.continueLineProperties() else model.continueAreaProperties()
+            if (ownsEditor()) {
+                if (lineDismiss) model.continueLineProperties() else model.continueAreaProperties()
+            }
         },
         title = { Text(stringResource(Res.string.p5b_discard_parameters_title)) },
         text = { Text(stringResource(Res.string.p5b_discard_parameters_message)) },
         confirmButton = {
             TextButton(onClick = {
-                if (lineDismiss) model.continueLineProperties() else model.continueAreaProperties()
+                if (ownsEditor()) {
+                    if (lineDismiss) model.continueLineProperties() else model.continueAreaProperties()
+                }
             }) { Text(stringResource(Res.string.p5b_discard_parameters_continue)) }
         },
         dismissButton = {
             TextButton(onClick = {
-                if (lineDismiss) model.discardLineProperties() else model.discardAreaProperties()
+                if (ownsEditor()) {
+                    if (lineDismiss) model.discardLineProperties() else model.discardAreaProperties()
+                }
             }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                 Text(stringResource(Res.string.p5b_discard_parameters_confirm))
             }
@@ -1247,7 +1368,7 @@ fun MeasurementEditScreen(
         )
     }
 
-    if (state.exitRequested) AlertDialog(onDismissRequest = model::continueEditing,
+    if (state.exitRequested) AlertDialog(onDismissRequest = { if (ownsEditor()) model.continueEditing() },
         title = { Text(stringResource(Res.string.p5b_exit_title), style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1266,12 +1387,12 @@ fun MeasurementEditScreen(
         },
         dismissButton = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = model::discardAndExit,
+                TextButton(onClick = { if (ownsEditor()) model.discardAndExit() },
                     modifier = Modifier.testTag("measurement-exit-discard"),
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                     Text(stringResource(Res.string.p5b_exit_discard))
                 }
-                TextButton(onClick = model::continueEditing,
+                TextButton(onClick = { if (ownsEditor()) model.continueEditing() },
                     modifier = Modifier.testTag("measurement-exit-continue")) {
                     Text(stringResource(Res.string.p5b_exit_continue))
                 }
@@ -1279,7 +1400,14 @@ fun MeasurementEditScreen(
         })
     if (reloadConfirm) AlertDialog(onDismissRequest = { reloadConfirm = false }, title = { Text(stringResource(Res.string.measurement_reload_title)) },
         text = { Text(stringResource(Res.string.measurement_reload_body)) },
-        confirmButton = { TextButton(onClick = { reloadConfirm = false; scope.launch { model.reload() } }) { Text(stringResource(Res.string.work_reload)) } },
+        confirmButton = {
+            TextButton(onClick = {
+                if (ownsEditor()) {
+                    reloadConfirm = false
+                    scope.launch { if (ownsEditor()) model.reload() }
+                }
+            }) { Text(stringResource(Res.string.work_reload)) }
+        },
         dismissButton = { TextButton(onClick = { reloadConfirm = false }) { Text(stringResource(Res.string.price_continue_edit)) } })
 }
 
@@ -1383,14 +1511,15 @@ private fun MeasurementDisclosure(
 @Composable
 private fun MeasurementSelectedFields(
     model: MeasurementEditModel,
+    draft: MeasurementCreateDraft,
     selected: Int?,
     validation: MeasurementCreateValidation,
     enabled: Boolean,
     selectSideFromField: (Int) -> Unit,
-    followingField: FocusRequester?
+    followingField: FocusRequester?,
+    showDialogs: Boolean,
+    ownsEditor: () -> Boolean,
 ) {
-    val state by model.state.collectAsState()
-    val draft = state.draft
     val errors = validation.contourIssues.filter { it.code != MeasurementContourIssueCode.MISSING }
         .flatMap { it.fields }.toSet()
     fun fieldError(key: String) = if (key in errors) key else null
@@ -1399,7 +1528,9 @@ private fun MeasurementSelectedFields(
     val focus = LocalFocusManager.current
     val density = LocalDensity.current
     val inputFocus: (Boolean) -> Unit = { focused ->
-        if (focused) { model.commitInput(); model.beginInput() } else model.commitInput()
+        if (ownsEditor()) {
+            if (focused) { model.commitInput(); model.beginInput() } else model.commitInput()
+        }
     }
     selected?.let { side ->
         val label = validation.geometry?.let { measurementDrawingContour(MeasurementGeometryView.Captured(it)) }
@@ -1410,10 +1541,10 @@ private fun MeasurementSelectedFields(
                 Text(drawingLengthLabel(it, LocalRegionalFormat.current, stringResource(Res.string.unit_meter)),
                     style = MaterialTheme.typography.titleSmall)
             }
-            if (dependent) MeasurementIconAction(stringResource(Res.string.measurement_side_formula), Icons.Default.Info) { showRelation = true }
+            if (dependent) MeasurementIconAction(stringResource(Res.string.measurement_side_formula), Icons.Default.Info, enabled = showDialogs) { if (ownsEditor()) showRelation = true }
         }
         if (dependent) {
-            if (showRelation) AlertDialog(onDismissRequest = { showRelation = false },
+            if (showDialogs && showRelation) AlertDialog(onDismissRequest = { showRelation = false },
                 title = { Text(stringResource(Res.string.measurement_dependent_sides)) },
                 text = { Text(measurementWallRelationResource(side)?.let { stringResource(it) }.orEmpty()) },
                 confirmButton = { TextButton(onClick = { showRelation = false }) { Text(stringResource(Res.string.oc_close)) } })
@@ -1424,7 +1555,7 @@ private fun MeasurementSelectedFields(
         when (val outline = draft.outline) {
             is MeasurementOutlineDraft.Captured -> Column {
                 Text(stringResource(Res.string.measurement_vertices_only), style = MaterialTheme.typography.bodySmall)
-                TextButton(enabled = enabled, onClick = { model.accept(MeasurementCreateIntent.ReplaceCapturedWithSides) }) {
+                TextButton(enabled = enabled, onClick = { if (ownsEditor()) model.accept(MeasurementCreateIntent.ReplaceCapturedWithSides) }) {
                     Text(stringResource(Res.string.measurement_enter_measured_sides))
                 }
             }
@@ -1436,13 +1567,13 @@ private fun MeasurementSelectedFields(
                     val wall = measurementTemplateWallLabel(outline.shape, key)
                     MeasurementLengthField(outline.fields.getValue(key), stringResource(Res.string.p5c_wall_metres, wall), fieldError(key), enabled,
                         modifier = cell.focusRequester(requesters[index]),
-                        onNext = (requesters.getOrNull(index + 1) ?: followingField)?.let { next -> { next.requestFocus() } },
+                        onNext = (requesters.getOrNull(index + 1) ?: followingField)?.let { next -> { if (ownsEditor()) next.requestFocus() } },
                         selected = selected != null && key in measurementWallParameters(draft.shape, selected),
                         onFocus = { focused ->
                             inputFocus(focused)
                             if (focused) selectSideFromField(selected?.takeIf { key in measurementWallParameters(draft.shape, it) }
                                 ?: measurementParameterWall(draft.shape, key))
-                        }, onChange = { model.accept(MeasurementCreateIntent.Dimension(key, it), grouped = true) })
+                        }, onChange = { if (ownsEditor()) model.accept(MeasurementCreateIntent.Dimension(key, it), grouped = true) })
                 }
             }
             is MeasurementOutlineDraft.Orthogonal -> {
@@ -1454,12 +1585,12 @@ private fun MeasurementSelectedFields(
                     key(side.inputId) {
                         MeasurementLengthField(side.length, stringResource(Res.string.p5c_wall_metres, labels[i]), fieldError(side.inputId), enabled,
                                 modifier = cell.focusRequester(requesters[i]),
-                            onNext = (requesters.getOrNull(i + 1) ?: followingField)?.let { next -> { next.requestFocus() } },
+                            onNext = (requesters.getOrNull(i + 1) ?: followingField)?.let { next -> { if (ownsEditor()) next.requestFocus() } },
                             selected = selected == i, onFocus = { focused ->
                                 inputFocus(focused)
                                 if (focused) selectSideFromField(i)
                             },
-                            onChange = { model.accept(MeasurementCreateIntent.SideLength(i, it), grouped = true) })
+                            onChange = { if (ownsEditor()) model.accept(MeasurementCreateIntent.SideLength(i, it), grouped = true) })
                     }
                 }
             }
@@ -1467,7 +1598,7 @@ private fun MeasurementSelectedFields(
     }
     val outline = draft.outline as? MeasurementOutlineDraft.Orthogonal
     if (outline != null) {
-        MeasurementDisclosure(stringResource(Res.string.measurement_advanced), topology) { topology = !topology }
+        MeasurementDisclosure(stringResource(Res.string.measurement_advanced), topology, enabled = showDialogs) { if (ownsEditor()) topology = !topology }
         if (topology) {
             val labels = measurementSideLabels(outline.sides.size)
             outline.sides.forEachIndexed { i, side ->
@@ -1475,19 +1606,25 @@ private fun MeasurementSelectedFields(
                     Text(labels[i], style = MaterialTheme.typography.titleSmall)
                     OrthogonalTurn.entries.forEach { turn ->
                         FilterChip(side.turn == turn, onClick = {
-                            focus.clearFocus()
-                            model.accept(MeasurementCreateIntent.SideTurn(i, turn))
+                            if (ownsEditor()) {
+                                focus.clearFocus()
+                                model.accept(MeasurementCreateIntent.SideTurn(i, turn))
+                            }
                         }, enabled = enabled, label = { Text(if (turn == OrthogonalTurn.LEFT) "↶ 90°" else "↷ 90°") })
                     }
                     TextButton(onClick = {
-                        focus.clearFocus()
-                        model.accept(MeasurementCreateIntent.RemoveSide(i))
+                        if (ownsEditor()) {
+                            focus.clearFocus()
+                            model.accept(MeasurementCreateIntent.RemoveSide(i))
+                        }
                     }, enabled = enabled && outline.sides.size > 4) { Text(stringResource(Res.string.measurement_delete_side, labels[i])) }
                 }
             }
             TextButton(onClick = {
-                focus.clearFocus()
-                model.accept(MeasurementCreateIntent.AddSide)
+                if (ownsEditor()) {
+                    focus.clearFocus()
+                    model.accept(MeasurementCreateIntent.AddSide)
+                }
             }, enabled = enabled && outline.sides.size < CeilingPolygonCalculator.MAX_VERTICES) { Text(stringResource(Res.string.quick_add_wall)) }
         }
     }

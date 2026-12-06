@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
@@ -77,7 +76,6 @@ internal fun ObjectsClientsHost(
     onProjectCalendar: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    val fullscreen = measurementCreateNavigationGuard?.fullscreen?.collectAsState()?.value == true
     val store = remember(database) {
         database?.objectsClientsStore
     }
@@ -142,11 +140,12 @@ internal fun ObjectsClientsHost(
         headerVisibleFraction = headerVisibleFraction,
         onCreateProjectConsumed = onCreateProjectConsumed,
         horizontalOverlayInset = 16.dp,
-        contentPadding = if (measurementEdit != null || measurementCreate != null) measurementEditorPadding() else PaddingValues(
+        contentPadding = PaddingValues(
             start = 16.dp, end = 16.dp,
             top = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding() + 72.dp,
-            bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + if (fullscreen) 0.dp else 84.dp
+            bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + 84.dp
         ),
+        editorContentPadding = measurementEditorPadding(),
         onSaveClient = { id, draft ->
             withContext(Dispatchers.IO) {
                 checkNotNull(store) { "База даних недоступна." }.saveClient(id, draft)

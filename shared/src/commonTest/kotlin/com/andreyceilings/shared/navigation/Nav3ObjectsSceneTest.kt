@@ -1,0 +1,104 @@
+package com.andreyceilings.shared.navigation
+
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class Nav3ObjectsSceneTest {
+    private val registry = AppNavigationState().selectTab(AppRoute.OBJECTS)
+    private val project = registry.openProject(7)
+    private val ceiling = project.openCeilingWorkspace(7, 42)
+
+    @Test fun ordinaryPathMatchesAuthoritativeBackAndKeepsStableParentKeys() {
+        val registryKeys = assertNotNull(nav3ObjectsKeys(registry))
+        val projectKeys = assertNotNull(nav3ObjectsKeys(project))
+        val ceilingKeys = assertNotNull(nav3ObjectsKeys(ceiling))
+        assertEquals(listOf(Nav3ObjectsKey.Registry), registryKeys)
+        assertEquals(registryKeys, projectKeys.dropLast(1))
+        assertEquals(projectKeys, ceilingKeys.dropLast(1))
+        assertEquals(projectKeys, nav3ObjectsKeys(ceiling.back()))
+        assertEquals(registryKeys, nav3ObjectsKeys(project.back()))
+        assertEquals(Nav3ObjectsKey.Ceiling(7, 42), ceilingKeys.last())
+        assertEquals(ceilingKeys, nav3ObjectsKeys(AppNavigationState.restore(ceiling.snapshot())))
+        val serializer = ListSerializer(Nav3ObjectsKey.serializer())
+        assertEquals(ceilingKeys, Json.decodeFromString(serializer,
+            Json.encodeToString(serializer, ceilingKeys)))
+    }
+
+    @Test fun onlyAuthoritativeLastEntryIsForeground() {
+        val keys = assertNotNull(nav3ObjectsKeys(ceiling))
+        assertEquals(listOf(Nav3ObjectsRole.PREVIEW, Nav3ObjectsRole.PREVIEW,
+            Nav3ObjectsRole.FOREGROUND), keys.map { nav3ObjectsRole(keys, it) })
+        val afterBack = assertNotNull(nav3ObjectsKeys(ceiling.back()))
+        assertEquals(Nav3ObjectsRole.OUTGOING, nav3ObjectsRole(afterBack, keys.last()))
+        assertEquals(Nav3ObjectsRole.FOREGROUND, nav3ObjectsRole(afterBack, keys[1]))
+        assertTrue(keys.count { nav3ObjectsRole(keys, it) == Nav3ObjectsRole.FOREGROUND } == 1)
+    }
+
+    @Test fun unsupportedContextsNeverBecomeAConvenientButWrongPath() {
+        val calendar = AppNavigationState().selectTab(AppRoute.CALENDAR)
+        assertNull(nav3ObjectsKeys(calendar.openCalendarProject(7)))
+        assertNull(nav3ObjectsKeys(calendar.openCalendarCeiling(7, 42)))
+        assertNull(nav3ObjectsKeys(project.navigate(AppRoute.MEASUREMENTS).openCeilingWorkspace(7, 42)))
+        assertNull(nav3ObjectsKeys(project.requestQuickCreate(AppQuickCreate.MEASUREMENT, activeProjectId = 7)))
+        assertNull(nav3ObjectsKeys(registry.requestQuickCreate(AppQuickCreate.OBJECT)))
+        assertNull(nav3ObjectsKeys(project.createMeasurement(7)))
+        assertNull(nav3ObjectsKeys(project.openMeasurement(7, 42)))
+        assertNull(nav3ObjectsKeys(ceiling.copy(measurementEdit = MeasurementEdit(8, 42))))
+        assertNull(nav3ObjectsKeys(project.copy(backStack = emptyList())))
+        assertNull(nav3ObjectsKeys(AppNavigationState()))
+    }
+
+    @Test fun sharedHostMustMatchTheAuthoritativeSceneExactly() {
+        assertTrue(nav3ObjectsSceneMatches(registry, null, null, false, false))
+        assertTrue(nav3ObjectsSceneMatches(project, 7, null, false, false))
+        assertTrue(nav3ObjectsSceneMatches(ceiling, 7, MeasurementEdit(7, 42), false, false))
+        assertEquals(false, nav3ObjectsSceneMatches(ceiling, 8, MeasurementEdit(7, 42), false, false))
+        assertEquals(false, nav3ObjectsSceneMatches(ceiling, 7, MeasurementEdit(7, 43), false, false))
+        assertEquals(false, nav3ObjectsSceneMatches(project, 7, null, true, false))
+        assertEquals(false, nav3ObjectsSceneMatches(project, 7, null, false, true))
+        assertEquals(false, nav3ObjectsSceneMatches(AppNavigationState(), null, null, false, false))
+    }
+
+    @Test fun projectOperationAdmissionRejectsOverlapAndStaleRelease() {
+        val gate = ProjectOperationGate()
+        val first = assertNotNull(gate.tryAcquire())
+        assertTrue(gate.busy)
+        assertNull(gate.tryAcquire())
+        assertEquals(first, gate.revision)
+        gate.release(first)
+        assertEquals(false, gate.busy)
+        val second = assertNotNull(gate.tryAcquire())
+        assertTrue(second > first)
+        gate.release(first)
+        assertTrue(gate.busy)
+        gate.release(second)
+        assertEquals(false, gate.busy)
+        assertEquals(second, gate.revision)
+    }
+
+    @Test fun retainedCallbacksCannotRegainOwnershipAfterSameKeyReopen() {
+        val key = Nav3ObjectsKey.Project(7)
+        assertTrue(nav3OwnsGeneration(project, 1, key, 1))
+        assertEquals(false, nav3OwnsGeneration(ceiling, 2, key, 1))
+        assertEquals(false, nav3OwnsGeneration(project, 3, key, 1))
+        assertTrue(nav3OwnsGeneration(project, 3, key, 3))
+        assertEquals(false, nav3OwnsGeneration(null, 3, key, 3))
+        assertEquals(false, nav3OwnsGeneration(registry, 4, Nav3ObjectsKey.Registry, 0))
+        assertTrue(nav3OwnsGeneration(registry, 4, Nav3ObjectsKey.Registry, 4))
+    }
+
+    @Test fun differentCeilingOrProjectIsNeverTheSameKey() {
+        val a = assertNotNull(nav3ObjectsKeys(ceiling))
+        val b = assertNotNull(nav3ObjectsKeys(project.openCeilingWorkspace(7, 43)))
+        val c = assertNotNull(nav3ObjectsKeys(registry.openProject(8).openCeilingWorkspace(8, 42)))
+        assertEquals(a.dropLast(1), b.dropLast(1))
+        assertTrue(a.last() != b.last())
+        assertTrue(a.last() != c.last())
+        assertTrue(a[1] != c[1])
+    }
+}

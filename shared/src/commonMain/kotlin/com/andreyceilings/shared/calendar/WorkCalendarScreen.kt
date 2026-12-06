@@ -437,7 +437,11 @@ internal fun CalendarWorkRow(
     onEdit: (CalendarEditorRoute) -> Unit,
     selectedDate: LocalDate? = null,
     swipeState: CardSwipeState = remember { CardSwipeState() },
+    interactive: Boolean = true,
+    nav3Ownership: (() -> Boolean)? = null,
 ) {
+    val latestInteractive by rememberUpdatedState(interactive)
+    fun ownsInteraction() = latestInteractive && nav3Ownership?.invoke() != false
     val status = work.draft.status
     val context = CalendarEditorRoute.Open(work.key)
     var menu by remember { mutableStateOf(false) }
@@ -448,6 +452,7 @@ internal fun CalendarWorkRow(
     var opened by swipeState.opened
     val region = LocalRegionalFormat.current
     fun copyInfo() {
+        if (!ownsInteraction()) return
         val summary = buildList {
             add(work.draft.title)
             work.days.forEach { day ->
@@ -461,7 +466,7 @@ internal fun CalendarWorkRow(
         }.joinToString("\n")
         clipboard.setText(AnnotatedString(summary))
     }
-    val delete = { onEdit(context.copy(delete = true)) }
+    val delete = { if (ownsInteraction()) onEdit(context.copy(delete = true)) }
     val tray = listOf(
         SwipeTrayAction(stringResource(Res.string.oc_delete), Icons.Default.Delete, destructive = true, onClick = delete),
         SwipeTrayAction(stringResource(Res.string.work_copy_info), Icons.Default.ContentCopy, onClick = ::copyInfo),
@@ -469,10 +474,12 @@ internal fun CalendarWorkRow(
             enabled = work.draft.schedule.days.size == 1 && status.active, onClick = { onEdit(context.copy(move = true)) }),
         SwipeTrayAction(stringResource(Res.string.work_edit), Icons.Default.Edit, onClick = { onEdit(context.copy(edit = true)) })
     )
-    SwipeActionsSurface(id, emptyList(), opened, { opened = it }, { swipeState.dismiss() },
+    SwipeActionsSurface(id, emptyList(), opened.takeIf { interactive },
+        { if (ownsInteraction()) opened = it }, { if (ownsInteraction()) swipeState.dismiss() },
         onDelete = delete, onAction = {}, deleteTrayHeight = 58.dp, trayActions = tray.filterNot { it.destructive }) {
         Surface(color = MaterialTheme.colorScheme.surface, contentColor = color, shape = MaterialTheme.shapes.medium) {
-        Row(Modifier.fillMaxWidth().clickable {
+        Row(Modifier.fillMaxWidth().clickable(enabled = interactive) {
+            if (!ownsInteraction()) return@clickable
             if (opened?.id == id) swipeState.dismiss() else onEdit(context)
         }.padding(start = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(typeIcon(type), null, tint = typeColor(type), modifier = Modifier.size(19.dp))
@@ -515,13 +522,24 @@ internal fun CalendarWorkRow(
                 ContextFeedbackIcon(label, label, ContextFeedbackKind.WARNING, compact = true)
             }
             Box {
-                IconButton(onClick = { swipeState.dismiss(); menu = true }) { Icon(Icons.Default.MoreVert, stringResource(Res.string.work_edit)) }
-                CeilingsPopupMenu(menu, onDismissRequest = { menu = false }) {
+                IconButton(enabled = interactive, onClick = {
+                    if (ownsInteraction()) {
+                        swipeState.dismiss()
+                        menu = true
+                    }
+                }) { Icon(Icons.Default.MoreVert, stringResource(Res.string.work_edit)) }
+                CeilingsPopupMenu(interactive && menu, onDismissRequest = { menu = false }) {
                     tray.filter { it.enabled }.forEach { action ->
                         CalendarMenuItem(text = { Text(action.label) },
                             leadingIcon = { Icon(action.icon, null, tint = if (action.destructive)
                                 MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) },
-                            onClick = { menu = false; swipeState.dismiss(); action.onClick() })
+                            onClick = {
+                                if (ownsInteraction()) {
+                                    menu = false
+                                    swipeState.dismiss()
+                                    action.onClick()
+                                }
+                            })
                     }
                 }
             }

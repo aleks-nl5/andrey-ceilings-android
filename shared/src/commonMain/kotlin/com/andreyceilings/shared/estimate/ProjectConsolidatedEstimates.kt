@@ -20,28 +20,51 @@ import com.andreyceilings.shared.resources.*
 import com.andreyceilings.shared.ui.ContextFeedbackIcon
 import com.andreyceilings.shared.ui.ContextFeedbackKind
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun ProjectConsolidatedEstimates(store: ObjectsClientsStore, elements: MeasurementElementsStore, projectId: Long) {
+internal fun ProjectConsolidatedEstimates(
+    store: ObjectsClientsStore,
+    elements: MeasurementElementsStore,
+    projectId: Long,
+    interactive: Boolean = true,
+    nav3Ownership: (() -> Boolean)? = null,
+    operationBusy: MutableState<Boolean>? = null,
+    operationError: MutableState<Boolean>? = null,
+    operationScope: CoroutineScope? = null,
+    operationGate: com.andreyceilings.shared.navigation.ProjectOperationGate? = null,
+) {
+    val localBusy = remember(store, projectId) { mutableStateOf(false) }
+    val localError = remember(store, projectId) { mutableStateOf(false) }
+    var busy by (operationBusy ?: localBusy)
+    var deleteError by (operationError ?: localError)
     var error by remember(store, projectId) { mutableStateOf(false) }
-    var busy by remember(store, projectId) { mutableStateOf(false) }
+    fun canInteract() = interactive && !busy && nav3Ownership?.invoke() != false
     var confirming by remember(store, projectId) { mutableStateOf<Map<String, Long>?>(null) }
-    val flow = remember(store, projectId) {
-        store.observeConsolidatedVersions(projectId).catch { error = true }
+    val nav3Scene = nav3Ownership != null
+    val versions by key(store, projectId) {
+        val cached = if (nav3Scene) store.cachedConsolidatedVersions(projectId) else null
+        produceState(cached, interactive) {
+            if (interactive) {
+                store.observeConsolidatedVersions(projectId, retainForPreview = nav3Scene)
+                    .catch { error = true }.collect { value = it }
+            }
+        }
     }
-    val versions by flow.collectAsState(initial = null)
-    val scope = rememberCoroutineScope()
+    val localScope = rememberCoroutineScope()
+    // Deletion outlives LazyColumn item disposal, not the owning project.
+    val scope = operationScope ?: localScope
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(Res.string.p6b_group), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            if (error) {
+            if (error || deleteError) {
                 val reason = stringResource(Res.string.p6b_failed)
                 ContextFeedbackIcon(reason, reason, ContextFeedbackKind.ERROR)
             }
-            IconButton(onClick = { elements.openConsolidatedComposer(projectId) }, enabled = !busy) {
+            IconButton(onClick = { if (canInteract()) elements.openConsolidatedComposer(projectId) }, enabled = interactive && !busy) {
                 Icon(Icons.Default.Add, stringResource(Res.string.p6b_new))
             }
         }
@@ -55,14 +78,14 @@ internal fun ProjectConsolidatedEstimates(store: ObjectsClientsStore, elements: 
                         val reason = stringResource(Res.string.p5d_delete_protected)
                         ContextFeedbackIcon(reason, reason)
                     }
-                    WorkspaceTrash(!protected && !busy, Res.string.p5d_delete_series) {
-                        confirming = rows.associate { it.revisionUuid to it.version }
+                    WorkspaceTrash(interactive && !protected && !busy, Res.string.p5d_delete_series) {
+                        if (canInteract()) confirming = rows.associate { it.revisionUuid to it.version }
                     }
                 }
                 rows.forEach { row ->
                     HorizontalDivider()
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = !busy) {
-                        elements.openConsolidatedComposer(projectId, revisionUuid = row.revisionUuid)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = interactive && !busy) {
+                        if (canInteract()) elements.openConsolidatedComposer(projectId, revisionUuid = row.revisionUuid)
                     }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(Res.string.p5d_version, row.versionNumber), style = MaterialTheme.typography.labelLarge)
                         Text(row.title, Modifier.weight(1f).padding(horizontal = 8.dp),
@@ -76,16 +99,24 @@ internal fun ProjectConsolidatedEstimates(store: ObjectsClientsStore, elements: 
             }
         }
     }
-    confirming?.let { expected ->
+    if (interactive) confirming?.let { expected ->
         ConsolidatedDeleteDialog(true, onClose = { confirming = null }) {
+            if (!canInteract() || confirming != expected) return@ConsolidatedDeleteDialog
+            val token = operationGate?.tryAcquire()
+            if (operationGate != null && token == null) return@ConsolidatedDeleteDialog
             confirming = null
             busy = true
             error = false
-            scope.launch {
-                try { error = !elements.deleteConsolidated(projectId, expected, true) }
+            deleteError = false
+            scope.launch(start = if (token != null) kotlinx.coroutines.CoroutineStart.UNDISPATCHED else kotlinx.coroutines.CoroutineStart.DEFAULT) {
+                try {
+                    val deleted = elements.deleteConsolidated(projectId, expected, true)
+                    // The gate is still held; the result belongs to this project scope.
+                    deleteError = !deleted
+                }
                 catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { error = true }
-                finally { busy = false }
+                catch (_: Exception) { deleteError = true }
+                finally { busy = false; operationGate?.release(token) }
             }
         }
     }

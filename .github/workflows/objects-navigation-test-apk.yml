@@ -1,0 +1,156 @@
+name: Build Objects Navigation Test APK
+
+on:
+  workflow_dispatch:
+  # Isolated comparison builds can be dispatched on any selected branch.
+  # No production signing or production install is permitted.
+  # Keep automatic builds limited to the integration branch.
+  push:
+    branches: [spike/nav3-n0]
+    paths:
+      - '.github/workflows/objects-navigation-test-apk.yml'
+      - 'app/build.gradle.kts'
+      - 'app/src/main/AndroidManifest.xml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: objects-navigation-test-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Isolated Objects navigation release-mode pair (not FULL)
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/spike/nav3-n0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact test source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify branch and source identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_TYPE" = branch
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+            test "$GITHUB_REF" = refs/heads/spike/nav3-n0
+          fi
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install build tools and stable Android API 37
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          sdkmanager --list --channel=0 > "$RUNNER_TEMP/objects-navigation-sdk-packages.txt"
+          platform_package="$(awk -F'|' '/platforms;android-37(\.0)?[[:space:]]*\|/ { gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1); print $1; exit }' "$RUNNER_TEMP/objects-navigation-sdk-packages.txt")"
+          test -n "$platform_package"
+          sdkmanager --channel=0 "$platform_package"
+          test -d "$ANDROID_HOME/platforms/${platform_package#platforms;}"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.7.0'
+          cache-read-only: true
+
+      - name: Record resolved Android Navigation dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/objects-navigation-artifact"
+          gradle --no-daemon -PobjectsNav3ReleaseTest=true :app:dependencyInsight --configuration releaseRuntimeClasspath --dependency navigation3 --console=plain | tee "$RUNNER_TEMP/objects-navigation-artifact/navigation3-dependencies.txt"
+          gradle --no-daemon -PobjectsNav3ReleaseTest=true :app:dependencyInsight --configuration releaseRuntimeClasspath --dependency navigationevent --console=plain | tee "$RUNNER_TEMP/objects-navigation-artifact/navigationevent-dependencies.txt"
+
+      - name: Build opt-in release-mode APK without production signing
+        run: gradle --no-daemon -PobjectsNav3ReleaseTest=true :app:assembleRelease --stacktrace --warning-mode all
+
+      - name: Verify enabled navigation feature and isolated APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          build_config="$(find app/build/generated -path '*/release/*' -name BuildConfig.java -print -quit)"
+          test -n "$build_config"
+          grep -Eq 'boolean OBJECTS_NAV3_ENABLED = true;' "$build_config"
+          grep -Eq 'boolean DEBUG = false;' "$build_config"
+          artifact="$RUNNER_TEMP/objects-navigation-artifact"
+          apk="$artifact/libellaro-nav3-release-test.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/aapt" dump badging "$apk" > "$artifact/apk-badging.txt"
+          grep -F "package: name='com.andreyceilings.app.nav3n0release'" "$artifact/apk-badging.txt"
+          grep -F "application-label:'Libellaro Nav3 Release Test'" "$artifact/apk-badging.txt"
+          grep -Eq "versionName='[^']*-navigation-nav3-release-test'" "$artifact/apk-badging.txt"
+          if grep -q '^application-debuggable' "$artifact/apk-badging.txt"; then
+            echo "Unexpected debuggable navigation test APK" >&2; exit 1
+          fi
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$artifact/signature.txt"
+          (
+            cd "$artifact"
+            sha256sum libellaro-nav3-release-test.apk > SHA256SUMS
+          )
+          {
+            echo "Source SHA: $GITHUB_SHA"
+            echo "Source ref: $GITHUB_REF"
+            echo "Run ID: $GITHUB_RUN_ID"
+            echo "OBJECTS_NAV3_ENABLED=true; DEBUG=false; minify=false; release variant"
+            echo "Package: com.andreyceilings.app.nav3n0release"
+            echo "Signing: ephemeral test key from debug signing config; not production"
+            echo "Scope: isolated test build only; not QUICK/FULL/runtime acceptance"
+          } > "$artifact/receipt.txt"
+          cat "$artifact/receipt.txt" >> "$GITHUB_STEP_SUMMARY"
+          cat "$artifact/SHA256SUMS" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build matching baseline release-mode APK (Nav3 disabled)
+        run: gradle --no-daemon -PobjectsLegacyReleaseTest=true :app:assembleRelease --stacktrace --warning-mode all
+
+      - name: Verify baseline and record checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          artifact="$RUNNER_TEMP/objects-navigation-artifact"
+          build_config="$(find app/build/generated -path '*/release/*' -name BuildConfig.java -print -quit)"
+          test -n "$build_config"
+          grep -Eq 'boolean OBJECTS_NAV3_ENABLED = false;' "$build_config"
+          grep -Eq 'boolean DEBUG = false;' "$build_config"
+          cp app/build/outputs/apk/release/app-release.apk "$artifact/libellaro-legacy-release-test.apk"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/aapt" dump badging "$artifact/libellaro-legacy-release-test.apk" > "$artifact/baseline-badging.txt"
+          grep -F "package: name='com.andreyceilings.app.nav3n0releasebaseline'" "$artifact/baseline-badging.txt"
+          grep -F "application-label:'Libellaro Legacy Release Test'" "$artifact/baseline-badging.txt"
+          grep -Eq "versionName='[^']*-navigation-legacy-release-test'" "$artifact/baseline-badging.txt"
+          if grep -q '^application-debuggable' "$artifact/baseline-badging.txt"; then
+            echo "Unexpected debuggable baseline APK" >&2; exit 1
+          fi
+          "$tools/apksigner" verify --verbose --print-certs "$artifact/libellaro-legacy-release-test.apk" > "$artifact/baseline-signature.txt"
+          # Both artifacts must have the same test certificate.
+          grep -F 'certificate SHA-256 digest:' "$artifact/signature.txt" > "$artifact/test-cert-digest.txt"
+          grep -F 'certificate SHA-256 digest:' "$artifact/baseline-signature.txt" > "$artifact/baseline-cert-digest.txt"
+          diff -u "$artifact/test-cert-digest.txt" "$artifact/baseline-cert-digest.txt"
+          (cd "$artifact"; sha256sum libellaro-legacy-release-test.apk >> SHA256SUMS)
+          echo "Baseline: OBJECTS_NAV3_ENABLED=false; same source SHA, non-debuggable release build, independent sandbox" >> "$artifact/receipt.txt"
+          cat "$artifact/receipt.txt" >> "$GITHUB_STEP_SUMMARY"
+          cat "$artifact/SHA256SUMS" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload isolated navigation APK and dependency evidence
+        uses: actions/upload-artifact@v7
+        with:
+          name: libellaro-objects-navigation-release-pair-${{ github.sha }}
+          path: ${{ runner.temp }}/objects-navigation-artifact/
+          if-no-files-found: error
+          retention-days: 7

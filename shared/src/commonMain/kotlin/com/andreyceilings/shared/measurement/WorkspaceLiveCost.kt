@@ -38,6 +38,8 @@ internal fun WorkspaceLiveCost(
     result: DraftPricingResult?,
     modifier: Modifier,
     bottomInset: Dp,
+    surfaceActive: Boolean = true,
+    ownsInput: () -> Boolean = { true },
     onElement: (String) -> Boolean
 ) {
     val preview = (result as? DraftPricingResult.Loaded)?.preview
@@ -64,7 +66,8 @@ internal fun WorkspaceLiveCost(
                     ) {
                         Row(Modifier.heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                            if (bucket == PricingBucket.CONFIRMED && issues.isNotBlank()) WorkspaceCostHelp(issues, compact = true, kind = ContextFeedbackKind.WARNING)
+                            if (bucket == PricingBucket.CONFIRMED && issues.isNotBlank()) WorkspaceCostHelp(issues, compact = true, kind = ContextFeedbackKind.WARNING,
+                                surfaceActive = surfaceActive, ownsInput = ownsInput)
                         }
                         Text(if (subtotal == null) stringResource(Res.string.p5d_unknown)
                             else if (bucket == PricingBucket.POTENTIAL) stringResource(Res.string.p5d_plus_amount, displayMoney(subtotal))
@@ -75,7 +78,7 @@ internal fun WorkspaceLiveCost(
             }
         }
         WorkspacePanelDivider()
-        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState(), enabled = surfaceActive)
             .padding(bottom = bottomInset + 8.dp)) {
             for (bucket in groups) {
                 val priced = preview?.priceableLines.orEmpty().filter { it.bucket == bucket }
@@ -87,23 +90,25 @@ internal fun WorkspaceLiveCost(
                 for ((index, line) in priced.withIndex()) {
                     WorkspaceListRow(index) {
                         WorkspaceFinancialRow(line, showRate = true,
-                            onOpen = line.elementUuid?.let { id -> { unavailableLink = !onElement(id) } })
+                            onOpen = line.elementUuid?.takeIf { surfaceActive }?.let { id -> { if (ownsInput()) unavailableLink = !onElement(id) } },
+                            surfaceActive = surfaceActive, ownsInput = ownsInput)
                     }
                 }
                 for ((index, item) in unresolved.withIndex()) {
                     WorkspaceListRow(priced.size + index) {
                         Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
-                            .clickable { unavailableLink = item.elementUuid?.let(onElement) != true }
+                            .clickable(enabled = surfaceActive) { if (ownsInput()) unavailableLink = item.elementUuid?.let(onElement) != true }
                             .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(item.label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium)
-                            WorkspaceCostHelp(item.reasons.map { workspacePricingProblem(it) }.joinToString("\n"), compact = true, kind = ContextFeedbackKind.WARNING)
+                            WorkspaceCostHelp(item.reasons.map { workspacePricingProblem(it) }.joinToString("\n"), compact = true, kind = ContextFeedbackKind.WARNING,
+                                surfaceActive = surfaceActive, ownsInput = ownsInput)
                         }
                     }
                 }
             }
         }
     }
-    if (unavailableLink) AlertDialog(onDismissRequest = { unavailableLink = false },
+    if (surfaceActive && unavailableLink) AlertDialog(onDismissRequest = { unavailableLink = false },
         text = { Text(stringResource(Res.string.p5d_no_element_link)) },
         confirmButton = { TextButton(onClick = { unavailableLink = false }) { Text(stringResource(Res.string.p5d_cancel)) } })
 }
@@ -146,7 +151,8 @@ internal fun bucketLabel(bucket: PricingBucket) = stringResource(
 
 @Composable
 internal fun WorkspaceFinancialRow(line: LiveEstimateLine, showRate: Boolean = false,
-    currency: String = LocalBaseEstimateCurrency.current, onOpen: (() -> Unit)? = null) {
+    currency: String = LocalBaseEstimateCurrency.current,
+    surfaceActive: Boolean = true, ownsInput: () -> Boolean = { true }, onOpen: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
         .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
         .padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -155,7 +161,8 @@ internal fun WorkspaceFinancialRow(line: LiveEstimateLine, showRate: Boolean = f
                 Text(line.title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f, fill = false))
                 if (line.reviewFlags.isNotEmpty()) {
                     WorkspaceCostHelp(line.reviewFlags.map { workspacePricingProblem(it) }.joinToString("\n"),
-                        description = stringResource(Res.string.p5d_placement_details), compact = true, kind = ContextFeedbackKind.WARNING)
+                        description = stringResource(Res.string.p5d_placement_details), compact = true, kind = ContextFeedbackKind.WARNING,
+                        surfaceActive = surfaceActive, ownsInput = ownsInput)
                 }
             }
             if (showRate) Text(stringResource(Res.string.p5d_line_rate, displayElementMilli(line.effectiveBillableQuantityMilli),
@@ -172,8 +179,10 @@ internal fun WorkspaceFinancialRow(line: LiveEstimateLine, showRate: Boolean = f
 
 @Composable
 internal fun WorkspaceCostHelp(text: String, description: String? = null, compact: Boolean = false,
-    kind: ContextFeedbackKind = ContextFeedbackKind.INFO) {
-    ContextFeedbackIcon(text, description ?: stringResource(Res.string.p5d_cost_details), kind, compact = compact)
+    kind: ContextFeedbackKind = ContextFeedbackKind.INFO,
+    surfaceActive: Boolean = true, ownsInput: () -> Boolean = { true }) {
+    ContextFeedbackIcon(text, description ?: stringResource(Res.string.p5d_cost_details), kind, compact = compact,
+        interactive = surfaceActive, ownsInput = ownsInput)
 }
 
 @Composable
