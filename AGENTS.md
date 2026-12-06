@@ -1,11 +1,20 @@
-## CURRENT — owner-approved functional / visual test separation (06.12.2026)
+## CURRENT — N0 accepted; bounded Nav3 integration and N1 next (06.12.2026)
+
+- Libellaro 0.6.7; Android-first KMP/CMP; SQLDelight/SQLCipher/WAL schema v31/floor v27. P9/P10/P11A delivered. Main `d39f267f1ce54168b15343dbc55d8f68fb3034d8`; [draft PR #201](https://github.com/aleks-nl5/andrey-ceilings-android/pull/201), `spike/nav3-n0`. Owner explicitly accepted final isolated release APK #2 (runtime/build `42143240dea80a5793ece5a4aaf37e883a16da2b`): **5/5 PASS**, Objects → Project → Ceiling, ordinary and predictive Back, cancellation/repeat, dirty exit guard, scroll retention. N0 feasibility and bounded promotion smoke accepted; not a signed-production or all-API release acceptance. No FULL, Ready, merge, or release in this checkpoint.
+- Exact required evidence at `ba2ba9306ce034fc0ca3313cc4d0a80b9b0531d0`: [QUICK #531](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47647554336) 5/5 SUCCESS; [Objects Navigation Contract #3](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47647549525) 4/4 SUCCESS. Independently checked job logs: two real API35 instrumentation tests per ordinary default, ordinary rollback, isolated legacy (six total), no failures; ordinary debug/release package com.andreyceilings.app, selected true/false flags, non-debuggable release and manifest Back callback verified; Desktop/iOS dependency resolution passed. [Isolated APK #2](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47646601794) 1/1 green, [artifact](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47646601794/artifacts/15986532766); tested libellaro-nav3-release-test.apk. Comparing APK source to verified head gives workflow-only change; this docs checkpoint changes no runtime. Historical Contract #2 stopped before instrumentation at brittle BuildConfig verification, corrected without weakening flags/identity checks.
+- Selected implementation: one authoritative AppNavigationState, stable typed Nav3ObjectsKey, stock NavDisplay, public-API isolated visual dispatcher, guarded AppRoot. Shared Axis X fade+slide 225ms/24dp logical RTL, no scale; predictive only clean existing contour with cached parent, ordinary Back fallback and existing dirty/IME/overlay/session guards. Ordinary Android debug/release now enable OBJECTS_NAV3_ENABLED by default on PR only for supported canonical Objects flow; other routes and Desktop/iOS remain on existing host. Main unchanged. Build-time rollback `-PobjectsNavigationRollback=true` preserves ordinary identity/signing, requires a new build, not a user toggle. Isolated `objectsNav3Test`, `objectsLegacyTest`, `objectsNav3ReleaseTest`, `objectsLegacyReleaseTest` modes remain mutually exclusive with rollback. Android Navigation3 runtime/UI 1.2.2, NavigationEvent 1.2.0; Desktop/iOS runtime 1.2.2, CMP UI 1.2.0, event core/Compose 1.1.1, JetBrains bridge 1.1.0; no further forced upgrades.
+- Cleanup commits `6eb7def0` (host/scene/gate and test names, removed LibellaroN0 logs), `9e65c241` (build flags/workflows/diagnostic paths, retired unmounted compile adapter, retained seven snapshot-chain tests in commonTest), `42143240` (default/rollback), `ba2ba930` (CI identity verification). Historical isolated package suffixes .nav3n0* deliberately retained for sandbox continuity. HUD branch and rejected Single Dispatcher branch not integrated. See cleanup register for disposition. Required functional tests retain real Back/cancel/repeat/commit, dirty guard, lifetimes, project operation admission, unchanged DB. Full original frame diagnostics retained opt-in only: `-PobjectsNav3Test=true -PnavigationVisualDiagnostics=true` and class Nav3AppRootVisualDiagnosticTest, source app/src/navigationVisualDiagnostic/kotlin. Prior pixel/observer failures remain historical, cause not established; no claim that diagnostic tests pass.
+- Physical evidence: HUD #5 (70513821) 16/16, tablet peak PSS Nav3/legacy 211357/215406 KiB; old repeated ~51% peak excess not reproduced. Residual frame-duration tail difference from unequal manual workloads, no quantitative parity or leak-proof claim. HUD APK #6 (6b8ffe84, runtime ce5b82a2) accepted new Shared Axis X; same-edge repeated slow gestures visually identical on Redmi Pad 2 Pro, short ~1cm travel not exact progress. Final APK #2 smoke 5/5 supersedes earlier HOLD. No additional blind HUD repeat requested.
+- Next: final independent integration diff/reference audit and merge readiness under existing project gates; FULL Android + CMP on same final feature SHA, Ready and merge require separate owner authorization. Owner agreed N1–N3 migration sequence, not a blanket authorization to bypass gates. N1: bounded shared navigation foundation, route inventory and ownership/lifecycle audit; N2: migrate remaining route families incrementally; N3: verify route parity/restore/Back, API30+ and supported gestures, cross-target behavior and remove obsolete shell/rollback only when safe. Do not mix with business redesign. Previously agreed card-swipe false activation fix (system touch slop, horizontal/vertical ratio 1.7, vertical priority, retain 56% action threshold) is separate after N0, coordinate ordering before N1 code. Future Libellaro Motion System centralized duration/distance/easing/RTL/reduced-motion planned for Adaptive UI, no additional tuning in N0. No new route implementation, Adaptive UI or P11B in this docs checkpoint. Older CURRENT/HOLD sections below are historical where inconsistent.
+
+## HISTORICAL — owner-approved functional / visual test separation (06.12.2026)
 
 - N0 remains HOLD pending exact-head required tests and explicit promotion approval. Owner accepted Shared Axis X (24dp RTL-aware, 225ms; no scaling) in APK #6 `6b8ffe84d1cd1e2c1b4ce1c7f82988eee9fd577c`, runtime `ce5b82a277f53cc2d4aba2551451e4070a6922e8`. Both-edge slow same-edge cancel/repeat/commit on Redmi Pad 2 Pro looked identical; owner noted short physical gesture (~1cm), no exact 42% progress claim. Pair #5 physical 16/16, tablet peak PSS Nav3/Baseline 211357/215406 KiB; prior ~51% peak excess not reproduced; #6 was visual-only, no new HUD numbers. No runtime edits after #6.
 - [Policy and evidence](docs/N0_VISUAL_TEST_POLICY.md). Owner approved separate opt-in frame diagnostics, not mandatory CI: preserve real AppRoot ordinary/predictive cancel/repeat/commit, dirty guard, project admission, lifetimes and DB integrity as required; no pixel thresholds or manual frame clock in required AppRoot test. Original visual assertions retained, including first header layout, in `app/src/n0VisualDiagnostic/kotlin` with `-Pn0VisualDiagnostics=true -Pnav3N0Probe=true`; not normal FULL/QUICK discovery. No general test waivers or root-cause claim. Verify CI before proceeding; no further physical repetition unless concrete finding.
 - [Contract #9](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47638200174) Nav3 repeated marker failure and Baseline SnapshotStateObserver threading error remain historical FAILED; [QUICK #525](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47638204459) green. Evidence and limits in [PR comment](https://github.com/aleks-nl5/andrey-ceilings-android/pull/201#issuecomment-7456005606). Earlier CURRENT sections below historical wherever inconsistent. Promotion cleanup register remains mandatory; no autonomous FULL, Ready, merge, production enablement, N1–N3 or other scope.
 
 
-## CURRENT — N0 physical HOLD; #202 candidate remediation awaiting independent review (06.12.2026)
+## HISTORICAL — N0 physical HOLD; #202 candidate remediation awaiting independent review (06.12.2026)
 
 - Libellaro 0.6.7; Android-first KMP/CMP; SQLDelight/SQLCipher/WAL schema v31, floor v27; P9/P10/P11A delivered. Main baseline `d39f267f`; draft PR #201, branch `spike/nav3-n0`. Last previously reviewed code `816ca3126e3a94fc328087d2c9c89622ee474db5`: [QUICK #517](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47568445767) SUCCESS 5/5, [Navigation Transition Contract #4](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47568441966) SUCCESS 3/3 (two actual API35 tests per Android variant; Desktop/iOS resolution). These results are historical, not validation of the new code.
 - Selected architecture unchanged as a requirement: one authoritative AppNavigationState, stable typed keys, stock NavDisplay, public-API isolated visual dispatcher, guarded AppRoot; ordinary nested Shared Axis X fade + 24dp RTL-aware slide / 225ms; predictive only eligible clean contour; inert outgoing quiescent contour/elements/cost/saved quote list. Rejected Single Dispatcher branch stays separate. Android Navigation3 runtime/UI 1.2.2, NavigationEvent core/Compose 1.2.0; Desktop/iOS runtime 1.2.2, CMP UI 1.2.0, AndroidX event core/Compose 1.1.1, JetBrains bridge 1.1.0; do not force upgrades.
@@ -337,7 +346,7 @@ Libellaro is a single-owner, pre-public-release test app. Remove redundant pre-v
 
 Owner approved the technical plan revision: [#143A](https://github.com/aleks-nl5/andrey-ceilings-android/issues/143) core before P6B, full CMP numbering constructor and profile in P8 [#177](https://github.com/aleks-nl5/andrey-ceilings-android/issues/177) with #137/#145/#114. [Codex handoff](docs/ISSUE_143A_CODEX_HANDOFF.md). This supersedes earlier conflicting requirements to retain pre-v22 test estimates, continue pre-v22 counters, and implement the full editor/profile now. One-time transactional v21→v22 purge of pre-v22 estimate documents/receipts/history/counters only (including on supported older backup restore); preserve all other business data, backup files, encryption, independent project status. Start new numbering at 1. All post-v22 immutable history/number uniqueness remain mandatory. No production code before P6A post-merge Android FULL #1377 and CMP FULL #1114 succeed. P6A PR #173 merged at `f1a5c394`; pre-merge checks and physical APK accepted; post-merge [Android FULL #1377](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/45779292313) and [CMP FULL #1114](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/45779292252) both SUCCESS on that merge SHA (verified 26.11.2026). P6A complete. #136 stays open. Codex may implement #143A after the gate, no autonomous merge. P6B → P6C → P7 → P8/#177. No broad UI suite or P6B implementation here.
 
-# CURRENT — P5 delivered and accepted; P6 planning / integration gate (25.11.2026)
+# HISTORICAL — P5 delivered and accepted; P6 planning / integration gate (25.11.2026)
 
 P5B #156/#157 and P5C #161/#162 merged. [P5D #164](https://github.com/aleks-nl5/andrey-ceilings-android/issues/164) / [Merged PR #166](https://github.com/aleks-nl5/andrey-ceilings-android/pull/166) implements the [UX contract](docs/P5D_UX_SPEC.md); [implementation and acceptance record](docs/P5D_IMPLEMENTATION.md) supersedes the historical pre-implementation [audit](docs/P5D_TECHNICAL_AUDIT.md).
 
@@ -386,7 +395,7 @@ Owner approved 30 decisions (21 original + 22–30 superseding incompatible down
 
 ---
 
-## CURRENT milestone — P5B unified POINT / LINE / AREA UX (owner authorized 22.11.2026)
+## HISTORICAL milestone — P5B unified POINT / LINE / AREA UX (owner authorized 22.11.2026)
 
 **This block supersedes older CURRENT P5A / #134 / #147 work instructions below.** Owner merged localization L0/L1 [PR #155](https://github.com/aleks-nl5/andrey-ceilings-android/pull/155) into `main` at `492ca12d833fe3d7c8008667c2b0bdabcbd0bf9e`; prerequisite fulfilled. Next authorized work: [P5B issue #156](https://github.com/aleks-nl5/andrey-ceilings-android/issues/156) — **ONE cohesive implementation for POINT, LINE and AREA** within shared persistent CMP «Стеля» editor, not separate PRs. Canonical Codex scope and acceptance: [docs/P5B_CODEX_HANDOFF.md](docs/P5B_CODEX_HANDOFF.md) **plus the later owner-approved [docs/P5B_UX_SPEC.md](docs/P5B_UX_SPEC.md)**, with UX agreements from #95/#71 and `docs/P5_UX_DISCOVERY.md` §6.4. **P5B includes always-visible «Полотно» and «Основний профіль» selection**, top-right «+» → immediate catalog search, compact rows, inline pencil and rare «…» actions; do not defer selectors to P5D or restore large AlertDialog.
 
@@ -416,7 +425,7 @@ Owner approved 30 decisions (21 original + 22–30 superseding incompatible down
 
 ---
 
-## CURRENT owner decision — archive Windows #147 investigation, focus CI #134 (22.11.2026)
+## HISTORICAL owner decision — archive Windows #147 investigation, focus CI #134 (22.11.2026)
 
 The owner has decided to **finish PR #148 as a bounded Windows SQLCipher source-audit, metrics and native regression checkpoint** and to **keep issue #147 OPEN but DEFER further physical-connection pooling**. This PR includes opt-in in-memory metrics, safe PreparedStatement finalization and bounded child-JVM thread handoff verification; **NO production connection pool or physical reuse is implemented**. The last code SHA `639377ba` passed Windows/Android/iOS on 22 Nov 2026; docs-only subsequent SHA requires its own check. See [final measured checkpoint](docs/ISSUE_147_SQLDELIGHT_NATIVE_AUDIT.md), [issue #147](https://github.com/aleks-nl5/andrey-ceilings-android/issues/147) and [PR #148](https://github.com/aleks-nl5/andrey-ceilings-android/pull/148).
 
@@ -426,7 +435,7 @@ The owner has decided to **finish PR #148 as a bounded Windows SQLCipher source-
 
 ---
 
-## CURRENT active milestone — CI #134 / beginning of P5B (21.11.2026)
+## HISTORICAL active milestone — CI #134 / beginning of P5B (21.11.2026)
 
 Owner merged P5A [PR #132](https://github.com/aleks-nl5/andrey-ceilings-android/pull/132) into main at `b20d185b83a7e38d02d9bea2225b36175eb33887` (final Android/Windows/iOS SUCCESS); #131 completed. **Next approved work is [issue #134](https://github.com/aleks-nl5/andrey-ceilings-android/issues/134), branch `ci/p5b-impact-full-gate`, and [docs/CI_134_CODEX_HANDOFF.md](docs/CI_134_CODEX_HANDOFF.md)**. Begin with Windows timings/diagnostics, then implement a conservative FAST/TARGETED feedback path while keeping FULL mandatory for ready-to-merge PRs. Do NOT disable, skip, remove or weaken tests; do NOT change SQLCipher security, KDF, app business logic or branch-protection rules as a side effect. Actual GitHub branch protection read is forbidden to this integration (403), so document the manual required-check configuration and never claim enforcement without verifying settings.
 
@@ -436,7 +445,7 @@ The current Draft PR includes Windows timing diagnostics and tested FAST/TARGETE
 
 ---
 
-## CURRENT implementation — P5A #131 / Draft PR #132 (owner authorized 19.11.2026)
+## HISTORICAL implementation — P5A #131 / Draft PR #132 (owner authorized 19.11.2026)
 
 **Codex work ONLY in branch `feat/p5a-ceiling-workspace`, [Draft PR #132](https://github.com/aleks-nl5/andrey-ceilings-android/pull/132).** Main baseline is owner-merged documentation [PR #130](https://github.com/aleks-nl5/andrey-ceilings-android/pull/130), merge `6e5c22226fa22de1731dd13056c9666799ef477f`. **Read [issue #131](https://github.com/aleks-nl5/andrey-ceilings-android/issues/131), [docs/P5A_CODEX_HANDOFF.md](docs/P5A_CODEX_HANDOFF.md), and [docs/P5_UX_DISCOVERY.md](docs/P5_UX_DISCOVERY.md) first.** Initial Draft PR is documentation only; production implementation must now be added by Codex to THIS branch.
 
@@ -456,7 +465,7 @@ The current Draft PR includes Windows timing diagnostics and tested FAST/TARGETE
 
 ---
 
-## CURRENT handoff — P4C4 selected-room consolidated frozen PDF (#128), 19.11.2026
+## HISTORICAL handoff — P4C4 selected-room consolidated frozen PDF (#128), 19.11.2026
 
 **Accepted main:** [PR #122](https://github.com/aleks-nl5/andrey-ceilings-android/pull/122) merged by owner 19.11.2026, merge SHA `ecfc028c00d374ae90796b58a0a26d3bb0110e83`, SQLDelight/SQLCipher **v20**. [Issue #121](https://github.com/aleks-nl5/andrey-ceilings-android/issues/121) closed. P4C3 [PR #120](https://github.com/aleks-nl5/andrey-ceilings-android/pull/120) remains accepted baseline for **individual frozen PDF**.
 
@@ -470,7 +479,7 @@ The current Draft PR includes Windows timing diagnostics and tested FAST/TARGETE
 
 ---
 
-## CURRENT handoff — #121 false INVALID_SOURCE after drawing placement (18.11.2026)
+## HISTORICAL handoff — #121 false INVALID_SOURCE after drawing placement (18.11.2026)
 
 **Accepted main:** PR #120/P4C3 merged 18.11.2026, main SHA `17650881737f290e0da9e07c4015faa4da8616bc`, schema v19. PDF completed; do **not** extend or modify PDF in this work.
 
@@ -510,7 +519,7 @@ Continue only Draft PR #117 / issue #116. Owner found two blocking defects: glob
 
 ---
 
-## CURRENT milestone — P4C2 immutable revisions from the CURRENT measurement (09.11.2026)
+## HISTORICAL milestone — P4C2 immutable revisions from the CURRENT measurement (09.11.2026)
 
 - **PR #115 P4C1 is MERGED; accepted base main d97d096944e946335ed3f603a06c644bb4e9aac8; schema v16.** Next [Issue #116](https://github.com/aleks-nl5/andrey-ceilings-android/issues/116) is owner-approved for development. Work ONLY in feature branch feat/p4c2-measurement-sourced-revisions and its linked Draft PR. Read **[docs/P4C2_REVISION_HANDOFF.md](docs/P4C2_REVISION_HANDOFF.md)** first. Earlier P4C1 directions below are HISTORICAL and superseded.
 - Core source: **CURRENT saved measurement + CURRENT active local catalog**, freshly and coherently validated for a new live preview. Earlier frozen v1/vN is read-only comparison, NEVER the financial/geometry source for vN. Supported old manual selection, quantity or discount may transfer only on explicit user request and verified eligibility; no automatic carry or manual price-conflict resolver.
@@ -521,7 +530,7 @@ Continue only Draft PR #117 / issue #116. Owner found two blocking defects: glob
 
 ---
 
-## CURRENT active milestone — P4C1 (#113 / Draft PR #115), owner authorized 08.11.2026
+## HISTORICAL active milestone — P4C1 (#113 / Draft PR #115), owner authorized 08.11.2026
 
 - **Work ONLY in branch `feat/p4c1-immutable-quote-v1` / [Draft PR #115](https://github.com/aleks-nl5/andrey-ceilings-android/pull/115)** from `main` after merged #112 (merge `cfe4bbc97c7503fa3e30a4de7923d7b8ca205fa8`). **Read [docs/P4C1_CODEX_HANDOFF.md](docs/P4C1_CODEX_HANDOFF.md) first** and full product decisions [#113](https://github.com/aleks-nl5/andrey-ceilings-android/issues/113). Historical P4B2/#112 work instructions below are superseded; do not create a competing PR.
 - Deliver **atomic explicit** one-measurement quote Save: a new independent immutable **v1** revision/series + settings-sourced number+mandatory public suffix, frozen full source/geometry+rows+cents/milli+overall discount/partial omission, idempotent operation receipt. Reuse `LivePricingReader`, `IndividualEstimatePricing`, `QuoteDiscount`, `EstimateNumbering` and `ImmutableEstimateRepository`, protecting SQLCipher restore/transaction gates. Current v15 schema requires careful additive migration; do NOT route exact money through `Double` only.

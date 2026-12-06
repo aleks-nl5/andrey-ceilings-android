@@ -1,4 +1,13 @@
-## CURRENT — N0 independent review, HUD evidence and Single Dispatcher phase 2 (05.12.2026)
+## CURRENT — N0 accepted; bounded Nav3 integration and N1 next (06.12.2026)
+
+- Libellaro 0.6.7; Android-first KMP/CMP; SQLDelight/SQLCipher/WAL schema v31/floor v27. P9/P10/P11A delivered. Main `d39f267f1ce54168b15343dbc55d8f68fb3034d8`; [draft PR #201](https://github.com/aleks-nl5/andrey-ceilings-android/pull/201), `spike/nav3-n0`. Owner explicitly accepted final isolated release APK #2 (runtime/build `42143240dea80a5793ece5a4aaf37e883a16da2b`): **5/5 PASS**, Objects → Project → Ceiling, ordinary and predictive Back, cancellation/repeat, dirty exit guard, scroll retention. N0 feasibility and bounded promotion smoke accepted; not a signed-production or all-API release acceptance. No FULL, Ready, merge, or release in this checkpoint.
+- Exact required evidence at `ba2ba9306ce034fc0ca3313cc4d0a80b9b0531d0`: [QUICK #531](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47647554336) 5/5 SUCCESS; [Objects Navigation Contract #3](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47647549525) 4/4 SUCCESS. Independently checked job logs: two real API35 instrumentation tests per ordinary default, ordinary rollback, isolated legacy (six total), no failures; ordinary debug/release package com.andreyceilings.app, selected true/false flags, non-debuggable release and manifest Back callback verified; Desktop/iOS dependency resolution passed. [Isolated APK #2](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47646601794) 1/1 green, [artifact](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47646601794/artifacts/15986532766); tested libellaro-nav3-release-test.apk. Comparing APK source to verified head gives workflow-only change; this docs checkpoint changes no runtime. Historical Contract #2 stopped before instrumentation at brittle BuildConfig verification, corrected without weakening flags/identity checks.
+- Selected implementation: one authoritative AppNavigationState, stable typed Nav3ObjectsKey, stock NavDisplay, public-API isolated visual dispatcher, guarded AppRoot. Shared Axis X fade+slide 225ms/24dp logical RTL, no scale; predictive only clean existing contour with cached parent, ordinary Back fallback and existing dirty/IME/overlay/session guards. Ordinary Android debug/release now enable OBJECTS_NAV3_ENABLED by default on PR only for supported canonical Objects flow; other routes and Desktop/iOS remain on existing host. Main unchanged. Build-time rollback `-PobjectsNavigationRollback=true` preserves ordinary identity/signing, requires a new build, not a user toggle. Isolated `objectsNav3Test`, `objectsLegacyTest`, `objectsNav3ReleaseTest`, `objectsLegacyReleaseTest` modes remain mutually exclusive with rollback. Android Navigation3 runtime/UI 1.2.2, NavigationEvent 1.2.0; Desktop/iOS runtime 1.2.2, CMP UI 1.2.0, event core/Compose 1.1.1, JetBrains bridge 1.1.0; no further forced upgrades.
+- Cleanup commits `6eb7def0` (host/scene/gate and test names, removed LibellaroN0 logs), `9e65c241` (build flags/workflows/diagnostic paths, retired unmounted compile adapter, retained seven snapshot-chain tests in commonTest), `42143240` (default/rollback), `ba2ba930` (CI identity verification). Historical isolated package suffixes .nav3n0* deliberately retained for sandbox continuity. HUD branch and rejected Single Dispatcher branch not integrated. See cleanup register for disposition. Required functional tests retain real Back/cancel/repeat/commit, dirty guard, lifetimes, project operation admission, unchanged DB. Full original frame diagnostics retained opt-in only: `-PobjectsNav3Test=true -PnavigationVisualDiagnostics=true` and class Nav3AppRootVisualDiagnosticTest, source app/src/navigationVisualDiagnostic/kotlin. Prior pixel/observer failures remain historical, cause not established; no claim that diagnostic tests pass.
+- Physical evidence: HUD #5 (70513821) 16/16, tablet peak PSS Nav3/legacy 211357/215406 KiB; old repeated ~51% peak excess not reproduced. Residual frame-duration tail difference from unequal manual workloads, no quantitative parity or leak-proof claim. HUD APK #6 (6b8ffe84, runtime ce5b82a2) accepted new Shared Axis X; same-edge repeated slow gestures visually identical on Redmi Pad 2 Pro, short ~1cm travel not exact progress. Final APK #2 smoke 5/5 supersedes earlier HOLD. No additional blind HUD repeat requested.
+- Next: final independent integration diff/reference audit and merge readiness under existing project gates; FULL Android + CMP on same final feature SHA, Ready and merge require separate owner authorization. Owner agreed N1–N3 migration sequence, not a blanket authorization to bypass gates. N1: bounded shared navigation foundation, route inventory and ownership/lifecycle audit; N2: migrate remaining route families incrementally; N3: verify route parity/restore/Back, API30+ and supported gestures, cross-target behavior and remove obsolete shell/rollback only when safe. Do not mix with business redesign. Previously agreed card-swipe false activation fix (system touch slop, horizontal/vertical ratio 1.7, vertical priority, retain 56% action threshold) is separate after N0, coordinate ordering before N1 code. Future Libellaro Motion System centralized duration/distance/easing/RTL/reduced-motion planned for Adaptive UI, no additional tuning in N0. No new route implementation, Adaptive UI or P11B in this docs checkpoint. Older CURRENT/HOLD sections below are historical where inconsistent.
+
+## HISTORICAL — N0 independent review, HUD evidence and Single Dispatcher phase 2 (05.12.2026)
 
 - Libellaro 0.6.7; Android-first KMP/CMP; SQLDelight/SQLCipher/WAL schema v31/floor v27. P9/P10/P11A delivered; main baseline `d39f267f`. N0 only, [Draft PR #201](https://github.com/aleks-nl5/andrey-ceilings-android/pull/201), branch `spike/nav3-n0`, last runtime SHA `d49b2b66bf9e02507f51e64d54b228c4cdf500a0`, [QUICK #506](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47547226515) SUCCESS 5/5. This documentation checkpoint does not change runtime. P11A post-merge FULL #1425/#1162 green; no N0 FULL, Ready, merge, N1–N3, Adaptive UI or P11B authorization.
 - Codex standard-lifecycle follow-up removed outgoing bitmap/capture token, retained live read-only clean contour, stable typed keys and provider, 24dp RTL-aware shift + fade 225ms for nested ordinary transitions, stock predictive transform. Android host retains authoritative route/guard and isolated visual NavigationEventDispatcher (public API, not hidden API). Non-contour outgoing continuity remains open. Static independent review: no confirmed P1 data-loss defect; P2.1 non-contour outgoing blank, P2.2 incomplete project async operation admission (consolidated delete busy not checked), P2.3 integration test lacks intermediate visual and actual AppRoot Back proof; P3.1 registry/project stale callback ABA, P3.2 baseline/shared regression proof, P3.3 exact per-target dependency resolution. No final acceptance.
@@ -214,11 +223,11 @@ Owner explicitly directs completing P7A and preparing/merging documentation #186
 
 46 product + 26 technical owner decisions: [P7 specification](P7_CALENDAR_SPEC.md), [P7A technical contract and Codex handoff](P7A_CODEX_HANDOFF.md). One Draft implementation PR after #184 merge and separate owner authorization. P7A: additive v24->25, bounded recurrence, shared calendar, dashboard/object/search/settings, focused tests; P7B separate. #49 open. No production or CI changes in planning.
 
-# CURRENT — P7 product planning complete (27.11.2026)
+# HISTORICAL — P7 product planning complete (27.11.2026)
 
 [46 approved decisions and initial audit](P7_CALENDAR_SPEC.md) for #49. P7A core and CMP calendar; P7B notifications/system integration. Technical planning next, separate implementation approval required. P6 postmerge FULL #1390/#1127 SUCCESS, all four P6 issues closed.
 
-# CURRENT — P6 integrated; P7 calendar planning next (27.11.2026)
+# HISTORICAL — P6 integrated; P7 calendar planning next (27.11.2026)
 
 Owner merged [PR #183](https://github.com/aleks-nl5/andrey-ceilings-android/pull/183) on 27.11.2026 at `93baa187a924bf4b163973ddc195e13e311f559d`. Exact premerge head `fb5ad4aeb221db8df6771eb35f6a96f0fd24a293`: [QUICK #260](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/45918427259), [Android FULL #1389](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/45919835568), [CMP FULL #1126](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/45919853861) all SUCCESS (attempt 1, all jobs and receipts verified). P6B postmerge FULL #1386/#1123 verified SUCCESS. P6C postmerge [Android #1390](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/45922541589) and [CMP #1127](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/45922541626) SUCCESS on merge SHA (all jobs and receipts verified 27.11.2026). QUICK #261 (Ready transition, identical SHA) cancelled after merge; #260 remains the exact-SHA proof. P6 postmerge gate fulfilled. No schema change (v24).
 
@@ -236,7 +245,7 @@ See [P6C implementation and completion](P6C_IMPLEMENTATION.md). Earlier CURRENT/
 
 All 35 product + 15 technical decisions approved. [P6C technical plan and Codex handoff](P6C_CODEX_HANDOFF.md): one production Draft PR after separate owner authorization, #141 across all five registries, #140/#77, bounded reactive metadata, reuse P6B finances, local dashboard personalization. Static audit complete for planning; query plans and runtime performance still require verification. P6B completion docs #181 merged; verify post-merge FULL before next production merge.
 
-# CURRENT — P6B complete; P6C next (26.11.2026)
+# HISTORICAL — P6B complete; P6C next (26.11.2026)
 
 Owner merged [PR #180](https://github.com/aleks-nl5/andrey-ceilings-android/pull/180) on 26.11.2026 at `f96e8e4875e57032bafe8071a0d7f78c532b0b17`. P6B is accepted and integrated, schema v24. Owner physical APK acceptance 10/10; static review found no blocking production defect. [QUICK #245](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/45877641887), [Android FULL #1385](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/45881830423) and [CMP FULL #1122](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/45881859607) all SUCCESS on exact pre-merge SHA `6788d89b95026fff6b901d22b511fa1c8ada0be4` (FULL attempt 1). Android instrumentation and signed-release open/recovery, Windows SQLCipher/JVM, macOS Desktop/JVM and iOS Simulator SQLCipher jobs succeeded. #143A baseline Android #1383 and CMP #1120 (attempt 2) succeeded; #143 is closed.
 
@@ -252,7 +261,7 @@ Canonical [P6B acceptance record](P6B_IMPLEMENTATION.md) and [P6 contract](P6_OB
 
 Owner approved the technical plan revision: [#143A](https://github.com/aleks-nl5/andrey-ceilings-android/issues/143) core before P6B, full CMP numbering constructor and profile in P8 [#177](https://github.com/aleks-nl5/andrey-ceilings-android/issues/177) with #137/#145/#114. [Codex handoff](ISSUE_143A_CODEX_HANDOFF.md). This supersedes earlier conflicting requirements to retain pre-v22 test estimates, continue pre-v22 counters, and implement the full editor/profile now. One-time transactional v21→v22 purge of pre-v22 estimate documents/receipts/history/counters only (including on supported older backup restore); preserve all other business data, backup files, encryption, independent project status. Start new numbering at 1. All post-v22 immutable history/number uniqueness remain mandatory. No production code before P6A post-merge Android FULL #1377 and CMP FULL #1114 succeed. P6A PR #173 merged at `f1a5c394`; pre-merge checks and physical APK accepted; post-merge [Android FULL #1377](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/45779292313) and [CMP FULL #1114](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/45779292252) both SUCCESS on that merge SHA (verified 26.11.2026). P6A complete. #136 stays open. Codex may implement #143A after the gate, no autonomous merge. P6B → P6C → P7 → P8/#177. No broad UI suite or P6B implementation here.
 
-# CURRENT — P5 delivered and accepted; P6 planning / integration gate (25.11.2026)
+# HISTORICAL — P5 delivered and accepted; P6 planning / integration gate (25.11.2026)
 
 P5B #156/#157 and P5C #161/#162 merged. [P5D #164](https://github.com/aleks-nl5/andrey-ceilings-android/issues/164) / [Merged PR #166](https://github.com/aleks-nl5/andrey-ceilings-android/pull/166) implements the [UX contract](P5D_UX_SPEC.md); [implementation and acceptance record](P5D_IMPLEMENTATION.md) supersedes the historical pre-implementation [audit](P5D_TECHNICAL_AUDIT.md).
 
@@ -325,7 +334,7 @@ Firebase — лише Android delivery/updates та діагностика; не
 
 ---
 
-# CURRENT — P5B unified POINT / LINE / AREA UX (owner authorized 22.11.2026)
+# HISTORICAL — P5B unified POINT / LINE / AREA UX (owner authorized 22.11.2026)
 
 **Accepted prerequisites:** P5A [#132](https://github.com/aleks-nl5/andrey-ceilings-android/pull/132), CI optimization including owner-merge-only automatic FULL [#152](https://github.com/aleks-nl5/andrey-ceilings-android/pull/152), and L0/L1 localization [#155](https://github.com/aleks-nl5/andrey-ceilings-android/pull/155) merged. [#155](https://github.com/aleks-nl5/andrey-ceilings-android/pull/155) is on `main` at `492ca12d833fe3d7c8008667c2b0bdabcbd0bf9e`. Post-merge Android and Windows/iOS FULL checks were **in progress at P5B kickoff**; verify outcomes before reporting them. Older milestones below are historical where superseded.
 
@@ -341,7 +350,7 @@ Firebase — лише Android delivery/updates та діагностика; не
 
 ---
 
-# CURRENT — P5A implementation, owner authorized 19.11.2026
+# HISTORICAL — P5A implementation, owner authorized 19.11.2026
 
 Following docs-only [PR #130](https://github.com/aleks-nl5/andrey-ceilings-android/pull/130) merged to main, active P5 slice is **[issue #131](https://github.com/aleks-nl5/andrey-ceilings-android/issues/131) / [Draft PR #132](https://github.com/aleks-nl5/andrey-ceilings-android/pull/132)** in `feat/p5a-ceiling-workspace`. Codex [handoff](P5A_CODEX_HANDOFF.md) is authoritative for the next implementation: single persistent CMP Canvas + model, contextual Contour/Elements/Cost panel and full existing functionality in normal/fullscreen. Create/edit existing measurements must keep functioning; new measurement creation workflow retains current screen until P5C. Initial Draft PR contains documentation only.
 
@@ -360,7 +369,7 @@ Following docs-only [PR #130](https://github.com/aleks-nl5/andrey-ceilings-andro
 
 ---
 
-# CURRENT — P4 completed; P5 UX discovery (#95), 19.11.2026
+# HISTORICAL — P4 completed; P5 UX discovery (#95), 19.11.2026
 
 **P4 closed:** owner merged [PR #129](https://github.com/aleks-nl5/andrey-ceilings-android/pull/129) on 19.11.2026 (merge SHA `8e2aac33775ff5843febabbcaf9d31be32362945`). [#128](https://github.com/aleks-nl5/andrey-ceilings-android/issues/128) completed; umbrella [#44](https://github.com/aleks-nl5/andrey-ceilings-android/issues/44) closed/completed after [final audit](https://github.com/aleks-nl5/andrey-ceilings-android/issues/44#issuecomment-7019985840). Frozen individual and selected-room PDF remain working baseline; SQLDelight/SQLCipher schema **v20**.
 
@@ -372,7 +381,7 @@ Following docs-only [PR #130](https://github.com/aleks-nl5/andrey-ceilings-andro
 
 ---
 
-# CURRENT — P4C4 selected-room consolidated frozen PDF (#128), 19.11.2026
+# HISTORICAL — P4C4 selected-room consolidated frozen PDF (#128), 19.11.2026
 
 **Accepted main:** [PR #122](https://github.com/aleks-nl5/andrey-ceilings-android/pull/122) **MERGED by owner** 19.11.2026, merge SHA `ecfc028c00d374ae90796b58a0a26d3bb0110e83`. #121 completed/closed; previous bug repaired with SQLCipher schema **v20**. P4C3 individual frozen-vN PDF [PR #120](https://github.com/aleks-nl5/andrey-ceilings-android/pull/120) accepted; never regress individual PDF.
 
@@ -386,7 +395,7 @@ Following docs-only [PR #130](https://github.com/aleks-nl5/andrey-ceilings-andro
 
 ---
 
-# CURRENT — repair live pricing after placement (#121), 18.11.2026
+# HISTORICAL — repair live pricing after placement (#121), 18.11.2026
 
 **Accepted main:** [PR #120](https://github.com/aleks-nl5/andrey-ceilings-android/pull/120) was MERGED by the owner on 18.11.2026, merge SHA `17650881737f290e0da9e07c4015faa4da8616bc`. P4C3's individual frozen-vN A4 PDF + CMP preview + Android Save/Share/Print and polygon vertex letters are completed; Android/Windows/iOS same-SHA CI, code review and owner APK acceptance passed. Schema remains v19.
 
@@ -426,7 +435,7 @@ Continue only Draft PR #117 / issue #116. Owner found two blocking defects: glob
 
 ---
 
-# CURRENT roadmap — P4C2: immutable v2/v3 sourced from current measurement (09.11.2026)
+# HISTORICAL roadmap — P4C2: immutable v2/v3 sourced from current measurement (09.11.2026)
 
 **Accepted baseline:** Owner merged [PR #115](https://github.com/aleks-nl5/andrey-ceilings-android/pull/115) / closed [#113](https://github.com/aleks-nl5/andrey-ceilings-android/issues/113); main merge d97d096944e946335ed3f603a06c644bb4e9aac8. P4C1 created exact frozen individual v1, settings-derived permanent public number, current status CAS and shared list/detail; SQLDelight/SQLCipher schema v16. Functional APK owner smoke and final-SHA Android/Windows/iOS CI recorded in PR #115; do not describe this as exhaustive acceptance.
 
@@ -438,7 +447,7 @@ Continue only Draft PR #117 / issue #116. Owner found two blocking defects: glob
 
 ---
 
-# CURRENT roadmap — P4C1 active, Draft PR #115 (08.11.2026)
+# HISTORICAL roadmap — P4C1 active, Draft PR #115 (08.11.2026)
 
 **Accepted baseline:** [PR #112](https://github.com/aleks-nl5/andrey-ceilings-android/pull/112) P4B2 MERGED into `main` (merge `cfe4bbc97c7503fa3e30a4de7923d7b8ca205fa8`), owner APK works, final feature SHA `42662e3` with Android #1191 and Windows/iOS #943 SUCCESS, review PASS; [#110](https://github.com/aleks-nl5/andrey-ceilings-android/issues/110) closed. [#106](https://github.com/aleks-nl5/andrey-ceilings-android/issues/106) also closed after merged PR #111. Schema is v15.
 
