@@ -1,3 +1,7 @@
+## CURRENT — owner delegates N1 implementation to Codex (06.12.2026)
+
+Owner requested Codex task for staged N1–N3 implementation; current authorization N1 only in existing Draft PR #206 / issue #205, branch `feat/nav3-n1-foundation`. Read [N1 Codex handoff](docs/NAV3_N1_CODEX_HANDOFF.md) completely; it governs remaining N1 scope, safety, tests and acceptance. Exact candidate `e412387aea82773da201a1de69a71d79ce658d3b` QUICK #541 5/5 SUCCESS (run/job level); this handoff is docs-only. No concurrent assistant runtime edits during Codex implementation, no autonomous FULL/Ready/merge or start of N2/N3. Existing owner-approved motion/modal/route policies and N0 safeguards remain. Earlier CURRENT entries historical where inconsistent.
+
 ## CURRENT — swipe fix accepted; N1/N2 decisions recorded (06.12.2026)
 
 - Libellaro 0.6.7, Android-first KMP/CMP, SQLDelight/SQLCipher/WAL v31/floor v27. N0 #201 merged at main `79255131d5d98404b1b43cffd397b5d75556a36b`; canonical Objects → Project → Ceiling Nav3 default on Android, build rollback retained; HUD and rejected Single Dispatcher not integrated. Prior feature FULL #1427/#1164 successful; post-merge [Android #1428](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47658501943), [CMP #1165](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47658501902) and [Objects Contract #5](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47658501875) completed SUCCESS on main merge SHA (run-level verification).
