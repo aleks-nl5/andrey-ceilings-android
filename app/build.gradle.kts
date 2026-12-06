@@ -123,6 +123,14 @@ android {
             "../shared/src/commonTest/kotlin/com/andreyceilings/shared/db", "../shared/src/testFixtures/kotlin"))
     } else sourceSets.getByName("androidTest").kotlin.directories.add("src/productionTest/kotlin")
 
+    // Owner-approved opt-in visual experiment; never collected by ordinary FULL/QUICK.
+    if (providers.gradleProperty("n0VisualDiagnostics").orNull == "true") {
+        require(nav3N0Probe && !productionReleaseSmoke && !quickUnsignedRelease) {
+            "Visual diagnostics require explicit debug Nav3 N0 mode"
+        }
+        sourceSets.getByName("androidTest").kotlin.directories.add("src/n0VisualDiagnostic/kotlin")
+    }
+
     // AGP 9+ built-in Kotlin uses the Java compile target by default.
     buildFeatures {
         compose = true

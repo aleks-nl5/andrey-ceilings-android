@@ -91,7 +91,7 @@ jobs:
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Execute focused scene and actual AppRoot tests
+      - name: Execute required functional scene and actual AppRoot tests (no pixel oracle)
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
