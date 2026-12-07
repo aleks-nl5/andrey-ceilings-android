@@ -61,14 +61,10 @@ class MeasurementElementsStore(private val database: PrototypeDatabase, private 
     private val estimates = ImmutableEstimateRepository(database)
 
     suspend fun savedQuotes(projectId: Long? = null, measurementUuid: String? = null): List<SavedIndividualQuote> = estimateAccess {
-        estimates.frozenIndividuals().filter { (projectId == null || it.projectId == projectId) &&
-            (measurementUuid == null || it.measurementUuid == measurementUuid) }.map {
-            checkNotNull(estimates.exactIndividual(it.seriesUuid, it.revisionUuid))
-        }
+        estimates.activeIndividuals(projectId = projectId, measurementUuid = measurementUuid)
     }
     suspend fun savedQuote(seriesUuid: String, revisionUuid: String? = null): SavedIndividualQuote? = estimateAccess {
-        val id = revisionUuid ?: estimates.frozenIndividual(seriesUuid)?.revisionUuid ?: return@estimateAccess null
-        estimates.exactIndividual(seriesUuid, id)
+        if (revisionUuid == null) estimates.latestIndividual(seriesUuid) else estimates.exactIndividual(seriesUuid, revisionUuid)
     }
     internal suspend fun registryQuote(seriesUuid: String, revisionUuid: String, expectedProjectId: Long): SavedIndividualQuote? =
         estimateAccess {
@@ -81,7 +77,10 @@ class MeasurementElementsStore(private val database: PrototypeDatabase, private 
         }
 
     internal suspend fun quoteVersionOptions(seriesUuid: String) = estimateAccess {
-        database.frozenRevisionQueries.individualVersionOptions(seriesUuid).executeAsList()
+        database.frozenRevisionQueries.individualVersionOptions(seriesUuid).executeAsList().map { row ->
+            val exact = frozenOrUnavailable { estimates.exactIndividual(seriesUuid, row.revisionUuid) }
+            row.copy(title = exact?.frozen?.title)
+        }
     }
 
     internal suspend fun approvedQuotesForCeiling(projectId: Long, measurementUuid: String) = estimateAccess {
@@ -96,11 +95,28 @@ class MeasurementElementsStore(private val database: PrototypeDatabase, private 
         seriesUuid: String,
         revisionUuid: String,
         zone: TimeZone = TimeZone.currentSystemDefault()
-    ): FrozenEstimateDocument? = estimateAccess {
+    ): FrozenEstimateDocument? = individualDocumentSnapshot(seriesUuid, revisionUuid, zone)?.second
+
+    internal suspend fun individualDocumentSnapshot(seriesUuid: String, revisionUuid: String,
+        zone: TimeZone = TimeZone.currentSystemDefault()
+    ): Pair<SavedIndividualQuote, FrozenEstimateDocument>? = estimateAccess {
         val saved = estimates.exactIndividual(seriesUuid, revisionUuid) ?: return@estimateAccess null
-        val address = projects.find(saved.projectId)?.takeIf { it.uuid == saved.frozen.source.projectUuid }?.address
-        FrozenEstimateDocument.from(saved, address, zone, saved.frozen.issuerDigest?.let { issuerProfiles.snapshot(it).documentIssuer() })
+        val issuer = saved.frozen.issuerDigest?.let { issuerProfiles.snapshot(it).documentIssuer() }
+        saved to FrozenEstimateDocument.from(saved, currentDocumentAddress(saved), zone, issuer)
     }
+
+    internal suspend fun verifyIndividualExport(expected: SavedIndividualQuote, expectedAddress: String?): SavedIndividualQuote =
+        estimateAccess {
+            val saved = requireFrozen(estimates.exactIndividual(expected.seriesUuid, expected.revisionUuid))
+            checkFrozen(saved.frozen == expected.frozen && saved.createdAt == expected.createdAt &&
+                saved.versionNumber == expected.versionNumber && currentDocumentAddress(saved) == expectedAddress)
+            saved.frozen.issuerDigest?.let { issuerProfiles.snapshot(it) }
+            saved
+        }
+
+    private fun currentDocumentAddress(saved: SavedIndividualQuote): String? =
+        projects.find(saved.projectId)?.takeIf { it.uuid == saved.frozen.source.projectUuid }
+            ?.address?.takeIf(String::isNotBlank)
 
     private val consolidatedComposer = MutableStateFlow<ConsolidatedComposerSession?>(null)
     internal val consolidatedSession = consolidatedComposer.asStateFlow()
@@ -249,16 +265,17 @@ class MeasurementElementsStore(private val database: PrototypeDatabase, private 
         estimateAccess { consolidated.delete(projectId, expected, entireSeries, nowMillis()) }
             .also { if (it) consolidatedChanges.update { it + 1 } }
 
-    internal suspend fun consolidatedSavedDocument(revisionUuid: String) = estimateAccess {
-        val saved = checkNotNull(consolidated.read(revisionUuid))
-        saved.document(saved.frozen.issuerDigest?.let { issuerProfiles.snapshot(it).documentIssuer() })
+    internal suspend fun consolidatedDocumentSnapshot(revisionUuid: String) = estimateAccess {
+        val saved = requireFrozen(consolidated.read(revisionUuid))
+        saved.frozen to saved.document(saved.frozen.issuerDigest?.let { issuerProfiles.snapshot(it).documentIssuer() })
     }
 
-    internal suspend fun verifyConsolidatedExport(revisionUuid: String) = estimateAccess {
-        val saved = checkNotNull(consolidated.read(revisionUuid))
-        saved.document()
+    internal suspend fun verifyConsolidatedExport(expected: FrozenConsolidatedEstimate) = estimateAccess {
+        val saved = requireFrozen(consolidated.read(expected.revisionUuid))
+        checkFrozen(saved.frozen == expected)
+        saved.frozen.issuerDigest?.let { issuerProfiles.snapshot(it) }
         if (saved.status == EstimateWorkflowStatus.DRAFT) {
-            checkNotNull(consolidated.confirmation(revisionUuid, EstimateWorkflowStatus.SENT))
+            requireFrozen(consolidated.confirmation(expected.revisionUuid, EstimateWorkflowStatus.SENT))
         } else null
     }
 
@@ -287,8 +304,7 @@ class MeasurementElementsStore(private val database: PrototypeDatabase, private 
             target.status == EstimateWorkflowStatus.APPROVED -> target
             else -> null
         } ?: return@estimateAccess null
-        database.consolidatedQuotesQueries.coveredApproval(affected.projectId, affected.frozen.source.measurementUuid,
-            affected.revisionUuid).executeAsOneOrNull()?.let { it.revisionUuid to it.version }
+        consolidated.linkedApproval(affected.projectId, affected.frozen.source.measurementUuid, affected.revisionUuid)
     }
 
     private suspend fun <T> consolidatedRead(block: (CoroutineContext) -> T): T {
@@ -339,12 +355,11 @@ class MeasurementElementsStore(private val database: PrototypeDatabase, private 
         if (openedRevisionUuid != null && estimates.exactIndividual(seriesUuid, openedRevisionUuid) == null)
             return@estimateAccess null
         val historical = estimates.revisions(seriesUuid).lastOrNull() ?: return@estimateAccess null
-        val latest = estimates.frozenIndividual(seriesUuid)
+        val latest = estimates.latestIndividual(seriesUuid)
         val saved = if (latest != null) {
-            val active = estimates.exactIndividual(seriesUuid, latest.revisionUuid) ?: return@estimateAccess null
             val head = if (historical.revisionUuid == latest.revisionUuid) null
                 else HistoricalRevisionHead(historical.revisionUuid, historical.versionNumber)
-            active.copy(historicalHead = head)
+            latest.copy(historicalHead = head)
         } else {
             if (!allowDeletedSeries || openedRevisionUuid != null) return@estimateAccess null
             val deletedAt = estimates.series(seriesUuid)?.deletedAt ?: return@estimateAccess null

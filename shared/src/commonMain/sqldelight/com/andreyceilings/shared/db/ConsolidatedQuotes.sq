@@ -112,10 +112,10 @@ approved:
 SELECT * FROM consolidated_workflow WHERE projectId = ? AND status = 'APPROVED';
 
 activeVersions:
-SELECT r.revisionUuid, r.versionNumber, r.title, r.createdAt, r.finalCents, r.currency, w.status, w.version, n.publicNumber
+SELECT r.revisionUuid, r.versionNumber, r.title, r.createdAt, r.finalCents, r.currency, coalesce(w.status, '') AS status, coalesce(w.version, -1) AS version, coalesce(n.publicNumber, '') AS publicNumber
 FROM consolidated_series s JOIN consolidated_revisions r USING(seriesUuid)
-JOIN consolidated_workflow w USING(revisionUuid)
-JOIN estimate_number_reservations n USING(seriesUuid)
+LEFT JOIN consolidated_workflow w USING(revisionUuid)
+LEFT JOIN estimate_number_reservations n USING(seriesUuid)
 JOIN projects p ON p.id = s.projectId
 WHERE s.projectId = :projectId AND p.deletedAt IS NULL AND w.deletedAt IS NULL
 ORDER BY r.versionNumber DESC;
@@ -153,10 +153,14 @@ WHERE w.projectId = :projectId AND w.status = 'APPROVED' AND m.measurementUuid =
 AND m.individualRevisionUuid = :individualRevisionUuid;
 
 approvedFinance:
-SELECT w.projectId AS ownerId, r.finalCents, r.currency, r.discountMode, r.discountValue, m.measurementUuid, m.individualRevisionUuid
-FROM consolidated_workflow w JOIN consolidated_revisions r USING(revisionUuid)
-LEFT JOIN consolidated_members m ON m.consolidatedRevisionUuid = w.revisionUuid
+SELECT w.projectId AS ownerId, w.revisionUuid, w.version
+FROM consolidated_workflow w
 JOIN projects p ON p.id = w.projectId AND p.deletedAt IS NULL
 WHERE w.projectId BETWEEN coalesce(:projectId, 1) AND coalesce(:projectId, 9223372036854775807)
 AND w.status = 'APPROVED'
-ORDER BY m.position;
+UNION ALL
+SELECT r.projectId AS ownerId, r.revisionUuid, -1 AS version
+FROM consolidated_revisions r
+JOIN projects p ON p.id = r.projectId AND p.deletedAt IS NULL
+WHERE r.projectId BETWEEN coalesce(:projectId, 1) AND coalesce(:projectId, 9223372036854775807)
+AND NOT EXISTS (SELECT 1 FROM consolidated_workflow w WHERE w.revisionUuid = r.revisionUuid AND w.projectId = r.projectId);

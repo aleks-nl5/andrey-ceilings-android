@@ -35,15 +35,13 @@ internal fun ImmutableEstimateRepository.saveIndividual(
     if (target != null) revisions.selectRevisionReceipt(request.operationUuid).executeAsOneOrNull()?.let { receipt ->
         if (receipt.command != command) fail(IndividualEstimateSaveFailure.Reason.OPERATION_CONFLICT)
         val existing = checkNotNull(series(receipt.seriesUuid))
-        val exact = checkNotNull(historicalIndividual(receipt.seriesUuid, receipt.revisionUuid))
-        verifyFrozenRevisionReceipt(request.operationUuid, command, exact.frozen)
+        requireFrozen(historicalIndividual(receipt.seriesUuid, receipt.revisionUuid))
         return@transactionWithResult CreatedEstimateSeries(existing.seriesUuid, existing.documentNumber, receipt.revisionUuid, existing.localSequence)
     }
     q.selectEstimateSaveReceipt(request.operationUuid).executeAsOneOrNull()?.let { receipt ->
         if (receipt.command != command) fail(IndividualEstimateSaveFailure.Reason.OPERATION_CONFLICT)
         val existing = checkNotNull(series(receipt.seriesUuid))
-        val exact = checkNotNull(historicalIndividual(receipt.seriesUuid, receipt.revisionUuid))
-        verifyFrozenSaveReceipt(request.operationUuid, command, exact.frozen)
+        requireFrozen(historicalIndividual(receipt.seriesUuid, receipt.revisionUuid))
         return@transactionWithResult CreatedEstimateSeries(existing.seriesUuid, existing.documentNumber,
             receipt.revisionUuid, existing.localSequence)
     }
@@ -59,7 +57,7 @@ internal fun ImmutableEstimateRepository.saveIndividual(
         if (root.deletedAt != resuming) fail(IndividualEstimateSaveFailure.Reason.STALE_REVISION)
         if (t.openedRevisionUuid != null && exactIndividual(t.seriesUuid, t.openedRevisionUuid) == null)
             fail(IndividualEstimateSaveFailure.Reason.UNAVAILABLE)
-        val latest = frozenIndividual(t.seriesUuid)
+        val latest = latestIndividual(t.seriesUuid)
         val historicalHead = database.estimateHistoryQueries.selectLatestEstimateRevision(t.seriesUuid).executeAsOneOrNull()
         if (historicalHead == null || historicalHead.revisionUuid != t.parentUuid || historicalHead.versionNumber != t.parentVersion)
             fail(IndividualEstimateSaveFailure.Reason.STALE_REVISION)
@@ -73,9 +71,10 @@ internal fun ImmutableEstimateRepository.saveIndividual(
         } else {
             if (latest == null || latest.revisionUuid != t.expectedLatestRevisionUuid || latest.versionNumber != t.expectedVersion)
                 fail(IndividualEstimateSaveFailure.Reason.STALE_REVISION)
-            exactIndividual(t.seriesUuid, t.expectedLatestRevisionUuid)
+            latest
         } ?: fail(IndividualEstimateSaveFailure.Reason.UNAVAILABLE)
         if (frozen.statusVersion != t.expectedStatusVersion) fail(IndividualEstimateSaveFailure.Reason.STALE_STATUS)
+        if (t.parentUuid != frozen.revisionUuid) requireFrozen(historicalIndividual(t.seriesUuid, t.parentUuid))
         frozen
     }
     val selection = request.selection
@@ -99,6 +98,7 @@ internal fun ImmutableEstimateRepository.saveIndividual(
     val currency = read.catalog.currency
     val issuer = com.andreyceilings.shared.profile.IssuerProfileRepository(database)
     val issuerDigest = read.issuerDigest
+    issuerDigest?.let { issuer.snapshot(it) }
     val fingerprint = quoteSaveFingerprint(request.sessionId, preview.signature, request.discountText, amounts,
         currency, issuerDigest)
     if (amounts != request.expectedAmounts || fingerprint != request.expectedFingerprint)

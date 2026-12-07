@@ -109,11 +109,10 @@ fun CeilingRegistryScreen(
     val rows = (base as? RegistryRead.Ready)?.data
     val finances = (finance as? RegistryRead.Ready)?.data
     val filter = controls.filter
-    val cached = store?.filteredCeilingCache?.value?.takeIf { it.first == filter }
-    val filtered by produceState(cached, rows, finances, filter) {
-        val result = rows?.let { withContext(Dispatchers.Default) { filter to filterCeilingRegistry(it, finances, filter) } }
-        if (result != null) store?.filteredCeilingCache?.record(result)
-        value = result
+    val filtered by key(rows, finances, filter) {
+        produceState<Pair<RegistryFilter, List<ActiveCeilings>>?>(null) {
+            value = rows?.let { withContext(Dispatchers.Default) { filter to filterCeilingRegistry(it, finances, filter) } }
+        }
     }
     val waitingForFinance = finance is RegistryRead.Loading &&
         (controls.filter.query.isNotBlank() || controls.filter.statuses.isNotEmpty() ||
@@ -275,13 +274,12 @@ fun QuoteRegistryScreen(store: ObjectsClientsStore?, contentPadding: PaddingValu
     val result = registryRead(flow, retry)
     val series = (result as? RegistryRead.Ready)?.data
     val filter = controls.filter
-    val cached = store?.filteredQuoteCache?.value?.takeIf { it.first == filter }
-    val filtered by produceState(cached, series, filter) {
-        val result = series?.let { withContext(Dispatchers.Default) { filter to filterQuoteRegistry(it, filter) } }
-        if (result != null) store?.filteredQuoteCache?.record(result)
-        value = result
+    val filtered by key(series, filter) {
+        produceState<Pair<RegistryFilter, List<RegistrySeries>>?>(null) {
+            value = series?.let { withContext(Dispatchers.Default) { filter to filterQuoteRegistry(it, filter) } }
+        }
     }
-    val visible = filtered?.second.takeIf { series != null }
+    val visible = filtered?.second
     var document by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     LaunchedEffect(requestedQuote, store) {
         if (foreground && ownsEntry() && requestedQuote != null && store != null) {

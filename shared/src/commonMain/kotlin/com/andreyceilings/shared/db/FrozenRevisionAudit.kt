@@ -55,13 +55,9 @@ fun verifyFrozenEstimateContents(driver: SqlDriver, version: Long = PriceCatalog
             rejectRows("SELECT count(*) FROM estimate_number_reservations WHERE estimateType = 'CONSOLIDATED'")
         }
         for (reservation in issuance.selectAllReservations().executeAsList()) {
-            val date = kotlinx.datetime.LocalDate.parse(reservation.issueDate)
-            val policy = frozenEstimateJson.decodeFromString<EstimateNumberPolicy>(reservation.policy)
-            rootPolicies[reservation.seriesUuid] = policy
+            rootPolicies[reservation.seriesUuid] = verifyFrozenReservation(reservation.seriesUuid,
+                reservation.issueDate, reservation.issueYear, reservation.policy, reservation.sequence, reservation.publicNumber)
             reservation.operationUuid?.let { check(isEstimateUuid(it) && !reservation.command.isNullOrBlank()) }
-            check(isEstimateUuid(reservation.seriesUuid) && date.year.toLong() == reservation.issueYear &&
-                date.toString() == reservation.issueDate &&
-                EstimateNumbering.render(policy, date, reservation.sequence) == reservation.publicNumber)
         }
     }
     if (version >= 21) {

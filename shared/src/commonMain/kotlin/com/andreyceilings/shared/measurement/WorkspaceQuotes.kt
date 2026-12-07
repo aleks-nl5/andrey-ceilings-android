@@ -129,7 +129,11 @@ internal fun WorkspaceQuotes(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            if (ownsList()) error = true
+            if (ownsList()) {
+                rows = null
+                session.opened = null
+                error = true
+            }
         }
     }
     val changeLinkedStatus = if (surfaceActive) linkedQuoteStatusChange(::ownsList) else null
@@ -576,17 +580,18 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
         failed = false
         scope.launch {
             try {
-                val document = checkNotNull(store.estimateDocument(quote.seriesUuid, quote.revisionUuid))
+                val (snapshot, document) = checkNotNull(store.individualDocumentSnapshot(quote.seriesUuid, quote.revisionUuid))
                 val options = DocumentPresentationOptions(EstimateDocumentSection.entries.filter {
                     it != EstimateDocumentSection.ISSUER && it != EstimateDocumentSection.PHOTOS
                 }, pdf = pdfDefaults, moneyFormat = moneyFormat, language = language).withDefaultTerms()
                 val presentation = PdfStrings(language).presentation(options)
                 val pages = withContext(Dispatchers.Default) { layoutEstimateDocument(document, presentation, textMeasurer) }
+                val verified = store.verifyIndividualExport(snapshot, document.currentAddress)
                 exporter.exportWithShareConfirmation(pages, action, onComplete = {
                     failed = it != null
                     exporting = false
                 }, onShareDispatched = {
-                    if (action == EstimateDocumentAction.SHARE) store.markQuoteShareDispatched(quote)
+                    if (action == EstimateDocumentAction.SHARE) store.markQuoteShareDispatched(verified)
                 })
             } catch (e: CancellationException) {
                 throw e

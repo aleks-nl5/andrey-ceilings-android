@@ -145,6 +145,33 @@ class ConsolidatedEstimateRepositoryTest {
         verifyFrozenEstimateContents(driver)
     }
 
+    @Test fun missingConsolidatedMemberBlocksFinanceExportAndLinkedWrites() = withDatabase { driver, db ->
+        val f = Fixture(db)
+        val source = f.individual()
+        val another = f.individual()
+        val entry = f.consolidated.save(f.command(listOf(source, another)), date, 750)
+        assertTrue(f.consolidated.changeStatus(
+            assertNotNull(f.consolidated.confirmation(entry.revisionUuid, APPROVED)), false, 751))
+        val store = ObjectsClientsStore(db) { 752 }
+        val elements = store.measurementDetails.elements
+        runBlocking {
+            val (preview, _) = elements.consolidatedDocumentSnapshot(entry.revisionUuid)
+            assertNotNull(store.observeDashboardFinance().first())
+            driver.execute(null, "DELETE FROM consolidated_members WHERE consolidatedRevisionUuid = ? AND position = 0", 1) {
+                bindString(0, entry.revisionUuid)
+            }
+            assertNull(store.observeDashboardFinance().first())
+            assertFailsWith<FrozenEstimateIntegrityViolation> { elements.verifyConsolidatedExport(preview) }
+            assertFailsWith<FrozenEstimateIntegrityViolation> {
+                f.individuals.setWorkflowStatus(source.revisionUuid, 2, SENT, 753,
+                    expectedConsolidatedApproval = entry.revisionUuid to 2L)
+            }
+            assertEquals(APPROVED, f.status(source))
+            assertEquals(APPROVED.name, db.consolidatedQuotesQueries.workflow(entry.revisionUuid).executeAsOne().status)
+            store.closeAndAwaitProjectReads()
+        }
+    }
+
     @Test fun handoffRejectsStaleOrPartialUpdatesAndIsIdempotent() = withDatabase { driver, db ->
         val f = Fixture(db)
         val a = f.individual()

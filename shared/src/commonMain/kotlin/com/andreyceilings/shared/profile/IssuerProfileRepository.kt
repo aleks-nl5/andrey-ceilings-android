@@ -1,6 +1,7 @@
 package com.andreyceilings.shared.profile
 
 import com.andreyceilings.shared.db.PrototypeDatabase
+import com.andreyceilings.shared.estimate.checkFrozen
 import com.andreyceilings.shared.estimate.frozenEstimateJson
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -58,7 +59,7 @@ internal class IssuerProfileRepository(private val database: PrototypeDatabase) 
     fun verifyRevision(revisionUuid: String, expected: String?, consolidated: Boolean) {
         val query = if (consolidated) queries.selectConsolidatedIssuer(revisionUuid)
         else queries.selectIndividualIssuer(revisionUuid)
-        check(query.executeAsOneOrNull() == expected)
+        checkFrozen(query.executeAsOneOrNull() == expected)
     }
 
     fun verifyContents() {

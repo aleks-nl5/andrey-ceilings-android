@@ -37,6 +37,51 @@ FROM (SELECT * FROM estimate_v1_frozen UNION ALL SELECT * FROM estimate_revision
 JOIN estimate_revisions r ON r.revisionUuid = f.revisionUuid
 JOIN estimate_series s ON s.seriesUuid = r.seriesUuid JOIN estimate_revision_workflow w ON w.revisionUuid = r.revisionUuid JOIN estimate_revision_choice c ON c.seriesUuid = s.seriesUuid
 WHERE s.seriesUuid = ? AND r.revisionUuid = ?;
+-- Distinguish a missing exact row from a legacy revision or an unknown ID.
+isIndividualRevision:
+SELECT EXISTS (
+    SELECT 1 FROM estimate_revisions r
+    WHERE r.revisionUuid = :revisionUuid AND r.seriesUuid = :seriesUuid
+    AND (r.calculationRuleVersion GLOB 'individual-quote-v*'
+        OR EXISTS (SELECT 1 FROM estimate_revisions root
+            JOIN estimate_v1_frozen f USING(revisionUuid) WHERE root.seriesUuid = r.seriesUuid)
+        OR EXISTS (SELECT 1 FROM estimate_revision_frozen f WHERE f.revisionUuid = r.revisionUuid))
+);
+
+hasExactIndividualPayload:
+SELECT EXISTS (
+    SELECT 1 FROM estimate_revisions r
+    LEFT JOIN estimate_v1_frozen f USING(revisionUuid)
+    LEFT JOIN estimate_revision_frozen n USING(revisionUuid)
+    WHERE r.revisionUuid = :revisionUuid AND r.seriesUuid = :seriesUuid
+    AND ((r.versionNumber = 1 AND f.revisionUuid IS NOT NULL AND n.revisionUuid IS NULL)
+      OR (r.versionNumber > 1 AND n.revisionUuid IS NOT NULL AND f.revisionUuid IS NULL))
+);
+
+individualTombstone:
+SELECT deletedAt FROM estimate_revision_tombstones WHERE revisionUuid = ?;
+
+-- Metadata-only selection of known individual revisions, including broken matches.
+activeIndividualReferences:
+SELECT r.seriesUuid, r.revisionUuid FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid
+WHERE (:seriesUuid IS NULL OR s.seriesUuid = :seriesUuid) AND s.deletedAt IS NULL
+AND (:projectId IS NULL OR s.projectId = :projectId)
+AND (:measurementUuid IS NULL OR s.measurementUuid = :measurementUuid)
+AND NOT EXISTS (SELECT 1 FROM estimate_revision_tombstones d WHERE d.revisionUuid = r.revisionUuid)
+AND (r.calculationRuleVersion GLOB 'individual-quote-v*'
+    OR EXISTS (SELECT 1 FROM estimate_v1_frozen f WHERE f.revisionUuid = r.revisionUuid)
+    OR EXISTS (SELECT 1 FROM estimate_revision_frozen f WHERE f.revisionUuid = r.revisionUuid))
+ORDER BY s.createdAt DESC, s.seriesUuid, r.versionNumber DESC;
+
+activeIndividualHead:
+SELECT r.revisionUuid FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid
+WHERE s.seriesUuid = :seriesUuid AND s.deletedAt IS NULL
+AND NOT EXISTS (SELECT 1 FROM estimate_revision_tombstones d WHERE d.revisionUuid = r.revisionUuid)
+AND (r.calculationRuleVersion GLOB 'individual-quote-v*'
+    OR EXISTS (SELECT 1 FROM estimate_v1_frozen f WHERE f.revisionUuid = r.revisionUuid)
+    OR EXISTS (SELECT 1 FROM estimate_revision_frozen f WHERE f.revisionUuid = r.revisionUuid))
+ORDER BY r.versionNumber DESC LIMIT 1;
+
 selectExactLatest:
 SELECT f.*, r.seriesUuid, r.createdAt, r.versionNumber, r.parentRevisionUuid, s.publicNumber, s.projectId, s.measurementUuid,
  w.status, w.version AS statusVersion, w.updatedAt AS statusUpdatedAt, c.selectedRevisionUuid, c.version AS choiceVersion
@@ -82,7 +127,10 @@ AND NOT EXISTS (SELECT 1 FROM estimate_revision_tombstones d WHERE d.revisionUui
 RETURNING revisionUuid;
 
 countFrozenSeries:
-SELECT count(*) FROM estimate_v1_frozen f JOIN estimate_revisions r USING(revisionUuid) WHERE r.seriesUuid = ?;
+SELECT count(*) FROM estimate_revisions r WHERE r.seriesUuid = ?
+AND (r.calculationRuleVersion GLOB 'individual-quote-v*'
+    OR EXISTS (SELECT 1 FROM estimate_v1_frozen f WHERE f.revisionUuid = r.revisionUuid)
+    OR EXISTS (SELECT 1 FROM estimate_revision_frozen f WHERE f.revisionUuid = r.revisionUuid));
 
 -- All active individual series take priority. With none, return only the newest
 -- historical series so the same public number can be continued after deletion.
@@ -119,13 +167,14 @@ AND NOT EXISTS (
 )
 RETURNING seriesUuid;
 
--- Object summary only. Open/export still verifies the exact frozen document.
+-- Candidate discovery only. Read the exact contributors in the same transaction.
 selectProjectQuoteMetadata:
 WITH candidates AS (
-    SELECT p.id AS ownerId, m.id AS ceilingId, m.uuid AS ceilingUuid, s.seriesUuid, r.revisionUuid, r.versionNumber, r.createdAt,
+    SELECT p.id AS ownerId, CAST(CASE WHEN m.projectId = s.projectId THEN m.id ELSE 0 END AS INTEGER) AS ceilingId,
+        coalesce(m.uuid, '') AS ceilingUuid, s.seriesUuid, r.revisionUuid, r.versionNumber, r.createdAt,
         r.currency, coalesce(w.status, '') AS workflowStatus,
         CASE
-            WHEN trim(m.uuid) = '' OR trim(s.seriesUuid) = '' OR trim(r.revisionUuid) = ''
+            WHEN m.id IS NULL OR m.projectId != s.projectId OR trim(m.uuid) = '' OR trim(s.seriesUuid) = '' OR trim(r.revisionUuid) = ''
                 OR typeof(r.versionNumber) != 'integer' OR r.versionNumber < 1
                 OR typeof(r.createdAt) != 'integer' OR r.createdAt < 1
                 OR typeof(w.version) != 'integer' OR w.version < 1
@@ -142,26 +191,28 @@ WITH candidates AS (
         ) AS seriesRank
     FROM projects p
     JOIN estimate_series s ON s.projectId = p.id AND s.deletedAt IS NULL
-    JOIN room_measurements m ON m.uuid = s.measurementUuid AND m.projectId = p.id AND m.deletedAt IS NULL
+    LEFT JOIN room_measurements m ON m.uuid = s.measurementUuid
     JOIN estimate_revisions r ON r.seriesUuid = s.seriesUuid
     LEFT JOIN estimate_revision_workflow w ON w.revisionUuid = r.revisionUuid
     LEFT JOIN estimate_v1_frozen f ON f.revisionUuid = r.revisionUuid
     LEFT JOIN estimate_revision_frozen n ON n.revisionUuid = r.revisionUuid
     WHERE p.id BETWEEN coalesce(:projectId, 1) AND coalesce(:projectId, 9223372036854775807)
-        AND p.deletedAt IS NULL
+        AND p.deletedAt IS NULL AND m.deletedAt IS NULL
         AND (w.status IS NULL OR w.status != 'REJECTED')
-        AND (w.status IS NOT NULL OR f.revisionUuid IS NOT NULL OR n.revisionUuid IS NOT NULL)
+        AND (w.status IS NOT NULL OR f.revisionUuid IS NOT NULL OR n.revisionUuid IS NOT NULL
+            OR r.calculationRuleVersion GLOB 'individual-quote-v*')
+        AND (:approvedOnly = 0 OR w.status IS NULL OR w.status NOT IN ('DRAFT', 'SENT', 'REJECTED'))
         AND NOT EXISTS (SELECT 1 FROM estimate_revision_tombstones d WHERE d.revisionUuid = r.revisionUuid)
 ), ranked AS (
-    SELECT ownerId, ceilingId, ceilingUuid, revisionUuid, workflowStatus, currency, finalCents,
+    SELECT ownerId, ceilingId, ceilingUuid, seriesUuid, revisionUuid, workflowStatus, currency, finalCents,
         row_number() OVER (
-            PARTITION BY ceilingId
+            PARTITION BY ownerId, ceilingId
             ORDER BY CASE WHEN workflowStatus = 'APPROVED' THEN 0 ELSE 1 END,
                 createdAt DESC, versionNumber DESC, seriesUuid DESC, revisionUuid DESC
         ) AS displayRank
     FROM candidates WHERE workflowStatus = 'APPROVED' OR seriesRank = 1
 )
-SELECT ownerId, ceilingId, ceilingUuid, revisionUuid, workflowStatus, currency, CAST(finalCents AS INTEGER) AS finalCents
+SELECT ownerId, ceilingId, ceilingUuid, seriesUuid, revisionUuid, workflowStatus, currency, CAST(finalCents AS INTEGER) AS finalCents
 FROM ranked WHERE workflowStatus = 'APPROVED' OR displayRank = 1;
 
 individualVersionOptions:
@@ -181,3 +232,37 @@ JOIN estimate_revision_workflow w ON w.revisionUuid = r.revisionUuid
 WHERE s.projectId = :projectId AND s.measurementUuid = :measurementUuid AND s.deletedAt IS NULL
 AND w.status = 'APPROVED'
 AND NOT EXISTS (SELECT 1 FROM estimate_revision_tombstones d WHERE d.revisionUuid = r.revisionUuid);
+
+documentOperationUses:
+SELECT count(*) FROM (
+    SELECT operationUuid FROM estimate_save_receipts WHERE operationUuid = :operationUuid
+    UNION ALL SELECT operationUuid FROM estimate_revision_receipts WHERE operationUuid = :operationUuid
+    UNION ALL SELECT operationUuid FROM estimate_number_reservations WHERE operationUuid = :operationUuid
+    UNION ALL SELECT operationUuid FROM consolidated_revisions WHERE operationUuid = :operationUuid
+);
+
+-- Subscription only. Never execute it to discover business data. Every table read
+-- by the contributor checks must invalidate an active finance/registry collector.
+frozenProjectionChanges:
+SELECT 1 AS signal WHERE EXISTS (
+    SELECT 1 FROM estimate_series WHERE 0
+    UNION ALL SELECT 1 FROM estimate_revisions WHERE 0
+    UNION ALL SELECT 1 FROM estimate_v1_frozen WHERE 0
+    UNION ALL SELECT 1 FROM estimate_revision_frozen WHERE 0
+    UNION ALL SELECT 1 FROM estimate_workflow WHERE 0
+    UNION ALL SELECT 1 FROM estimate_revision_workflow WHERE 0
+    UNION ALL SELECT 1 FROM estimate_revision_choice WHERE 0
+    UNION ALL SELECT 1 FROM estimate_revision_tombstones WHERE 0
+    UNION ALL SELECT 1 FROM estimate_save_receipts WHERE 0
+    UNION ALL SELECT 1 FROM estimate_revision_receipts WHERE 0
+    UNION ALL SELECT 1 FROM estimate_number_reservations WHERE 0
+    UNION ALL SELECT 1 FROM issuer_individual_revisions WHERE 0
+    UNION ALL SELECT 1 FROM issuer_consolidated_revisions WHERE 0
+    UNION ALL SELECT 1 FROM consolidated_series WHERE 0
+    UNION ALL SELECT 1 FROM consolidated_revisions WHERE 0
+    UNION ALL SELECT 1 FROM consolidated_workflow WHERE 0
+    UNION ALL SELECT 1 FROM consolidated_members WHERE 0
+    UNION ALL SELECT 1 FROM projects WHERE 0
+    UNION ALL SELECT 1 FROM room_measurements WHERE 0
+    UNION ALL SELECT 1 FROM clients WHERE 0
+);

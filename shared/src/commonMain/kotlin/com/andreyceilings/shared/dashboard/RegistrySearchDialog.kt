@@ -57,8 +57,9 @@ fun RegistrySearchDialog(store: ObjectsClientsStore?, onClose: () -> Unit,
     val works = key(query, horizon) { calendarState(workFlow) }
     val objectFlow = remember(store) { store?.uiObjectsRows() }
     val ceilingFlow = remember(store) { store?.uiRegistryCeilings() }
-    val financeFlow = remember(store) { store?.uiRegistryCeilingFinance() }
-    val quoteFlow = remember(store) { store?.uiRegistryQuotes() }
+    val hasQuery = query.isNotBlank()
+    val financeFlow = remember(store, hasQuery) { if (hasQuery) store?.uiRegistryCeilingFinance() else null }
+    val quoteFlow = remember(store, hasQuery) { if (hasQuery) store?.uiRegistryQuotes() else null }
     val objectsRead = registryRead(objectFlow)
     val ceilingRead = registryRead(ceilingFlow)
     val financeRead = registryRead(financeFlow)
@@ -70,15 +71,13 @@ fun RegistrySearchDialog(store: ObjectsClientsStore?, onClose: () -> Unit,
     val loading = listOf(objectsRead, ceilingRead, financeRead, quoteRead).any { it is RegistryRead.Loading }
     val unavailable = listOf(objectsRead, ceilingRead, financeRead, quoteRead).any { it is RegistryRead.Unavailable }
     val projectLabels = localizedProjectSearchLabels()
-    val matches by produceState<Triple<String, ProjectSearchLabels, GlobalRegistryMatches>?>(
-        null, query, objects, ceilings, finance, quotes, projectLabels
-    ) {
-        val requested = query
-        value = Triple(requested, projectLabels, withContext(Dispatchers.Default) {
-            globalRegistryMatches(requested, objects, ceilings, finance, quotes, projectLabels)
-        })
-    }
-    val current = matches?.takeIf { it.first == query && it.second == projectLabels }?.third
+    val current = key(query, objects, ceilings, finance, quotes, projectLabels) {
+        produceState<GlobalRegistryMatches?>(null) {
+            value = withContext(Dispatchers.Default) {
+                globalRegistryMatches(query, objects, ceilings, finance, quotes, projectLabels)
+            }
+        }
+    }.value
     Dialog(onDismissRequest = onClose, properties = properties) {
         val focusRequester = remember { FocusRequester() }
         val keyboard = LocalSoftwareKeyboardController.current

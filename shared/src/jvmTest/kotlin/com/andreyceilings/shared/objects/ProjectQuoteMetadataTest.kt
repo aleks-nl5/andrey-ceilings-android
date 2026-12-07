@@ -1,7 +1,11 @@
 package com.andreyceilings.shared.objects
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.andreyceilings.shared.db.FrozenIndividualEstimateProof
+import com.andreyceilings.shared.db.FrozenRevisionProof
+import com.andreyceilings.shared.db.MeasurementPricingFixture
 import com.andreyceilings.shared.db.MeasurementRepository
+import com.andreyceilings.shared.estimate.FrozenEstimateIntegrityViolation
 import com.andreyceilings.shared.db.ProjectRepository
 import com.andreyceilings.shared.db.PrototypeDatabase
 import com.andreyceilings.shared.estimate.EstimateWorkflowStatus
@@ -9,10 +13,10 @@ import com.andreyceilings.shared.estimate.ImmutableEstimateRepository
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -25,78 +29,80 @@ import kotlin.test.assertTrue
 
 class ProjectQuoteMetadataTest {
     @Test
-    fun projectMetadataRefreshesAfterSaveStatusAndDeletionAndIgnoresOtherOwners() = runBlocking {
-        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
-            PrototypeDatabase.Schema.create(driver)
-            val db = PrototypeDatabase(driver)
-            val store = ObjectsClientsStore(db) { 50L }
-            val project = store.saveProject(null, ProjectDraft("A"))
-            val other = store.saveProject(null, ProjectDraft("B"))
-            val measurements = MeasurementRepository(db)
-            val ceiling = measurements.createReturningId(project, "Ceiling", createdAt = 1)
-            val ceilingUuid = assertNotNull(measurements.find(ceiling)).uuid
-            val otherCeiling = measurements.createReturningId(other, "Other ceiling", createdAt = 1)
-            val otherUuid = assertNotNull(measurements.find(otherCeiling)).uuid
-            val updates = Channel<ProjectQuoteSummary?>(Channel.UNLIMITED)
-            // Raw SQL invalidations may yield identical projected summaries, especially
-            // when unrelated projects are modified. Observe semantic changes rather
-            // than assuming exactly one emission for each write.
-            val collector = launch {
-                store.observeProjectQuoteSummary(project).distinctUntilChanged().collect { updates.send(it) }
+    fun verifiedProjectFinanceRefreshesAndScopesCorruptionWithoutAStartupAudit() = runBlocking {
+        // File-backed JDBC gives the reactive collector and writer independent
+        // connections. The in-memory driver shares one transaction across threads.
+        val directory = Files.createTempDirectory("verified-finance-")
+        try {
+            JdbcSqliteDriver("jdbc:sqlite:${directory.resolve("finance.db")}").use { driver ->
+                PrototypeDatabase.Schema.create(driver)
+                val db = PrototypeDatabase(driver)
+                val store = ObjectsClientsStore(db) { 700 }
+                val fixture = MeasurementPricingFixture.seed(db)
+                val other = MeasurementPricingFixture.seed(db)
+                val ceiling = assertNotNull(MeasurementRepository(db).findByUuid(fixture.measurementUuid)).id
+                val repo = ImmutableEstimateRepository(db)
+                val updates = Channel<ProjectQuoteSummary?>(Channel.UNLIMITED)
+                val collector = launch { store.observeProjectQuoteSummary(fixture.projectId).collect { updates.send(it) } }
+                suspend fun next() = assertNotNull(withTimeout(5_000) { updates.receive() })
+                try {
+                    assertTrue(next().ceilings.isEmpty())
+                    val first = repo.saveIndividual(FrozenIndividualEstimateProof.command(db, fixture), 2026, 600)
+                    val original = assertNotNull(repo.exactIndividual(first.seriesUuid, first.initialRevisionUuid))
+                    assertEquals(CeilingQuoteSummary(original.frozen.amounts.finalCents, EstimateWorkflowStatus.DRAFT),
+                        next().ceilings[ceiling])
+                    assertTrue(repo.setWorkflowStatus(first.initialRevisionUuid, 1, EstimateWorkflowStatus.APPROVED, 601))
+                    assertEquals("APPROVED", db.revisionWorkflowQueries.selectActiveQuoteWorkflow(first.initialRevisionUuid).executeAsOne().status)
+                    assertEquals(original.frozen.amounts.finalCents, store.observeProjectQuoteSummary(fixture.projectId).first()?.approvedCents)
+                    assertEquals(original.frozen.amounts.finalCents, next().approvedCents)
+
+                    val otherSaved = repo.saveIndividual(FrozenIndividualEstimateProof.command(db, other), 2026, 602)
+                    assertTrue(repo.setWorkflowStatus(otherSaved.initialRevisionUuid, 1, EstimateWorkflowStatus.APPROVED, 603))
+                    val otherAmount = assertNotNull(repo.exactIndividual(otherSaved.seriesUuid, otherSaved.initialRevisionUuid))
+                        .frozen.amounts.finalCents
+
+                    // A normalized amount remains structurally valid, but no longer matches the frozen payload.
+                    driver.execute(null, "UPDATE estimate_v1_frozen SET subtotalCents = subtotalCents + 1, totalCents = totalCents + 1 WHERE revisionUuid = ?", 1) {
+                        bindString(0, first.initialRevisionUuid)
+                    }
+                    driver.notifyListeners("estimate_v1_frozen")
+                    val damaged = next()
+                    assertNull(damaged.approvedCents)
+                    assertTrue(damaged.approvedUnavailable)
+                    assertEquals(setOf(ceiling), damaged.unavailableCeilings)
+                    assertNull(store.uiDashboardFinance().first())
+                    assertEquals(otherAmount, store.observeProjectQuoteSummary(other.projectId).first()?.approvedCents)
+                    assertFailsWith<FrozenEstimateIntegrityViolation> {
+                        repo.setWorkflowStatus(first.initialRevisionUuid, 2, EstimateWorkflowStatus.SENT, 604)
+                    }
+                    assertEquals("APPROVED", db.revisionWorkflowQueries.selectActiveQuoteWorkflow(first.initialRevisionUuid)
+                        .executeAsOne().status)
+                    assertNull(store.observeRegistryQuotes().first()!!.single { it.id == first.seriesUuid }.versions.single().amount)
+
+                    driver.execute(null, "UPDATE estimate_v1_frozen SET subtotalCents = subtotalCents - 1, totalCents = totalCents - 1 WHERE revisionUuid = ?", 1) {
+                        bindString(0, first.initialRevisionUuid)
+                    }
+                    driver.notifyListeners("estimate_v1_frozen")
+                    assertEquals(original.frozen.amounts.finalCents, next().approvedCents)
+                    assertTrue(repo.setWorkflowStatus(first.initialRevisionUuid, 2, EstimateWorkflowStatus.SENT, 605))
+                    assertNull(next().approvedCents)
+
+                    val second = repo.appendIndividual(FrozenRevisionProof.request(db, fixture, first.seriesUuid), 606)
+                    assertEquals(EstimateWorkflowStatus.DRAFT, next().ceilings[ceiling]?.status)
+                    assertTrue(repo.deleteIndividualRevision(second.seriesUuid, second.initialRevisionUuid, 1, 607))
+                    assertEquals(EstimateWorkflowStatus.SENT, next().ceilings[ceiling]?.status)
+                    assertTrue(repo.deleteIndividualSeries(first.seriesUuid, mapOf(first.initialRevisionUuid to 3L), 608))
+                    assertTrue(next().ceilings.isEmpty())
+                    store.closeAndAwaitProjectReads()
+                    assertNull(withTimeout(5_000) { updates.receive() })
+                    assertNull(store.observeProjectQuoteSummary(fixture.projectId).first())
+                } finally {
+                    collector.cancelAndJoin()
+                    store.closeAndAwaitProjectReads()
+                }
             }
-
-            suspend fun next(): ProjectQuoteSummary = assertNotNull(withTimeout(5_000) { updates.receive() })
-            assertTrue(next().ceilings.isEmpty())
-            // Metadata fixtures intentionally lack immutable receipts. Opening a document
-            // still runs the separate verified-document path.
-            db.saveFixtureQuote(project, ceilingUuid, "series", 1, 101)
-            assertEquals(CeilingQuoteSummary(101, EstimateWorkflowStatus.DRAFT), next().ceilings[ceiling])
-            db.saveFixtureQuote(project, ceilingUuid, "series", 2, 305)
-            assertEquals(305L, next().ceilings[ceiling]?.finalCents)
-            db.revisionWorkflowQueries.updateRevisionWorkflow("APPROVED", 20, "series-1", 1).executeAsOne()
-            val approved = next()
-            assertEquals(101L, approved.approvedCents)
-            assertEquals(101L, approved.ceilings[ceiling]?.finalCents)
-            db.revisionWorkflowQueries.updateRevisionWorkflow("APPROVED", 21, "series-2", 1).executeAsOne()
-            val ambiguous = next()
-            assertTrue(ambiguous.approvedUnavailable)
-            assertEquals(setOf(ceiling), ambiguous.unavailableCeilings)
-            db.revisionWorkflowQueries.updateRevisionWorkflow("SENT", 22, "series-1", 2).executeAsOne()
-            assertEquals(305L, next().approvedCents)
-            db.revisionWorkflowQueries.updateRevisionWorkflow("DRAFT", 23, "series-2", 2).executeAsOne()
-            assertEquals(305L, next().ceilings[ceiling]?.finalCents)
-            db.revisionWorkflowQueries.updateRevisionWorkflow("REJECTED", 24, "series-2", 3).executeAsOne()
-            assertEquals(101L, next().ceilings[ceiling]?.finalCents)
-            db.frozenRevisionQueries.insertRevisionTombstone(25, "series-1", "series", 3).executeAsOne()
-            assertTrue(next().ceilings.isEmpty())
-
-            db.transaction {
-                db.saveFixtureQuote(other, otherUuid, "other", 1, 700)
-                db.saveFixtureQuote(project, otherUuid, "wrong-owner", 1, 800)
-                db.saveFixtureQuote(project, ceilingUuid, "legacy", 1, null)
-            }
-            // Check the excluded fixtures independently before introducing the valid
-            // quote; a duplicate empty emission cannot satisfy the next assertion.
-            assertTrue(assertNotNull(withTimeout(5_000) {
-                store.observeProjectQuoteSummary(project).first()
-            }).ceilings.isEmpty())
-            db.saveFixtureQuote(project, ceilingUuid, "deleted-series", 1, 900)
-            assertEquals(900L, next().ceilings[ceiling]?.finalCents)
-            db.estimateHistoryQueries.softDeleteEstimateSeries(26, "deleted-series").executeAsOne()
-            assertTrue(next().ceilings.isEmpty())
-            assertEquals(setOf(otherCeiling), store.observeProjectQuoteSummary(other).first()?.ceilings?.keys)
-
-            db.saveFixtureQuote(project, ceilingUuid, "series", 3, 407)
-            assertEquals(407L, next().ceilings[ceiling]?.finalCents)
-            measurements.delete(ceiling)
-            assertTrue(next().ceilings.isEmpty())
-            db.businessSchemaQueries.deleteProject(other) // Reproduce a historical orphan.
-            assertTrue(assertNotNull(store.observeProjectQuoteSummary(other).first()).ceilings.isEmpty())
-
-            store.closeAndAwaitProjectReads()
-            assertNull(withTimeout(5_000) { updates.receive() })
-            assertNull(store.observeProjectQuoteSummary(project).first())
-            collector.cancelAndJoin()
+        } finally {
+            directory.toFile().deleteRecursively()
         }
     }
 
@@ -105,23 +111,21 @@ class ProjectQuoteMetadataTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             PrototypeDatabase.Schema.create(driver)
             val db = PrototypeDatabase(driver)
-            val store = ObjectsClientsStore(db) { 50L }
-            val project = store.saveProject(null, ProjectDraft("A"))
-            val other = store.saveProject(null, ProjectDraft("B"))
+            val store = ObjectsClientsStore(db) { 700L }
+            val fixture = MeasurementPricingFixture.seed(db)
+            val project = fixture.projectId
+            val other = store.saveProject(null, ProjectDraft("Other"))
             val measurements = MeasurementRepository(db)
-            val id = measurements.createReturningId(project, "Ceiling", createdAt = 1)
-            val uuid = assertNotNull(measurements.find(id)).uuid
-            db.saveFixtureQuote(project, uuid, "series", 1, 101)
-            // The metadata fixture omits the choice row required by exact historical reads.
-            db.revisionWorkflowQueries.insertRevisionChoice("series")
+            val uuid = fixture.measurementUuid
+            val id = assertNotNull(measurements.findByUuid(uuid)).id
             val history = ImmutableEstimateRepository(db)
-            db.saveFixtureQuote(other, uuid, "wrong-owner", 1, 102)
-            assertFalse(history.setWorkflowStatus("wrong-owner-1", 1, EstimateWorkflowStatus.APPROVED, 19))
-            assertTrue(history.setWorkflowStatus("series-1", 1, EstimateWorkflowStatus.APPROVED, 20))
+            val first = history.saveIndividual(FrozenIndividualEstimateProof.command(db, fixture), 2026, 600)
+            val revision = first.initialRevisionUuid
+            assertTrue(history.setWorkflowStatus(revision, 1, EstimateWorkflowStatus.APPROVED, 601))
             assertFailsWith<CeilingHasApprovedQuote> { store.deleteCeiling(project, id, uuid) }
             assertFailsWith<CeilingHasApprovedQuote> { MeasurementsStore(db).delete(project, id) }
             assertNotNull(measurements.find(id))
-            assertTrue(history.setWorkflowStatus("series-1", 2, EstimateWorkflowStatus.SENT, 21))
+            assertTrue(history.setWorkflowStatus(revision, 2, EstimateWorkflowStatus.SENT, 602))
             assertFailsWith<IllegalStateException> { store.deleteCeiling(other, id, uuid) }
             assertFailsWith<IllegalStateException> { store.deleteCeiling(project, id, "wrong-uuid") }
             assertNotNull(measurements.find(id))
@@ -129,11 +133,10 @@ class ProjectQuoteMetadataTest {
             assertNull(measurements.find(id))
             assertTrue(measurements.tombstones().any { it.id == id })
             assertTrue(assertNotNull(store.observeProjectQuoteSummary(project).first()).ceilings.isEmpty())
-            // Delete first, then attempt approval through the shared document writer.
-            val before = db.frozenRevisionQueries.selectHistoricalExactRevision("series", "series-1").executeAsOne()
-            assertFalse(history.setWorkflowStatus("series-1", 3, EstimateWorkflowStatus.APPROVED, 22))
-            assertEquals(before, db.frozenRevisionQueries.selectHistoricalExactRevision("series", "series-1").executeAsOne())
-            assertEquals(1, db.revisionWorkflowQueries.selectActiveSeriesWorkflow("series").executeAsList().size)
+            val before = db.frozenRevisionQueries.selectHistoricalExactRevision(first.seriesUuid, revision).executeAsOne()
+            assertFalse(history.setWorkflowStatus(revision, 3, EstimateWorkflowStatus.APPROVED, 603))
+            assertEquals(before, db.frozenRevisionQueries.selectHistoricalExactRevision(first.seriesUuid, revision).executeAsOne())
+            assertEquals(1, db.revisionWorkflowQueries.selectActiveSeriesWorkflow(first.seriesUuid).executeAsList().size)
             store.closeAndAwaitProjectReads()
         }
     }
@@ -175,23 +178,4 @@ class ProjectQuoteMetadataTest {
         assertEquals(setOf(1L), projectQuoteSummary(listOf(approved(1, 1), approved(1, 2))).unavailableCeilings)
     }
 
-    private fun PrototypeDatabase.saveFixtureQuote(
-        project: Long, ceilingUuid: String, series: String, version: Long, cents: Long?
-    ) = transaction {
-        if (version == 1L) {
-            estimateHistoryQueries.insertEstimateSeriesIfFree(
-                series, "number-$series", project, ceilingUuid, "", "", 1, 1, 10, null
-            ).executeAsOne()
-        }
-        val revision = "$series-$version"
-        estimateHistoryQueries.insertImmutableEstimateRevision(
-            revision, series, if (version == 1L) null else "$series-${version - 1}", version,
-            version + 10, "{}", "{}", 0.01, "test", "UAH", "test", 0.0
-        )
-        if (cents != null) {
-            if (version == 1L) frozenEstimateQueries.insertFrozenV1(revision, "{}", cents, 0, 0, cents)
-            else frozenRevisionQueries.insertFrozenRevision(revision, "{}", cents, 0, 0, cents)
-            revisionWorkflowQueries.insertRevisionWorkflow(revision, version + 10)
-        }
-    }
 }

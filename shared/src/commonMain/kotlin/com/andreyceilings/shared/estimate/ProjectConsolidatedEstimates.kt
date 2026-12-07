@@ -50,13 +50,13 @@ internal fun ProjectConsolidatedEstimates(
         if (onOpenRevision == null) elements.openConsolidatedComposer(projectId, revisionUuid = revision)
         else onOpenRevision(revision)
     }
-    val nav3Scene = nav3Ownership != null
     val versions by key(store, projectId) {
-        val cached = if (nav3Scene) store.cachedConsolidatedVersions(projectId) else null
-        produceState(cached, interactive) {
+        produceState<List<com.andreyceilings.shared.db.ActiveVersions>?>(null, interactive) {
             if (interactive) {
-                store.observeConsolidatedVersions(projectId, retainForPreview = nav3Scene)
-                    .catch { error = true }.collect { value = it }
+                store.observeConsolidatedVersions(projectId).catch { emit(null) }.collect {
+                    value = it
+                    error = it == null
+                }
             }
         }
     }

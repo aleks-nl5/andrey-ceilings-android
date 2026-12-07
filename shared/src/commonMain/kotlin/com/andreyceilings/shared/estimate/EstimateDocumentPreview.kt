@@ -79,16 +79,19 @@ internal fun EstimateDocumentPreview(
     revisionUuid: String,
     onClose: () -> Unit
 ) = key(store, seriesUuid, revisionUuid) {
-    var quote by remember { mutableStateOf<SavedIndividualQuote?>(null) }
+    var snapshot by remember { mutableStateOf<Pair<SavedIndividualQuote, FrozenEstimateDocument>?>(null) }
     EstimateDocumentPreviewDialog(
         load = {
-            quote = checkNotNull(store.savedQuote(seriesUuid, revisionUuid))
-            checkNotNull(store.estimateDocument(seriesUuid, revisionUuid))
+            checkNotNull(store.individualDocumentSnapshot(seriesUuid, revisionUuid)).also { snapshot = it }.second
         },
         layout = { document, options, measurer -> layoutEstimateDocument(document, options, measurer) },
         onClose = onClose,
-        shareDispatched = quote?.let { captured ->
-            { complete -> store.markQuoteShareDispatched(captured, complete) }
+        prepareExport = { action ->
+            val (expected, document) = checkNotNull(snapshot)
+            val verified = store.verifyIndividualExport(expected, document.currentAddress)
+            if (action == EstimateDocumentAction.SHARE) {
+                { complete -> store.markQuoteShareDispatched(verified, complete) }
+            } else null
         }
     )
 }
@@ -118,7 +121,6 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
     allowPresentationEditing: Boolean = true,
     presentationDefaults: PdfDefaults = LocalPdfDefaults.current,
     demo: Boolean = false,
-    shareDispatched: (((Boolean) -> Unit) -> Unit)? = null
 ) {
     val exporter = LocalEstimateDocumentExporter.current
     val measurer = rememberTextMeasurer(cacheSize = 0)
@@ -222,7 +224,7 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
                                 scope.launch {
                                     try {
                                         check(pages === currentPages && pages.exportable)
-                                        val dispatch = if (prepareExport != null) prepareExport(action) else shareDispatched
+                                        val dispatch = prepareExport?.invoke(action)
                                         // Verification can suspend while locale or presentation changes.
                                         check(pages === currentPages)
                                         exporter.exportWithShareConfirmation(pages, action, onComplete = { result ->

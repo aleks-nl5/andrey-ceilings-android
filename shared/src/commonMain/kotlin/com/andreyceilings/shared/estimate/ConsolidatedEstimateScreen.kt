@@ -211,9 +211,10 @@ internal fun ConsolidatedEstimateScreen(
 
     if (previewing && (revisionUuid != null || ready)) {
         val target = revisionUuid
+        var frozenPreview by remember(store, target) { mutableStateOf<FrozenConsolidatedEstimate?>(null) }
         EstimateDocumentPreviewDialog(
             load = {
-                if (target != null) store.consolidatedSavedDocument(target)
+                if (target != null) store.consolidatedDocumentSnapshot(target).also { frozenPreview = it.first }.second
                 else {
                     val result = store.consolidatedDocument(projectId, checkNotNull(catalog).projectUuid, refs, preserveSelectionOrder = true)
                     val doc = (result as? ConsolidatedDocumentResult.Ready)?.document ?: throw EstimatePreviewLoadFailure(Res.string.p6b_failed)
@@ -228,7 +229,7 @@ internal fun ConsolidatedEstimateScreen(
             editRoomSections = false,
             allowPresentationEditing = true,
             prepareExport = { action ->
-                val confirmation = store.verifyConsolidatedExport(checkNotNull(target))
+                val confirmation = store.verifyConsolidatedExport(checkNotNull(frozenPreview))
                 if (action == EstimateDocumentAction.SHARE && confirmation != null) {
                     { complete -> store.markConsolidatedShareDispatched(confirmation, complete) }
                 } else null

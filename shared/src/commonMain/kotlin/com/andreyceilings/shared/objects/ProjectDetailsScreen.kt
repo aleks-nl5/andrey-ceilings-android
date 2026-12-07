@@ -278,10 +278,7 @@ internal fun ProjectDetailsScreen(
     var financeRetry by remember(store, projectId) { mutableIntStateOf(0) }
     val financeOwner = if (nav3Scene) true else active
     val finance = if (visibleProject == null) ProjectFinanceState.Loading else key(store, projectId, financeOwner, financeRetry) {
-        val cached = store?.cachedProjectFinance(projectId)
-        val initial = if (cached == null) ProjectFinanceState.Loading
-            else cached.second?.let { ProjectFinanceState.Loaded(it) } ?: ProjectFinanceState.Unavailable
-        produceState<ProjectFinanceState>(initial, interactive) {
+        produceState<ProjectFinanceState>(ProjectFinanceState.Loading, interactive) {
             if (!interactive) return@produceState
             val financeFlow = store?.observeProjectQuoteSummary(projectId)
                 ?.map<ProjectQuoteSummary?, ProjectFinanceState> {

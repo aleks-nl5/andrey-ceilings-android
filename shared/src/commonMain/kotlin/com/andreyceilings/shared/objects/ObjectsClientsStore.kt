@@ -11,14 +11,17 @@ import com.andreyceilings.shared.domain.ProjectListEntry
 import com.andreyceilings.shared.domain.ProjectPaymentStatus
 import com.andreyceilings.shared.domain.ProjectStatusRules
 import com.andreyceilings.shared.domain.ProjectWorkStage
+import com.andreyceilings.shared.estimate.ConsolidatedEstimateRepository
+import com.andreyceilings.shared.estimate.EstimateWorkflowStatus
 import com.andreyceilings.shared.estimate.ImmutableEstimateRepository
-import com.andreyceilings.shared.estimate.ConsolidatedDiscount
-import com.andreyceilings.shared.livepricing.QuoteDiscountMode
+import com.andreyceilings.shared.estimate.SavedIndividualQuote
+import com.andreyceilings.shared.estimate.frozenOrUnavailable
 import com.andreyceilings.shared.measurement.MeasurementDrawingContour
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import com.andreyceilings.shared.db.ApprovedFinance
+import com.andreyceilings.shared.db.SelectProjectQuoteMetadata
 import com.andreyceilings.shared.registry.CeilingFinance
 import com.andreyceilings.shared.registry.CeilingQuoteKind
 import com.andreyceilings.shared.registry.quoteSeries
@@ -32,6 +35,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.combine
@@ -39,8 +44,6 @@ import kotlinx.coroutines.flow.onEach
 import com.andreyceilings.shared.db.ActiveCeilings
 import com.andreyceilings.shared.db.ActiveVersions
 import com.andreyceilings.shared.db.DashboardSummary
-import com.andreyceilings.shared.registry.RegistrySeries
-import com.andreyceilings.shared.registry.RegistryFilter
 import com.andreyceilings.shared.registry.SessionReadCache
 
 data class ObjectsClientsRows(
@@ -131,6 +134,7 @@ class ObjectsClientsStore(
     private val projects = ProjectRepository(database, clock)
     private val measurements = MeasurementRepository(database)
     private val estimates = ImmutableEstimateRepository(database)
+    private val consolidatedEstimates = ConsolidatedEstimateRepository(database)
     private val sessionClosed = MutableStateFlow(false)
     private val projectRead = Mutex()
     private val contourPreparation = Mutex()
@@ -138,32 +142,22 @@ class ObjectsClientsStore(
     private val objectsCache = SessionReadCache<ObjectsClientsRows>()
     private val projectDetailsCache = SessionReadCache<Pair<Long, ProjectDetailsData>>()
     private val projectCalendarUuidCache = SessionReadCache<Pair<Long, String>>()
-    private val projectConsolidatedCache = SessionReadCache<Pair<Long, List<ActiveVersions>?>>()
-    private val projectFinanceCache = SessionReadCache<Pair<Long, ProjectQuoteSummary?>>()
     private val ceilingCache = SessionReadCache<List<ActiveCeilings>>()
-    private val ceilingFinanceCache = SessionReadCache<Map<Long, CeilingFinance>>()
-    private val quoteCache = SessionReadCache<List<RegistrySeries>>()
     private val dashboardCache = SessionReadCache<DashboardSummary>()
     private val quoteCountCache = SessionReadCache<Long>()
-    private val dashboardFinanceCache = SessionReadCache<Map<String, Long>>()
-    internal val filteredCeilingCache = SessionReadCache<Pair<RegistryFilter, List<ActiveCeilings>>>()
-    internal val filteredQuoteCache = SessionReadCache<Pair<RegistryFilter, List<RegistrySeries>>>()
 
     val cachedRows: ObjectsClientsRows? get() = objectsCache.value
     internal fun cachedProjectDetails(projectId: Long) = projectDetailsCache.value?.takeIf { it.first == projectId }?.second
     internal fun cachedProjectCalendarUuid(projectId: Long) =
         projectCalendarUuidCache.value?.takeIf { it.first == projectId }?.second
-    internal fun cachedConsolidatedVersions(projectId: Long) =
-        projectConsolidatedCache.value?.takeIf { it.first == projectId }?.second
-    internal fun cachedProjectFinance(projectId: Long) = projectFinanceCache.value?.takeIf { it.first == projectId }
     internal fun cachedContours(): Map<String, MeasurementDrawingContour?> = contours.snapshot()
     internal fun uiObjectsRows() = objectsCache.observe(activeObjectRows)
     internal fun uiRegistryCeilings() = ceilingCache.observe(observeRegistryCeilings())
-    internal fun uiRegistryCeilingFinance() = ceilingFinanceCache.observe(observeRegistryCeilingFinance())
-    internal fun uiRegistryQuotes() = quoteCache.observe(observeRegistryQuotes())
+    internal fun uiRegistryCeilingFinance() = observeRegistryCeilingFinance()
+    internal fun uiRegistryQuotes() = observeRegistryQuotes()
     internal fun uiDashboardSummary() = dashboardCache.observe(observeDashboardSummary())
     internal fun uiDashboardQuoteCount() = quoteCountCache.observe(observeDashboardQuoteCount())
-    internal fun uiDashboardFinance() = dashboardFinanceCache.observe(observeDashboardFinance())
+    internal fun uiDashboardFinance() = observeDashboardFinance()
     private val pickerSave = MutableStateFlow<PickerProjectSave>(PickerProjectSave.Idle)
     internal val pickerProjectSave: Flow<PickerProjectSave> = pickerSave
     fun pickerProjectCreationPending(): Boolean = when (pickerSave.value) {
@@ -204,17 +198,10 @@ class ObjectsClientsStore(
         contours.close()
         objectsCache.close()
         projectDetailsCache.close()
-        projectFinanceCache.close()
         projectCalendarUuidCache.close()
-        projectConsolidatedCache.close()
         ceilingCache.close()
-        ceilingFinanceCache.close()
-        quoteCache.close()
         dashboardCache.close()
         quoteCountCache.close()
-        dashboardFinanceCache.close()
-        filteredCeilingCache.close()
-        filteredQuoteCache.close()
     }
 
     /** Desktop waits for an admitted query before closing its JDBC driver. */
@@ -282,73 +269,93 @@ class ObjectsClientsStore(
         }.onEach { projectDetailsCache.record(projectId to it) }
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    internal fun observeProjectQuoteSummary(projectId: Long): Flow<ProjectQuoteSummary?> {
-        val individualQuery = estimates.projectQuoteMetadata(projectId)
-        val consolidatedQuery = database.consolidatedQuotesQueries.approvedFinance(projectId)
-        return sessionClosed.flatMapLatest { closed ->
-            if (closed) flowOf<ProjectQuoteSummary?>(null)
-            else combine(individualQuery.asFlow(), consolidatedQuery.asFlow()) { individuals, consolidated ->
-                projectRead.withLock {
-                    if (sessionClosed.value) null else database.transactionWithResult {
-                        val candidates = individuals.executeAsList().map {
-                            ProjectQuoteCandidate(it.ceilingId, it.workflowStatus, it.currency, it.finalCents,
-                                it.ceilingUuid, it.revisionUuid)
-                        }
-                        val approval = approvedManifest(consolidated.executeAsList())
-                        projectQuoteSummary(candidates, approval).takeUnless { sessionClosed.value }
-                    }
-                }
-            }
-        }.flowOn(Dispatchers.Default).distinctUntilChanged()
-            .onEach { projectFinanceCache.record(projectId to it) }
+    internal fun observeProjectQuoteSummary(projectId: Long): Flow<ProjectQuoteSummary?> = observeFrozenProjection {
+        val approved = database.consolidatedQuotesQueries.approvedFinance(projectId).executeAsList()
+        val candidates = estimates.projectQuoteMetadata(projectId).executeAsList()
+        verifiedProjectQuoteSummary(candidates, approved)
     }
 
-    private fun approvedManifest(manifest: List<ApprovedFinance>): ApprovedConsolidatedFinance? {
-        val first = manifest.firstOrNull() ?: return null
-        val members = manifest.mapNotNull { row ->
-            val ceiling = row.measurementUuid ?: return@mapNotNull null
-            val revision = row.individualRevisionUuid ?: return@mapNotNull null
-            ceiling to revision
-        }.toMap()
-        val discount = QuoteDiscountMode.entries.firstOrNull { it.name == first.discountMode }
-            ?.let { ConsolidatedDiscount(it, first.discountValue) }
-        return ApprovedConsolidatedFinance(first.finalCents, members, discount,
-            first.finalCents >= 0 && members.size == manifest.size, first.currency)
+    private fun verifiedProjectQuoteSummary(
+        rows: List<SelectProjectQuoteMetadata>, approvals: List<ApprovedFinance>
+    ): ProjectQuoteSummary {
+        val saved = if (approvals.isEmpty()) null else approvals.singleOrNull()?.let { row ->
+            frozenOrUnavailable { consolidatedEstimates.read(row.revisionUuid) }?.takeIf {
+                it.status == EstimateWorkflowStatus.APPROVED && it.statusVersion == row.version
+            }
+        }
+        val consolidated = saved?.frozen?.let {
+            ApprovedConsolidatedFinance(it.amounts.finalCents, it.members.associate { member ->
+                member.ref.measurementUuid to member.ref.revisionUuid
+            }, it.draft.discount, true, it.currency)
+        } ?: if (approvals.isEmpty()) null else ApprovedConsolidatedFinance(0, emptyMap(), null, false)
+        val members = saved?.individuals.orEmpty().associateBy { it.revisionUuid }
+        return projectQuoteSummary(rows.map { verifyCandidate(it, members[it.revisionUuid]) }, consolidated)
+    }
+
+    private fun verifyCandidate(row: SelectProjectQuoteMetadata, known: SavedIndividualQuote? = null): ProjectQuoteCandidate {
+        val saved = if (row.finalCents < 0) null else known
+            ?: frozenOrUnavailable { estimates.exactIndividual(row.seriesUuid, row.revisionUuid) }
+        val valid = saved != null && saved.seriesUuid == row.seriesUuid && saved.projectId == row.ownerId &&
+            saved.frozen.source.measurementUuid == row.ceilingUuid && saved.status?.name == row.workflowStatus &&
+            saved.frozen.currency == row.currency && saved.frozen.amounts.finalCents == row.finalCents
+        return ProjectQuoteCandidate(row.ceilingId ?: 0L, row.workflowStatus, row.currency,
+            if (valid) row.finalCents else -1L, row.ceilingUuid, row.revisionUuid)
     }
 
     internal fun observeRegistryCeilings() =
         observeProjectQuery(database.registryQueries.activeCeilings()) { executeAsList() }
 
-    internal fun observeRegistryCeilingFinance(): Flow<Map<Long, CeilingFinance>?> {
-        val metadata = estimates.projectQuoteMetadata(null)
-        val presence = database.registryQueries.ceilingQuotePresence()
-        return observeRegistryQueries(metadata, presence) { individuals, counts ->
-            val candidates = individuals.executeAsList().map {
-                ProjectQuoteCandidate(it.ceilingId, it.workflowStatus, it.currency, it.finalCents, it.ceilingUuid, it.revisionUuid)
+    internal fun observeRegistryCeilingFinance(): Flow<Map<Long, CeilingFinance>?> = observeFrozenProjection {
+        val candidates = estimates.projectQuoteMetadata(null).executeAsList()
+            .filter { (it.ceilingId ?: 0L) > 0 }.map { verifyCandidate(it) }
+        val summary = projectQuoteSummary(candidates)
+        val verified = candidates.filter { it.finalCents >= 0 }.associateBy { it.revisionUuid }
+        val presence = database.registryQueries.ceilingQuotePresence().executeAsList().groupBy { it.ceilingId }
+        (presence.keys + summary.unavailableCeilings + summary.ceilings.keys).associateWith { ceilingId ->
+            val rows = presence[ceilingId].orEmpty()
+            val quote = summary.ceilings[ceilingId]
+            val numbers = rows.mapNotNull { row ->
+                val number = row.publicNumber?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                if (row.revisionUuid in verified) return@mapNotNull number
+                val saved = frozenOrUnavailable { estimates.exactIndividual(row.seriesUuid, row.revisionUuid) }
+                number.takeIf { saved != null && saved.frozen.publicNumber == number &&
+                    (row.hasOther != 0L || saved.status == EstimateWorkflowStatus.REJECTED) }
             }
-            val summary = projectQuoteSummary(candidates)
-            counts.executeAsList().groupBy { it.ceilingId }.mapValues { (ceilingId, rows) ->
-                val quote = summary.ceilings[ceilingId]
-                val numbers = rows.mapNotNull { it.publicNumber?.takeIf(String::isNotBlank) }
-                val kind = when {
-                    ceilingId in summary.unavailableCeilings || rows.any { it.publicNumber.isNullOrBlank() } ->
-                        CeilingQuoteKind.UNAVAILABLE
-                    quote != null -> CeilingQuoteKind.valueOf(quote.status.name)
-                    rows.all { it.hasOther == 0L } -> CeilingQuoteKind.REJECTED
-                    else -> CeilingQuoteKind.UNAVAILABLE
-                }
-                CeilingFinance(kind, quote.takeUnless {
-                    kind == CeilingQuoteKind.UNAVAILABLE
-                }, numbers)
+            val kind = when {
+                ceilingId in summary.unavailableCeilings || numbers.size != rows.size ->
+                    CeilingQuoteKind.UNAVAILABLE
+                quote != null -> CeilingQuoteKind.valueOf(quote.status.name)
+                rows.isNotEmpty() && rows.all { it.hasOther == 0L } -> CeilingQuoteKind.REJECTED
+                else -> CeilingQuoteKind.UNAVAILABLE
             }
+            CeilingFinance(kind, quote.takeUnless { kind == CeilingQuoteKind.UNAVAILABLE },
+                if (kind == CeilingQuoteKind.UNAVAILABLE) emptyList() else numbers)
         }
     }
 
-    internal fun observeRegistryQuotes() = observeRegistryQueries(
-        database.registryQueries.individualVersions(), database.registryQueries.consolidatedVersions()
-    ) { individual, consolidated ->
-        quoteSeries(individual.executeAsList(), consolidated.executeAsList())
+    internal fun observeRegistryQuotes() = observeFrozenProjection {
+        val queries = database.registryQueries
+        quoteSeries(queries.individualVersions().executeAsList(), queries.consolidatedVersions().executeAsList())
+            .map { series ->
+                val revisions = series.versions.map { version ->
+                    val valid = if (series.consolidated) {
+                        val saved = frozenOrUnavailable { consolidatedEstimates.read(version.id) }
+                        saved != null && saved.frozen.seriesUuid == series.id &&
+                            saved.frozen.publicNumber == series.number && saved.frozen.amounts.finalCents == version.amount &&
+                            saved.frozen.version == version.version && saved.frozen.createdAt == version.createdAt &&
+                            saved.frozen.draft.title == version.title && saved.status == version.status && saved.frozen.currency == version.currency &&
+                            saved.frozen.members.size.toLong() == version.ceilingCount
+                    } else {
+                        val saved = frozenOrUnavailable { estimates.exactIndividual(series.id, version.id) }
+                        saved != null && saved.projectId == series.projectId &&
+                            saved.frozen.publicNumber == series.number && saved.frozen.amounts.finalCents == version.amount &&
+                            saved.versionNumber == version.version && saved.createdAt == version.createdAt &&
+                            saved.frozen.title == version.title && saved.status == version.status && saved.frozen.currency == version.currency
+                    }
+                    if (valid) version else version.copy(title = null, status = null, amount = null, ceilingCount = null)
+                }
+                series.copy(number = series.number.takeIf { revisions.any { it.amount != null } }, versions = revisions)
+            }
     }
 
     internal fun observeVisibleCeilingContours(uuids: List<String>, projectId: Long? = null): Flow<Map<String, MeasurementDrawingContour?>?> {
@@ -368,27 +375,35 @@ class ObjectsClientsStore(
             executeAsOne().let { it.individualCount + it.consolidatedCount }
         }
 
-    internal fun observeDashboardFinance(): Flow<Map<String, Long>?> = observeRegistryQueries(
-        estimates.projectQuoteMetadata(null), database.consolidatedQuotesQueries.approvedFinance(null)
-    ) { individuals, consolidated ->
-        val byProject = individuals.executeAsList().groupBy({ it.ownerId }) {
-            ProjectQuoteCandidate(it.ceilingId, it.workflowStatus, it.currency, it.finalCents, it.ceilingUuid, it.revisionUuid)
-        }
-        val approvals = consolidated.executeAsList().groupBy { it.ownerId }
+    internal fun observeDashboardFinance(): Flow<Map<String, Long>?> = observeFrozenProjection {
+        val byProject = estimates.projectQuoteMetadata(null, approvedOnly = true).executeAsList().groupBy { it.ownerId }
+        val approvals = database.consolidatedQuotesQueries.approvedFinance(null).executeAsList().groupBy { it.ownerId }
         val totals = mutableMapOf<String, Long>()
         for (projectId in byProject.keys + approvals.keys) {
-            val summary = projectQuoteSummary(byProject[projectId].orEmpty(), approvedManifest(approvals[projectId].orEmpty()))
-            if (summary.approvedUnavailable) return@observeRegistryQueries null
+            val summary = verifiedProjectQuoteSummary(byProject[projectId].orEmpty(), approvals[projectId].orEmpty())
+            if (summary.approvedUnavailable) return@observeFrozenProjection null
             try {
                 summary.approvedByCurrency.forEach { (currency, amount) ->
                     totals[currency] = PricingMath.add(totals[currency] ?: 0L, amount)
                 }
             } catch (_: PricingOverflow) {
-                return@observeRegistryQueries null
+                return@observeFrozenProjection null
             }
         }
         totals.entries.sortedBy { it.key }.associate { it.toPair() }
     }
+
+    // The subscription includes payload, receipts, memberships and issuer bindings,
+    // not just the SQL used to pick winners. Publish only a fresh session snapshot.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun <T> observeFrozenProjection(read: () -> T): Flow<T?> = sessionClosed.flatMapLatest { closed ->
+        if (closed) flowOf(null)
+        else database.frozenRevisionQueries.frozenProjectionChanges().asFlow().mapLatest {
+            projectRead.withLock {
+                if (sessionClosed.value) null else database.transactionWithResult { read() }.takeUnless { sessionClosed.value }
+            }
+        }
+    }.buffer(0).flowOn(Dispatchers.Default).distinctUntilChanged()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun <A : Any, B : Any, Result> observeRegistryQueries(
@@ -403,9 +418,15 @@ class ObjectsClientsStore(
         }
     }.flowOn(Dispatchers.Default).distinctUntilChanged()
 
-    internal fun observeConsolidatedVersions(projectId: Long, retainForPreview: Boolean = false): Flow<List<ActiveVersions>?> {
-        val versions = observeProjectQuery(database.consolidatedQuotesQueries.activeVersions(projectId)) { executeAsList() }
-        return if (retainForPreview) versions.onEach { projectConsolidatedCache.record(projectId to it) } else versions
+    internal fun observeConsolidatedVersions(projectId: Long): Flow<List<ActiveVersions>?> = observeFrozenProjection {
+        val versions = database.consolidatedQuotesQueries.activeVersions(projectId).executeAsList()
+        for (row in versions) {
+            val saved = frozenOrUnavailable { consolidatedEstimates.read(row.revisionUuid) }
+            if (saved == null || saved.statusVersion != row.version || saved.status.name != row.status ||
+                saved.frozen.publicNumber != row.publicNumber || saved.frozen.amounts.finalCents != row.finalCents ||
+                saved.frozen.currency != row.currency) return@observeFrozenProjection null
+        }
+        versions
     }
 
     internal fun observeCeilingContour(projectId: Long, ceilingUuid: String): Flow<MeasurementDrawingContour?> =

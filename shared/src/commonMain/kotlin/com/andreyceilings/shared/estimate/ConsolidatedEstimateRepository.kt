@@ -40,17 +40,19 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
         if (head?.revisionUuid != command.expectedHead || head?.versionNumber == Long.MAX_VALUE) {
             throw ConsolidatedConflict()
         }
+        head?.let { requireFrozen(read(it.revisionUuid, historical = true)) }
         if (command.basedOn != null) {
             val base = read(command.basedOn) ?: throw ConsolidatedConflict()
             require(base.frozen.seriesUuid == series)
         }
         val issuerDigest = issuer.currentDigest()
         if (issuerDigest != command.expectedIssuerDigest) throw ConsolidatedConflict()
+        issuerDigest?.let { issuer.snapshot(it) }
         val draftProof = draftProof(command.draft, issuerDigest)
         if (series != null && quotes.identicalDraft(series, draftProof).executeAsOneOrNull() != null) {
             throw DuplicateConsolidatedContent()
         }
-        val sources = sources(project.id, project.uuid, command.draft.selection, historical = false)
+        val sources = sourcesForWrite(project.id, project.uuid, command.draft.selection)
         val currency = sources.map { it.frozen.currency }.distinct().singleOrNull() ?: throw ConsolidatedConflict()
         val members = sources.zip(command.draft.selection) { saved, ref -> saved.member(ref) }
         val amounts = consolidatedAmounts(members.map { it.finalCents }, command.draft.discount)
@@ -88,15 +90,30 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
         }
     }
 
-    fun read(revisionUuid: String, historical: Boolean = false): SavedConsolidatedEstimate? {
+    fun read(revisionUuid: String, historical: Boolean = false): SavedConsolidatedEstimate? =
+        database.transactionWithResult { readInTransaction(revisionUuid, historical) }
+
+    private fun readInTransaction(revisionUuid: String, historical: Boolean): SavedConsolidatedEstimate? {
         val row = quotes.revision(revisionUuid).executeAsOneOrNull() ?: return null
-        val workflow = quotes.workflow(revisionUuid).executeAsOne()
-        val project = quotes.projectIdentity(row.projectId).executeAsOne()
+        val workflow = requireFrozen(quotes.workflow(revisionUuid).executeAsOneOrNull())
+        val project = requireFrozen(quotes.projectIdentity(row.projectId).executeAsOneOrNull())
+        val status = validateFrozenValue { EstimateWorkflowStatus.valueOf(workflow.status) }
+        checkFrozen(workflow.projectId == row.projectId && workflow.version > 0 && workflow.updatedAt > 0 &&
+            (status != EstimateWorkflowStatus.APPROVED || workflow.deletedAt == null && project.deletedAt == null) &&
+            (workflow.deletedAt == null || workflow.deletedAt > 0))
         if (!historical && (workflow.deletedAt != null || project.deletedAt != null)) return null
         val frozen = decode(row.payload, row.proof)
-        val command = frozenEstimateJson.decodeFromString<ConsolidatedSave>(row.command)
-        val reservation = issuance.selectReservation(row.seriesUuid).executeAsOne()
-        check(frozen.revisionUuid == row.revisionUuid && frozen.seriesUuid == row.seriesUuid &&
+        val command = validateFrozenValue { frozenEstimateJson.decodeFromString<ConsolidatedSave>(row.command) }
+        val reservation = requireFrozen(issuance.selectReservation(row.seriesUuid).executeAsOneOrNull())
+        validateFrozenValue {
+            verifyFrozenReservation(reservation.seriesUuid, reservation.issueDate, reservation.issueYear,
+                reservation.policy, reservation.sequence, reservation.publicNumber)
+        }
+        checkFrozen(quotes.seriesForProject(row.projectId).executeAsOneOrNull() == row.seriesUuid &&
+            (row.versionNumber == 1L) == (row.parentRevisionUuid == null) &&
+            row.versionNumber > 0 && row.createdAt > 0 && individual.revision(revisionUuid) == null &&
+            database.frozenRevisionQueries.documentOperationUses(row.operationUuid).executeAsOne() == 1L)
+        checkFrozen(frozen.revisionUuid == row.revisionUuid && frozen.seriesUuid == row.seriesUuid &&
             isEstimateUuid(frozen.revisionUuid) && isEstimateUuid(frozen.operationUuid) &&
             isEstimateUuid(frozen.projectUuid) && frozen.version == row.versionNumber &&
             frozen.parentRevisionUuid == row.parentRevisionUuid && frozen.createdAt == row.createdAt &&
@@ -115,59 +132,74 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
             project.uuid == frozen.projectUuid)
         issuer.verifyRevision(revisionUuid, frozen.issuerDigest, consolidated = true)
         row.parentRevisionUuid?.let {
-            val parent = quotes.revision(it).executeAsOne()
-            check(parent.seriesUuid == row.seriesUuid && parent.versionNumber == row.versionNumber - 1)
+            val parent = requireFrozen(quotes.revision(it).executeAsOneOrNull())
+            checkFrozen(parent.seriesUuid == row.seriesUuid && parent.versionNumber == row.versionNumber - 1)
         }
         command.basedOn?.let {
-            val base = quotes.revision(it).executeAsOne()
+            val base = requireFrozen(quotes.revision(it).executeAsOneOrNull())
             val baseDocument = decode(base.payload, base.proof)
-            check(base.seriesUuid == row.seriesUuid && base.versionNumber < row.versionNumber &&
+            checkFrozen(baseDocument.revisionUuid == base.revisionUuid && baseDocument.seriesUuid == base.seriesUuid &&
+                baseDocument.version == base.versionNumber && base.seriesUuid == row.seriesUuid && base.versionNumber < row.versionNumber &&
                 validRevisionDraftProof(base.draftProof, baseDocument) &&
                 draftProof(baseDocument.draft, baseDocument.issuerDigest) != draftProof(frozen.draft, frozen.issuerDigest))
         }
         val members = quotes.members(revisionUuid).executeAsList()
-        check(members.size == frozen.members.size && members.withIndex().all { (index, member) ->
+        checkFrozen(members.size == frozen.members.size && members.withIndex().all { (index, member) ->
             val ref = frozen.members[index].ref
             member.position == index.toLong() && member.measurementUuid == ref.measurementUuid &&
                 member.individualRevisionUuid == ref.revisionUuid
         })
-        val sources = sources(row.projectId, frozen.projectUuid, frozen.draft.selection, historical = true)
-        check(sources.all { it.frozen.currency == frozen.currency } &&
+        val approved = status == EstimateWorkflowStatus.APPROVED
+        val sources = readSources(row.projectId, frozen.projectUuid, frozen.draft.selection, active = approved)
+        checkFrozen(sources.all { it.frozen.currency == frozen.currency && (!approved || it.status == status) } &&
             sources.zip(frozen.draft.selection) { saved, ref -> saved.member(ref) } == frozen.members &&
-            consolidatedAmounts(frozen.members.map { it.finalCents }, frozen.draft.discount) == frozen.amounts)
-        val status = EstimateWorkflowStatus.valueOf(workflow.status)
-        if (status == EstimateWorkflowStatus.APPROVED) {
-            check(project.deletedAt == null && workflow.deletedAt == null)
-            for (source in sources) {
-                val ref = checkNotNull(individual.exactIndividual(source.seriesUuid, source.revisionUuid))
-                val room = business.selectMeasurementByUuid(ref.frozen.source.measurementUuid).executeAsOne()
-                check(ref.status == EstimateWorkflowStatus.APPROVED && room.deletedAt == null && room.projectId == row.projectId)
-            }
-        }
+            validateFrozenValue { consolidatedAmounts(frozen.members.map { it.finalCents }, frozen.draft.discount) } == frozen.amounts)
+        if (approved) checkFrozen(quotes.approved(row.projectId).executeAsList().singleOrNull()?.revisionUuid == revisionUuid)
         return SavedConsolidatedEstimate(frozen, status, workflow.version, workflow.deletedAt != null, sources)
     }
 
-    fun confirmation(revisionUuid: String, status: EstimateWorkflowStatus): ConsolidatedStatusConfirmation? {
-        val target = read(revisionUuid) ?: return null
-        val projectId = quotes.revision(revisionUuid).executeAsOne().projectId
+    internal fun linkedApproval(projectId: Long, measurementUuid: String, individualRevisionUuid: String): Pair<String, Long>? =
+        database.transactionWithResult {
+            val rows = quotes.approved(projectId).executeAsList()
+            if (rows.isEmpty()) return@transactionWithResult null
+            val row = requireFrozen(rows.singleOrNull())
+            val saved = requireFrozen(read(row.revisionUuid))
+            checkFrozen(saved.status == EstimateWorkflowStatus.APPROVED && saved.statusVersion == row.version)
+            if (saved.frozen.members.any {
+                    it.ref.measurementUuid == measurementUuid && it.ref.revisionUuid == individualRevisionUuid
+                }) row.revisionUuid to row.version else null
+        }
+
+    fun confirmation(revisionUuid: String, status: EstimateWorkflowStatus): ConsolidatedStatusConfirmation? =
+        database.transactionWithResult {
+            read(revisionUuid)?.let { confirmation(it, status) }
+        }
+
+    private fun confirmation(target: SavedConsolidatedEstimate, status: EstimateWorkflowStatus): ConsolidatedStatusConfirmation {
+        val revisionUuid = target.frozen.revisionUuid
+        val projectId = requireFrozen(quotes.revision(revisionUuid).executeAsOneOrNull()).projectId
+        val loadedSources = target.individuals.associateBy { it.revisionUuid }
         val prior = if (status == EstimateWorkflowStatus.APPROVED || target.status == EstimateWorkflowStatus.APPROVED) {
             quotes.approved(projectId).executeAsOneOrNull()
         } else null
         val included = target.frozen.draft.selection
         val affected = if (status == EstimateWorkflowStatus.APPROVED) {
             val old = prior?.takeIf { it.revisionUuid != revisionUuid }?.let {
-                checkNotNull(read(it.revisionUuid)).frozen.draft.selection
+                requireFrozen(read(it.revisionUuid)).frozen.draft.selection
             }.orEmpty()
             val previous = (included + old).distinctBy { it.measurementUuid }.flatMap {
                 database.revisionWorkflowQueries.selectApprovedQuoteVersions(projectId, it.measurementUuid)
-                    .executeAsList().also { rows -> check(rows.size <= 1) }.map { row -> row.revisionUuid }
+                    .executeAsList().also { rows -> checkFrozen(rows.size <= 1) }.map { row -> row.revisionUuid }
             }
             included.map { it.revisionUuid } + previous
         } else included.map { it.revisionUuid }
         val states = affected.distinct().associateWith {
             val row = database.revisionWorkflowQueries.selectActiveQuoteWorkflow(it).executeAsOneOrNull()
-            row?.let { workflow -> workflow.status?.let(EstimateWorkflowStatus::valueOf) to workflow.version }
-                ?: (null to 0L)
+            if (row == null) null to 0L else {
+                val saved = individual.requireActiveWorkflowRevision(it)
+                checkFrozen(row.status == saved.status?.name && row.version == saved.statusVersion)
+                saved.status to saved.statusVersion
+            }
         }
         return ConsolidatedStatusConfirmation(revisionUuid, status, target.statusVersion,
             prior?.let { it.revisionUuid to it.version }, states)
@@ -179,13 +211,13 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
                 require(now > 0)
                 val target = read(confirmed.revisionUuid) ?: throw ConsolidatedConflict()
                 val requested = confirmed.targetStatus
-                val actual = confirmation(confirmed.revisionUuid, requested)
+                val actual = confirmation(target, requested)
                 if (actual != confirmed || requested == EstimateWorkflowStatus.DRAFT) throw ConsolidatedConflict()
                 if (target.status == requested) return@write true
                 val included = target.frozen.draft.selection
                 if (requested == EstimateWorkflowStatus.APPROVED) {
                     val projectId = quotes.revision(confirmed.revisionUuid).executeAsOne().projectId
-                    sources(projectId, target.frozen.projectUuid, included, historical = false)
+                    sourcesForWrite(projectId, target.frozen.projectUuid, included)
                     val old = confirmed.priorApproval
                     if (old != null) {
                         val previous = checkNotNull(read(old.first))
@@ -228,8 +260,7 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
         write {
             require(now > 0 && confirmed.targetStatus == EstimateWorkflowStatus.SENT)
             val target = read(confirmed.revisionUuid) ?: throw ConsolidatedConflict()
-            val actual = confirmation(confirmed.revisionUuid, EstimateWorkflowStatus.SENT)
-                ?: throw ConsolidatedConflict()
+            val actual = confirmation(target, EstimateWorkflowStatus.SENT)
             val drafts = confirmed.individuals.filterValues { it.first == EstimateWorkflowStatus.DRAFT }
             if (target.status == EstimateWorkflowStatus.SENT && confirmed.statusVersion < Long.MAX_VALUE &&
                 actual == confirmed.copy(statusVersion = confirmed.statusVersion + 1,
@@ -241,7 +272,7 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
             if (actual != confirmed || target.status != EstimateWorkflowStatus.DRAFT ||
                 confirmed.individuals.values.any { it.second == 0L }) throw ConsolidatedConflict()
             val projectId = quotes.revision(confirmed.revisionUuid).executeAsOne().projectId
-            sources(projectId, target.frozen.projectUuid, target.frozen.draft.selection, historical = false)
+            sourcesForWrite(projectId, target.frozen.projectUuid, target.frozen.draft.selection)
             drafts.forEach { (revision, state) -> setIndividual(revision, state.second, EstimateWorkflowStatus.SENT, now) }
             setConsolidated(confirmed.revisionUuid, confirmed.statusVersion, EstimateWorkflowStatus.SENT, now)
             true
@@ -257,6 +288,10 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
             if (entireSeries && active.keys != expected.keys) throw ConsolidatedConflict()
             for ((uuid, version) in expected) {
                 if (active[uuid]?.version != version) throw ConsolidatedConflict()
+                val saved = requireFrozen(read(uuid))
+                checkFrozen(saved.statusVersion == version)
+            }
+            for ((uuid, version) in expected) {
                 quotes.deleteRevision(now, uuid, version).executeAsOneOrNull() ?: throw ConsolidatedConflict()
             }
             true
@@ -275,38 +310,51 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
             .executeAsOneOrNull() ?: throw ConsolidatedConflict()
     }
 
-    private fun sources(projectId: Long, projectUuid: String, refs: List<ConsolidatedDocumentRef>,
-        historical: Boolean): List<SavedIndividualQuote> {
-        require(refs.isNotEmpty() && refs.distinctBy { it.measurementUuid }.size == refs.size &&
-            refs.distinctBy { it.revisionUuid }.size == refs.size)
+    private fun sourcesForWrite(projectId: Long, projectUuid: String, refs: List<ConsolidatedDocumentRef>): List<SavedIndividualQuote> {
+        require(validSourceReferences(refs))
         return refs.map { ref ->
-            if (!historical) {
-                val ceiling = business.selectMeasurementByUuid(ref.measurementUuid).executeAsOneOrNull()
-                if (ceiling == null || ceiling.projectId != projectId || ceiling.deletedAt != null) {
-                    throw ConsolidatedConflict()
-                }
-            }
-            val saved = (if (historical) individual.historicalIndividual(ref.seriesUuid, ref.revisionUuid)
-                else individual.exactIndividual(ref.seriesUuid, ref.revisionUuid)) ?: throw ConsolidatedConflict()
-            val frozen = saved.frozen
-            require((historical || saved.status != null) &&
-                saved.projectId == projectId && frozen.source.projectUuid == projectUuid &&
-                frozen.source.measurementUuid == ref.measurementUuid && frozen.consolidatedSourceProof() == ref.fingerprint)
+            val ceiling = business.selectMeasurementByUuid(ref.measurementUuid).executeAsOneOrNull()
+            if (ceiling == null || ceiling.projectId != projectId || ceiling.deletedAt != null) throw ConsolidatedConflict()
+            val saved = individual.exactIndividual(ref.seriesUuid, ref.revisionUuid) ?: throw ConsolidatedConflict()
+            if (saved.status == null || !matchesSource(saved, ref, projectId, projectUuid)) throw ConsolidatedConflict()
             saved
         }
     }
+
+    private fun readSources(projectId: Long, projectUuid: String, refs: List<ConsolidatedDocumentRef>,
+        active: Boolean): List<SavedIndividualQuote> {
+        checkFrozen(validSourceReferences(refs))
+        return refs.map { ref ->
+            if (active) {
+                val room = requireFrozen(business.selectMeasurementByUuid(ref.measurementUuid).executeAsOneOrNull())
+                checkFrozen(room.projectId == projectId && room.deletedAt == null)
+            }
+            val saved = requireFrozen(if (active) individual.exactIndividual(ref.seriesUuid, ref.revisionUuid)
+                else individual.historicalIndividual(ref.seriesUuid, ref.revisionUuid))
+            checkFrozen(matchesSource(saved, ref, projectId, projectUuid))
+            saved
+        }
+    }
+
+    private fun validSourceReferences(refs: List<ConsolidatedDocumentRef>) =
+        refs.isNotEmpty() && refs.distinctBy { it.measurementUuid }.size == refs.size &&
+            refs.distinctBy { it.revisionUuid }.size == refs.size
+
+    private fun matchesSource(saved: SavedIndividualQuote, ref: ConsolidatedDocumentRef, projectId: Long, projectUuid: String) =
+        saved.projectId == projectId && saved.frozen.source.projectUuid == projectUuid &&
+            saved.frozen.source.measurementUuid == ref.measurementUuid && saved.frozen.consolidatedSourceProof() == ref.fingerprint
 
     private fun SavedIndividualQuote.member(ref: ConsolidatedDocumentRef) =
         ConsolidatedMember(ref, frozen.source.measurementName, versionNumber, frozen.amounts.finalCents)
 
     private fun FrozenConsolidatedEstimate.identity() = ConsolidatedRevisionIdentity(seriesUuid, revisionUuid, version)
 
-    private fun decode(payload: String, proof: String): FrozenConsolidatedEstimate {
+    private fun decode(payload: String, proof: String): FrozenConsolidatedEstimate = validateFrozenValue {
         val frozen = frozenEstimateJson.decodeFromString<FrozenConsolidatedEstimate>(payload)
         check(frozen.formatVersion == 2 && EstimateCurrency.supports(frozen.currency) &&
             (frozen.issuerDigest == null || frozen.issuerDigest.matches(Regex("[0-9a-f]{64}"))) &&
             consolidatedProof(frozenEstimateJson.encodeToString(frozen)) == proof)
-        return frozen
+        frozen
     }
 
     private fun draftProof(draft: ConsolidatedDraft, issuerDigest: String?) =

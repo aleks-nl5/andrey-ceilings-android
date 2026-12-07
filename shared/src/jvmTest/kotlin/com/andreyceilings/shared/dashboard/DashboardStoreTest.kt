@@ -17,6 +17,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -111,8 +112,8 @@ class DashboardStoreTest {
             assertEquals(RegistryRead.Unavailable, initial(objects))
             assertEquals(RegistryRead.Unavailable, initial(stats))
             assertEquals(RegistryRead.Unavailable, initial(quoteCount))
-            assertEquals(RegistryRead.Unavailable, initial(finance))
-            assertEquals(RegistryRead.Unavailable, initial(quotes))
+            assertFalse(finance is CachedRegistryFlow<*>)
+            assertFalse(quotes is CachedRegistryFlow<*>)
             assertNull(session.cachedRows)
             assertNull(withTimeout(5_000) { objects.first() })
             assertEquals(0, withTimeout(5_000) { session.rows.first() }.projects.size)

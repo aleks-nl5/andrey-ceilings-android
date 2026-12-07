@@ -29,4 +29,4 @@ No runtime code changes in this checkpoint. Next step: bounded read/write/aggreg
 
 ## S1A static inventory and implementation checkpoint
 
-See [S1A Codex task](STARTUP_PERFORMANCE_S1A_CODEX_TASK.md). Current finance projections rely on metadata; normal recovery also depends on a verified old snapshot, which can fail for a logically corrupt open DB. Keep routine full audit until S1A safety coverage reviewed, then implement S1B deferred lifecycle. No runtime changes in this checkpoint.
+See the [S1A Codex task](STARTUP_PERFORMANCE_S1A_CODEX_TASK.md) and the [S1A implementation, coverage and S1B design](STARTUP_PERFORMANCE_S1A.md). Ordinary recovery still depends on a verified old snapshot. Keep the routine full audit while S1A is reviewed.
