@@ -1,6 +1,10 @@
-# S1B.0 — protected installed database migration admission
+# DEFERRED — protected installed database migration admission
 
 Issue #214 / existing Draft PR #215 / feat/startup-performance. Preflight e480f5258a36532e8f3a7fe565ff908f16566ece. Read AGENTS.md, DB_MIGRATION_RELEASE_POLICY.md, STARTUP_PERFORMANCE_S1B1.md, STARTUP_PERFORMANCE_S1B1_CODEX_TASK.md, PROJECT_HANDOVER.md. This is a bounded proposed prerequisite to S1B.1; do not start v32 in this task. Owner already approved protected migration policy decisions 05/06/09. Android-first; avoid unrelated recovery rewrite.
+
+## CURRENT status — deferred, do not execute for S1B
+
+Owner clarification (08.12.2026): all currently deployed databases are disposable pre-release test data. Decisions 05/06/09 on additional protected pre-upgrade snapshot, post-commit rollback/recovery and dedicated storage admission are mandatory before distributing the first schema-changing update to a public/user-data baseline (or any earlier deployment containing real non-disposable user data), not a prerequisite to current test-only schema changes or initial fresh-install public baseline. Preserve existing transactional migration, schema/content verification, encryption/WAL, backup/restore and fail-closed behavior; no destructive reset, no removal of supported paths during S1B, no production protection bypass. Record and implement the deferred protection with the first applicable migration before distribution. Existing historical test-schema cleanup/final audit and fresh-init/current backup-restore proof remain unchanged. This historical packet is a starting point for the first applicable public upgrade, not a current prerequisite. Rebase its fixture versions and platform scope on that future actual migration; the historical stop conditions below do not block S1B.1.
 
 ## Goal
 

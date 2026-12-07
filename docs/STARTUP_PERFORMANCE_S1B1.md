@@ -4,6 +4,10 @@
 
 Inspected `d53c1c19726a46e327f60b009b19e01d3db2cd67`. The packet directs implementation to stop when the existing mechanisms cannot satisfy the protected migration policy. This gate is blocked. Production remains at v31, with installed and portable floor v27 and full startup auditing enabled. The matrix and design below are review inputs for the eventual migration.
 
+## CURRENT — owner scope clarification (08.12.2026)
+
+Owner clarification (08.12.2026): all currently deployed databases are disposable pre-release test data. Decisions 05/06/09 on additional protected pre-upgrade snapshot, post-commit rollback/recovery and dedicated storage admission are mandatory before distributing the first schema-changing update to a public/user-data baseline (or any earlier deployment containing real non-disposable user data), not a prerequisite to current test-only schema changes or initial fresh-install public baseline. Preserve existing transactional migration, schema/content verification, encryption/WAL, backup/restore and fail-closed behavior; no destructive reset, no removal of supported paths during S1B, no production protection bypass. Record and implement the deferred protection with the first applicable migration before distribution. Existing historical test-schema cleanup/final audit and fresh-init/current backup-restore proof remain unchanged. The preflight gap is recorded for future public updates, not a current S1B.1 stop condition. Resume the revised S1B.1 packet; no v32 implementation existed at this checkpoint. The historical native protected-upgrade proof below is deferred; targeted transactional v32 migration/generation tests remain required.
+
 ## Protected migration gap
 
 [Migration policy decisions 05, 06 and 09](DB_MIGRATION_RELEASE_POLICY.md) require a protected pre-migration copy, retention until successful migration and verification, safe recovery and controlled retry, and storage admission before DDL. A transaction already rolls back failed DDL. A protected pre-migration copy is also required across upgrade commit, verification and process loss.
