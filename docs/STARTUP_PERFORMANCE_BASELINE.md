@@ -2,6 +2,10 @@
 
 [Issue #214](https://github.com/aleks-nl5/andrey-ceilings-android/issues/214) · [Draft PR #215](https://github.com/aleks-nl5/andrey-ceilings-android/pull/215) · [15 decisions](STARTUP_PERFORMANCE_DECISIONS.md) · [Handoff](STARTUP_PERFORMANCE_CODEX_HANDOFF.md)
 
+## Owner-selected no-PC baseline
+
+Use [Startup PERF v1](STARTUP_PERFORMANCE_HUD.md) for initial phone/tablet evidence, rather than requiring a PC. The isolated build has instrumentation but no optimization; keep the same configuration for before/after. Original ADB/Perfetto plan remains valid for platform metrics, profiles and controlled later comparisons. CMP #1175 unavailable Apple runner and startup_failure are superseded for current main readiness by CMP #1176 4/4 on docs-only successor 65281dce; Android #1439 success. No actual physical measurements yet.
+
 ## Source and evidence
 
 - The initial Draft head was `a07b2ee51cc220374dd7665d7c7d096a013625b8`, based on `65281dce143258f2e11afcf93a80cf84081e8f7b`. The diff between them is documentation only. Runtime is Libellaro 0.6.7 with SQLCipher/WAL schema 31 and installed floor 27.
