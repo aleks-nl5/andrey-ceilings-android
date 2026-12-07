@@ -41,3 +41,8 @@
 5. Present before/after evidence and risk-based comparative APK checklist on the three Android devices, independent code review and owner acceptance. No release claims from compile or emulator evidence alone. If a change has no demonstrable benefit or unacceptable tradeoff, omit/revert it. No broad repeat of N0 diagnostics unless a concrete finding warrants it.
 
 This implementation plan elaborates the approved decisions; exact measurement workload, profiling tool versions and any necessary deviations remain for review on the post-N3 baseline. No runtime edits, manual CI dispatch, Ready, merge, or authorization to begin future phases from this documentation checkpoint.
+
+
+## 07.12.2026 — owner-agreed audit lifecycle direction
+
+Physical PERF v2 shows frozen estimate audit dominates startup. Owner agreed to move full routine audit off startup into adaptive small batches, including minimized/background execution. [Design constraints and unresolved details](STARTUP_PERFORMANCE_DEFERRED_AUDIT.md). Preserve safety guarantees and full import/migration/recovery validation. Implementation pending.

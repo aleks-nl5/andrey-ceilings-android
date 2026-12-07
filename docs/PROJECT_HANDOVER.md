@@ -1,6 +1,10 @@
 # Libellaro — Project Handover
 
-## CURRENT — PERF v2 localized startup hotspot (07.12.2026)
+## CURRENT — deferred integrity audit design direction (07.12.2026)
+
+Owner agreed to move full routine frozen-estimate history audit off startup and run adaptive small batches during normal use and minimized/background state when permitted. [Design constraints](STARTUP_PERFORMANCE_DEFERRED_AUDIT.md). Validate documents/dependencies on use and writes; retain full fail-closed import/migration/recovery audits. Need inventory of read/write/aggregate/export paths, safe checkpoint/invalidation, single coordinated foreground/WorkManager execution, lock/restore handling. Exact cadence and implementation pending. PERF v2 evidence below remains valid; no runtime changes yet.
+
+## HISTORICAL — PERF v2 localized startup hotspot (07.12.2026)
 
 Owner supplied three focused reports, exact source `4e4e588cd7002a4a4648ec09303341615b2ed557`; PERF #4 and QUICK #570 success. v1 18/18 remains comparison baseline. [Physical evidence](STARTUP_PERFORMANCE_PHYSICAL_BASELINE.md#perf-v2--focused-startup-evidence-07122026): full frozen estimate content audit consumes 3804/2653/4119 ms (12X/Pad/Note), DB ready 4745/3817/5305 ms. Pad alternate caller confirmed in v2 (gate wait 3798 ms, build starts -31 ms). Optimize redundant work preserving complete audit and fail-closed import/restore/migration; approved safe navigation split separate. No further full manual baseline needed. No runtime optimization, FULL, Ready or merge yet.
 
