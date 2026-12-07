@@ -23,8 +23,8 @@ android {
 
     defaultConfig {
         applicationId = "com.andreyceilings.app"
-        buildConfigField("boolean", "STARTUP_DIAGNOSTICS", startupDiagnostics.toString())
-        buildConfigField("String", "PERF_SOURCE_SHA", "\""+(if (startupDiagnostics) System.getenv("GITHUB_SHA").orEmpty() else "")+"\"")
+        buildConfigField("boolean", "STARTUP_DIAGNOSTICS", "false")
+        buildConfigField("String", "PERF_SOURCE_SHA", "\"\"")
         minSdk = 30
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -64,6 +64,8 @@ android {
             signingConfig = if (quickUnsignedRelease) null else signingConfigs.getByName("release")
             isMinifyEnabled = false
             if (startupDiagnostics) {
+                buildConfigField("boolean", "STARTUP_DIAGNOSTICS", "true")
+                buildConfigField("String", "PERF_SOURCE_SHA", "\""+System.getenv("GITHUB_SHA").orEmpty()+"\"")
                 applicationIdSuffix = ".perf"
                 versionNameSuffix = "-perf"
                 signingConfig = signingConfigs.getByName("debug")

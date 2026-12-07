@@ -173,7 +173,7 @@ class MainActivity : ComponentActivity() {
             AndroidAppLanguageResources(appLanguage) {
                 val strings = localizedAndroidContext()
                 CeilingsTheme(mode = themeMode.value, palette = themePalette.value, onPaletteChange = ::saveThemePalette) {
-                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                    val appContent: @androidx.compose.runtime.Composable () -> Unit = {
                     AndroidEstimateDocumentExport {
                         CeilingsApp(
                             databaseOpening = databaseOpening.value,
@@ -196,8 +196,13 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     }
-                    startupPerf?.Control(androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.CenterEnd))
                     }
+                    if (BuildConfig.STARTUP_DIAGNOSTICS) {
+                        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                            appContent()
+                            startupPerf?.Control(androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.CenterEnd))
+                        }
+                    } else appContent()
                     startupFailure.value?.let { report ->
                         AlertDialog(onDismissRequest = { startupFailure.value = null },
                             title = { Text(strings.getString(R.string.database_unavailable_title)) }, text = { Text(report.localizedStatus(strings)) },
@@ -224,8 +229,10 @@ class MainActivity : ComponentActivity() {
         }
         startupPerf?.let { perf ->
             perf.mark("set_content_return")
-            window.decorView.viewTreeObserver.registerFrameCommitCallback {
-                perf.mark("first_window_frame_commit")
+            runCatching {
+                window.decorView.viewTreeObserver.registerFrameCommitCallback {
+                    perf.mark("first_window_frame_commit")
+                }
             }
         }
     }

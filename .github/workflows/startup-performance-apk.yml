@@ -5,11 +5,12 @@ on:
     branches: [feat/startup-performance]
     paths:
       - '.github/workflows/startup-performance-apk.yml'
+      - 'app/src/main/java/com/andreyceilings/app/StartupPerfCapture.kt'
 permissions:
   contents: read
 concurrency:
   group: startup-performance-apk-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-24.04
