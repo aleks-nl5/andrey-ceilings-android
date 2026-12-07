@@ -70,3 +70,7 @@ Reuse existing exact validation and shared background coordination for financial
 ## S1B.1 protected migration preflight
 
 The [preflight findings and trigger matrix](STARTUP_PERFORMANCE_S1B1.md) record the stop condition in the implementation packet. The live upgrade paths have no protected pre-migration rollback lifecycle. Schema v31 and the full startup audit remain active pending review of that gap.
+
+## S1B.1 preflight review — protected migration gate
+
+Codex stopped at e480f525, documented trigger matrix and actual installed-upgrade protection gap. Independent source inspection confirms no beforeMigration in CeilingsDatabase.build or DatabaseFilenameTransition.renameVerified, snapshot requires admitted session and current-schema verification, raw recovery requires closed files, installed migration storage guard absent. Accept preflight finding, not implementation. Proposed prerequisite [S1B.0 migration gate task](STARTUP_PERFORMANCE_MIGRATION_GATE_CODEX_TASK.md); preserve existing v31 and full startup audit until reviewed. No changes to runtime, schema or CI policy.
