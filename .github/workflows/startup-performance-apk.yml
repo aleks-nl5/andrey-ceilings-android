@@ -43,16 +43,32 @@ jobs:
           mkdir -p "$RUNNER_TEMP/perf-apk"
           artifact="$RUNNER_TEMP/perf-apk"
           apk="$artifact/libellaro-perf.apk"
-          cp app/build/outputs/apk/release/app-release.apk "$apk"
           tools="$ANDROID_HOME/build-tools/36.0.0"
+          # Explicitly sign with a disposable runner-local key; never use production signing.
+          key="$RUNNER_TEMP/perf-test-signing.p12"
+          keytool -genkeypair -keystore "$key" -storetype PKCS12 \
+            -storepass android -keypass android -alias perf-test \
+            -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Libellaro PERF test" -noprompt
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias perf-test \
+            --ks-pass pass:android --key-pass pass:android \
+            --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
+            --v4-signing-enabled false --out "$apk" app/build/outputs/apk/release/app-release.apk
+          rm -f "$key"
           "$tools/aapt" dump badging "$apk" > "$artifact/badging.txt"
           grep -F "package: name='com.andreyceilings.app.perf'" "$artifact/badging.txt"
           grep -F "application-label:'Libellaro PERF'" "$artifact/badging.txt"
-          ! grep -q '^application-debuggable' "$artifact/badging.txt"
-          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$artifact/signature.txt"
+          if grep -q '^application-debuggable' "$artifact/badging.txt"; then
+            echo "::error::PERF APK is debuggable"
+            exit 1
+          fi
+          "$tools/apksigner" verify --verbose --print-certs "$apk" 2>&1 | tee "$artifact/signature.txt"
           grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' "$artifact/signature.txt"
           config="$(find app/build/generated -path '*/release/*' -name BuildConfig.java -print -quit)"
-          test -n "$config"
+          if [[ -z "$config" ]]; then
+            echo "::error::Release BuildConfig.java not found"
+            exit 1
+          fi
+          echo "Verifying generated config: $config"
           grep -Eq 'boolean STARTUP_DIAGNOSTICS = true;' "$config"
           grep -F "$GITHUB_SHA" "$config"
           (cd "$artifact"; sha256sum libellaro-perf.apk > SHA256SUMS)
