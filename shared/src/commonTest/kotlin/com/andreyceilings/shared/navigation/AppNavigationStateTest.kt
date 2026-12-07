@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 class AppNavigationStateTest {
 
     @Test
-    fun ordinaryBackUsesTheActualParentWhenDataRoutesHaveNoPredictiveFrame() {
+    fun ordinaryBackUsesTheActualParentForDataRoutes() {
         val objects = AppNavigationState().selectTab(AppRoute.OBJECTS)
         val project = objects.openProject(17)
         val ceiling = project.openCeilingWorkspace(17, 91)
@@ -18,12 +18,8 @@ class AppNavigationStateTest {
         assertEquals(objects, project.back())
         assertEquals(project, project.navigate(AppRoute.MEASUREMENTS).back())
         assertEquals(objects, objects.requestQuickCreate(AppQuickCreate.MEASUREMENT).back())
-        assertFalse(objects.isBackPreviewSource())
-        assertFalse(project.isBackPreviewSource())
-        assertFalse(ceiling.isBackPreviewSource())
         val anotherCeiling = project.openCeilingWorkspace(17, 92)
         kotlin.test.assertNotEquals(ceiling, anotherCeiling)
-        assertFalse(anotherCeiling.isBackPreviewSource())
     }
 
     @Test fun primaryTabsGoBackToDashboard() {
