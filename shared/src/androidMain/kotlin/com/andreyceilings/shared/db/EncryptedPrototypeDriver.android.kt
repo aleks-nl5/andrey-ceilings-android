@@ -165,7 +165,7 @@ fun createEncryptedPrototypeDriverObserved(
 }
 
 /** Successful phase duration only; does not change validation or failure ordering. */
-private inline fun <T> timedOpenPhase(observer: ((String, Long) -> Unit)?, name: String, block: () -> T): T {
+private inline fun <T> timedOpenPhase(noinline observer: ((String, Long) -> Unit)?, name: String, block: () -> T): T {
     if (observer == null) return block()
     val started = SystemClock.elapsedRealtime()
     val result = block()

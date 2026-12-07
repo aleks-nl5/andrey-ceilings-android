@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/startup-performance-apk.yml'
       - 'app/src/main/java/com/andreyceilings/app/StartupPerfCapture.kt'
+      - 'app/src/main/java/com/andreyceilings/app/data/db/CeilingsDatabase.kt'
+      - 'shared/src/androidMain/kotlin/com/andreyceilings/shared/db/EncryptedPrototypeDriver.android.kt'
 permissions:
   contents: read
 concurrency:
