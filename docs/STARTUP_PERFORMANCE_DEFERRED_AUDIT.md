@@ -66,3 +66,7 @@ Separate global invariant phases from project-scoped validation. Persist bounded
 ## S1B.1 decision 08 — shared validation kernel and background coordination (owner selected C)
 
 Reuse existing exact validation and shared background coordination for financial refresh and audit. A completed audit unit may contribute to a financial summary only if the full required contributor set, dependencies and matching generations are established in a coherent snapshot. Finance validation cannot certify omitted history or global invariants. Direct user reads, writes and exports retain independent point-of-use admission and must not wait in a low-priority audit queue. Avoid duplicate background validation, not necessary revalidation after changes. This completes the eight S1B.1 owner decisions. Proceed to bounded implementation packet [S1B.1 Codex task](STARTUP_PERFORMANCE_S1B1_CODEX_TASK.md). No runtime/schema edit or CI dispatch in this checkpoint; full startup audit remains enabled.
+
+## S1B.1 protected migration preflight
+
+The [preflight findings and trigger matrix](STARTUP_PERFORMANCE_S1B1.md) record the stop condition in the implementation packet. The live upgrade paths have no protected pre-migration rollback lifecycle. Schema v31 and the full startup audit remain active pending review of that gap.
