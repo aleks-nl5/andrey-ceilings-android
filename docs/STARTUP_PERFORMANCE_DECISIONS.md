@@ -46,3 +46,5 @@ This implementation plan elaborates the approved decisions; exact measurement wo
 ## 07.12.2026 — owner-agreed audit lifecycle direction
 
 Physical PERF v2 shows frozen estimate audit dominates startup. Owner agreed to move full routine audit off startup into adaptive small batches, including minimized/background execution. [Design constraints and unresolved details](STARTUP_PERFORMANCE_DEFERRED_AUDIT.md). Preserve safety guarantees and full import/migration/recovery validation. Implementation pending.
+
+Owner approved fixed 7-day full audit cadence measured from last successful completion, resumable valid progress, no catch-up runs after absence, no overlapping backup and a manual check in DB diagnostics. Exact safety design pending; see canonical deferred audit document.

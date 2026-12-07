@@ -2,7 +2,7 @@
 
 ## CURRENT — deferred integrity audit design direction (07.12.2026)
 
-Owner agreed to move full routine frozen-estimate history audit off startup and run adaptive small batches during normal use and minimized/background state when permitted. [Design constraints](STARTUP_PERFORMANCE_DEFERRED_AUDIT.md). Validate documents/dependencies on use and writes; retain full fail-closed import/migration/recovery audits. Need inventory of read/write/aggregate/export paths, safe checkpoint/invalidation, single coordinated foreground/WorkManager execution, lock/restore handling. Exact cadence and implementation pending. PERF v2 evidence below remains valid; no runtime changes yet.
+Owner agreed to move full routine frozen-estimate history audit off startup and run adaptive small batches during normal use and minimized/background state when permitted. [Design constraints](STARTUP_PERFORMANCE_DEFERRED_AUDIT.md). Validate documents/dependencies on use and writes; retain full fail-closed import/migration/recovery audits. Need inventory of read/write/aggregate/export paths, safe checkpoint/invalidation, single coordinated foreground/WorkManager execution, lock/restore handling. Owner approved 7 days from last successful full audit, no cadence setting or catch-up queue; resume valid interrupted runs, no overlap with backup, manual check in DB diagnostics. Checkpoint/invalidation and implementation pending. PERF v2 evidence below remains valid; no runtime changes yet.
 
 ## HISTORICAL — PERF v2 localized startup hotspot (07.12.2026)
 
