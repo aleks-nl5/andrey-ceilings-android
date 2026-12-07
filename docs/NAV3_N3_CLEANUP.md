@@ -2,6 +2,10 @@
 
 [Issue #210](https://github.com/aleks-nl5/andrey-ceilings-android/issues/210) · [Draft PR #211](https://github.com/aleks-nl5/andrey-ceilings-android/pull/211) · [Six approved decisions](NAV3_N3_DECISIONS.md) · [Handoff](NAV3_N3_CODEX_HANDOFF.md)
 
+## Integration — 07.12.2026
+
+Owner merged PR #211 at `633ab43c4a7298f3000233099cb809908f123b25`; #210 verified closed. N0–N3 complete. Post-merge Android #1438 running, CMP #1175 and Contract #12 queued at reconciliation; do not conflate with the accepted feature receipts below.
+
 ## Final acceptance — 07.12.2026
 
 - Independent review at `c5cdcd90`: [P3.1](https://github.com/aleks-nl5/andrey-ceilings-android/pull/211#issuecomment-7472494790) only; corrected at `fc245b85d2a89de0e31cc07d84501a08dc5d53ad` by restoring preview-session identity to guarded BackRequest without restoring capture code. One file, +4/-1. No blocking findings.
