@@ -64,3 +64,7 @@ gradle --no-daemon --max-workers=2 \
 Preserve explicit INVALID_WORKFLOW candidates before both ranking reductions and reject affected project/dashboard/ceiling finance even if another row is approved. A real historical workflow row with null status and null update time remains distinct from missing or malformed metadata. Guard affected individual/consolidated approval transitions; conservative consolidated finance includes malformed workflow. Added focused regression with real saved documents, missing workflow, preserved historical null semantics, independent project and rejected approval mutation. No schema/startup audit change. CI and regression execution pending at commit.
 
 P2: owner requested event-driven financial summary caching. See deferred-audit plan; not implemented here. Do not replace validation with an untracked snapshot.
+
+## S1A QUICK acceptance
+
+Owner reported green and GitHub independently confirmed [QUICK #577](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47934962309) on `e8273c94c2bd166a68eff4ce12da525354b9cbac` completed success, all five jobs successful. QUICK #576 also succeeded on 12f580db. This is quick-scope acceptance, not FULL, native device execution, or proof of all deferred-audit invariants. No separate physical cycle for S1A; P2 and lifecycle/recovery remain S1B. Full routine startup audit remains enabled. Exact test-method receipt not separately inspected in this checkpoint.
