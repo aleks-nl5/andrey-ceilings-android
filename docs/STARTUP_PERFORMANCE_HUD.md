@@ -1,5 +1,7 @@
 # Startup PERF v1 — isolated physical baseline APK
 
+**Update 07.12.2026:** PERF APK #2 succeeded; owner smoke 8/8 and 18 physical reports captured. See [physical baseline evidence and next steps](STARTUP_PERFORMANCE_PHYSICAL_BASELINE.md). Earlier pending-build/physical-measurement statements below are historical. No optimization yet.
+
 Owner requested phone/tablet-only baseline diagnostics without Codex. No optimization at this checkpoint. Separate opt-in non-debuggable release build (`-PstartupDiagnostics=true`), package `com.andreyceilings.app.perf`, label Libellaro PERF, ephemeral test signing, no production key, no ordinary app data or overwrite. Normal release uses flag false. The isolated workflow builds once on workflow-file change on the active branch and supports manual dispatch; remove the temporary push trigger before final integration. This is not normal QUICK/FULL or a performance timing gate. Future builds may require uninstalling only the PERF package if test signatures differ; preserve a synthetic backup or recreate identical fixtures. Do not use personal data, real calendar, or external backup destination.
 
 ## Build checkpoint — 07.12.2026

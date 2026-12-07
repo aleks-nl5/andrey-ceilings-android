@@ -1,6 +1,10 @@
 # Libellaro — Project Handover
 
-## CURRENT — Startup & Performance physical baseline preparation (07.12.2026)
+## CURRENT — PERF v1 physical baseline captured (07.12.2026)
+
+Owner accepted diagnostic APK #2 8/8 and provided all 18 reports on three devices. Exact source `74854a56`, v3 verified, artifact 16097459232; QUICK #567 success. [Baseline data and analysis](STARTUP_PERFORMANCE_PHYSICAL_BASELINE.md): DB-ready medians 4917/3886/5143 ms, >99% of measured startup to DB-ready in DB get; grouped driver dominates when present. Pad cold phase detail missing; worker/singleton contention hypothesis not confirmed. Next narrowly isolate driver/schema/content/WAL and singleton wait/build/reuse, then approved safe root readiness split and evidence-led tuning. No optimization yet, no FULL/Ready/merge. Preserve synthetic backup; actual fixture/thermal and process state not independently confirmed. Older CURRENT sections historical.
+
+## HISTORICAL — Startup & Performance physical baseline preparation (07.12.2026)
 
 Libellaro 0.6.7, Android-first KMP/CMP, SQLDelight/SQLCipher/WAL schema31/floor27. Main `65281dce143258f2e11afcf93a80cf84081e8f7b`; N3 #211 and planning PR #213 merged, #210 closed, #212 open for later implementation. N3 postmerge Android #1438 and Objects Contract #12 passed. CMP #1175 Windows passed; Apple cancelled without runner/steps, receipt failed; owner reports debug rerun after runner unavailability, API latest startup_failure with no second-attempt jobs. Later main Android #1439 and CMP #1176 4/4 succeeded on documentation-only successor; no #1175 rerun needed. No regression inferred from runner failure.
 

@@ -1,5 +1,7 @@
 # Startup & Performance baseline
 
+**Update 07.12.2026:** PERF APK #2 succeeded; owner smoke 8/8 and 18 physical reports captured. See [physical baseline evidence and next steps](STARTUP_PERFORMANCE_PHYSICAL_BASELINE.md). Earlier pending-build/physical-measurement statements below are historical. No optimization yet.
+
 [Issue #214](https://github.com/aleks-nl5/andrey-ceilings-android/issues/214) · [Draft PR #215](https://github.com/aleks-nl5/andrey-ceilings-android/pull/215) · [15 decisions](STARTUP_PERFORMANCE_DECISIONS.md) · [Handoff](STARTUP_PERFORMANCE_CODEX_HANDOFF.md)
 
 ## Owner-selected no-PC baseline
