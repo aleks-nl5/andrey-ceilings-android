@@ -637,8 +637,10 @@ private fun CeilingsAppContent(
     val latestSubtab by rememberUpdatedState(backToObjectsList)
     val latestDirty by rememberUpdatedState(documentEditsDirty)
     val latestReturnOverlay by rememberUpdatedState(calendarReturnOverlay)
+    // Invalidate the whole gesture when its visual context changes, not just the preview.
+    val latestPreviewSession by rememberUpdatedState(previewSession)
     fun backRequest() = BackRequest(navigation, navigation.back(), latestSubtab, latestDirty,
-        latestReturnOverlay, backLifecycleGeneration, projectOperations.revision)
+        latestReturnOverlay, latestPreviewSession, backLifecycleGeneration, projectOperations.revision)
     val latestImeVisible by rememberUpdatedState(WindowInsets.isImeVisible)
     fun canGoBack() = !navigationBlocked && !latestBackOverlay && !latestImeVisible && !routeWriteBusy() &&
         !measurementCreateNavigationGuard.blocksExit(navigation)
@@ -1307,6 +1309,7 @@ private data class BackRequest(
     val clientsTab: Boolean,
     val dirty: Boolean,
     val calendarOverlay: Triple<List<String>, CalendarEditorRoute, String?>?,
+    val previewSession: Any,
     val lifecycleGeneration: Int,
     val projectOperationRevision: Long,
 )
