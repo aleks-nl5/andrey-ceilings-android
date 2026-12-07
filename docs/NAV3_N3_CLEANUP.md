@@ -2,6 +2,14 @@
 
 [Issue #210](https://github.com/aleks-nl5/andrey-ceilings-android/issues/210) · [Draft PR #211](https://github.com/aleks-nl5/andrey-ceilings-android/pull/211) · [Six approved decisions](NAV3_N3_DECISIONS.md) · [Handoff](NAV3_N3_CODEX_HANDOFF.md)
 
+## Final acceptance — 07.12.2026
+
+- Independent review at `c5cdcd90`: [P3.1](https://github.com/aleks-nl5/andrey-ceilings-android/pull/211#issuecomment-7472494790) only; corrected at `fc245b85d2a89de0e31cc07d84501a08dc5d53ad` by restoring preview-session identity to guarded BackRequest without restoring capture code. One file, +4/-1. No blocking findings.
+- [QUICK #559](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47756786932) success and [trusted signer #695](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47758302043) success; signing log binds FAST run to exact source, APK v3 true, artifact 16033147585. Earlier QUICK #558/Contract #11 on c5cdcd90; four actual API35 tests executed, not exact final SHA.
+- [Owner acceptance](https://github.com/aleks-nl5/andrey-ceilings-android/pull/211#issuecomment-7490148452): APK #695, Xiaomi 12X and Redmi Pad 2 Pro. Initial 9/10 plus focused predictive confirmation = 10/10. Unsaved new measurement ordinary smooth Back is intended; saved clean measurement predictive when parent ready. External calendar availability remains separately unconfirmed. No physical regression reported.
+- [Android FULL #1437](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47877496306) 3/3 and [CMP FULL #1174](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47877601433) 4/4 SUCCESS on exact accepted runtime. Independently checked job statuses and receipt logs (146850229184, 146862527625): expected/actual source matches; Android, Desktop, iOS and Apple deep; FULL results success. Local Codex results remain reported evidence, not independently rerun.
+- All N3 runtime acceptance gates satisfied. Documentation-only finalization; owner Ready/merge pending, no new FULL or physical suite required solely for docs changes. N3 is not yet merged. Earlier checklist below is historical.
+
 ## Reference inventory and disposition
 
 The inventory starts at handoff `33211987a229ab7254a380aaaa0ba4b6702d2d81` on reconciled main `a3abb368d1d5b579f8ef008dc8eb9b29a587b703`. It traces Gradle flags, source sets, manifests and test selectors, then callers of the Android hosts and shared preview symbols with `git grep` and `rg` across `app`, `shared`, `desktopApp`, `iosApp`, `.github` and `ci`.
