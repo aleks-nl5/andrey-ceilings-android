@@ -12,12 +12,19 @@ android {
     val productionReleaseSmoke = providers.gradleProperty("productionReleaseSmoke").orNull == "true"
     // FAST PR builds must not receive the persistent production signing key.
     val quickUnsignedRelease = providers.gradleProperty("quickUnsignedRelease").orNull == "true"
+    val startupDiagnostics = providers.gradleProperty("startupDiagnostics").orNull == "true"
+    require(!startupDiagnostics || (!productionReleaseSmoke && !quickUnsignedRelease &&
+        System.getenv("ANDROID_KEYSTORE_FILE").isNullOrBlank())) {
+        "Startup diagnostics must use an isolated test package without production signing"
+    }
     testBuildType = if(productionReleaseSmoke) "release" else "debug"
     namespace = "com.andreyceilings.app"
     compileSdk = 37
 
     defaultConfig {
         applicationId = "com.andreyceilings.app"
+        buildConfigField("boolean", "STARTUP_DIAGNOSTICS", startupDiagnostics.toString())
+        buildConfigField("String", "PERF_SOURCE_SHA", "\""+(if (startupDiagnostics) System.getenv("GITHUB_SHA").orEmpty() else "")+"\"")
         minSdk = 30
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -56,7 +63,17 @@ android {
         getByName("release") {
             signingConfig = if (quickUnsignedRelease) null else signingConfigs.getByName("release")
             isMinifyEnabled = false
+            if (startupDiagnostics) {
+                applicationIdSuffix = ".perf"
+                versionNameSuffix = "-perf"
+                signingConfig = signingConfigs.getByName("debug")
+                isDebuggable = false
+            }
         }
+    }
+
+    if (startupDiagnostics) {
+        sourceSets.getByName("release").manifest.srcFile("src/startupDiagnostic/AndroidManifest.xml")
     }
 
     compileOptions {

@@ -12,6 +12,7 @@ import com.andreyceilings.app.calendar.OPEN_REMINDER_CALENDAR
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.ViewModelProvider
@@ -36,6 +37,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    internal var startupPerf: StartupPerfCapture? = null
+        private set
     private val databaseFailure = mutableStateOf<DatabaseStartupDiagnostics.Report?>(null)
     private val databaseState = mutableStateOf<CeilingsDatabase?>(null)
     private val databaseOpening = mutableStateOf(true)
@@ -60,6 +63,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        startupPerf?.stop("activity_stop")
         if (AutomaticBackupSettings.backgroundEnabled(applicationContext) &&
             AutomaticBackupSettings.anyEnabled(applicationContext) &&
             BackupPasswordStore.folder(applicationContext) != null
@@ -67,6 +71,11 @@ class MainActivity : ComponentActivity() {
             AutomaticBackupScheduler.triggerOnBackground(applicationContext)
         }
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        startupPerf?.close()
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -98,7 +107,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (BuildConfig.STARTUP_DIAGNOSTICS) startupPerf = StartupPerfCapture(this)
         super.onCreate(savedInstanceState)
+        startupPerf?.mark("super_on_create")
         navigationSession.restoreOnce(savedInstanceState?.getStringArrayList(NAVIGATION_STATE_KEY))
         // #144: remove the retired one-time trigger without changing the two active modes.
         AutomaticBackupSettings.removeLegacyDatabaseChangeMode(applicationContext)
@@ -114,17 +125,24 @@ class MainActivity : ComponentActivity() {
         }.getOrDefault(ThemeMode.SYSTEM)
         themePalette.value = ThemePalette.fromPreference(
             getSharedPreferences("app_preferences", MODE_PRIVATE).getString("theme_palette", null))
+        startupPerf?.mark("bootstrap_end")
         val activityStartedAt = SystemClock.elapsedRealtime()
         lifecycleScope.launch {
             try {
                 val (db, warning) = withContext(Dispatchers.IO) {
                     // Non-blocking internal-storage preflight BEFORE opening
                     // SQLCipher. It is only advisory; normal reads stay usable.
+                    val perf = startupPerf
+                    val pruneStarted = perf?.clock()
                     runCatching { com.andreyceilings.app.ui.screens.pruneExpiredEstimatePdfCache(applicationContext) }
                     runCatching { com.andreyceilings.app.ui.screens.pruneExpiredPriceCsvShareCache(applicationContext) }
+                    perf?.duration("cache_prune", pruneStarted)
+                    val storageStarted = perf?.clock()
                     val warning = StorageSpaceGuard.startupWarningData(applicationContext)
+                    perf?.duration("storage_preflight", storageStarted)
                     val databaseOpenStartedAt = SystemClock.elapsedRealtime()
-                    val database = CeilingsDatabase.get(applicationContext)
+                    val database = if (perf == null) CeilingsDatabase.get(applicationContext)
+                        else perf.captureDatabase { CeilingsDatabase.get(applicationContext) }
                     val databaseOpenedAt = SystemClock.elapsedRealtime()
                     PerformanceDiagnosticsLog.record(
                         applicationContext,
@@ -137,6 +155,7 @@ class MainActivity : ComponentActivity() {
                 if (savedInstanceState == null) handleCalendarIntent(intent)
                 storageWarning.value = warning
                 databaseOpening.value = false
+                startupPerf?.mark("database_ready")
             } catch (cancelled: CancellationException) {
                 // Activity cancellation is not a database-open failure.
                 throw cancelled
@@ -145,6 +164,7 @@ class MainActivity : ComponentActivity() {
                 databaseFailure.value = report
                 startupFailure.value = report
                 databaseOpening.value = false
+                startupPerf?.mark("database_failed")
                 if (BuildConfig.DEBUG) android.util.Log.e("CeilingsDatabaseOpen",report.debugTrace)
             }
         }
@@ -153,6 +173,7 @@ class MainActivity : ComponentActivity() {
             AndroidAppLanguageResources(appLanguage) {
                 val strings = localizedAndroidContext()
                 CeilingsTheme(mode = themeMode.value, palette = themePalette.value, onPaletteChange = ::saveThemePalette) {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                     AndroidEstimateDocumentExport {
                         CeilingsApp(
                             databaseOpening = databaseOpening.value,
@@ -174,6 +195,8 @@ class MainActivity : ComponentActivity() {
                                 databaseFailure.value = null
                             }
                         )
+                    }
+                    startupPerf?.Control(androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.CenterEnd))
                     }
                     startupFailure.value?.let { report ->
                         AlertDialog(onDismissRequest = { startupFailure.value = null },
@@ -197,6 +220,12 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
+            }
+        }
+        startupPerf?.let { perf ->
+            perf.mark("set_content_return")
+            window.decorView.viewTreeObserver.registerFrameCommitCallback {
+                perf.mark("first_window_frame_commit")
             }
         }
     }

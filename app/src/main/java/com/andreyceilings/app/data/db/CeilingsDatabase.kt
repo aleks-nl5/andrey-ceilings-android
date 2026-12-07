@@ -1,6 +1,7 @@
 package com.andreyceilings.app.data.db
 
 import android.content.Context
+import com.andreyceilings.app.StartupPerfCapture
 import com.andreyceilings.app.calendar.AndroidSystemCalendar
 import com.andreyceilings.app.calendar.CalendarDeviceState
 import com.andreyceilings.app.calendar.CalendarReminderRuntime
@@ -248,14 +249,19 @@ internal class CeilingsDatabase private constructor(
         }
 
         private fun build(context: Context): CeilingsDatabase {
+            val recoveryStarted = StartupPerfCapture.dbClock()
             // On an interrupted restore, never open or create an empty live DB.
             if (!com.andreyceilings.app.data.security.SqlCipherRestoreManager.installing) {
                 try { com.andreyceilings.app.data.security.SqlCipherRestoreManager.recoverIfNeeded(context) }
                 catch (failure: Throwable) { throw DatabaseStartupFailure(DatabaseStartupFailure.Stage.RECOVERY,failure) }
             }
+            StartupPerfCapture.dbDuration("db_recovery", recoveryStarted)
+            val keyStarted = StartupPerfCapture.dbClock()
             val key = try { DatabaseKeyManager.getOrCreatePassphrase(context) }
                 catch (failure: Throwable) { throw DatabaseStartupFailure(DatabaseStartupFailure.Stage.KEY,failure) }
             try {
+                StartupPerfCapture.dbDuration("db_key", keyStarted)
+                val filenameStarted = StartupPerfCapture.dbClock()
                 val name = try {
                     if (com.andreyceilings.app.data.security.SqlCipherRestoreManager.installing)
                         DatabaseFilenameTransition.activeName(context)
@@ -263,6 +269,7 @@ internal class CeilingsDatabase private constructor(
                 } catch (failure: Throwable) {
                     throw DatabaseStartupFailure(DatabaseStartupFailure.Stage.RECOVERY, failure)
                 }
+                StartupPerfCapture.dbDuration("db_filename", filenameStarted)
                 val live = context.getDatabasePath(name)
                 // PR #29: switch only the Android production SQLCipher
                 // opening boundary from DELETE to WAL; the helper configures
@@ -271,6 +278,7 @@ internal class CeilingsDatabase private constructor(
                 // place without copying, rekeying or changing SQLDelight schema.
                 // The 'ForTesting' option name is historical; the same verified
                 // helper now powers WAL in this production entry point.
+                val driverStarted = StartupPerfCapture.dbClock()
                 val driver = ProductionDatabaseGate.wrap(
                     createEncryptedPrototypeDriver(
                         context, key, name, enableWalForTesting = true, initializePriceCatalog = true,
@@ -279,6 +287,8 @@ internal class CeilingsDatabase private constructor(
                     )
                 )
                 return try {
+                    StartupPerfCapture.dbDuration("db_driver_open_schema_wal", driverStarted)
+                    val sessionStarted = StartupPerfCapture.dbClock()
                     val result = CeilingsDatabase(driver, live.absolutePath)
                     // Never silently fall back to DELETE after a restore or
                     // cold start. The shared open helper performs the same
@@ -287,6 +297,7 @@ internal class CeilingsDatabase private constructor(
                         "Робоча SQLCipher БД не перейшла у WAL."
                     }
                     check((result.queryLong("SELECT count(*) FROM sqlite_master") ?: 0L) > 0L)
+                    StartupPerfCapture.dbDuration("db_session_verify", sessionStarted)
                     result
                 } catch (failure: Throwable) {
                     try {driver.close()}catch(closeFailure:Throwable){failure.addSuppressed(closeFailure)}

@@ -1,0 +1,7 @@
+<resources>
+    <string name="perf_title">Libellaro PERF</string>
+    <string name="perf_open">PERF</string>
+    <string name="perf_stop">STOP</string>
+    <string name="perf_start">Start</string>
+    <string name="perf_copy">Copy report</string>
+</resources>

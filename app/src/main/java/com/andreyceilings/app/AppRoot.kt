@@ -386,7 +386,11 @@ private fun CeilingsAppContent(
         }
         if (next.quickMeasurement && !navigation.quickMeasurement) registryState.removeState("quick-measurement")
         measurementCreateNavigationGuard.quoteSession.navigate(next)
-        if (next.current != navigation.current) tabChangedAt = SystemClock.elapsedRealtime()
+        if (next.current != navigation.current) {
+            tabChangedAt = SystemClock.elapsedRealtime()
+            if (BuildConfig.STARTUP_DIAGNOSTICS)
+                (context.findActivity() as? MainActivity)?.startupPerf?.rootAccepted(next.current.name)
+        }
         val pending = calendarReturnOverlay
         if (pending != null && next != navigation && navigation.calendarLinkReturn != null && next.calendarLinkReturn == null &&
             next.snapshot() == pending.first && next == navigation.back()) {
@@ -442,6 +446,8 @@ private fun CeilingsAppContent(
     var repeatedSearchRoute by remember { mutableStateOf<AppTab?>(null) }
     val searchRequest = if (tab == repeatedSearchRoute) searchGeneration else 0
     fun navigateTo(target: AppTab, clients: Boolean = false, query: String = "") {
+        if (BuildConfig.STARTUP_DIAGNOSTICS && target != tab)
+            (context.findActivity() as? MainActivity)?.startupPerf?.rootAttempt()
         if (databaseOpening || settingsPlatform.restore.blocksNavigation || target == tab ||
             routeWriteBusy() || quoteBusy || documentEditsBusy) return
         calendarReturnOverlay = null
@@ -515,6 +521,8 @@ private fun CeilingsAppContent(
         contentScrolledPx.floatValue = 0f
         val requestedAt = tabChangedAt
         withFrameNanos { }
+        if (BuildConfig.STARTUP_DIAGNOSTICS)
+            (context.findActivity() as? MainActivity)?.startupPerf?.rootFrame(tab.name)
         PerformanceDiagnosticsLog.record(
             context,
             "screen_first_frame tab=${tab.name} elapsed_ms=${SystemClock.elapsedRealtime() - requestedAt}"
