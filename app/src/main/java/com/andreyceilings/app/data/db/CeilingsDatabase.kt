@@ -20,6 +20,7 @@ import com.andreyceilings.shared.db.EstimateRepository
 import com.andreyceilings.shared.estimate.ImmutableEstimateRepository
 import com.andreyceilings.shared.db.PrototypeDatabase
 import com.andreyceilings.shared.db.createEncryptedPrototypeDriver
+import com.andreyceilings.shared.db.createEncryptedPrototypeDriverObserved
 import java.io.Closeable
 import java.io.File
 
@@ -58,6 +59,8 @@ internal class CeilingsDatabase private constructor(
     fun estimateNumberSettings() = numberingSettingsDao
 
     val changeTracker = SqlDelightChangeTracker(database)
+    // Written/read only under the singleton monitor; null for ordinary builds.
+    private var startupBuildSnapshot: StartupPerfCapture.DbBuildSnapshot? = null
 
     private fun watchCalendarIntegrations(context: Context) {
         // This subscription follows the encrypted session, including background writers.
@@ -211,11 +214,26 @@ internal class CeilingsDatabase private constructor(
         // singleton monitor while crash recovery already owns its own monitor.
         internal fun hasOpenSession(): Boolean = INSTANCE != null
 
-        fun get(context: Context): CeilingsDatabase = ProductionDatabaseGate.read {
-            synchronized(this) {
-                INSTANCE ?: build(context.applicationContext).also {
-                    INSTANCE = it
-                    it.watchCalendarIntegrations(context.applicationContext)
+        fun get(context: Context): CeilingsDatabase {
+            val gateStarted = StartupPerfCapture.dbClock()
+            return ProductionDatabaseGate.read {
+                StartupPerfCapture.dbDuration("db_gate_wait", gateStarted)
+                val monitorStarted = StartupPerfCapture.dbClock()
+                synchronized(this) {
+                    StartupPerfCapture.dbDuration("db_singleton_wait", monitorStarted)
+                    val existing = INSTANCE
+                    val result = existing ?: run {
+                        val timing = StartupPerfCapture.newDbBuildTiming()
+                        build(context.applicationContext, timing).also {
+                            INSTANCE = it
+                            val watchStarted = timing?.clock()
+                            it.watchCalendarIntegrations(context.applicationContext)
+                            timing?.duration("db_calendar_watch_setup", watchStarted)
+                            it.startupBuildSnapshot = timing?.finish()
+                        }
+                    }
+                    StartupPerfCapture.dbAccess(existing != null, result.startupBuildSnapshot)
+                    result
                 }
             }
         }
@@ -248,20 +266,20 @@ internal class CeilingsDatabase private constructor(
             }
         }
 
-        private fun build(context: Context): CeilingsDatabase {
-            val recoveryStarted = StartupPerfCapture.dbClock()
+        private fun build(context: Context, timing: StartupPerfCapture.DbBuildTiming?): CeilingsDatabase {
+            val recoveryStarted = timing?.clock()
             // On an interrupted restore, never open or create an empty live DB.
             if (!com.andreyceilings.app.data.security.SqlCipherRestoreManager.installing) {
                 try { com.andreyceilings.app.data.security.SqlCipherRestoreManager.recoverIfNeeded(context) }
                 catch (failure: Throwable) { throw DatabaseStartupFailure(DatabaseStartupFailure.Stage.RECOVERY,failure) }
             }
-            StartupPerfCapture.dbDuration("db_recovery", recoveryStarted)
-            val keyStarted = StartupPerfCapture.dbClock()
+            timing?.duration("db_recovery", recoveryStarted)
+            val keyStarted = timing?.clock()
             val key = try { DatabaseKeyManager.getOrCreatePassphrase(context) }
                 catch (failure: Throwable) { throw DatabaseStartupFailure(DatabaseStartupFailure.Stage.KEY,failure) }
             try {
-                StartupPerfCapture.dbDuration("db_key", keyStarted)
-                val filenameStarted = StartupPerfCapture.dbClock()
+                timing?.duration("db_key", keyStarted)
+                val filenameStarted = timing?.clock()
                 val name = try {
                     if (com.andreyceilings.app.data.security.SqlCipherRestoreManager.installing)
                         DatabaseFilenameTransition.activeName(context)
@@ -269,7 +287,7 @@ internal class CeilingsDatabase private constructor(
                 } catch (failure: Throwable) {
                     throw DatabaseStartupFailure(DatabaseStartupFailure.Stage.RECOVERY, failure)
                 }
-                StartupPerfCapture.dbDuration("db_filename", filenameStarted)
+                timing?.duration("db_filename", filenameStarted)
                 val live = context.getDatabasePath(name)
                 // PR #29: switch only the Android production SQLCipher
                 // opening boundary from DELETE to WAL; the helper configures
@@ -278,17 +296,18 @@ internal class CeilingsDatabase private constructor(
                 // place without copying, rekeying or changing SQLDelight schema.
                 // The 'ForTesting' option name is historical; the same verified
                 // helper now powers WAL in this production entry point.
-                val driverStarted = StartupPerfCapture.dbClock()
+                val driverStarted = timing?.clock()
                 val driver = ProductionDatabaseGate.wrap(
-                    createEncryptedPrototypeDriver(
+                    createEncryptedPrototypeDriverObserved(
                         context, key, name, enableWalForTesting = true, initializePriceCatalog = true,
                         requireExistingSchema = live.exists(),
-                        minimumExistingVersion = com.andreyceilings.shared.db.PriceCatalogSchema.minimumInstalledVersion
+                        minimumExistingVersion = com.andreyceilings.shared.db.PriceCatalogSchema.minimumInstalledVersion,
+                        phaseObserver = timing?.let { capture -> capture::record }
                     )
                 )
                 return try {
-                    StartupPerfCapture.dbDuration("db_driver_open_schema_wal", driverStarted)
-                    val sessionStarted = StartupPerfCapture.dbClock()
+                    timing?.duration("db_driver_open_schema_wal", driverStarted)
+                    val sessionStarted = timing?.clock()
                     val result = CeilingsDatabase(driver, live.absolutePath)
                     // Never silently fall back to DELETE after a restore or
                     // cold start. The shared open helper performs the same
@@ -297,7 +316,7 @@ internal class CeilingsDatabase private constructor(
                         "Робоча SQLCipher БД не перейшла у WAL."
                     }
                     check((result.queryLong("SELECT count(*) FROM sqlite_master") ?: 0L) > 0L)
-                    StartupPerfCapture.dbDuration("db_session_verify", sessionStarted)
+                    timing?.duration("db_session_verify", sessionStarted)
                     result
                 } catch (failure: Throwable) {
                     try {driver.close()}catch(closeFailure:Throwable){failure.addSuppressed(closeFailure)}

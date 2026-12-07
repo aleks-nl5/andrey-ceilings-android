@@ -1,6 +1,7 @@
 package com.andreyceilings.shared.db
 
 import android.content.Context
+import android.os.SystemClock
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlSchema
@@ -35,12 +36,28 @@ fun createEncryptedPrototypeDriver(
     requireExistingSchema: Boolean = false,
     minimumExistingVersion: Long? = null,
     beforeMigration: ((SqlDriver, Long) -> Unit)? = null
+): SqlDriver = createEncryptedPrototypeDriverObserved(
+    context, passphrase, databaseName, enableWalForTesting, initializePriceCatalog,
+    requireExistingSchema, minimumExistingVersion, phaseObserver = null, beforeMigration = beforeMigration
+)
+
+/** Android-only opt-in numeric phase observer. Null in all ordinary builds and callers. */
+fun createEncryptedPrototypeDriverObserved(
+    context: Context,
+    passphrase: ByteArray,
+    databaseName: String,
+    enableWalForTesting: Boolean,
+    initializePriceCatalog: Boolean,
+    requireExistingSchema: Boolean,
+    minimumExistingVersion: Long?,
+    phaseObserver: ((String, Long) -> Unit)?,
+    beforeMigration: ((SqlDriver, Long) -> Unit)? = null
 ): SqlDriver {
     require(passphrase.size == 32) { "Expected a 256-bit database passphrase" }
     require(databaseName.isNotBlank() && '/' !in databaseName && '\\' !in databaseName) {
         "Expected a database filename, not a path"
     }
-    System.loadLibrary("sqlcipher")
+    timedOpenPhase(phaseObserver, "driver_load_library") { System.loadLibrary("sqlcipher") }
     val schema = if (initializePriceCatalog) PriceCatalogSchema else PrototypeDatabase.Schema
     val observedSchema = object : SqlSchema<QueryResult.Value<Unit>> by schema {
         override fun create(driver: SqlDriver) = openStep(EncryptedDatabaseOpenStage.CREATE) {
@@ -71,7 +88,7 @@ fun createEncryptedPrototypeDriver(
             }
             catch (failure: Throwable) { throw EncryptedDatabaseOpenFailure(EncryptedDatabaseOpenStage.MIGRATE,failure,oldVersion,newVersion) }
     }
-    val driver = AndroidSqliteDriver(
+    val driver = timedOpenPhase(phaseObserver, "driver_construct") { AndroidSqliteDriver(
         schema = observedSchema,
         callback = object : AndroidSqliteDriver.Callback(observedSchema) {
             override fun onConfigure(db: androidx.sqlite.db.SupportSQLiteDatabase) {
@@ -100,36 +117,38 @@ fun createEncryptedPrototypeDriver(
         factory = SupportOpenHelperFactory(passphrase.copyOf(), null, enableWalForTesting),
         context = context.applicationContext,
         name = databaseName
-    )
+    ) }
     try {
         // SQLDelight does not automatically inherit Room's onConfigure() hook.
-        openStep(EncryptedDatabaseOpenStage.OPEN) { driver.execute(null, "PRAGMA foreign_keys = ON", 0) }
-        val enabled = driver.executeQuery(null, "PRAGMA foreign_keys",
+        timedOpenPhase(phaseObserver, "driver_first_open_foreign_keys_on") {
+            openStep(EncryptedDatabaseOpenStage.OPEN) { driver.execute(null, "PRAGMA foreign_keys = ON", 0) }
+        }
+        val enabled = timedOpenPhase(phaseObserver, "driver_foreign_keys_verify") { driver.executeQuery(null, "PRAGMA foreign_keys",
             { cursor -> QueryResult.Value(if (cursor.next().value) cursor.getLong(0) else null) },
             0
-        ).value
+        ).value }
         check(enabled == 1L) { "Encrypted Android SQLDelight database must enforce foreign keys" }
         // Fail closed on an existing file with the wrong key, before app repositories start.
-        driver.executeQuery(null, "SELECT count(*) FROM sqlite_master",
+        timedOpenPhase(phaseObserver, "driver_master_read") { driver.executeQuery(null, "SELECT count(*) FROM sqlite_master",
             { cursor -> QueryResult.Value(if (cursor.next().value) cursor.getLong(0) else null) },
             0
-        ).value
+        ).value }
         openStep(EncryptedDatabaseOpenStage.SCHEMA) {
-            PriceCatalogSchema.verifyStructure(driver)
-            verifyFrozenEstimateContents(driver, PriceCatalogSchema.version)
-            verifyCalendarContents(driver)
+            timedOpenPhase(phaseObserver, "driver_schema_structure") { PriceCatalogSchema.verifyStructure(driver) }
+            timedOpenPhase(phaseObserver, "driver_estimate_contents") { verifyFrozenEstimateContents(driver, PriceCatalogSchema.version) }
+            timedOpenPhase(phaseObserver, "driver_calendar_contents") { verifyCalendarContents(driver) }
         }
         if (enableWalForTesting) {
             // A manual PRAGMA journal_mode=WAL does not enable SQLCipher's
             // WAL-aware open-helper pool. The mode MUST already be WAL on
             // every open, including production, or fail closed without
             // returning a DB handle to the app.
-            val journalMode = driver.executeQuery(null, "PRAGMA journal_mode",
+            val journalMode = timedOpenPhase(phaseObserver, "driver_wal_verify") { driver.executeQuery(null, "PRAGMA journal_mode",
                 { cursor -> QueryResult.Value(
                     if (cursor.next().value) cursor.getString(0) else null
                 ) },
                 0
-            ).value?.lowercase()
+            ).value?.lowercase() }
             openStep(EncryptedDatabaseOpenStage.WAL) { check(journalMode == "wal") {
                 "SQLCipher WAL helper failed to enable WAL (journal_mode=$journalMode)"
             } }
@@ -143,4 +162,13 @@ fun createEncryptedPrototypeDriver(
         }
         throw failure
     }
+}
+
+/** Successful phase duration only; does not change validation or failure ordering. */
+private inline fun <T> timedOpenPhase(observer: ((String, Long) -> Unit)?, name: String, block: () -> T): T {
+    if (observer == null) return block()
+    val started = SystemClock.elapsedRealtime()
+    val result = block()
+    observer(name, SystemClock.elapsedRealtime() - started)
+    return result
 }
