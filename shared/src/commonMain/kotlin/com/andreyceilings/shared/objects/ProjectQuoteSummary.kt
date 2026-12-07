@@ -49,6 +49,13 @@ internal fun projectQuoteSummary(
     val matched = mutableMapOf<String, Long>()
     var approvedUnavailable = consolidated?.let { !it.valid || !EstimateCurrency.supports(it.currency) } == true
     for ((ceilingId, rows) in candidates.groupBy { it.ceilingId }) {
+        // Unknown approval due to missing/malformed metadata is not a losing candidate.
+        // A legitimate historical null status retains its existing selection semantics.
+        if (rows.any { it.status == "INVALID_WORKFLOW" }) {
+            unavailable.add(ceilingId)
+            approvedUnavailable = true
+            continue
+        }
         val approvedRows = rows.filter { it.status == EstimateWorkflowStatus.APPROVED.name }
         val eligible = rows.filter { it.status != EstimateWorkflowStatus.REJECTED.name }
         val selected = if (approvedRows.isEmpty()) eligible.singleOrNull() else approvedRows.singleOrNull()

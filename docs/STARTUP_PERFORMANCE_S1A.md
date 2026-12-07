@@ -58,3 +58,9 @@ gradle --no-daemon --max-workers=2 \
 - Corruption checks exercised normalized amounts that still satisfy SQLite arithmetic, a missing consolidated member, a changed revision receipt after PDF preview, unchanged workflow on rejection, an unaffected project and independently readable earlier revision. The active finance collector receives the failure and later the revalidated result. The observer test uses a temporary file-backed JDBC DB so the writer and reader do not share an in-memory connection and transaction.
 - Android host tests ran four cases across backup publication and startup diagnostics with zero failures or skips. Android debug, Linux Desktop Kotlin and common KMP metadata compiled. Native Android device, Windows SQLCipher and iOS Simulator acceptance were outside the local Linux run.
 - `python3 -B -m unittest discover -s ci/tests` passed 57 tests. `ci/localization.py check` passed against the PR base, and `git diff --check` passed. The four SQLDelight files have query changes only, with no changed DDL or migrations.
+
+## Independent review follow-up — P1
+
+Preserve explicit INVALID_WORKFLOW candidates before both ranking reductions and reject affected project/dashboard/ceiling finance even if another row is approved. A real historical workflow row with null status and null update time remains distinct from missing or malformed metadata. Guard affected individual/consolidated approval transitions; conservative consolidated finance includes malformed workflow. Added focused regression with real saved documents, missing workflow, preserved historical null semantics, independent project and rejected approval mutation. No schema/startup audit change. CI and regression execution pending at commit.
+
+P2: owner requested event-driven financial summary caching. See deferred-audit plan; not implemented here. Do not replace validation with an untracked snapshot.

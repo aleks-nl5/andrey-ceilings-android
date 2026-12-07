@@ -182,6 +182,11 @@ class ImmutableEstimateRepository(private val database: PrototypeDatabase) {
                     return@transactionWithResult false
                 }
                 checkFrozen(exact.status?.name == target.status && exact.statusVersion == target.version)
+                if (status == EstimateWorkflowStatus.APPROVED || target.status == EstimateWorkflowStatus.APPROVED.name) {
+                    val measurementUuid = requireFrozen(target.measurementUuid)
+                    requireKnownApprovalScope(target.projectId, measurementUuid)
+                    ConsolidatedEstimateRepository(database).requireKnownApprovalScope(target.projectId)
+                }
                 var previousApprovals = emptyMap<String, Long>()
                 if (status == EstimateWorkflowStatus.APPROVED) {
                     val measurementUuid = target.measurementUuid ?: return@transactionWithResult false
@@ -230,6 +235,10 @@ class ImmutableEstimateRepository(private val database: PrototypeDatabase) {
         } catch (_: WorkflowConflict) {
             false
         }
+    }
+
+    internal fun requireKnownApprovalScope(projectId: Long, measurementUuid: String) {
+        checkFrozen(!database.frozenRevisionQueries.hasInvalidActiveIndividualWorkflow(projectId, measurementUuid).executeAsOne())
     }
 
     internal fun requireActiveWorkflowRevision(revisionUuid: String): SavedIndividualQuote {

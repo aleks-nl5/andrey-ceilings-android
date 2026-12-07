@@ -158,8 +158,14 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
         return SavedConsolidatedEstimate(frozen, status, workflow.version, workflow.deletedAt != null, sources)
     }
 
+    internal fun requireKnownApprovalScope(projectId: Long) {
+        val candidates = quotes.approvedFinance(projectId).executeAsList()
+        checkFrozen(candidates.size <= 1 && candidates.all { it.version > 0 })
+    }
+
     internal fun linkedApproval(projectId: Long, measurementUuid: String, individualRevisionUuid: String): Pair<String, Long>? =
         database.transactionWithResult {
+            requireKnownApprovalScope(projectId)
             val rows = quotes.approved(projectId).executeAsList()
             if (rows.isEmpty()) return@transactionWithResult null
             val row = requireFrozen(rows.singleOrNull())
@@ -178,8 +184,9 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
     private fun confirmation(target: SavedConsolidatedEstimate, status: EstimateWorkflowStatus): ConsolidatedStatusConfirmation {
         val revisionUuid = target.frozen.revisionUuid
         val projectId = requireFrozen(quotes.revision(revisionUuid).executeAsOneOrNull()).projectId
-        val loadedSources = target.individuals.associateBy { it.revisionUuid }
         val prior = if (status == EstimateWorkflowStatus.APPROVED || target.status == EstimateWorkflowStatus.APPROVED) {
+            requireKnownApprovalScope(projectId)
+            target.frozen.draft.selection.forEach { individual.requireKnownApprovalScope(projectId, it.measurementUuid) }
             quotes.approved(projectId).executeAsOneOrNull()
         } else null
         val included = target.frozen.draft.selection
@@ -188,6 +195,7 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
                 requireFrozen(read(it.revisionUuid)).frozen.draft.selection
             }.orEmpty()
             val previous = (included + old).distinctBy { it.measurementUuid }.flatMap {
+                individual.requireKnownApprovalScope(projectId, it.measurementUuid)
                 database.revisionWorkflowQueries.selectApprovedQuoteVersions(projectId, it.measurementUuid)
                     .executeAsList().also { rows -> checkFrozen(rows.size <= 1) }.map { row -> row.revisionUuid }
             }

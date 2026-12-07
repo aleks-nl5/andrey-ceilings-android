@@ -107,6 +107,52 @@ class ProjectQuoteMetadataTest {
     }
 
     @Test
+    fun missingWorkflowCannotBeRankedAwayFromApprovedFinanceOrApprovalMutation(): Unit = runBlocking {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            PrototypeDatabase.Schema.create(driver)
+            val db = PrototypeDatabase(driver)
+            val store = ObjectsClientsStore(db) { 700L }
+            try {
+                val fixture = MeasurementPricingFixture.seed(db)
+                val other = MeasurementPricingFixture.seed(db)
+                val repo = ImmutableEstimateRepository(db)
+                val first = repo.saveIndividual(FrozenIndividualEstimateProof.command(db, fixture), 2026, 600)
+                val second = repo.appendIndividual(FrozenRevisionProof.request(db, fixture, first.seriesUuid), 601)
+                assertTrue(repo.setWorkflowStatus(first.initialRevisionUuid, 1, EstimateWorkflowStatus.APPROVED, 602))
+                val otherSaved = repo.saveIndividual(FrozenIndividualEstimateProof.command(db, other), 2026, 603)
+                assertTrue(repo.setWorkflowStatus(otherSaved.initialRevisionUuid, 1, EstimateWorkflowStatus.APPROVED, 604))
+                val otherAmount = assertNotNull(repo.exactIndividual(otherSaved.seriesUuid, otherSaved.initialRevisionUuid))
+                    .frozen.amounts.finalCents
+                val firstAmount = assertNotNull(repo.exactIndividual(first.seriesUuid, first.initialRevisionUuid)).frozen.amounts.finalCents
+                assertEquals(firstAmount, store.observeProjectQuoteSummary(fixture.projectId).first()?.approvedCents)
+                // Historical migrations can legitimately preserve an unknown status row.
+                driver.execute(null, "UPDATE estimate_revision_workflow SET status = NULL, updatedAt = NULL WHERE revisionUuid = ?", 1) {
+                    bindString(0, second.initialRevisionUuid)
+                }
+                assertEquals(firstAmount, store.observeProjectQuoteSummary(fixture.projectId).first()?.approvedCents)
+                // A missing workflow row is different: do not infer it is not approved.
+                driver.execute(null, "DELETE FROM estimate_revision_workflow WHERE revisionUuid = ?", 1) {
+                    bindString(0, second.initialRevisionUuid)
+                }
+                val damaged = assertNotNull(store.observeProjectQuoteSummary(fixture.projectId).first())
+                assertTrue(damaged.approvedUnavailable)
+                assertNull(damaged.approvedCents)
+                val ceiling = assertNotNull(MeasurementRepository(db).findByUuid(fixture.measurementUuid)).id
+                assertEquals(setOf(ceiling), damaged.unavailableCeilings)
+                assertNull(store.uiDashboardFinance().first())
+                assertEquals(otherAmount, store.observeProjectQuoteSummary(other.projectId).first()?.approvedCents)
+                assertFailsWith<FrozenEstimateIntegrityViolation> {
+                    repo.setWorkflowStatus(first.initialRevisionUuid, 2, EstimateWorkflowStatus.SENT, 605)
+                }
+                assertEquals("APPROVED", db.revisionWorkflowQueries.selectActiveQuoteWorkflow(first.initialRevisionUuid)
+                    .executeAsOne().status)
+            } finally {
+                store.closeAndAwaitProjectReads()
+            }
+        }
+    }
+
+    @Test
     fun deleteCeilingRequiresMatchingOwnerAndUuidAndRejectsApprovedQuote(): Unit = runBlocking {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             PrototypeDatabase.Schema.create(driver)

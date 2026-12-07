@@ -172,7 +172,11 @@ selectProjectQuoteMetadata:
 WITH candidates AS (
     SELECT p.id AS ownerId, CAST(CASE WHEN m.projectId = s.projectId THEN m.id ELSE 0 END AS INTEGER) AS ceilingId,
         coalesce(m.uuid, '') AS ceilingUuid, s.seriesUuid, r.revisionUuid, r.versionNumber, r.createdAt,
-        r.currency, coalesce(w.status, '') AS workflowStatus,
+        r.currency, CASE WHEN (w.revisionUuid IS NULL OR typeof(w.version) != 'integer' OR w.version <= 0
+                OR (w.status IS NULL AND w.updatedAt IS NOT NULL)
+                OR (w.status IS NOT NULL AND (w.status NOT IN ('DRAFT','SENT','APPROVED','REJECTED')
+                    OR typeof(w.updatedAt) != 'integer' OR w.updatedAt <= 0)))
+            THEN 'INVALID_WORKFLOW' ELSE coalesce(w.status, '') END AS workflowStatus,
         CASE
             WHEN m.id IS NULL OR m.projectId != s.projectId OR trim(m.uuid) = '' OR trim(s.seriesUuid) = '' OR trim(r.revisionUuid) = ''
                 OR typeof(r.versionNumber) != 'integer' OR r.versionNumber < 1
@@ -198,10 +202,16 @@ WITH candidates AS (
     LEFT JOIN estimate_revision_frozen n ON n.revisionUuid = r.revisionUuid
     WHERE p.id BETWEEN coalesce(:projectId, 1) AND coalesce(:projectId, 9223372036854775807)
         AND p.deletedAt IS NULL AND m.deletedAt IS NULL
-        AND (w.status IS NULL OR w.status != 'REJECTED')
+        AND (w.status IS NULL OR w.status != 'REJECTED' OR (w.revisionUuid IS NULL OR typeof(w.version) != 'integer' OR w.version <= 0
+                OR (w.status IS NULL AND w.updatedAt IS NOT NULL)
+                OR (w.status IS NOT NULL AND (w.status NOT IN ('DRAFT','SENT','APPROVED','REJECTED')
+                    OR typeof(w.updatedAt) != 'integer' OR w.updatedAt <= 0))))
         AND (w.status IS NOT NULL OR f.revisionUuid IS NOT NULL OR n.revisionUuid IS NOT NULL
             OR r.calculationRuleVersion GLOB 'individual-quote-v*')
-        AND (:approvedOnly = 0 OR w.status IS NULL OR w.status NOT IN ('DRAFT', 'SENT', 'REJECTED'))
+        AND (:approvedOnly = 0 OR w.status IS NULL OR w.status NOT IN ('DRAFT', 'SENT', 'REJECTED') OR (w.revisionUuid IS NULL OR typeof(w.version) != 'integer' OR w.version <= 0
+                OR (w.status IS NULL AND w.updatedAt IS NOT NULL)
+                OR (w.status IS NOT NULL AND (w.status NOT IN ('DRAFT','SENT','APPROVED','REJECTED')
+                    OR typeof(w.updatedAt) != 'integer' OR w.updatedAt <= 0))))
         AND NOT EXISTS (SELECT 1 FROM estimate_revision_tombstones d WHERE d.revisionUuid = r.revisionUuid)
 ), ranked AS (
     SELECT ownerId, ceilingId, ceilingUuid, seriesUuid, revisionUuid, workflowStatus, currency, finalCents,
@@ -210,10 +220,28 @@ WITH candidates AS (
             ORDER BY CASE WHEN workflowStatus = 'APPROVED' THEN 0 ELSE 1 END,
                 createdAt DESC, versionNumber DESC, seriesUuid DESC, revisionUuid DESC
         ) AS displayRank
-    FROM candidates WHERE workflowStatus = 'APPROVED' OR seriesRank = 1
+    FROM candidates WHERE workflowStatus IN ('APPROVED', 'INVALID_WORKFLOW') OR seriesRank = 1
 )
 SELECT ownerId, ceilingId, ceilingUuid, seriesUuid, revisionUuid, workflowStatus, currency, CAST(finalCents AS INTEGER) AS finalCents
-FROM ranked WHERE workflowStatus = 'APPROVED' OR displayRank = 1;
+FROM ranked WHERE workflowStatus IN ('APPROVED', 'INVALID_WORKFLOW') OR displayRank = 1;
+
+-- A missing or malformed active workflow can conceal another approval.
+-- A real historical row with NULL status and NULL updatedAt remains legitimate.
+hasInvalidActiveIndividualWorkflow:
+SELECT EXISTS (
+    SELECT 1 FROM estimate_series s JOIN estimate_revisions r USING(seriesUuid)
+    LEFT JOIN estimate_revision_workflow w USING(revisionUuid)
+    LEFT JOIN estimate_v1_frozen f USING(revisionUuid)
+    LEFT JOIN estimate_revision_frozen n USING(revisionUuid)
+    WHERE s.projectId = :projectId AND s.measurementUuid = :measurementUuid AND s.deletedAt IS NULL
+    AND NOT EXISTS (SELECT 1 FROM estimate_revision_tombstones d WHERE d.revisionUuid = r.revisionUuid)
+    AND (r.calculationRuleVersion GLOB 'individual-quote-v*' OR f.revisionUuid IS NOT NULL
+        OR n.revisionUuid IS NOT NULL OR w.revisionUuid IS NOT NULL)
+    AND (w.revisionUuid IS NULL OR typeof(w.version) != 'integer' OR w.version <= 0
+                OR (w.status IS NULL AND w.updatedAt IS NOT NULL)
+                OR (w.status IS NOT NULL AND (w.status NOT IN ('DRAFT','SENT','APPROVED','REJECTED')
+                    OR typeof(w.updatedAt) != 'integer' OR w.updatedAt <= 0)))
+);
 
 individualVersionOptions:
 SELECT r.revisionUuid, r.versionNumber,

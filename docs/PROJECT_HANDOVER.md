@@ -446,3 +446,8 @@ FULL #1413: PDF 12,5% vs 12,50%; виправлено спільним форм�
 - Погодження UX/продукту → технічний аудит → bounded draft PR/CodeX handoff → незалежний review → власник тестує підписаний APK → QUICK та FULL за погодженням → власник merge. Зберігати локалізацію спільних ресурсів, узгоджені стилі та навігаційні практики; не дублювати бізнес-логіку.
 - Не змінювати шифрування/restore/схему/версію без необхідності й погодження, не вводити silent destructive fallback, не створювати fake compatibility. Не переписувати незмінні ревізії. Не запускати FULL самовільно, не зливати й не закривати задачі без погодження.
 - Для нового чату: P10 merged; перевірити актуальний main, post-merge CI та #199. Прочитати AGENTS.md, PROJECT_ROADMAP.md, P11_STABILIZATION_SPEC.md та #138. P11A: технічний аудит, окремий Draft PR/завдання після дозволу; потім P11B. Не повторювати продуктові питання. Не закривати задачі без погодження.
+
+
+## 07.12.2026 — S1A review follow-up
+
+Codex implementation 12f580db reviewed; P1 missing/malformed workflow candidate pruning corrected in follow-up; regression and QUICK pending at commit. S1B performance gate: owner requests event-driven per-project validated dashboard finance cache rather than repeat full revalidation; proposed session RAM first, durable cache only with approved transactional identity/generation proof. See deferred audit document. Full startup audit unchanged; no FULL/Ready/merge.

@@ -153,11 +153,17 @@ WHERE w.projectId = :projectId AND w.status = 'APPROVED' AND m.measurementUuid =
 AND m.individualRevisionUuid = :individualRevisionUuid;
 
 approvedFinance:
-SELECT w.projectId AS ownerId, w.revisionUuid, w.version
+SELECT w.projectId AS ownerId, w.revisionUuid,
+    CAST(CASE WHEN w.status = 'APPROVED' AND typeof(w.version) = 'integer' AND w.version > 0
+        AND typeof(w.updatedAt) = 'integer' AND w.updatedAt > 0 AND w.deletedAt IS NULL
+        THEN w.version ELSE -1 END AS INTEGER) AS version
 FROM consolidated_workflow w
 JOIN projects p ON p.id = w.projectId AND p.deletedAt IS NULL
 WHERE w.projectId BETWEEN coalesce(:projectId, 1) AND coalesce(:projectId, 9223372036854775807)
-AND w.status = 'APPROVED'
+AND (w.status = 'APPROVED' OR w.status NOT IN ('DRAFT','SENT','REJECTED','APPROVED')
+    OR typeof(w.version) != 'integer' OR w.version <= 0
+    OR typeof(w.updatedAt) != 'integer' OR w.updatedAt <= 0
+    OR (w.deletedAt IS NOT NULL AND (typeof(w.deletedAt) != 'integer' OR w.deletedAt <= 0)))
 UNION ALL
 SELECT r.projectId AS ownerId, r.revisionUuid, -1 AS version
 FROM consolidated_revisions r
