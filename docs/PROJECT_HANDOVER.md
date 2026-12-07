@@ -1,6 +1,10 @@
 # Libellaro — Project Handover
 
-## CURRENT — PERF v1 physical baseline captured (07.12.2026)
+## CURRENT — PERF v2 localized startup hotspot (07.12.2026)
+
+Owner supplied three focused reports, exact source `4e4e588cd7002a4a4648ec09303341615b2ed557`; PERF #4 and QUICK #570 success. v1 18/18 remains comparison baseline. [Physical evidence](STARTUP_PERFORMANCE_PHYSICAL_BASELINE.md#perf-v2--focused-startup-evidence-07122026): full frozen estimate content audit consumes 3804/2653/4119 ms (12X/Pad/Note), DB ready 4745/3817/5305 ms. Pad alternate caller confirmed in v2 (gate wait 3798 ms, build starts -31 ms). Optimize redundant work preserving complete audit and fail-closed import/restore/migration; approved safe navigation split separate. No further full manual baseline needed. No runtime optimization, FULL, Ready or merge yet.
+
+## HISTORICAL — PERF v1 physical baseline captured (07.12.2026)
 
 Owner accepted diagnostic APK #2 8/8 and provided all 18 reports on three devices. Exact source `74854a56`, v3 verified, artifact 16097459232; QUICK #567 success. [Baseline data and analysis](STARTUP_PERFORMANCE_PHYSICAL_BASELINE.md): DB-ready medians 4917/3886/5143 ms, >99% of measured startup to DB-ready in DB get; grouped driver dominates when present. Pad cold phase detail missing; worker/singleton contention hypothesis not confirmed. Next narrowly isolate driver/schema/content/WAL and singleton wait/build/reuse, then approved safe root readiness split and evidence-led tuning. No optimization yet, no FULL/Ready/merge. Preserve synthetic backup; actual fixture/thermal and process state not independently confirmed. Older CURRENT sections historical.
 

@@ -50,3 +50,45 @@ All recorded first root attempts were AFTER DB-ready; no early input evidence. P
 2. Approved safe root readiness split remains a priority: allow safe root navigation during DB opening, keep dependent screens/writes gated, preserve restoration, notification, modal/dirty/IME/operation gates. First window frame is fast relative to DB; measure early accepted root tap explicitly. Do not alter Nav3 motion.
 3. Note 9 Pro frame and route proxy values justify targeted profiling, not wholesale UI rewrites. Pad PSS varies; no leak evidence. Avoid speculative cache or memory tuning. Standard profiles/Perfetto later.
 4. Proposed next diagnostic checkpoint: narrowly split DB group and singleton wait/build/reuse, capture worker-open phases safely across threads with bounded test-only numeric metrics, no business data. Prefer a small focused startup-only check (one cold launch per device initially, repeat only if needed), not a repeat of the 18-report campaign. Ephemeral signing may require uninstalling PERF ONLY; preserve synthetic backup. Keep the v1 baseline as comparator, label v2 instrumentation differences. No FULL, Ready, merge or unrelated changes.
+
+## PERF v2 — focused startup evidence, 07.12.2026
+
+Source `4e4e588cd7002a4a4648ec09303341615b2ed557`, 0.6.7-ci47920322-perf. [PERF #4](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47920322789) success, [QUICK #570](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47920335741) success. #3 and QUICK #569 Android compile failed on nullable inline observer; noinline correction and push filters for DB diagnostic files fixed it. Owner supplied one report per device (3/3); same package, exact source, no interaction session or early root evidence. V2 contains instrumentation only, not optimization. Data/thermal comparability not independently verified.
+
+| ms | Xiaomi 12X API33 | Redmi Pad 2 Pro API36 | Redmi Note 9 Pro API31 |
+|---|---:|---:|---:|
+| super_on_create | 3 | 1 | 4 |
+| bootstrap_end | 16 | 16 | 23 |
+| set_content_return | 20 | 18 | 29 |
+| first_window_frame_commit | 268 | 290 | 525 |
+| database_ready | 4745 | 3817 | 5305 |
+| cpu_to_db_ready | 5794 | 4531 | 7609 |
+| cache_prune | 0 | 1 | 1 |
+| storage_preflight | 1 | 0 | 0 |
+| db_gate_wait | 0 | 3798 | 0 |
+| db_singleton_wait | 0 | 0 | 1 |
+| db_recovery | 1 | 6 | 1 |
+| db_key | 10 | 144 | 19 |
+| db_filename | 3 | 1 | 1 |
+| driver_load_library | 5 | 4 | 4 |
+| driver_construct | 2 | 0 | 0 |
+| driver_first_open_foreign_keys_on | 569 | 658 | 724 |
+| driver_foreign_keys_verify | 1 | 1 | 0 |
+| driver_master_read | 0 | 0 | 1 |
+| driver_schema_structure | 317 | 371 | 398 |
+| driver_estimate_contents | 3804 | 2653 | 4119 |
+| driver_calendar_contents | 6 | 3 | 4 |
+| driver_wal_verify | 0 | 0 | 0 |
+| db_driver_open_schema_wal | 4705 | 3690 | 5250 |
+| db_session_verify | 5 | 4 | 4 |
+| db_calendar_watch_setup | 1 | 0 | 0 |
+| db_build_total | 4725 | 3845 | 5275 |
+| db_get_total | 4725 | 3798 | 5277 |
+| build_start_activity_ms | 18 | -31 | 28 |
+| build_end_activity_ms | 4743 | 3814 | 5303 |
+
+12X and Note: acquisition=built, build_owner=activity_get. Pad: acquisition=reused, build_owner=other_get; actual session built by another caller beginning 31 ms before Activity timing, Activity waits at production gate 3798 ms. Confirms alternate caller in this observation, not identity or explanation for every v1 sample. Do not sum overlapping gate wait and build phases. Durations are integer ms, 0 is below timer resolution, not absent work. First-open phase includes lazy driver initialization, not pure KDF. 
+
+Primary hotspot: verifyFrozenEstimateContents (3804/2653/4119 ms, ~80.2/69.5/77.6% of Activity DB-ready, or 80.5/69.0/78.1% of build time). Full audit in shared/db/FrozenRevisionAudit.kt: foreign_key_check, issuer assets/snapshots/preferences/numbering, relational provenance queries, consolidated historical reads, all numbering reservations, tombstones/workflow, individual frozen payloads/normalized fields/receipts. decodeFrozenIndividualEstimate performs JSON parse, decode, canonical re-encode/content proof and full geometry/pricing validation; verifyFrozenRevisionReceipt serializes already decoded calculation then parses it again. contentToken is collision-free length-prefixed string encoding, NOT cryptographic hash. Repeated work is a code-level candidate, not a measured internal attribution. Consolidated reads and issuer assets also candidates; no row counts or subphase timings yet.
+
+Next: retain fail-closed complete audit, especially import/restore/migration; prioritize eliminating redundant work with equivalent validation, inspect query plans and bounded within-audit reuse only with consistent snapshot and proven safety. Reuse existing corruption/provenance regression tests, targeted additional test only for real semantic change. Profile subgroups using reproducible synthetic fixture in automated/local benchmark where feasible, not another full manual campaign. Keep approved safe navigation-before-DB split separate; no persistent verified flag or bypass, no changes to crypto/KDF/WAL/schema without separate decision. Theoretical remaining Activity time subtracting full audit = 941/1164/1186 ms, NOT forecast or attainable target. No runtime optimization yet, no FULL/Ready/merge.
