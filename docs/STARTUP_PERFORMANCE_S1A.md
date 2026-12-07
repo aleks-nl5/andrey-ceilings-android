@@ -68,3 +68,5 @@ P2: owner requested event-driven financial summary caching. See deferred-audit p
 ## S1A QUICK acceptance
 
 Owner reported green and GitHub independently confirmed [QUICK #577](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/47934962309) on `e8273c94c2bd166a68eff4ce12da525354b9cbac` completed success, all five jobs successful. QUICK #576 also succeeded on 12f580db. This is quick-scope acceptance, not FULL, native device execution, or proof of all deferred-audit invariants. No separate physical cycle for S1A; P2 and lifecycle/recovery remain S1B. Full routine startup audit remains enabled. Exact test-method receipt not separately inspected in this checkpoint.
+
+S1B.1 owner decision: database-owned transactional change tracking and minimal durable checkpoint metadata, scoped schema v32 approved (runtime still v31/floor27). See canonical deferred-audit decisions. Trigger design and coverage pending; no runtime edits in this checkpoint.
