@@ -13,6 +13,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
+    # Do not build the temporary diagnostic package from any other branch.
+    if: github.ref == 'refs/heads/feat/startup-performance'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
