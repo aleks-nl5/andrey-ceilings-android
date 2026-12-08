@@ -137,6 +137,7 @@ fun MeasurementDrawing(
     fillAvailableHeight: Boolean = fullscreen,
     showSideLegend: Boolean = !fullscreen,
     retainCameraOnResize: Boolean = false,
+    autoRefitUnadjustedOnResize: Boolean = false,
     autoFitOnFullscreenChange: Boolean = false,
     verticalViewControls: Boolean = false,
     cameraFitReady: Boolean = true,
@@ -307,10 +308,13 @@ fun MeasurementDrawing(
         return MeasurementDrawingCamera(projection.inverse(DrawingPoint(width / 2.0, height / 2.0)), projection.scale)
     }
 
-    LaunchedEffect(canvasSize, cameraFitReady, fitTop, fitBottom, topPx, bottomPx) {
-        if (retainCameraOnResize && cameraFitReady && !cameraAdjusted && fittedCamera == null) {
-            // A readiness change can remove the loading row in this same frame.
-            // Wait for its layout and let a subsequent size change restart the fit.
+    LaunchedEffect(canvasSize, cameraFitReady, fitTop, fitBottom, topPx, bottomPx, verticalViewControls) {
+        if (retainCameraOnResize && cameraFitReady && !cameraAdjusted &&
+            (fittedCamera == null || autoRefitUnadjustedOnResize)) {
+            // The live workspace may be entered while Save closes the IME and the
+            // control rail reappears. Refit the automatic camera to the settled
+            // viewport, but never overwrite an explicit zoom, pan or rotation.
+            // A subsequent layout change restarts this effect.
             withFrameNanos { }
             withFrameNanos { }
             val camera = fitCamera(canvasSize)

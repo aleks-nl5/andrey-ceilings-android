@@ -43,6 +43,7 @@ import com.andreyceilings.shared.db.ActiveCeilings
 import com.andreyceilings.shared.db.ActiveVersions
 import com.andreyceilings.shared.db.DashboardSummary
 import com.andreyceilings.shared.registry.SessionReadCache
+import com.andreyceilings.shared.registry.RegistryFilter
 
 data class ObjectsClientsRows(
     val projects: List<ProjectListEntry>,
@@ -160,6 +161,8 @@ class ObjectsClientsStore(
     private val projectDetailsCache = SessionReadCache<Pair<Long, ProjectDetailsData>>()
     private val projectCalendarUuidCache = SessionReadCache<Pair<Long, String>>()
     private val ceilingCache = SessionReadCache<List<ActiveCeilings>>()
+    private val ceilingFinanceCache = SessionReadCache<Map<Long, CeilingFinance>>()
+    internal val filteredCeilingCache = SessionReadCache<Pair<RegistryFilter, List<ActiveCeilings>>>()
     private val dashboardCache = SessionReadCache<DashboardSummary>()
     private val quoteCountCache = SessionReadCache<Long>()
 
@@ -170,7 +173,7 @@ class ObjectsClientsStore(
     internal fun cachedContours(): Map<String, MeasurementDrawingContour?> = contours.snapshot()
     internal fun uiObjectsRows() = objectsCache.observe(activeObjectRows)
     internal fun uiRegistryCeilings() = ceilingCache.observe(observeRegistryCeilings())
-    internal fun uiRegistryCeilingFinance() = observeRegistryCeilingFinance()
+    internal fun uiRegistryCeilingFinance() = ceilingFinanceCache.observe(observeRegistryCeilingFinance())
     internal fun uiRegistryQuotes() = observeRegistryQuotes()
     internal fun uiDashboardSummary() = dashboardCache.observe(observeDashboardSummary())
     internal fun uiDashboardQuoteCount() = quoteCountCache.observe(observeDashboardQuoteCount())
@@ -218,6 +221,8 @@ class ObjectsClientsStore(
         projectDetailsCache.close()
         projectCalendarUuidCache.close()
         ceilingCache.close()
+        ceilingFinanceCache.close()
+        filteredCeilingCache.close()
         dashboardCache.close()
         quoteCountCache.close()
     }

@@ -78,6 +78,17 @@ class RegistryTest {
         assertEquals(listOf("1", "2", "3"), filterQuoteRegistry(rows, filter.copy(ascending = true)).map { it.id })
     }
 
+    @Test fun geometryOnlyFiltersDoNotDependOnFinance() {
+        val plain = RegistryFilter(sort = RegistrySort.CREATED)
+        assertFalse(plain.needsCeilingFinance)
+        assertFalse(plain.copy(sort = RegistrySort.AREA, projectId = 8L).needsCeilingFinance)
+        assertTrue(plain.copy(query = "Q-1").needsCeilingFinance)
+        assertTrue(plain.copy(statuses = setOf("NONE")).needsCeilingFinance)
+        assertTrue(plain.copy(sort = RegistrySort.COST).needsCeilingFinance)
+        val rows = listOf(ActiveCeilings(1L, "a", 8L, "Ceiling", 1.0, 2.0, 1L, 1L, "Project", "", null, null))
+        assertEquals(filterCeilingRegistry(rows, emptyMap(), plain), filterCeilingRegistry(rows, null, plain))
+    }
+
     @Test fun missingCostSortsLastAndQuoteCategoriesStayDistinct() {
         val rows = (1L..5L).map { id ->
             ActiveCeilings(id, id.toString(), 8L, "Ceiling", 1.0, 2.0, id, id, "Project", "", null, null)

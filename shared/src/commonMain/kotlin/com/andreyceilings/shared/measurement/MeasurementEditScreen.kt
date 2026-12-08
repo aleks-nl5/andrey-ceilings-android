@@ -1166,7 +1166,8 @@ internal fun MeasurementEditContent(
                             modifier = Modifier.fillMaxSize(), interactive = true, inputEnabled = active,
                             ownsInput = ::ownsEditor,
                             fillAvailableHeight = true, showSideLegend = false,
-                            retainCameraOnResize = true, autoFitOnFullscreenChange = true,
+                            retainCameraOnResize = true, autoRefitUnadjustedOnResize = true,
+                            autoFitOnFullscreenChange = true,
                             verticalViewControls = !keyboardVisible, showWorkspaceGrid = true,
                             // The Spacer below already reserves the panel EXCEPT its
                             // overlaid tab row. Canvas therefore ends at the tab row's
@@ -1202,7 +1203,8 @@ internal fun MeasurementEditContent(
                             } else null,
                             fitTop = if (fullscreen) headerHeight else 0.dp,
                             fitBottom = if (fullscreen) 56.dp else 0.dp,
-                            cameraFitReady = overlay !is PointOverlayState.Loading && !state.checking,
+                            cameraFitReady = active && !keyboardVisible &&
+                                overlay !is PointOverlayState.Loading && !state.checking,
                             selectedSide = selected, onSelectSide = ::select, fullscreen = fullscreen,
                             onEmptyTap = {
                                 if (ownsEditor() && enabled && !model.promptForDirtyElementBeforeNavigation()) {

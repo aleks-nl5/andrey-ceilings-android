@@ -109,15 +109,26 @@ fun CeilingRegistryScreen(
     val rows = (base as? RegistryRead.Ready)?.data
     val finances = (finance as? RegistryRead.Ready)?.data
     val filter = controls.filter
-    val filtered by key(rows, finances, filter) {
-        produceState<Pair<RegistryFilter, List<ActiveCeilings>>?>(null) {
-            value = rows?.let { withContext(Dispatchers.Default) { filter to filterCeilingRegistry(it, finances, filter) } }
+    // Finance refreshes must not rebuild a geometry-only list. Keep the last
+    // completed projection for the same filter while the next one is prepared.
+    val filterFinance = finances.takeIf { filter.needsCeilingFinance }
+    val waitingForFinance = finance is RegistryRead.Loading && filter.needsCeilingFinance
+    val filtered by key(store) {
+        val cached = store?.filteredCeilingCache?.value?.takeIf { it.first == filter }
+        produceState(cached, rows, filterFinance, filter, waitingForFinance) {
+            if (rows == null) {
+                value = null
+                store?.filteredCeilingCache?.record(null)
+            } else if (!waitingForFinance) {
+                val next = withContext(Dispatchers.Default) {
+                    filter to filterCeilingRegistry(rows, filterFinance, filter)
+                }
+                store?.filteredCeilingCache?.record(next)
+                value = next
+            }
         }
     }
-    val waitingForFinance = finance is RegistryRead.Loading &&
-        (controls.filter.query.isNotBlank() || controls.filter.statuses.isNotEmpty() ||
-            controls.filter.sort == RegistrySort.COST)
-    val visible = filtered?.second.takeIf { rows != null && !waitingForFinance }
+    val visible = filtered?.takeIf { it.first == filter && rows != null && !waitingForFinance }?.second
     val keys = remember(visible) { visible?.map { row -> row.uuid } }
     val list = rememberRegistryScroll(keys, resetKey = filtered?.first?.query)
     val swipeState = remember(store) { CardSwipeState() }
@@ -188,7 +199,7 @@ fun CeilingRegistryScreen(
                 CompactCeilingCard(ProjectMeasurement(row.id, row.uuid, row.name, row.areaSquareMeters, row.perimeterMeters),
                     contours[row.uuid], amount?.quote,
                     quoteUnavailable = finance is RegistryRead.Unavailable || amount?.kind == CeilingQuoteKind.UNAVAILABLE,
-                    quoteLoading = finance is RegistryRead.Loading,
+                    // No animated per-card progress during registry finance refresh.
                     address = row.address.ifBlank { row.projectTitle },
                     onOpen = {
                         swipeState.dismiss()

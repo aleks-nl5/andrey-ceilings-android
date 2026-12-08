@@ -31,6 +31,8 @@ internal data class RegistryFilter(
     val sort: RegistrySort,
     val ascending: Boolean = false
 ) {
+    val needsCeilingFinance: Boolean get() = query.isNotBlank() || statuses.isNotEmpty() || sort == RegistrySort.COST
+
     fun acceptsDate(epoch: Long, zone: TimeZone): Boolean {
         if (from == null && through == null) return true
         val date = dateOf(epoch, zone)
