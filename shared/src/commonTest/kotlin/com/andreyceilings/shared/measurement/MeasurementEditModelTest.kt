@@ -33,7 +33,7 @@ class MeasurementEditModelTest {
 
     @Test fun legacyRectangleIdentityMatchesPreviousWhitespaceRuleWithoutCopyingCapturedJson() {
         val examples = listOf("", "{}", " { \t } \n", "{", "}{", "{{}}", "{}{}", "{x}",
-            "{\\"x\\":1}", "\u2003{\u2003}\u2003", AndroidMeasurementFixtures.rectangleV2,
+            """{"x":1}""", "\u2003{\u2003}\u2003", AndroidMeasurementFixtures.rectangleV2,
             "{" + " ".repeat(262_142) + "}")
         for (shape in listOf("rectangle", "polygon")) for (json in examples) {
             val expected = shape == "rectangle" && json.filterNot { it.isWhitespace() } == "{}"
