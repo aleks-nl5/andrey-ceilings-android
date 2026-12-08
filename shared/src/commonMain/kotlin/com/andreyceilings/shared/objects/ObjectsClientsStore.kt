@@ -47,6 +47,15 @@ import com.andreyceilings.shared.registry.RegistryFilter
 import com.andreyceilings.shared.registry.RegistrySeries
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.plus
+import kotlinx.datetime.DatePeriod
+import kotlin.time.Instant
+import com.andreyceilings.shared.calendar.CalendarRepository
 
 data class ObjectsClientsRows(
     val projects: List<ProjectListEntry>,
@@ -61,6 +70,18 @@ data class ProjectMeasurement(
 data class ProjectDetailsData(
     val project: ProjectListEntry?, val measurements: List<ProjectMeasurement>
 )
+
+// Presentation only: a snapshot may preserve the exact project's layout on
+// return, but never authorizes a calendar action.
+internal data class ProjectCalendarPresentation(
+    val projectUuid: String,
+    val summary: ProjectQuoteSummary,
+    val showSchedule: Boolean?,
+    val validUntil: Instant,
+    val systemZone: TimeZone,
+) {
+    fun currentAt(now: Instant, zone: TimeZone): Boolean = now < validUntil && zone == systemZone
+}
 
 data class ClientDraft(
     val name: String,
@@ -163,6 +184,7 @@ class ObjectsClientsStore(
     private val objectsCache = SessionReadCache<ObjectsClientsRows>()
     private val projectDetailsCache = SessionReadCache<Pair<Long, ProjectDetailsData>>()
     private val projectFinanceCache = SessionReadCache<Pair<Long, ProjectQuoteSummary>>()
+    private val projectCalendarPresentationCache = SessionReadCache<Pair<Long, ProjectCalendarPresentation>>()
     private val projectCalendarUuidCache = SessionReadCache<Pair<Long, String>>()
     private val ceilingCache = SessionReadCache<List<ActiveCeilings>>()
     private val ceilingFinanceCache = SessionReadCache<Map<Long, CeilingFinance>>()
@@ -181,6 +203,9 @@ class ObjectsClientsStore(
     val cachedRows: ObjectsClientsRows? get() = objectsCache.value
     internal fun cachedProjectDetails(projectId: Long) = projectDetailsCache.value?.takeIf { it.first == projectId }?.second
     internal fun cachedProjectFinance(projectId: Long) = projectFinanceCache.value?.takeIf { it.first == projectId }?.second
+    internal fun cachedProjectCalendarPresentation(projectId: Long) =
+        projectCalendarPresentationCache.value?.takeIf { it.first == projectId }?.second
+            ?.takeIf { !sessionClosed.value && it.currentAt(clock.now(), TimeZone.currentSystemDefault()) }
     internal fun cachedProjectCalendarUuid(projectId: Long) =
         projectCalendarUuidCache.value?.takeIf { it.first == projectId }?.second
     internal fun cachedContours(): Map<String, MeasurementDrawingContour?> = contours.snapshot()
@@ -233,6 +258,7 @@ class ObjectsClientsStore(
         objectsCache.close()
         projectDetailsCache.close()
         projectFinanceCache.close()
+        projectCalendarPresentationCache.close()
         projectCalendarUuidCache.close()
         ceilingCache.close()
         ceilingFinanceCache.close()
@@ -309,10 +335,81 @@ class ObjectsClientsStore(
         }.onEach { projectDetailsCache.record(projectId to it) }
     }
 
-    internal fun observeProjectQuoteSummary(projectId: Long): Flow<ProjectQuoteSummary?> = observeFrozenProjection {
+    private fun readProjectQuoteSummary(projectId: Long): ProjectQuoteSummary {
         val approved = database.consolidatedQuotesQueries.approvedFinance(projectId).executeAsList()
         val candidates = estimates.projectQuoteMetadata(projectId).executeAsList()
-        verifiedProjectQuoteSummary(candidates, approved)
+        return verifiedProjectQuoteSummary(candidates, approved)
+    }
+
+    // One transaction establishes exact project identity, verified approval and
+    // calendar eligibility. Never use a display-cache hit as proof of absence.
+    private suspend fun readProjectCalendarPresentation(projectId: Long): ProjectCalendarPresentation? =
+        withContext(Dispatchers.Default) {
+            projectRead.withLock {
+                if (sessionClosed.value) null else database.transactionWithResult {
+                    val uuid = projects.find(projectId)?.uuid ?: return@transactionWithResult null
+                    val summary = readProjectQuoteSummary(projectId)
+                    val calendarRepository = CalendarRepository(database, clock)
+                    val now = clock.now()
+                    val systemZone = TimeZone.currentSystemDefault()
+                    val zone = calendarRepository.settings().zone
+                    val today = now.toLocalDateTime(zone).date
+                    val endOfDate = (today + DatePeriod(days = 1)).atStartOfDayIn(zone)
+                    val works = if (!summary.approvedUnavailable && summary.hasApprovedQuote)
+                        calendarRepository.upcoming(today, uuid, 1, "INSTALL") else emptyList()
+                    val show = when {
+                        summary.approvedUnavailable -> null
+                        !summary.hasApprovedQuote -> false
+                        else -> works.none { it.upcoming(now) }
+                    }
+                    val boundary = works.mapNotNull { it.nextBoundary(now) }.minOrNull()
+                    ProjectCalendarPresentation(uuid, summary, show,
+                        minOf(endOfDate, boundary ?: endOfDate), systemZone)
+                }?.takeUnless { sessionClosed.value }
+            }
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    internal fun observeProjectCalendarPresentation(projectId: Long): Flow<ProjectCalendarPresentation?> =
+        sessionClosed.flatMapLatest { closed ->
+            if (closed) flowOf(null)
+            else combine(database.frozenRevisionQueries.frozenProjectionChanges().asFlow(),
+                database.workCalendarQueries.observeCalendar().asFlow()) { _, _ -> Unit }
+                .flatMapLatest {
+                    flow {
+                        while (!sessionClosed.value) {
+                            val snapshot = readProjectCalendarPresentation(projectId)
+                            emit(snapshot)
+                            if (snapshot == null) break
+                            // Calendar expiry and local date/zone changes revalidate even
+                            // without a database notification. No DB polling between boundaries.
+                            while (snapshot.currentAt(clock.now(), TimeZone.currentSystemDefault())) delay(30_000)
+                        }
+                    }
+                }
+        }.buffer(0).flowOn(Dispatchers.Default).onEach { snapshot ->
+            projectCalendarPresentationCache.record(snapshot?.takeIf { it.showSchedule != null }?.let { projectId to it })
+            projectFinanceCache.record(snapshot?.summary?.let { projectId to it })
+        }.catch { failure ->
+            if (failure is CancellationException) throw failure
+            projectCalendarPresentationCache.record(null)
+            projectFinanceCache.record(null)
+            emit(null)
+        }
+
+    internal suspend fun canScheduleProjectInstallation(projectId: Long, expectedUuid: String): Boolean =
+        try {
+            val current = readProjectCalendarPresentation(projectId)
+            current != null && current.projectUuid == expectedUuid && current.showSchedule == true &&
+                current.currentAt(clock.now(), TimeZone.currentSystemDefault()) && !sessionClosed.value
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+
+    internal fun observeProjectQuoteSummary(projectId: Long): Flow<ProjectQuoteSummary?> = observeFrozenProjection {
+        readProjectQuoteSummary(projectId)
     }.onEach { result -> projectFinanceCache.record(result?.let { projectId to it }) }
         .catch { failure ->
             if (failure is CancellationException) throw failure

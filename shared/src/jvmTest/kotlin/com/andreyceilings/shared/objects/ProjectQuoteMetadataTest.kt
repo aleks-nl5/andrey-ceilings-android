@@ -29,6 +29,55 @@ import kotlin.test.assertTrue
 
 class ProjectQuoteMetadataTest {
     @Test
+    fun projectInstallationPresentationUsesVerifiedExactProjectAndRetiresWithSession(): Unit = runBlocking {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            PrototypeDatabase.Schema.create(driver)
+            val db = PrototypeDatabase(driver)
+            val now = kotlin.time.Instant.parse("2026-12-08T08:00:00Z")
+            val clock = object : kotlin.time.Clock { override fun now() = now }
+            val store = ObjectsClientsStore(db) { now.toEpochMilliseconds() }
+            try {
+                val fixture = MeasurementPricingFixture.seed(db)
+                val other = MeasurementPricingFixture.seed(db)
+                val project = assertNotNull(ProjectRepository(db).find(fixture.projectId))
+                assertNull(store.cachedProjectCalendarPresentation(fixture.projectId))
+                val initial = assertNotNull(store.observeProjectCalendarPresentation(fixture.projectId).first())
+                assertEquals(false, initial.showSchedule)
+                assertFalse(store.canScheduleProjectInstallation(fixture.projectId, project.uuid))
+                assertEquals(initial, store.cachedProjectCalendarPresentation(fixture.projectId))
+                assertNull(store.cachedProjectCalendarPresentation(other.projectId))
+
+                val repo = ImmutableEstimateRepository(db)
+                val saved = repo.saveIndividual(FrozenIndividualEstimateProof.command(db, fixture), 2026, 600)
+                assertTrue(repo.setWorkflowStatus(saved.initialRevisionUuid, 1, EstimateWorkflowStatus.APPROVED, 601))
+                val approved = assertNotNull(store.observeProjectCalendarPresentation(fixture.projectId).first())
+                assertEquals(true, approved.showSchedule)
+                assertTrue(store.canScheduleProjectInstallation(fixture.projectId, project.uuid))
+                assertFalse(store.canScheduleProjectInstallation(other.projectId, project.uuid))
+                val calendar = com.andreyceilings.shared.calendar.CalendarRepository(db, clock)
+                val date = kotlinx.datetime.LocalDate(2026, 12, 9)
+                val installation = com.andreyceilings.shared.calendar.CalendarWorkDraft(
+                    date, com.andreyceilings.shared.calendar.WorkSchedule(
+                        com.andreyceilings.shared.calendar.WorkTimeMode.DATE_ONLY,
+                        kotlinx.datetime.TimeZone.UTC,
+                        listOf(com.andreyceilings.shared.calendar.WorkDay(0))),
+                    "Install", "INSTALL", projectUuid = project.uuid)
+                val result = calendar.save(com.andreyceilings.shared.calendar.CalendarSave(installation))
+                assertTrue(result is com.andreyceilings.shared.calendar.CalendarSaveResult.Saved)
+                assertFalse(store.canScheduleProjectInstallation(fixture.projectId, project.uuid))
+                assertEquals(false, store.observeProjectCalendarPresentation(fixture.projectId).first()?.showSchedule)
+                store.closeAndAwaitProjectReads()
+                assertNull(store.cachedProjectCalendarPresentation(fixture.projectId))
+                assertNull(store.observeProjectCalendarPresentation(fixture.projectId).first())
+                assertFalse(store.canScheduleProjectInstallation(fixture.projectId, project.uuid))
+            } finally {
+                store.closeAndAwaitProjectReads()
+            }
+        }
+    }
+
+
+    @Test
     fun verifiedProjectFinanceRefreshesAndScopesCorruptionWithoutAStartupAudit() = runBlocking {
         // File-backed JDBC gives the reactive collector and writer independent
         // connections. The in-memory driver shares one transaction across threads.
