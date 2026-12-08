@@ -47,6 +47,7 @@ class CalendarStore(
     private val database: PrototypeDatabase,
     private val clock: Clock = Clock.System,
     private val physicalLease: ((() -> Unit) -> Unit)? = null,
+    private val onCalendarSettingsSaved: () -> Unit = {},
 ) {
     internal val editorDrafts = com.andreyceilings.shared.settings.SettingsDraftMemory()
     private val editorRouteBacking = androidx.compose.runtime.mutableStateOf<CalendarEditorRoute?>(null)
@@ -370,7 +371,10 @@ class CalendarStore(
     suspend fun delete(key: WorkOccurrenceKey, version: Long, scope: CalendarEditScope) =
         access { repository.delete(key, version, scope) }
     suspend fun cancelFollowing(key: WorkOccurrenceKey, version: Long) = access { repository.cancelFollowing(key, version) }
-    suspend fun saveSettings(settings: CalendarSettings) = access { repository.saveSettings(settings) }
+    suspend fun saveSettings(settings: CalendarSettings) = access {
+        repository.saveSettings(settings)
+        onCalendarSettingsSaved()
+    }
     suspend fun saveType(type: CalendarWorkType) = access { repository.saveType(type) }
     suspend fun deleteType(code: String) = access { repository.deleteType(code) }
 

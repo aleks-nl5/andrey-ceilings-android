@@ -11,6 +11,10 @@ on:
       - 'app/src/main/java/com/andreyceilings/app/ui/settings/AndroidSettingsOperations.kt'
       - 'app/src/main/java/com/andreyceilings/app/data/db/CeilingsDatabase.kt'
       - 'shared/src/androidMain/kotlin/com/andreyceilings/shared/db/EncryptedPrototypeDriver.android.kt'
+      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/objects/ObjectsClientsStore.kt'
+      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/objects/ProjectDetailsScreen.kt'
+      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/calendar/ProjectCalendarWorks.kt'
+      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/calendar/CalendarStore.kt'
 permissions:
   contents: read
 concurrency:

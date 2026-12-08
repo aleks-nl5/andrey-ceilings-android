@@ -33,9 +33,9 @@ class ProjectQuoteMetadataTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             PrototypeDatabase.Schema.create(driver)
             val db = PrototypeDatabase(driver)
-            val now = kotlin.time.Instant.parse("2026-12-08T08:00:00Z")
-            val clock = object : kotlin.time.Clock { override fun now() = now }
-            val store = ObjectsClientsStore(db) { now.toEpochMilliseconds() }
+            var instant = kotlin.time.Instant.parse("2026-12-08T08:00:00Z")
+            val clock = object : kotlin.time.Clock { override fun now(): kotlin.time.Instant = instant }
+            val store = ObjectsClientsStore(db) { instant.toEpochMilliseconds() }
             try {
                 val fixture = MeasurementPricingFixture.seed(db)
                 val other = MeasurementPricingFixture.seed(db)
@@ -54,6 +54,21 @@ class ProjectQuoteMetadataTest {
                 assertEquals(true, approved.showSchedule)
                 assertTrue(store.canScheduleProjectInstallation(fixture.projectId, project.uuid))
                 assertFalse(store.canScheduleProjectInstallation(other.projectId, project.uuid))
+                assertFalse(approved.currentAt(approved.validUntil, approved.systemZone))
+
+                // An unreadable approved revision is not a verified absence of approval.
+                driver.execute(null, "UPDATE estimate_v1_frozen SET subtotalCents = subtotalCents + 1, totalCents = totalCents + 1 WHERE revisionUuid = ?", 1) {
+                    bindString(0, saved.initialRevisionUuid)
+                }
+                val damaged = assertNotNull(store.observeProjectCalendarPresentation(fixture.projectId).first())
+                assertNull(damaged.showSchedule)
+                assertTrue(damaged.summary.approvedUnavailable)
+                assertNull(store.cachedProjectCalendarPresentation(fixture.projectId))
+                assertFalse(store.canScheduleProjectInstallation(fixture.projectId, project.uuid))
+                driver.execute(null, "UPDATE estimate_v1_frozen SET subtotalCents = subtotalCents - 1, totalCents = totalCents - 1 WHERE revisionUuid = ?", 1) {
+                    bindString(0, saved.initialRevisionUuid)
+                }
+
                 val calendar = com.andreyceilings.shared.calendar.CalendarRepository(db, clock)
                 val date = kotlinx.datetime.LocalDate(2026, 12, 9)
                 val installation = com.andreyceilings.shared.calendar.CalendarWorkDraft(
@@ -66,6 +81,10 @@ class ProjectQuoteMetadataTest {
                 assertTrue(result is com.andreyceilings.shared.calendar.CalendarSaveResult.Saved)
                 assertFalse(store.canScheduleProjectInstallation(fixture.projectId, project.uuid))
                 assertEquals(false, store.observeProjectCalendarPresentation(fixture.projectId).first()?.showSchedule)
+                instant = kotlin.time.Instant.parse("2026-12-11T08:00:00Z")
+                assertNull(store.cachedProjectCalendarPresentation(fixture.projectId))
+                assertEquals(true, store.observeProjectCalendarPresentation(fixture.projectId).first()?.showSchedule)
+                assertTrue(store.canScheduleProjectInstallation(fixture.projectId, project.uuid))
                 store.closeAndAwaitProjectReads()
                 assertNull(store.cachedProjectCalendarPresentation(fixture.projectId))
                 assertNull(store.observeProjectCalendarPresentation(fixture.projectId).first())

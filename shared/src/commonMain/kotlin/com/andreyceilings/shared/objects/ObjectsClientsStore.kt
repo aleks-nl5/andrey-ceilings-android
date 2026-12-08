@@ -119,7 +119,10 @@ class ObjectsClientsStore(
     private val clock = object : kotlin.time.Clock {
         override fun now() = kotlin.time.Instant.fromEpochMilliseconds(nowMillis())
     }
-    private val calendarSession = lazy { com.andreyceilings.shared.calendar.CalendarStore(database, clock, calendarLease) }
+    private val calendarSession = lazy {
+        com.andreyceilings.shared.calendar.CalendarStore(database, clock, calendarLease,
+            onCalendarSettingsSaved = { projectCalendarPresentationCache.record(null) })
+    }
     val calendar get() = calendarSession.value
 
     fun closeCalendar() {
