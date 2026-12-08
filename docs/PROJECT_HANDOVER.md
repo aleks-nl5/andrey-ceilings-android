@@ -1,6 +1,10 @@
 # Libellaro — Project Handover
 
-## CURRENT — S1B.2 dashboard finance cache for review (08.12.2026)
+## CURRENT — S1B.2 accepted; S1B.3 adaptive audit (08.12.2026)
+
+Issue #214 / Draft PR #215 / feat/startup-performance. Owner confirmed tests; independently verified QUICK #592, run 48028638036 attempt 2, completed/success at exact runtime 0f9ede2e96efb3b40ac45f1a4348562df8d08833, all five jobs successful. S1B.2 accepted at independent review/QUICK scope only, no native physical/FULL acceptance. Runtime schema v33/floor27, full startup audit ON. Review follow-ups carried into S1B.3: one shared coordinator with opportunistic hidden-dashboard refresh and visible priority, bounded work for large projects, explicit invalidation upon confirmed integrity failure without generation change, actual cached consolidated contribution regression. No separate correction/physical cycle. [S1B.3 implementation packet](STARTUP_PERFORMANCE_S1B3_CODEX_TASK.md) ready. S1B.4 WorkManager, S1B.5 diagnostics/recovery, S1B.6 startup split and S1B.7 PERF follow. Protected public-upgrade lifecycle deferred per canonical DB policy. No runtime edits, FULL/Ready/merge in this checkpoint.
+
+## HISTORICAL — S1B.2 dashboard finance cache for review (08.12.2026)
 
 Issue #214 and Draft PR #215 contain the verified dashboard finance cache and schema v33. The corrected v32 fingerprint from `8ed6a3ea` is the supported v32 predecessor. The install and portable restore floor remains v27. Full startup auditing is enabled. See the [implementation and verification record](STARTUP_PERFORMANCE_S1B2.md). Independent review is the next gate.
 
