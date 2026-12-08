@@ -75,6 +75,15 @@ enum class CalendarDisplayMode { WEEK, MONTH, LIST }
 // Outgoing AnimatedContent must retain its own mode and weekday layout.
 private data class CalendarVisualPeriod(val range: WorkDateRange, val mode: CalendarDisplayMode, val firstDay: DayOfWeek)
 
+/** Same date and input order as flatMap/groupBy, without intermediate pairs. */
+internal fun calendarWorksByDisplayDate(works: List<CalendarWork>, zone: TimeZone): Map<LocalDate, List<CalendarWork>> {
+    val result = linkedMapOf<LocalDate, MutableList<CalendarWork>>()
+    for (work in works) {
+        for (day in work.displayDates(zone)) result.getOrPut(day) { mutableListOf() }.add(work)
+    }
+    return result
+}
+
 sealed interface CalendarEditorRoute {
     data class Create(val date: LocalDate? = null, val projectUuid: String? = null, val installation: Boolean = false) : CalendarEditorRoute
     data class Open(val key: WorkOccurrenceKey, val move: Boolean = false, val delete: Boolean = false, val edit: Boolean = false) : CalendarEditorRoute
@@ -182,7 +191,7 @@ fun WorkCalendarScreen(
     }
     LaunchedEffect(range, query, type, status, project) { swipes.dismiss() }
     val scope = rememberCoroutineScope()
-    val types = options?.types.orEmpty().associateBy { it.code }
+    val types = remember(options?.types) { options?.types.orEmpty().associateBy { it.code } }
 
     fun movePeriod(direction: Int) {
         dateValue = nextPeriod(date, mode, direction).toString()
@@ -199,12 +208,15 @@ fun WorkCalendarScreen(
             zone,
         )
     }
-    val filtered = (if (query.isBlank()) period.data() else search.data()).orEmpty().filter {
-        (project == null || it.draft.projectUuid == project) &&
-            (type == null || it.draft.typeCode == type) &&
-            (status == null || it.draft.status.name == status)
+    val sourceWorks = (if (query.isBlank()) period.data() else search.data()).orEmpty()
+    val filtered = remember(sourceWorks, project, type, status) {
+        sourceWorks.filter {
+            (project == null || it.draft.projectUuid == project) &&
+                (type == null || it.draft.typeCode == type) &&
+                (status == null || it.draft.status.name == status)
+        }
     }
-    val days = filtered.flatMap { work -> work.displayDates(zone).map { it to work } }.groupBy({ it.first }, { it.second })
+    val days = remember(filtered, zone) { calendarWorksByDisplayDate(filtered, zone) }
     val exact = days[date].orEmpty()
     val dayMode = query.isBlank() && mode != CalendarDisplayMode.LIST
     val fallbackNeeded = dayMode && exact.isEmpty() && busyByDate[date].isNullOrEmpty() && period is CalendarRead.Ready
@@ -309,10 +321,16 @@ fun WorkCalendarScreen(
                         (slideOutHorizontally { if (forward) -it else it } + fadeOut())
                 }) { visualPeriod ->
                 val (visualRange, visualMode, visualFirstDay) = visualPeriod
-                val visualDays = if (visualRange == range) days else store?.cached(visualRange, zone).orEmpty().filter {
-                    (project == null || it.draft.projectUuid == project) && (type == null || it.draft.typeCode == type) &&
-                        (status == null || it.draft.status.name == status)
-                }.flatMap { work -> work.displayDates(zone).map { it to work } }.groupBy({ it.first }, { it.second })
+                val visualDays = if (visualRange == range) days else {
+                    val cachedWorks = store?.cached(visualRange, zone).orEmpty()
+                    remember(cachedWorks, project, type, status, zone) {
+                        calendarWorksByDisplayDate(cachedWorks.filter {
+                            (project == null || it.draft.projectUuid == project) &&
+                                (type == null || it.draft.typeCode == type) &&
+                                (status == null || it.draft.status.name == status)
+                        }, zone)
+                    }
+                }
                 Column(Modifier.graphicsLayer { translationX = visualOffset }) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween) {
@@ -343,8 +361,11 @@ fun WorkCalendarScreen(
                             }
                         }
                         Spacer(Modifier.height(3.dp))
-                        generateSequence(visualRange.from) { it.shift(1).takeIf { next -> next <= visualRange.through } }
-                            .toList().chunked(7).forEach { week ->
+                        val weeks = remember(visualRange) {
+                            generateSequence(visualRange.from) { it.shift(1).takeIf { next -> next <= visualRange.through } }
+                                .toList().chunked(7)
+                        }
+                        weeks.forEach { week ->
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     if (showWeekNumbers) Box(Modifier.width(30.dp).height(43.dp)

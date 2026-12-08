@@ -175,8 +175,11 @@ fun MeasurementDrawing(
         return
     }
     var quarterTurns by rememberSaveable { mutableIntStateOf(0) }
-    val rotation by rememberUpdatedState(if (workspaceOrientation)
-        canonicalDrawingRotation(contour.points, quarterTurns) else MeasurementDrawingRotation.Identity)
+    val contourRotation = remember(contour.points, quarterTurns, workspaceOrientation) {
+        if (workspaceOrientation) canonicalDrawingRotation(contour.points, quarterTurns)
+        else MeasurementDrawingRotation.Identity
+    }
+    val rotation by rememberUpdatedState(contourRotation)
     var zoom by rememberSaveable { mutableStateOf(1f) }
     var panX by rememberSaveable { mutableStateOf(0f) }
     var panY by rememberSaveable { mutableStateOf(0f) }
@@ -274,9 +277,13 @@ fun MeasurementDrawing(
     val measurer = rememberTextMeasurer()
     val region = LocalRegionalFormat.current
     val metre = stringResource(Res.string.unit_meter)
-    val labelText = contour.sideLabels.map { drawingLengthLabel(it, region, metre) }
+    val labelText = remember(contour.sideLabels, region, metre) {
+        contour.sideLabels.map { drawingLengthLabel(it, region, metre) }
+    }
+    val vertexNames = remember(contour.points.size) { contour.vertexNames }
+    // Leave text measurement to TextMeasurer so density/font resolution remains current.
     val textLayouts = labelText.map { measurer.measure(it, labelStyle) }
-    val vertexLayouts = contour.vertexNames.map { measurer.measure(it, labelStyle) }
+    val vertexLayouts = vertexNames.map { measurer.measure(it, labelStyle) }
     val labelMargin by rememberUpdatedState(if (workspaceOrientation) DrawingLabelSize(
         vertexLayouts.maxOf { it.size.width }.toFloat(),
         vertexLayouts.maxOf { it.size.height }.toFloat()
