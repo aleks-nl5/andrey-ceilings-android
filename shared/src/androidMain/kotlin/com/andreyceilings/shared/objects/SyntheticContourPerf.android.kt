@@ -26,38 +26,49 @@ suspend fun runSyntheticContourComparison(): String = withContext(Dispatchers.De
     )
     val repetitions = 5
     val pairs = 7
-    buildString {
-        appendLine("contour_comparison=v1 synthetic_only=true lanes=1,2 processors=${Runtime.getRuntime().availableProcessors()}")
-        appendLine("contour_workload=valid_simple_4_to_6_vertices_and_legacy_rectangle batches_per_sample=$repetitions pairs=$pairs warmup_pairs=2 equality=checked")
-        for (size in listOf(15, 40)) {
-            val sources = List(size) { fixtures[it % fixtures.size] }
-            val expected = contourBatch(sources, 1)
-            check(expected.all { it != null }) { "Invalid synthetic contour fixture" }
-            repeat(2) {
-                check(contourBatch(sources, 1) == expected)
-                check(contourBatch(sources, 2) == expected)
-            }
-            val sequential = ArrayList<ContourSample>(pairs)
-            val parallel = ArrayList<ContourSample>(pairs)
-            repeat(pairs) { pair ->
-                // Alternate order so one mode is not always measured with warmer code.
-                if (pair % 2 == 0) {
-                    sequential += measureContours(sources, expected, 1, repetitions)
-                    yield()
-                    parallel += measureContours(sources, expected, 2, repetitions)
-                } else {
-                    parallel += measureContours(sources, expected, 2, repetitions)
-                    yield()
-                    sequential += measureContours(sources, expected, 1, repetitions)
-                }
-                yield()
-            }
-            appendLine("contours=$size sequential_wall_us=${sequential.joinToString(",") { it.wallUs.toString() }} parallel_wall_us=${parallel.joinToString(",") { it.wallUs.toString() }}")
-            appendLine("contours=$size sequential_process_cpu_ms=${sequential.joinToString(",") { it.processCpuMs.toString() }} parallel_process_cpu_ms=${parallel.joinToString(",") { it.processCpuMs.toString() }}")
+    val records = mutableListOf(
+        contourRecord("contour_comparison" to "v1", "synthetic_only" to true, "lanes" to "1,2",
+            "processors" to Runtime.getRuntime().availableProcessors()),
+        contourRecord("contour_workload" to "valid_simple_4_to_6_vertices_and_legacy_rectangle",
+            "batches_per_sample" to repetitions, "pairs" to pairs, "warmup_pairs" to 2, "equality" to "checked"),
+    )
+    for (size in listOf(15, 40)) {
+        val sources = List(size) { fixtures[it % fixtures.size] }
+        val expected = contourBatch(sources, 1)
+        check(expected.all { it != null }) { "Invalid synthetic contour fixture" }
+        repeat(2) {
+            check(contourBatch(sources, 1) == expected)
+            check(contourBatch(sources, 2) == expected)
         }
-        append("contour_result=equal_all_samples")
+        val sequential = ArrayList<ContourSample>(pairs)
+        val parallel = ArrayList<ContourSample>(pairs)
+        repeat(pairs) { pair ->
+            // Alternate order so one mode is not always measured with warmer code.
+            if (pair % 2 == 0) {
+                sequential += measureContours(sources, expected, 1, repetitions)
+                yield()
+                parallel += measureContours(sources, expected, 2, repetitions)
+            } else {
+                parallel += measureContours(sources, expected, 2, repetitions)
+                yield()
+                sequential += measureContours(sources, expected, 1, repetitions)
+            }
+            yield()
+        }
+        records += contourRecord("contours" to size,
+            "sequential_wall_us" to sequential.joinToString(",") { it.wallUs.toString() },
+            "parallel_wall_us" to parallel.joinToString(",") { it.wallUs.toString() })
+        records += contourRecord("contours" to size,
+            "sequential_process_cpu_ms" to sequential.joinToString(",") { it.processCpuMs.toString() },
+            "parallel_process_cpu_ms" to parallel.joinToString(",") { it.processCpuMs.toString() })
     }
+    records += contourRecord("contour_result" to "equal_all_samples")
+    records.joinToString("\n")
 }
+
+/** Stable machine-readable diagnostic fields, not localized presentation copy. */
+private fun contourRecord(vararg fields: Pair<String, Any>): String =
+    fields.joinToString(" ") { (key, value) -> "$key=$value" }
 
 private data class ContourSample(val wallUs: Long, val processCpuMs: Long)
 

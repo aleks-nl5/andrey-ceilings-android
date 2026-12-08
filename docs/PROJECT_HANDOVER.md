@@ -1,5 +1,9 @@
 # Libellaro — Project Handover
 
+## CURRENT — Package C QUICK #613 localization correction (08.12.2026)
+
+QUICK #613 (48111402696) failed before platform jobs: localization checker classified four machine-readable appendLine strings in SyntheticContourPerf.android.kt as UI. Policy tests and localization scanner tests themselves passed; Android/Windows/iOS skipped, receipt failed due classifier. PERF #10 (48111386789) successfully built exact 3a96ef20, artifact 16191492150, digest sha256:f4907e6a1a3dfff3bf98ace5165023e86de42f3e38c8efb2b0c80695e2d0da77. Fix only diagnostic serialization to ordered key/value records with identical field names, values, order and delimiters; no localization policy/baseline exception, no UI string change, no benchmark algorithm or business runtime change. New QUICK required; existing PERF #10 remains the functional physical candidate (report serialization equivalent, source explicitly 3a96ef20). No extra PERF rebuild dispatched. Local Gradle and CI scanner not independently executed; no measurement yet.
+
 ## CURRENT — Package C integrated PERF candidate / contour comparison (08.12.2026)
 
 Owner reports CI successful. Independently verified QUICK #612 run 48100907868 repeated success 5/5 exact 6b1f597a2dbc42821f75ba71821436d58a59e604; initial iOS job cancelled/no logs, receipt abandoned, no demonstrated code compilation error, second check all platforms green. C1 camera, C2/C3 registry and currency UI corrections plus registry retirement cache regression complete at QUICK scope; physical acceptance pending.
