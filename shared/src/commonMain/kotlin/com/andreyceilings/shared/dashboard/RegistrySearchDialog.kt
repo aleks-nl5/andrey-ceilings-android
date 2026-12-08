@@ -54,8 +54,16 @@ fun RegistrySearchDialog(store: ObjectsClientsStore?, onClose: () -> Unit,
     val workFlow = remember(calendar, query, horizon) {
         if (query.isBlank() || onWork == null) null else calendar?.search(query, horizon)
     }
-    val works = key(query, horizon) { calendarState(workFlow) }
     val hasQuery = query.isNotBlank()
+    val workProjection by key(calendar, hasQuery, onWork != null) {
+        produceState<Pair<Pair<String, Int>, CalendarRead<List<CalendarWork>>>?>(null, workFlow, query, horizon) {
+            if (workFlow == null) { value = null; return@produceState }
+            val request = query to horizon
+            workFlow.collect { read -> value = request to read }
+        }
+    }
+    val works = workProjection?.second ?: if (workFlow == null) CalendarRead.Unavailable() else CalendarRead.Loading
+    val workActionsCurrent by rememberUpdatedState(workProjection?.first == (query to horizon) && works is CalendarRead.Ready)
     // Opening the dialog without entering a query needs no registry reads.
     val objectFlow = remember(store, hasQuery) { if (hasQuery) store?.uiObjectsRows() else null }
     val ceilingFlow = remember(store, hasQuery) { if (hasQuery) store?.uiRegistryCeilings() else null }
@@ -72,16 +80,18 @@ fun RegistrySearchDialog(store: ObjectsClientsStore?, onClose: () -> Unit,
     val loading = listOf(objectsRead, ceilingRead, financeRead, quoteRead).any { it is RegistryRead.Loading }
     val unavailable = listOf(objectsRead, ceilingRead, financeRead, quoteRead).any { it is RegistryRead.Unavailable }
     val projectLabels = localizedProjectSearchLabels()
-    val current = key(query, projectLabels) {
-        // A new query must not display matches belonging to its predecessor.
-        // Updates for the same query keep the previous matches until replacement.
-        produceState<GlobalRegistryMatches?>(null, objects, ceilings, finance, quotes) {
-            if (query.isBlank()) return@produceState
+    val projection = key(hasQuery, projectLabels) {
+        // Retain the rendered list during a local query change. The tagged
+        // result is only actionable once it belongs to the current query.
+        produceState<Pair<String, GlobalRegistryMatches>?>(null, query, objects, ceilings, finance, quotes) {
+            if (!hasQuery) return@produceState
             value = withContext(Dispatchers.Default) {
-                globalRegistryMatches(query, objects, ceilings, finance, quotes, projectLabels)
+                query to globalRegistryMatches(query, objects, ceilings, finance, quotes, projectLabels)
             }
         }
     }.value
+    val current = projection?.second?.takeIf { objects != null || ceilings != null || quotes != null }
+    val registryActionsCurrent by rememberUpdatedState(projection?.first == query && current != null)
     Dialog(onDismissRequest = onClose, properties = properties) {
         val focusRequester = remember { FocusRequester() }
         val keyboard = LocalSoftwareKeyboardController.current
@@ -131,7 +141,7 @@ fun RegistrySearchDialog(store: ObjectsClientsStore?, onClose: () -> Unit,
                                 items(matchingWorks, key = { "work/${it.key.rootUuid}/${it.key.originalDate}" }) { work ->
                                     SearchResultRow(Icons.Default.CalendarMonth, work.draft.title,
                                         listOfNotNull(work.draft.date.displayDate(), work.projectLabel, work.contact.address)
-                                            .joinToString(" · "), { onWork?.invoke(work.key) })
+                                            .joinToString(" · "), { if (workActionsCurrent) onWork?.invoke(work.key) })
                                 }
                                 if (current != null) {
                                     if (current.projects.isNotEmpty()) item(key = "projects") {
@@ -140,7 +150,7 @@ fun RegistrySearchDialog(store: ObjectsClientsStore?, onClose: () -> Unit,
                                     items(current.projects, key = { "p-${it.id}" }) { project ->
                                         SearchResultRow(Icons.Default.Business, project.address.ifBlank { project.title },
                                             project.clientName.takeIf { it.isNotBlank() },
-                                            { onOpen(GlobalRegistryTarget.Project(project.id)) })
+                                            { if (registryActionsCurrent) onOpen(GlobalRegistryTarget.Project(project.id)) })
                                     }
                                     if (current.clients.isNotEmpty()) item(key = "clients") {
                                         GlobalSearchHeading(stringResource(Res.string.p6c_clients))
@@ -148,7 +158,7 @@ fun RegistrySearchDialog(store: ObjectsClientsStore?, onClose: () -> Unit,
                                     items(current.clients, key = { "c-${it.id}" }) { client ->
                                         SearchResultRow(Icons.Default.Person, client.name,
                                             client.phone.takeIf { it.isNotBlank() },
-                                            { onOpen(GlobalRegistryTarget.Client(client.id)) })
+                                            { if (registryActionsCurrent) onOpen(GlobalRegistryTarget.Client(client.id)) })
                                     }
                                     if (current.ceilings.isNotEmpty()) item(key = "ceilings") {
                                         GlobalSearchHeading(stringResource(Res.string.p6c_ceilings))
@@ -156,7 +166,7 @@ fun RegistrySearchDialog(store: ObjectsClientsStore?, onClose: () -> Unit,
                                     items(current.ceilings, key = { "m-${it.uuid}" }) { ceiling ->
                                         SearchResultRow(Icons.Default.CropSquare, ceiling.name,
                                             ceiling.address.ifBlank { ceiling.projectTitle },
-                                            { onOpen(GlobalRegistryTarget.Ceiling(ceiling.projectId, ceiling.id)) })
+                                            { if (registryActionsCurrent) onOpen(GlobalRegistryTarget.Ceiling(ceiling.projectId, ceiling.id)) })
                                     }
                                     if (current.quotes.isNotEmpty()) item(key = "quotes") {
                                         GlobalSearchHeading(stringResource(Res.string.p6c_quotes))
@@ -168,14 +178,16 @@ fun RegistrySearchDialog(store: ObjectsClientsStore?, onClose: () -> Unit,
                                         SearchResultRow(if (series.consolidated) Icons.Default.ReceiptLong else Icons.Default.Receipt,
                                             listOfNotNull(version.title, identity).joinToString(" · "),
                                             listOf(type, series.address).joinToString(" · "),
-                                            { onOpen(GlobalRegistryTarget.Quote(series.projectId, series.id, version.id, series.consolidated)) })
+                                            { if (registryActionsCurrent) onOpen(GlobalRegistryTarget.Quote(series.projectId, series.id, version.id, series.consolidated)) })
                                     }
-                                    if (current.isEmpty && !loading && !unavailable && matchingWorks.isEmpty() && works !is CalendarRead.Loading) item {
+                                    if (current.isEmpty && registryActionsCurrent && !loading && !unavailable &&
+                                        matchingWorks.isEmpty() && (workFlow == null || workActionsCurrent)) item {
                                         Text(stringResource(Res.string.p6c_no_matches), Modifier.padding(12.dp),
                                             style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                                     }
                                 }
-                                if (loading || current == null || works is CalendarRead.Loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                                if (loading || current == null && !unavailable ||
+                                    workFlow != null && workProjection == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                                 if (unavailable) item {
                                     Text(stringResource(Res.string.p6c_unavailable), Modifier.padding(8.dp),
                                         color = colors.error, style = MaterialTheme.typography.bodySmall)

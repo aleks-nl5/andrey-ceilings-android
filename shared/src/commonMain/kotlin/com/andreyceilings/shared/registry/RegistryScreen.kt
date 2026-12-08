@@ -130,7 +130,8 @@ fun CeilingRegistryScreen(
             }
         }
     }
-    val visible = filtered?.takeIf { it.first == filter && rows != null && !waitingForFinance }?.second
+    val projectionCurrent by rememberUpdatedState(filtered?.first == filter && rows != null && !waitingForFinance)
+    val visible = filtered?.takeIf { rows != null && it.first.canRetainSearchProjection(filter) }?.second
     val keys = remember(visible) { visible?.map { row -> row.uuid } }
     val list = rememberRegistryScroll(keys, resetKey = filtered?.first?.query)
     val swipeState = remember(store) { CardSwipeState() }
@@ -176,7 +177,7 @@ fun CeilingRegistryScreen(
         when {
             base is RegistryRead.Unavailable -> item { ReadUnavailable { retry++ } }
             visible == null -> item { CeilingsLoadingBar() }
-            visible.orEmpty().isEmpty() -> item { Text(stringResource(Res.string.p6c_no_matches)) }
+            visible.orEmpty().isEmpty() && projectionCurrent -> item { Text(stringResource(Res.string.p6c_no_matches)) }
         }
         items(visible.orEmpty(), key = { it.uuid }) { row ->
             val amount = finances?.get(row.id)
@@ -184,7 +185,7 @@ fun CeilingRegistryScreen(
             val rowWasOpen = openSwipe?.id == swipeId
             val deleteLabel = stringResource(Res.string.p6a_delete_swipe)
             val requestDelete = {
-                if (foreground && ownsEntry()) {
+                if (projectionCurrent && foreground && ownsEntry()) {
                     swipeState.dismiss()
                     deleteError = null
                     deleting = row
@@ -192,10 +193,12 @@ fun CeilingRegistryScreen(
             }
             SwipeActionsSurface(
                 id = swipeId, actions = emptyList(), openSwipe = openSwipe,
-                onSwipeOpen = { openSwipe = it }, onSwipeClose = { swipeState.dismiss() },
+                onSwipeOpen = { if (projectionCurrent) openSwipe = it }, onSwipeClose = { swipeState.dismiss() },
                 onDelete = requestDelete, onAction = {},
                 modifier = Modifier.clipToBounds().semantics {
-                    customActions = listOf(CustomAccessibilityAction(deleteLabel) { requestDelete(); true })
+                    customActions = listOf(CustomAccessibilityAction(deleteLabel) {
+                        if (!projectionCurrent) false else { requestDelete(); true }
+                    })
                 }, deleteTrayHeight = 70.dp
             ) {
                 CompactCeilingCard(ProjectMeasurement(row.id, row.uuid, row.name, row.areaSquareMeters, row.perimeterMeters),
@@ -205,7 +208,7 @@ fun CeilingRegistryScreen(
                     address = row.address.ifBlank { row.projectTitle },
                     onOpen = {
                         swipeState.dismiss()
-                        if (foreground && ownsEntry() && !rowWasOpen) onOpen(row.projectId, row.id)
+                        if (projectionCurrent && foreground && ownsEntry() && !rowWasOpen) onOpen(row.projectId, row.id)
                     })
             }
         }
@@ -296,7 +299,8 @@ fun QuoteRegistryScreen(store: ObjectsClientsStore?, contentPadding: PaddingValu
             value = next
         }
     }
-    val visible = filtered?.takeIf { it.first == filter && series != null }?.second
+    val projectionCurrent by rememberUpdatedState(filtered?.first == filter && series != null)
+    val visible = filtered?.takeIf { series != null && it.first.canRetainSearchProjection(filter) }?.second
     var document by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     LaunchedEffect(requestedQuote, store) {
         if (foreground && ownsEntry() && requestedQuote != null && store != null) {
@@ -323,11 +327,11 @@ fun QuoteRegistryScreen(store: ObjectsClientsStore?, contentPadding: PaddingValu
         when {
             result is RegistryRead.Unavailable -> item { ReadUnavailable { retry++ } }
             visible == null -> item { CeilingsLoadingBar() }
-            visible.orEmpty().isEmpty() -> item { Text(stringResource(Res.string.p6c_no_matches)) }
+            visible.orEmpty().isEmpty() && projectionCurrent -> item { Text(stringResource(Res.string.p6c_no_matches)) }
         }
         items(visible.orEmpty(), key = { it.id }) { row ->
             QuoteSeriesCard(row) { version ->
-                if (foreground && ownsEntry()) {
+                if (projectionCurrent && foreground && ownsEntry()) {
                     if (row.consolidated && onRevision != null) onRevision(QuoteRevision(row.projectId, row.id, version.id))
                     else document = arrayListOf(version.id, row.id, row.projectId.toString(),
                         if (row.consolidated) "consolidated" else "individual")

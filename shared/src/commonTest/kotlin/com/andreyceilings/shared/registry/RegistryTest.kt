@@ -14,6 +14,16 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class RegistryTest {
+    @Test fun onlyQueryChangesCanRetainPreviousSearchProjection() {
+        val filter = RegistryFilter(query = "a", sort = RegistrySort.CREATED)
+        assertTrue(filter.canRetainSearchProjection(filter.copy(query = "ab")))
+        assertTrue(filter.canRetainSearchProjection(filter.copy(query = "")))
+        assertFalse(filter.canRetainSearchProjection(filter.copy(query = "ab", statuses = setOf("APPROVED"))))
+        assertFalse(filter.canRetainSearchProjection(filter.copy(sort = RegistrySort.NAME)))
+        assertFalse(filter.canRetainSearchProjection(filter.copy(projectId = 2L)))
+        assertFalse(filter.canRetainSearchProjection(filter.copy(consolidated = true)))
+    }
+
     @Test fun globalSearchMatchesAcrossRegistriesAndOpensOnlyMatchingQuoteVersions() {
         val objects = com.andreyceilings.shared.objects.ObjectsClientsRows(
             listOf(com.andreyceilings.shared.domain.ProjectListEntry(1L, "Room", "Street", 2L,

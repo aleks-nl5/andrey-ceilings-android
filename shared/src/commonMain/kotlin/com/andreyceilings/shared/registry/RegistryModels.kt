@@ -40,6 +40,11 @@ internal data class RegistryFilter(
     }
 }
 
+/** A previous query result may remain visible, never authoritative, until replacement.
+ * Changes to any non-query filter still require a matching projection. */
+internal fun RegistryFilter.canRetainSearchProjection(requested: RegistryFilter): Boolean =
+    copy(query = requested.query) == requested
+
 internal enum class RegistryPeriod { ALL, TODAY, LAST_7_DAYS, MONTH, YEAR }
 
 internal fun registryPeriod(period: RegistryPeriod, today: LocalDate): Pair<LocalDate?, LocalDate?> =

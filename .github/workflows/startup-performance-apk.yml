@@ -19,6 +19,9 @@ on:
       - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/measurement/MeasurementDrawing.kt'
       - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/measurement/MeasurementEditScreen.kt'
       - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/input/ImeMotionInsets.kt'
+      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/measurement/WorkspaceQuotes.kt'
+      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/registry/RegistryScreen.kt'
+      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/dashboard/RegistrySearchDialog.kt'
 permissions:
   contents: read
 concurrency:
