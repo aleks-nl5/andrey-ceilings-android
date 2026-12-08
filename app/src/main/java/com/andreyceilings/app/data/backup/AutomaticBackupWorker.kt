@@ -61,8 +61,8 @@ class AutomaticBackupWorker(
                             stream.flush()
                         }
                         currentCoroutineContext().ensureActive()
-                        ProductionDatabaseGate.read {
-                            if (!stillCurrent()) return@read Result.success()
+                        ProductionDatabaseGate.backupPublication {
+                            if (!stillCurrent()) return@backupPublication Result.success()
                             check(partial.renameTo(finalName)) { "Не вдалося завершити запис резервної копії." }
                             check(partial.name == finalName)
                             published = true

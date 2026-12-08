@@ -54,6 +54,35 @@ class DeferredAuditTest {
     }
 
     @Test
+    fun v34UpgradeAddsEvidenceStateWithoutResettingIdentity() = withDatabase { driver, db ->
+        sql(driver, "DROP TABLE audit_v35_evidence")
+        sql(driver, "PRAGMA user_version = 34")
+        PriceCatalogSchema.verifyStructure(driver, 34)
+        val before = AuditGenerations(db).global()
+        assertFailsWith<IllegalStateException> {
+            PriceCatalogSchema.migrate(driver, 34, 35, AfterVersion(34) { error("Rollback v35") })
+        }
+        PriceCatalogSchema.verifyStructure(driver, 34)
+        openDesktopPriceCatalog(driver, true)
+        assertEquals(35L, scalar(driver, "PRAGMA user_version"))
+        PriceCatalogSchema.verifyStructure(driver)
+        assertEquals(before, AuditGenerations(db).global())
+        assertFalse(db.deferredAuditQueries.hasPendingEvidence().executeAsOne())
+    }
+
+    @Test
+    fun unreadableAdmissionIsNotUnrestrictedAndTechnicalFailureIsNotDamage() = withDatabase { driver, db ->
+        val audit = engine(driver, db)
+        assertFalse(recordLiveIntegrityEvidence(db, IllegalStateException("Technical failure")))
+        assertFalse(db.deferredAuditQueries.hasPendingEvidence().executeAsOne())
+        sql(driver, "DROP TABLE audit_v35_evidence")
+        val result = audit.readStatusForAdmission()
+        assertEquals(DeferredAuditPhase.UNAVAILABLE, result.phase)
+        assertTrue(result.restricted)
+        assertEquals(result, audit.status.value)
+    }
+
+    @Test
     fun resumesBetweenUnitsAndRejectsMalformedOrReplacedCompletion() = runBlocking {
         withDatabase { driver, db ->
             val fixture = MeasurementPricingFixture.seed(db)

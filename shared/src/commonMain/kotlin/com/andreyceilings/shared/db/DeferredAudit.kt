@@ -166,6 +166,18 @@ class DeferredAudit internal constructor(
                         // ordinary validation and checkpoint writes share one transaction.
                         database.auditGenerationQueries.claimPublication()
                         check(generations.global() == stamp) { "Audit scope changed before completion" }
+                        val completeCoverage = queries.readProjects().executeAsList().all { current ->
+                            val generation = current.generation
+                            checkFrozen(current.id > 0 && generation != null && generation in 0..stamp.auditGeneration)
+                            val identity = ProjectGenerationStamp(stamp.databaseIdentity, stamp.replacementEpoch,
+                                current.id, current.uuid, stamp.financeGeneration, requireNotNull(generation))
+                            current.phase == PROJECT_DONE &&
+                                current.proof == projectProof(identity, PROJECT_DONE, current.cursor.orEmpty())
+                        }
+                        if (!completeCoverage) {
+                            write(run.copy(cursor = ""))
+                            return@transactionWithResult null
+                        }
                         checks.foreignKeys()
                         ensureActive()
                         if (closed()) throw CancellationException("Audit session retired")

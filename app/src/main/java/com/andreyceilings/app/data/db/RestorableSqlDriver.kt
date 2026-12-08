@@ -57,6 +57,10 @@ internal object ProductionDatabaseGate {
         }
     }
 
+    /** Final publication/rotation and a durable integrity incident cannot
+     * cross each other's admission boundary. Never suspend under this gate. */
+    fun <R> backupPublication(block: () -> R): R = calendarEffects(block)
+
     /**
      * A statement holds a read lease until its mapper finishes. A SQLDelight
      * transaction holds the same lease until AFTER its commit/rollback;

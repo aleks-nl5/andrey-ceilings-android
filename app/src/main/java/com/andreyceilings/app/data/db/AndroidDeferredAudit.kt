@@ -11,6 +11,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import android.os.Build
 import android.os.PowerManager
@@ -61,7 +62,11 @@ internal object AndroidDeferredAudit {
         current.observer.launch {
             var previous: Boolean? = null
             database.database.deferredAuditQueries.isFinanceBlocked().asFlow()
-                .map { it.executeAsOne() }.distinctUntilChanged().collect { blocked ->
+                .map { it.executeAsOne() }.distinctUntilChanged()
+                .catch { failure ->
+                    if (failure is CancellationException) throw failure
+                    if (auditFor(database) === audit) audit.readStatusForAdmission()
+                }.collect { blocked ->
                     if (auditFor(database) !== audit) return@collect
                     val was = previous
                     previous = blocked

@@ -40,6 +40,14 @@ LEFT JOIN audit_v32_project s ON s.projectId = p.id AND typeof(s.generation) = '
 LEFT JOIN audit_v34_project a ON a.projectId = p.id
 WHERE p.id > :afterProjectId ORDER BY p.id LIMIT 1;
 
+-- Only used once at final admission, not per document.
+readProjects:
+SELECT p.id, p.uuid, s.generation, a.phase, a.cursor, a.proof
+FROM projects p
+LEFT JOIN audit_v32_project s ON s.projectId = p.id AND typeof(s.generation) = 'integer'
+LEFT JOIN audit_v34_project a ON a.projectId = p.id
+ORDER BY p.id;
+
 writeProject:
 INSERT OR REPLACE INTO audit_v34_project VALUES (?, ?, ?, ?);
 
