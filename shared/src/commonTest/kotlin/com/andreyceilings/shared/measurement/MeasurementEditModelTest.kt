@@ -22,6 +22,16 @@ class MeasurementEditModelTest {
         assertTrue(sample(400, 0, 400).settledOpen)
         assertFalse(sample(200, 0, 400).settledOpen)
         assertFalse(sample(0, 400, 0).settledOpen)
+        val density = androidx.compose.ui.unit.Density(1f)
+        fun dp(value: Float) = androidx.compose.ui.unit.Dp(value)
+        // 24px of system navigation inset is already consumed by the scaffold.
+        assertEquals(dp(800f) to dp(424f), sample(0, 0, 400).availableHeights(dp(800f), dp(24f), density))
+        assertEquals(dp(800f) to dp(424f), sample(212, 0, 400).availableHeights(dp(612f), dp(24f), density))
+        assertEquals(dp(800f) to dp(424f), sample(400, 0, 400).availableHeights(dp(424f), dp(24f), density))
+        assertEquals(0f, sample(24, 0, 400).layoutFraction(dp(24f), density))
+        assertEquals(0.5f, sample(212, 0, 400).layoutFraction(dp(24f), density))
+        assertEquals(0.5f, sample(212, 400, 0).layoutFraction(dp(24f), density))
+        assertEquals(1f, sample(400, 0, 400).layoutFraction(dp(24f), density))
     }
 
     @Test fun savedHistoryBudgetStopsEncodingOlderDiscardedEntries() {

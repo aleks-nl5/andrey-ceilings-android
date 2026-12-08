@@ -1,6 +1,7 @@
 package com.andreyceilings.shared.settings
 
 import androidx.compose.foundation.layout.*
+import com.andreyceilings.shared.input.imeMotionInsets
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -76,7 +77,8 @@ fun SettingsScreen(
     val rootScroll = rememberScrollState()
     val detailScroll = remember(page) { ScrollState(0) }
     val scroll = if (page == SettingsPage.ROOT) rootScroll else detailScroll
-    val keyboardVisible = WindowInsets.ime.asPaddingValues().calculateBottomPadding() > 0.dp
+    val imeMotion = imeMotionInsets()
+    val imeDensity = androidx.compose.ui.platform.LocalDensity.current
     val direction = LocalLayoutDirection.current
     CeilingsScreenScaffold(
         modifier = modifier,
@@ -124,7 +126,7 @@ fun SettingsScreen(
     ) { padding ->
         pages.SaveableStateProvider(page.name) {
             CompositionLocalProvider(LocalMeasurementInputFocus provides MeasurementInputFocus(null)) {
-                val bottomInset = if (keyboardVisible) padding.calculateBottomPadding() else 0.dp
+                val bottomInset = padding.calculateBottomPadding() * imeMotion.sample(imeDensity).openFraction
                 val itemPadding = PaddingValues(start = padding.calculateStartPadding(direction),
                     top = padding.calculateTopPadding(), end = padding.calculateEndPadding(direction),
                     bottom = padding.calculateBottomPadding() - bottomInset)

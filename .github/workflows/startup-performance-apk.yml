@@ -17,6 +17,8 @@ on:
       - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/calendar/CalendarStore.kt'
       - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/calendar/WorkCalendarScreen.kt'
       - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/measurement/MeasurementDrawing.kt'
+      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/measurement/MeasurementEditScreen.kt'
+      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/input/ImeMotionInsets.kt'
 permissions:
   contents: read
 concurrency:

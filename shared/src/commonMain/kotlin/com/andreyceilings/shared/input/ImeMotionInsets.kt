@@ -29,6 +29,22 @@ internal data class ImeMotionSample(val current: Int, val source: Int, val targe
             else -> (current.toFloat() / maximum).coerceIn(0f, 1f)
         }
     }
+
+    /** Recover the viewport endpoints after the safe bottom is consumed once. */
+    fun availableHeights(available: Dp, safeBottom: Dp, density: Density): Pair<Dp, Dp> =
+        with(density) {
+            val currentOcclusion = (current.toDp() - safeBottom).coerceAtLeast(Dp(0f))
+            val fullOcclusion = (maxOf(current, source, target).toDp() - safeBottom).coerceAtLeast(Dp(0f))
+            val hidden = available + currentOcclusion
+            hidden to (hidden - fullOcclusion).coerceAtLeast(Dp(0f))
+        }
+
+    fun layoutFraction(safeBottom: Dp, density: Density): Float = with(density) {
+        val safe = safeBottom.toPx()
+        val maximum = maxOf(current, source, target) - safe
+        if (maximum <= 0f || source > 0 && target > 0) openFraction
+        else ((current - safe) / maximum).coerceIn(0f, 1f)
+    }
 }
 
 internal fun imeLerp(hidden: Dp, shown: Dp, fraction: Float): Dp =

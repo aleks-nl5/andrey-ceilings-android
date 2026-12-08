@@ -9,7 +9,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -53,6 +52,8 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -628,7 +629,6 @@ internal fun MeasurementEditContent(
     val imeMotion = imeMotionInsets(if (active) imeInsets else WindowInsets(0, 0, 0, 0))
     val keyboard = imeMotion.current
     val imeDensity = LocalDensity.current
-    fun imeFraction() = imeMotion.sample(imeDensity).openFraction
     val inputFocus = remember(imeInsets) { MeasurementInputFocus(imeInsets) }
     fun BoxWithConstraintsScope.bodyHeight(headerHeight: Dp) = (maxHeight - headerHeight).coerceAtLeast(0.dp)
     fun BoxWithConstraintsScope.inlineKeyboardPanel() = keyboard.getBottom(imeDensity) > 0 && maxWidth >= 480.dp && maxHeight < 140.dp
@@ -642,13 +642,20 @@ internal fun MeasurementEditContent(
         return when {
             inlineKeyboardPanel() -> maxHeight
             expandedQuote -> bodyHeight
-            else -> imeLerp(
-                (bodyHeight * 0.60f).coerceAtMost((bodyHeight - 64.dp).coerceAtLeast(0.dp)),
-                maxOf(bodyHeight * 0.50f,
-                    minOf(192.dp + tabRowHeight, bodyHeight * 0.75f),
-                    minOf(tabRowHeight + 88.dp, bodyHeight)),
-                imeFraction()
-            )
+            else -> {
+                val ime = imeMotion.sample(imeDensity)
+                val safeBottom = editorPadding.calculateBottomPadding()
+                val (hiddenHeight, shownHeight) = ime.availableHeights(maxHeight, safeBottom, imeDensity)
+                val hiddenBody = (hiddenHeight - headerHeight).coerceAtLeast(0.dp)
+                val shownBody = (shownHeight - headerHeight).coerceAtLeast(0.dp)
+                imeLerp(
+                    (hiddenBody * 0.60f).coerceAtMost((hiddenBody - 64.dp).coerceAtLeast(0.dp)),
+                    maxOf(shownBody * 0.50f,
+                        minOf(192.dp + tabRowHeight, shownBody * 0.75f),
+                        minOf(tabRowHeight + 88.dp, shownBody)),
+                    ime.layoutFraction(safeBottom, imeDensity)
+                ).coerceIn(0.dp, bodyHeight)
+            }
         }
     }
 
@@ -792,7 +799,6 @@ internal fun MeasurementEditContent(
             }
             val normalPanelHeight = normalPanelHeight(headerHeight)
             val ime = imeMotion.sample(imeDensity)
-            val keyboardVisible = ime.current > 0
             val keyboardEngaged = ime.engaged
             val chromeFraction = 1f - ime.openFraction
             // Keep tabs and their camera-fit boundary EXACTLY where they were.
@@ -1115,26 +1121,35 @@ internal fun MeasurementEditContent(
                         }
                     }
                 }
-                AnimatedVisibility(visible = fullscreen && !keyboardVisible,
+                AnimatedVisibility(visible = fullscreen,
                     enter = fadeIn() + slideInVertically { it / 2 },
                     exit = fadeOut() + slideOutVertically { it / 2 }) {
-                    if (fullscreen) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                    if (fullscreen) ImeChromeSlot(CeilingsFabProfile.COMPACT.touchSize, chromeFraction, !keyboardEngaged) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                         for (mode in listOf(MeasurementEditContext.CONTOUR, MeasurementEditContext.ELEMENTS)) {
                             val expanded = sheet != MeasurementSheet.CLOSED && context == mode
                             MeasurementEditorFab(
                                 label = mode.displayLabel(),
                                 icon = mode.tabIcon(),
-                                enabled = canLeaveSurface,
+                                enabled = canLeaveSurface && !keyboardEngaged,
                                 modifier = Modifier.testTag("measurement-edit-context-${mode.name.lowercase()}")
-                                    .measurementSheetDrag(onUp = { openContext(mode, MeasurementSheet.EXPANDED) }, onDown = ::closeSheet)
+                                    .measurementSheetDrag(
+                                        onUp = { if (!imeMotion.sample(imeDensity).engaged) openContext(mode, MeasurementSheet.EXPANDED) },
+                                        onDown = { if (!imeMotion.sample(imeDensity).engaged) closeSheet() })
                                     .semantics {
                                         stateDescription = if (expanded) panelOpenLabel else panelClosedLabel
                                         customActions = listOf(CustomAccessibilityAction(expandPanelLabel) {
-                                            openContext(mode, MeasurementSheet.EXPANDED); true
+                                            if (imeMotion.sample(imeDensity).engaged) false
+                                            else { openContext(mode, MeasurementSheet.EXPANDED); true }
                                         })
                                     }
-                            ) { if (expanded) closeSheet() else openContext(mode) }
+                            ) {
+                                if (!imeMotion.sample(imeDensity).engaged) {
+                                    if (expanded) closeSheet() else openContext(mode)
+                                }
+                            }
                         }
+                    }
                     }
                 }
                 if (!fullscreen) {
@@ -1148,23 +1163,25 @@ internal fun MeasurementEditContent(
                     enter = expandVertically(tween(SheetMotionMillis), expandFrom = Alignment.Bottom),
                     exit = shrinkVertically(tween(SheetMotionMillis), shrinkTowards = Alignment.Bottom)
                 ) {
-                    Column(Modifier.fillMaxWidth().animateContentSize(
-                        animationSpec = if (keyboardEngaged) snap() else tween(SheetMotionMillis),
-                        alignment = Alignment.BottomCenter
+                    Column(Modifier.fillMaxWidth().then(
+                        if (keyboardEngaged) Modifier else Modifier.animateContentSize(
+                            animationSpec = tween(SheetMotionMillis), alignment = Alignment.BottomCenter)
                     )) {
-                        if (!keyboardVisible) {
+                        ImeChromeSlot(48.dp, chromeFraction, !keyboardEngaged) {
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 IconButton(
-                                    onClick = ::closeSheet,
+                                    onClick = { if (!imeMotion.sample(imeDensity).engaged) closeSheet() },
+                                    enabled = !keyboardEngaged,
                                     modifier = Modifier.size(48.dp).testTag("measurement-edit-sheet-handle")
                                         .measurementSheetDrag(
-                                            onUp = { sheet = MeasurementSheet.EXPANDED },
-                                            onDown = ::closeSheet
+                                            onUp = { if (!imeMotion.sample(imeDensity).engaged) sheet = MeasurementSheet.EXPANDED },
+                                            onDown = { if (!imeMotion.sample(imeDensity).engaged) closeSheet() }
                                         )
                                         .semantics {
                                             stateDescription = if (visibleSheet == MeasurementSheet.EXPANDED) panelFullLabel else panelCompactLabel
                                             customActions = listOf(CustomAccessibilityAction(expandPanelLabel) {
-                                                sheet = MeasurementSheet.EXPANDED; true
+                                                if (imeMotion.sample(imeDensity).engaged) false
+                                                else { sheet = MeasurementSheet.EXPANDED; true }
                                             })
                                         },
                                     colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
@@ -1188,7 +1205,6 @@ internal fun MeasurementEditContent(
     ) { headerHeight ->
         val normalPanelHeight = normalPanelHeight(headerHeight)
         val ime = imeMotion.sample(imeDensity)
-        val keyboardVisible = ime.current > 0
         val inlineKeyboardPanel = inlineKeyboardPanel()
         val tabBleed = if (normalTabsVisible()) minOf(tabRowHeight, normalPanelHeight) else 0.dp
         val headerBleed = if (!fullscreen && !inlineKeyboardPanel) headerHeight else 0.dp
@@ -1214,7 +1230,9 @@ internal fun MeasurementEditContent(
                             fillAvailableHeight = true, showSideLegend = false,
                             retainCameraOnResize = true, autoRefitUnadjustedOnResize = true,
                             autoFitOnFullscreenChange = true,
-                            verticalViewControls = !keyboardVisible, showWorkspaceGrid = true,
+                            verticalViewControls = ime.openFraction < 1f, showWorkspaceGrid = true,
+                            viewControlsFraction = 1f - ime.openFraction,
+                            viewControlsEnabled = !ime.engaged,
                             // The Spacer below already reserves the panel EXCEPT its
                             // overlaid tab row. Canvas therefore ends at the tab row's
                             // BOTTOM, not its visible TOP. Keep Canvas full sized for the
@@ -1476,6 +1494,18 @@ private fun measurementEditorPadding(contentPadding: PaddingValues, systemTopIns
         end = contentPadding.calculateEndPadding(direction),
         bottom = contentPadding.calculateBottomPadding()
     )
+}
+
+/** Reserve only the system-driven visible portion; no separate IME tween. */
+@Composable
+private fun ImeChromeSlot(fullHeight: Dp, fraction: Float, interactive: Boolean, content: @Composable () -> Unit) {
+    if (fraction <= 0f) return
+    Box(Modifier.fillMaxWidth().height(fullHeight * fraction).clipToBounds(),
+        contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().requiredHeight(fullHeight).alpha(fraction)
+            .then(if (interactive) Modifier else Modifier.clearAndSetSemantics {}),
+            contentAlignment = Alignment.Center) { content() }
+    }
 }
 
 @Composable
