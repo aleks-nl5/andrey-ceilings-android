@@ -52,6 +52,10 @@ private val wantedRates = listOf(
     RatePair(978, 840, "EUR/USD")
 )
 
+/** Stable display slots, including absent rates (never invent numeric values). */
+internal fun currencyRateSlots(snapshot: CurrencySnapshot?): List<Pair<String, CurrencyRate?>> =
+    wantedRates.map { pair -> pair.title to snapshot?.rows?.firstOrNull { it.title == pair.title } }
+
 fun currencyRefreshRemainingMillis(snapshot: CurrencySnapshot?, nowMillis: Long): Long {
     val fetched = snapshot?.fetchedAtMillis ?: return 0L
     // Clock rollback or corrupt/future cache must never lock out manual refresh.

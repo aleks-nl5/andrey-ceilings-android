@@ -44,6 +44,9 @@ import com.andreyceilings.shared.db.ActiveVersions
 import com.andreyceilings.shared.db.DashboardSummary
 import com.andreyceilings.shared.registry.SessionReadCache
 import com.andreyceilings.shared.registry.RegistryFilter
+import com.andreyceilings.shared.registry.RegistrySeries
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.CancellationException
 
 data class ObjectsClientsRows(
     val projects: List<ProjectListEntry>,
@@ -159,22 +162,32 @@ class ObjectsClientsStore(
     private val contours = CeilingContourCache(capacity = 160)
     private val objectsCache = SessionReadCache<ObjectsClientsRows>()
     private val projectDetailsCache = SessionReadCache<Pair<Long, ProjectDetailsData>>()
+    private val projectFinanceCache = SessionReadCache<Pair<Long, ProjectQuoteSummary>>()
     private val projectCalendarUuidCache = SessionReadCache<Pair<Long, String>>()
     private val ceilingCache = SessionReadCache<List<ActiveCeilings>>()
     private val ceilingFinanceCache = SessionReadCache<Map<Long, CeilingFinance>>()
     internal val filteredCeilingCache = SessionReadCache<Pair<RegistryFilter, List<ActiveCeilings>>>()
+    private val registryQuoteCache = SessionReadCache<List<RegistrySeries>>()
+    internal val filteredQuoteCache = SessionReadCache<Pair<RegistryFilter, List<RegistrySeries>>>()
+    // Lazy and bound to this unlocked session, not a process-wide catalog.
+    private val priceCatalogSession = lazy {
+        com.andreyceilings.shared.prices.PriceCatalogStore(com.andreyceilings.shared.db.PriceRepository(database), nowMillis)
+            .also { if (sessionClosed.value) it.closeReads() }
+    }
+    val priceCatalog get() = priceCatalogSession.value
     private val dashboardCache = SessionReadCache<DashboardSummary>()
     private val quoteCountCache = SessionReadCache<Long>()
 
     val cachedRows: ObjectsClientsRows? get() = objectsCache.value
     internal fun cachedProjectDetails(projectId: Long) = projectDetailsCache.value?.takeIf { it.first == projectId }?.second
+    internal fun cachedProjectFinance(projectId: Long) = projectFinanceCache.value?.takeIf { it.first == projectId }?.second
     internal fun cachedProjectCalendarUuid(projectId: Long) =
         projectCalendarUuidCache.value?.takeIf { it.first == projectId }?.second
     internal fun cachedContours(): Map<String, MeasurementDrawingContour?> = contours.snapshot()
     internal fun uiObjectsRows() = objectsCache.observe(activeObjectRows)
     internal fun uiRegistryCeilings() = ceilingCache.observe(observeRegistryCeilings())
     internal fun uiRegistryCeilingFinance() = ceilingFinanceCache.observe(observeRegistryCeilingFinance())
-    internal fun uiRegistryQuotes() = observeRegistryQuotes()
+    internal fun uiRegistryQuotes() = registryQuoteCache.observe(observeRegistryQuotes())
     internal fun uiDashboardSummary() = dashboardCache.observe(observeDashboardSummary())
     internal fun uiDashboardQuoteCount() = quoteCountCache.observe(observeDashboardQuoteCount())
     internal fun uiDashboardFinance() = observeDashboardFinance()
@@ -219,10 +232,14 @@ class ObjectsClientsStore(
         contours.close()
         objectsCache.close()
         projectDetailsCache.close()
+        projectFinanceCache.close()
         projectCalendarUuidCache.close()
         ceilingCache.close()
         ceilingFinanceCache.close()
         filteredCeilingCache.close()
+        registryQuoteCache.close()
+        filteredQuoteCache.close()
+        if (priceCatalogSession.isInitialized()) priceCatalog.closeReads()
         dashboardCache.close()
         quoteCountCache.close()
     }
@@ -296,7 +313,12 @@ class ObjectsClientsStore(
         val approved = database.consolidatedQuotesQueries.approvedFinance(projectId).executeAsList()
         val candidates = estimates.projectQuoteMetadata(projectId).executeAsList()
         verifiedProjectQuoteSummary(candidates, approved)
-    }
+    }.onEach { result -> projectFinanceCache.record(result?.let { projectId to it }) }
+        .catch { failure ->
+            if (failure is CancellationException) throw failure
+            projectFinanceCache.record(null)
+            throw failure
+        }
 
     private fun verifiedProjectQuoteSummary(
         rows: List<SelectProjectQuoteMetadata>, approvals: List<ApprovedFinance>

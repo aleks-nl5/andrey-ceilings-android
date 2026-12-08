@@ -75,8 +75,9 @@ import org.jetbrains.compose.resources.stringResource
 
 
 @Composable
-internal fun <T : Any> registryRead(flow: Flow<T?>?, retry: Int = 0): RegistryRead<T> =
-    key(flow) { produceState<RegistryRead<T>>((flow as? CachedRegistryFlow<T>)?.initial ?: RegistryRead.Loading, retry) {
+internal fun <T : Any> registryRead(flow: Flow<T?>?, retry: Int = 0, active: Boolean = true): RegistryRead<T> =
+    key(flow) { produceState<RegistryRead<T>>((flow as? CachedRegistryFlow<T>)?.initial ?: RegistryRead.Loading, retry, active) {
+        if (!active) return@produceState
         if (flow == null) {
             value = RegistryRead.Unavailable
         } else try {
@@ -104,8 +105,8 @@ fun CeilingRegistryScreen(
     var retry by remember { mutableIntStateOf(0) }
     val baseFlow = remember(store) { store?.uiRegistryCeilings() }
     val financeFlow = remember(store) { store?.uiRegistryCeilingFinance() }
-    val base = registryRead(baseFlow, retry)
-    val finance = registryRead(financeFlow, retry)
+    val base = registryRead(baseFlow, retry, foreground)
+    val finance = registryRead(financeFlow, retry, foreground)
     val rows = (base as? RegistryRead.Ready)?.data
     val finances = (finance as? RegistryRead.Ready)?.data
     val filter = controls.filter
@@ -115,7 +116,8 @@ fun CeilingRegistryScreen(
     val waitingForFinance = finance is RegistryRead.Loading && filter.needsCeilingFinance
     val filtered by key(store) {
         val cached = store?.filteredCeilingCache?.value?.takeIf { it.first == filter }
-        produceState(cached, rows, filterFinance, filter, waitingForFinance) {
+        produceState(cached, rows, filterFinance, filter, waitingForFinance, foreground) {
+            if (!foreground) return@produceState
             if (rows == null) {
                 value = null
                 store?.filteredCeilingCache?.record(null)
@@ -151,8 +153,8 @@ fun CeilingRegistryScreen(
     }
     // Keep already-rendered thumbnails while the next visible batch is read.
     var contours by remember(store) { mutableStateOf<Map<String, MeasurementDrawingContour?>>(store?.cachedContours().orEmpty()) }
-    LaunchedEffect(store, contourKeys, retry) {
-        if (store != null && contourKeys.isNotEmpty()) {
+    LaunchedEffect(store, contourKeys, retry, foreground) {
+        if (foreground && store != null && contourKeys.isNotEmpty()) {
             try {
                 store.observeVisibleCeilingContours(contourKeys).collect { next ->
                     if (next != null) {
@@ -282,15 +284,19 @@ fun QuoteRegistryScreen(store: ObjectsClientsStore?, contentPadding: PaddingValu
     val controls = rememberRegistryControls(RegistrySort.LATEST, initialSearch, searchRequest, foreground, ownsEntry)
     var retry by remember { mutableIntStateOf(0) }
     val flow = remember(store) { store?.uiRegistryQuotes() }
-    val result = registryRead(flow, retry)
+    val result = registryRead(flow, retry, foreground)
     val series = (result as? RegistryRead.Ready)?.data
     val filter = controls.filter
-    val filtered by key(series, filter) {
-        produceState<Pair<RegistryFilter, List<RegistrySeries>>?>(null) {
-            value = series?.let { withContext(Dispatchers.Default) { filter to filterQuoteRegistry(it, filter) } }
+    val filtered by key(store) {
+        val cached = store?.filteredQuoteCache?.value?.takeIf { it.first == filter }
+        produceState(cached, series, filter, foreground) {
+            if (!foreground) return@produceState
+            val next = series?.let { withContext(Dispatchers.Default) { filter to filterQuoteRegistry(it, filter) } }
+            store?.filteredQuoteCache?.record(next)
+            value = next
         }
     }
-    val visible = filtered?.second
+    val visible = filtered?.takeIf { it.first == filter && series != null }?.second
     var document by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     LaunchedEffect(requestedQuote, store) {
         if (foreground && ownsEntry() && requestedQuote != null && store != null) {

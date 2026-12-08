@@ -55,9 +55,10 @@ fun RegistrySearchDialog(store: ObjectsClientsStore?, onClose: () -> Unit,
         if (query.isBlank() || onWork == null) null else calendar?.search(query, horizon)
     }
     val works = key(query, horizon) { calendarState(workFlow) }
-    val objectFlow = remember(store) { store?.uiObjectsRows() }
-    val ceilingFlow = remember(store) { store?.uiRegistryCeilings() }
     val hasQuery = query.isNotBlank()
+    // Opening the dialog without entering a query needs no registry reads.
+    val objectFlow = remember(store, hasQuery) { if (hasQuery) store?.uiObjectsRows() else null }
+    val ceilingFlow = remember(store, hasQuery) { if (hasQuery) store?.uiRegistryCeilings() else null }
     val financeFlow = remember(store, hasQuery) { if (hasQuery) store?.uiRegistryCeilingFinance() else null }
     val quoteFlow = remember(store, hasQuery) { if (hasQuery) store?.uiRegistryQuotes() else null }
     val objectsRead = registryRead(objectFlow)
@@ -71,8 +72,11 @@ fun RegistrySearchDialog(store: ObjectsClientsStore?, onClose: () -> Unit,
     val loading = listOf(objectsRead, ceilingRead, financeRead, quoteRead).any { it is RegistryRead.Loading }
     val unavailable = listOf(objectsRead, ceilingRead, financeRead, quoteRead).any { it is RegistryRead.Unavailable }
     val projectLabels = localizedProjectSearchLabels()
-    val current = key(query, objects, ceilings, finance, quotes, projectLabels) {
-        produceState<GlobalRegistryMatches?>(null) {
+    val current = key(query, projectLabels) {
+        // A new query must not display matches belonging to its predecessor.
+        // Updates for the same query keep the previous matches until replacement.
+        produceState<GlobalRegistryMatches?>(null, objects, ceilings, finance, quotes) {
+            if (query.isBlank()) return@produceState
             value = withContext(Dispatchers.Default) {
                 globalRegistryMatches(query, objects, ceilings, finance, quotes, projectLabels)
             }

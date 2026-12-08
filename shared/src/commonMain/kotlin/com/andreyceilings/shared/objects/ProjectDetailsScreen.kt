@@ -276,10 +276,10 @@ internal fun ProjectDetailsScreen(
         }
     }
     var financeRetry by remember(store, projectId) { mutableIntStateOf(0) }
-    val financeOwner = if (nav3Scene) true else active
-    val finance = if (visibleProject == null) ProjectFinanceState.Loading else key(store, projectId, financeOwner, financeRetry) {
-        produceState<ProjectFinanceState>(ProjectFinanceState.Loading, interactive) {
-            if (!interactive) return@produceState
+    val finance = if (visibleProject == null) ProjectFinanceState.Loading else key(store, projectId) {
+        val cached = store?.cachedProjectFinance(projectId)?.let { ProjectFinanceState.Loaded(it) }
+        produceState<ProjectFinanceState>(cached ?: ProjectFinanceState.Loading, interactive, active, financeRetry) {
+            if (!interactive || !active) return@produceState
             val financeFlow = store?.observeProjectQuoteSummary(projectId)
                 ?.map<ProjectQuoteSummary?, ProjectFinanceState> {
                     if (it == null) ProjectFinanceState.Unavailable else ProjectFinanceState.Loaded(it)
@@ -704,8 +704,7 @@ internal fun ProjectDetailsScreen(
                                 CompactCeilingCard(
                                     measurement, contours[measurement.uuid], quotes?.ceilings?.get(measurement.id),
                                     quoteUnavailable = finance == ProjectFinanceState.Unavailable ||
-                                        measurement.id in quotes?.unavailableCeilings.orEmpty(),
-                                    quoteLoading = finance == ProjectFinanceState.Loading
+                                        measurement.id in quotes?.unavailableCeilings.orEmpty()
                                 ) {
                                     if (!canStartProjectAction()) return@CompactCeilingCard
                                     if (rowWasOpen) {
@@ -1080,9 +1079,8 @@ private fun ProjectDetailsSummary(ceilings: List<ProjectMeasurement>, finance: P
     val summaryIconSize = 18.dp
     CompactMetricsRow(metrics?.first, metrics?.second, textStyle = summaryStyle, iconSize = summaryIconSize) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (finance == ProjectFinanceState.Loading) {
-                CeilingsLoadingBar(Modifier.width(64.dp), verticalPadding = 0.dp)
-            } else CompactMetric(Icons.Default.Payments, amount, label, summaryStyle, summaryIconSize)
+            // Keep the summary row present during the first read without an animated bar.
+            CompactMetric(Icons.Default.Payments, amount, label, summaryStyle, summaryIconSize)
             if (finance == ProjectFinanceState.Unavailable) {
                 IconButton(onClick = onRetry) {
                     Icon(Icons.Default.Refresh, stringResource(Res.string.p5d_retry), Modifier.size(16.dp))

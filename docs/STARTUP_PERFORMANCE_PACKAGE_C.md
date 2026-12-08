@@ -12,6 +12,16 @@ See PR comment 7520281171 (exact baseline b46b0b6a). CalendarStore launched init
 - Ceiling registry visibly jumps/reloads and displays finance progress on every card on re-entry. Source confirms uncached finance and reset of filtered state on every input emission. Retain one session finance and one same-filter display projection, keep prior results until replacement for unchanged filter, skip finance-dependent filtering when irrelevant, no per-card loading animation; preserve unavailable/error semantics and live verified reads. Close snapshots with the session. No financial write authority from cache.
 - Owner approves addressing both before contour parallelism; subsequent wider registry evaluation remains open. QUICK and physical acceptance not yet established. No FULL/Ready/merge.
 
+## Integrated C3 / dashboard stability correction (08.12.2026)
+
+QUICK #610 success on fd46c1979dbd446fbe679fa70bd32636e40a871f (48093606070); owner reports green. C1 camera and C2 ceiling registry still need integrated physical acceptance. Audit confirmed similar resets in quote registry and global search, missing project-specific financial display cache, repeated price group subscriptions and cold-start currency-card layout substitution.
+
+- Quote registry: exact-session raw and same-filter snapshots; retain same-filter result until replacement; no obsolete filter result. Ceiling/quote collectors and contour subscriptions pause on inactive entries. Global search subscribes only for nonblank input, retains matches for the same query, resets for new query.
+- Project card: one last-project exact-ID finance snapshot; retain it across active/inactive cycles, invalidate on read failure and session close, keep verified DB read and explicit retry/error. No per-ceiling or summary progress bars.
+- Android price catalog: lazy session-owned store and last read snapshot, closed with session. One combined groups/items subscription per catalog read; no duplicate groups subscription within observeRead. Initial and error states distinct; desktop legacy items/groups collectors unchanged. Other possible duplicate cold subscriptions and serialized frozen verification remain measurement candidates, not rewritten speculatively.
+- Currency card: fixed three named currency slots, dashes for missing pairs, cached real values kept during refresh, no extra feedback row; status shares date footer with minimum two lines. Larger accessibility font/long dates may still need adaptive height; verify physically. Existing transport/throttling/cache persistence untouched.
+- Targeted regressions for price read failure with cache and stable currency slots. No local Gradle run; exact-head QUICK and combined physical acceptance required. No FULL/Ready/merge.
+
 ## Remaining C work
 
 - Contours: immutable row read then serialized pure CPU preparation, existing exact identity/cancellation/closed publication. Compare representative visible batch cache misses first; do not enable parallel dispatch if no meaningful improvement. Preserve input bounds and cache integrity, no parallel DB transaction.
