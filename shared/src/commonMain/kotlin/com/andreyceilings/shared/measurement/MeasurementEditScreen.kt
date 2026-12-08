@@ -238,7 +238,12 @@ internal fun MeasurementEditContent(
         }
     }
     val draftPricingCache = remember(model) { DraftPricingProjectionCache(model) }
-    val draftPricing = draftPricingCache.project(state, pricingBasis)
+    // Even unavailable projections should not be recalculated on unrelated IME/layout recompositions.
+    val rememberedPricing = remember(model, state, pricingBasis) {
+        draftPricingCache.project(state, pricingBasis)
+    }
+    val draftPricing = if (pricingBasis != null && state !== model.state.value)
+        DraftPricingResult.Unavailable(PricingProblemCode.STALE_SOURCE) else rememberedPricing
     val sideIds = (draft.outline as? MeasurementOutlineDraft.Orthogonal)?.sides?.map { it.inputId }
     var selected by rememberSaveable(measurementUuid, draft.shape, sideIds) {
         mutableStateOf<Int?>(null)
