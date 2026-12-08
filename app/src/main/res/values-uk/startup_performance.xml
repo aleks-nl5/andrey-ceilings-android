@@ -4,4 +4,6 @@
     <string name="perf_stop">СТОП</string>
     <string name="perf_start">Почати</string>
     <string name="perf_copy">Копіювати звіт</string>
+    <string name="perf_contour_compare">Порівняти підготовку контурів</string>
+    <string name="perf_contour_running">Порівняння контурів…</string>
 </resources>

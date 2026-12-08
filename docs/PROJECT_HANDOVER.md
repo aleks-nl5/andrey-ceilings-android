@@ -1,5 +1,11 @@
 # Libellaro — Project Handover
 
+## CURRENT — Package C integrated PERF candidate / contour comparison (08.12.2026)
+
+Owner reports CI successful. Independently verified QUICK #612 run 48100907868 repeated success 5/5 exact 6b1f597a2dbc42821f75ba71821436d58a59e604; initial iOS job cancelled/no logs, receipt abandoned, no demonstrated code compilation error, second check all platforms green. C1 camera, C2/C3 registry and currency UI corrections plus registry retirement cache regression complete at QUICK scope; physical acceptance pending.
+
+Next integrated isolated PERF candidate adds explicit opt-in synthetic contour comparison in the existing PERF report dialog. 15/40 cache-miss pure projections, five valid simple captured/historical fixture shapes, two warmup pairs, seven alternating order sample pairs, five batches per sample. Sequential versus two child tasks on Dispatchers.Default, output equality checked every batch; report raw wall microseconds and whole-process CPU milliseconds per sample, not thread CPU or guaranteed core usage. No DB reads, live cache changes, real data or production parallelism; call gated by STARTUP_DIAGNOSTICS, cancellation on dialog dismissal/Activity stop. Measurements unavailable until physical execution. New QUICK/PERF pending, normal CI policy unchanged. One integrated owner check for C1–C3 and calendar behavior plus contour report; then evidence-led decision on production parallelism. No FULL/Ready/merge, no A/B repeat. See package C and HUD records.
+
 ## CURRENT — Package C integrated registry / currency UI correction (08.12.2026)
 
 Issue #214 / draft PR #215 / feat/startup-performance; base main 65281dce143258f2e11afcf93a80cf84081e8f7b. Libellaro 0.6.7, Android-first KMP/CMP, Nav3, SQLDelight/SQLCipher/WAL schema35/floor27.
