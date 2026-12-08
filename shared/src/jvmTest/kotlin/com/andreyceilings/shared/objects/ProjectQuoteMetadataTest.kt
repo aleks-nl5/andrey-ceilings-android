@@ -33,6 +33,11 @@ class ProjectQuoteMetadataTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             PrototypeDatabase.Schema.create(driver)
             val db = PrototypeDatabase(driver)
+            // Generated schema alone omits the standard calendar seed rows.
+            // Match the production calendar initialization without seeding
+            // unrelated catalog entries used by MeasurementPricingFixture.
+            db.workCalendarQueries.seedCalendarTypes()
+            db.workCalendarQueries.seedCalendarSettings()
             var instant = kotlin.time.Instant.parse("2026-12-08T08:00:00Z")
             val clock = object : kotlin.time.Clock { override fun now(): kotlin.time.Instant = instant }
             val store = ObjectsClientsStore(db) { instant.toEpochMilliseconds() }
