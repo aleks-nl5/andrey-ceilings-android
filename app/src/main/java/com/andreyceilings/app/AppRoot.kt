@@ -917,7 +917,11 @@ private fun CeilingsAppContent(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .then(if (BuildConfig.PERFORMANCE_TOOLING) Modifier.semantics { testTagsAsResourceId = true } else Modifier)
+            .then(if (BuildConfig.PERFORMANCE_TOOLING) {
+                val semantics = Modifier.semantics { testTagsAsResourceId = true }
+                if (!databaseOpening && database != null && auditStatus?.phase == com.andreyceilings.shared.db.DeferredAuditPhase.COMPLETE)
+                    semantics.testTag("benchmark-db-ready") else semantics
+            } else Modifier)
             .then(if (tab == AppTab.OBJECTS) Modifier.dismissCardSwipeOnInteraction(cardSwipes) else Modifier)
             .nestedScroll(if (settingsVisible || tab == AppTab.PRICES || isProjectDetailsOpen || isMeasurementDetailsOpen ||
                 navigation.measurementProjectPicker) passiveDetailsScroll

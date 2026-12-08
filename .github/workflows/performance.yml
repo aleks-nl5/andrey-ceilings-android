@@ -54,7 +54,7 @@ jobs:
           grep -q "^package: name='com.andreyceilings.app.benchmark'" performance-receipt/apk-badging.txt
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
           sha256sum "$apk" > performance-receipt/apk-sha256.txt
-          printf 'source=%s\noperation=%s\nfixture=empty-isolated-catalog-v1\n' "$GITHUB_SHA" "$OPERATION" > performance-receipt/source.txt
+          printf 'source=%s\noperation=%s\nfixture=benchmark-rectangle-v1\n' "$GITHUB_SHA" "$OPERATION" > performance-receipt/source.txt
           unzip -Z1 "$apk" > performance-receipt/apk-entries.txt
           if [[ "$OPERATION" == compare ]]; then
             test -s app/src/main/baseline-prof.txt

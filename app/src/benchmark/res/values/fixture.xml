@@ -1,0 +1,6 @@
+<resources>
+    <item type="id" name="benchmark_fixture_ready" />
+    <item type="id" name="benchmark_fixture_failed" />
+    <string name="benchmark_fixture_ready_label">Fixture ready</string>
+    <string name="benchmark_fixture_failed_label">Fixture failed</string>
+</resources>
