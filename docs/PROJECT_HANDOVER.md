@@ -1,6 +1,10 @@
 # Libellaro — Project Handover
 
-## CURRENT — S1B.1 independent review corrections (08.12.2026)
+## CURRENT — S1B.1 accepted; S1B.2 finance cache (08.12.2026)
+
+Issue #214 / Draft PR #215 / feat/startup-performance. Owner reported successful tests; independent API verification of QUICK #589 (48020589858), exact runtime 8ed6a3eaec3eb1123e1a79467bd7eb2c5e58e1e1, confirmed completed/success and all five jobs successful (Android release/JVM, Windows compile/integration compilation, iOS framework compilation, classifier, receipt). S1B.1 accepted at review/QUICK scope, not native physical/FULL/release acceptance. No v32 physical APK distribution authorized; current v32 schema is an internal draft candidate. Full startup audit remains enabled; installed/portable floor27. [S1B.2 implementation packet](STARTUP_PERFORMANCE_S1B2_CODEX_TASK.md) ready. P2.1/P2.2 corrections accepted with QUICK. Dashboard cache only, exact document validation preserved; next S1B.3 bounded audit, S1B.4 scheduling, S1B.5 diagnostics/recovery, S1B.6 startup split, S1B.7 comparative measurement. Protected public upgrade lifecycle deferred per DB_MIGRATION_RELEASE_POLICY. No runtime change in this checkpoint; no FULL/Ready/merge.
+
+## HISTORICAL — S1B.1 independent review corrections (08.12.2026)
 
 Issue #214 / Draft PR #215. Codex v32 foundation 4494e0a6: transactional global/project generation tracking, verified trigger schema, restore epoch rotation, floor27, full startup audit ON. QUICK #588 Android/JVM and Windows/classifier passed when checked; iOS was running. Review P2.1/P2.2 corrected: ordinary room insertion is local with indexed orphan-link fallback; audit-only settings UPSERT no longer broadly invalidates finance. Updated v32 fresh/migration fingerprint and fixture cleanup, two targeted tests pending CI. No accepted/distributed v32 baseline, no cache or deferred audit consumer yet. See STARTUP_PERFORMANCE_S1B1.md. Do not launch FULL/Ready/merge; next review exact QUICK and then S1B.2 after acceptance.
 
