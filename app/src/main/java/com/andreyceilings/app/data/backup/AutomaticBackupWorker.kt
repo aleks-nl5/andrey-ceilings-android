@@ -6,6 +6,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.andreyceilings.app.data.db.CeilingsDatabase
 import com.andreyceilings.app.data.db.ProductionDatabaseGate
+import com.andreyceilings.app.data.db.StartupDatabaseOpenPurpose
 import com.andreyceilings.app.data.security.PortableBackupManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -34,8 +35,10 @@ class AutomaticBackupWorker(
                 ?: return@withContext Result.failure()
             if (!folder.isDirectory || !folder.canWrite()) return@withContext Result.failure()
 
-            val database = CeilingsDatabase.get(applicationContext)
-            fun eligible() = !database.objectsClientsStore.isReadSessionClosed() &&
+            val database = CeilingsDatabase.getForNativeEffect(applicationContext, StartupDatabaseOpenPurpose.AUTOMATIC_BACKUP)
+            fun eligible() = CeilingsDatabase.isCurrentSession(database) &&
+                !database.objectsClientsStore.isReadSessionClosed() &&
+                !database.deferredAudit.readStatusForAdmission().restricted &&
                 !database.database.deferredAuditQueries.isFinanceBlocked().executeAsOne()
             database.objectsClientsStore.withBackgroundDatabaseLease {
                 if (!eligible()) return@withBackgroundDatabaseLease Result.success()

@@ -9,6 +9,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.view.FrameMetrics
 import android.view.Window
+import com.andreyceilings.app.data.db.StartupDatabaseOpenPurpose
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -74,7 +75,7 @@ internal class StartupPerfCapture(private val activity: MainActivity) {
         }
     }
     /** Bounded, per-session numeric snapshot; never retains an Activity or database handle. */
-    class DbBuildTiming(val activityCaller: Boolean) {
+    class DbBuildTiming(val activityCaller: Boolean, val purpose: StartupDatabaseOpenPurpose) {
         val started = SystemClock.elapsedRealtime()
         private val values = linkedMapOf<String, Long>()
         fun clock(): Long = SystemClock.elapsedRealtime()
@@ -82,11 +83,11 @@ internal class StartupPerfCapture(private val activity: MainActivity) {
             if (start != null) record(name, clock() - start)
         }
         fun record(name: String, elapsed: Long) { values[name] = elapsed }
-        fun finish() = DbBuildSnapshot(activityCaller, started, clock(), values.toMap())
+        fun finish() = DbBuildSnapshot(activityCaller, purpose, started, clock(), values.toMap())
     }
 
     data class DbBuildSnapshot(
-        val activityCaller: Boolean, val started: Long, val finished: Long,
+        val activityCaller: Boolean, val purpose: StartupDatabaseOpenPurpose, val started: Long, val finished: Long,
         val phases: Map<String, Long>
     )
 
@@ -95,6 +96,7 @@ internal class StartupPerfCapture(private val activity: MainActivity) {
             databaseAccess = "acquisition=" + (if (reused) "reused" else "built")
             if (snapshot != null) {
                 databaseAccess += " build_owner=" + (if (snapshot.activityCaller) "activity_get" else "other_get") +
+                    " build_purpose=${snapshot.purpose.name.lowercase()}" +
                     " build_start_activity_ms=${snapshot.started - activityStart}" +
                     " build_end_activity_ms=${snapshot.finished - activityStart}"
                 phases.putAll(snapshot.phases)
@@ -232,7 +234,7 @@ internal class StartupPerfCapture(private val activity: MainActivity) {
         val startup = marks.entries.joinToString(" ") { (k,v) -> "$k=$v" }
         val db = phases.entries.joinToString(" ") { (k,v) -> "$k=$v" }
         val roots = routeFrames.joinToString(",") { (k,v) -> "$k:$v" }
-        "Libellaro Startup PERF v3\nsource=${BuildConfig.PERF_SOURCE_SHA} package=${BuildConfig.APPLICATION_ID} version=${BuildConfig.VERSION_NAME}\n" +
+        "Libellaro Startup PERF v4\nsource=${BuildConfig.PERF_SOURCE_SHA} package=${BuildConfig.APPLICATION_ID} version=${BuildConfig.VERSION_NAME}\n" +
             "device=${android.os.Build.MODEL} api=${android.os.Build.VERSION.SDK_INT}\n" +
             "activity_relative_ms: $startup\nphase_ms: $db\ndb_access: $databaseAccess\nroot_to_frame_proxy_ms: $roots\n" +
             "audit_phase_observations: ${auditPhaseCounts.entries.joinToString(" ") { (k,v) -> "$k=$v" }}\n" +
@@ -275,8 +277,8 @@ internal class StartupPerfCapture(private val activity: MainActivity) {
     }
     companion object {
         private val databaseCapture = ThreadLocal<StartupPerfCapture?>()
-        fun newDbBuildTiming(): DbBuildTiming? =
-            if (BuildConfig.STARTUP_DIAGNOSTICS) DbBuildTiming(databaseCapture.get() != null) else null
+        fun newDbBuildTiming(purpose: StartupDatabaseOpenPurpose): DbBuildTiming? =
+            if (BuildConfig.STARTUP_DIAGNOSTICS) DbBuildTiming(databaseCapture.get() != null, purpose) else null
         fun dbAccess(reused: Boolean, snapshot: DbBuildSnapshot?) {
             if (BuildConfig.STARTUP_DIAGNOSTICS) databaseCapture.get()?.recordDatabaseAccess(reused, snapshot)
         }

@@ -1,6 +1,10 @@
 # Libellaro — Project Handover
 
-## CURRENT — Package B QUICK #604 fixture correction (08.12.2026)
+## CURRENT — Package B physical evidence / alternate live opener correction (08.12.2026)
+
+QUICK #605 5/5 green on bf27c808. PERF #7 runtime ea8bd14f, six reports received: Xiaomi 12X DB ready 1326/1301 vs 4745 ms; Note9Pro 1564/1755 vs 5305; Pad 3689/3580 vs 3817, alternate opener FULL both. Pad early root accepted 1460 vs business ready 3758 confirms independent shell; no active-audit contention evidence (all COMPLETE). Owner authorizes common correction, not device workaround: calendar reminders/system calendar/automatic backup ordinary live purposes, same routine eligibility and full exceptional/private snapshot verification, session audit scheduling without Activity, PERF v4 build_purpose. Actual Pad initiator not established. New QUICK/PERF pending, targeted Pad cold retest and RUNNING audit check; no full repeat, FULL/Ready/merge. See package B and physical baseline records.
+
+## Package B QUICK #604 fixture correction (08.12.2026)
 
 QUICK #604 Android shared JVM: 240/241 pass; existing approvalReplacementDeapprovalAndObjectFinanceAreAtomic failed second cache-session read (expected UAH 31474, null). Android compilation/unit and PERF #7 passed, Windows green. Corrected only failing test fixture to file-backed JDBC + commit notification wrapper and sequential session lifetime, durable cache/generation assertions and bounded reads. Root cause plausible, not proven until exact successor checks. Runtime unchanged from ea8bd14f. See package B record; physical acceptance and FULL/Ready/merge remain held.
 

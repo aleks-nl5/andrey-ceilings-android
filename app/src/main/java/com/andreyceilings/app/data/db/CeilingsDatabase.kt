@@ -231,6 +231,25 @@ internal class CeilingsDatabase private constructor(
         internal fun getForStartup(context: Context): CeilingsDatabase =
             get(context, requireExisting = false, purpose = StartupDatabaseOpenPurpose.FOREGROUND)
 
+        /** Native calendar/backup effects also open the ordinary live database.
+         * They may win the process-start race; only the same current canonical
+         * schema can defer history. Their existing exceptional open/recovery
+         * behavior remains FULL, and backup still verifies its private image.
+         * Keep reminder delivery while the device is locked (user storage must
+         * be unlocked as before); the audit worker has its own stricter gate.
+         */
+        internal fun getForNativeEffect(context: Context, purpose: StartupDatabaseOpenPurpose): CeilingsDatabase =
+            ProductionDatabaseGate.read {
+                require(purpose.nativeEffect)
+                val database = get(context, requireExisting = false, purpose = purpose)
+                check(isCurrentSession(database)) { "Native effect database session changed" }
+                // A background component may be the only owner in this process.
+                // Register its deferred audit before returning even without an Activity.
+                if (AndroidDeferredAudit.auditFor(database) == null)
+                    checkNotNull(AndroidDeferredAudit.admitted(context.applicationContext, database))
+                database
+            }
+
         /** Reuse the normal verified open path, but never create/rename a missing DB
          * or key from a restarted audit worker. Future app-lock admission belongs here.
          */
@@ -257,7 +276,7 @@ internal class CeilingsDatabase private constructor(
                     StartupPerfCapture.dbDuration("db_singleton_wait", monitorStarted)
                     val existing = INSTANCE
                     val result = existing ?: run {
-                        val timing = StartupPerfCapture.newDbBuildTiming()
+                        val timing = StartupPerfCapture.newDbBuildTiming(purpose)
                         build(context.applicationContext, timing, requireExisting, purpose).also {
                             INSTANCE = it
                             val watchStarted = timing?.clock()
@@ -312,7 +331,7 @@ internal class CeilingsDatabase private constructor(
             }
             timing?.duration("db_recovery", recoveryStarted)
             // Evaluate before prepare() can pin/rename/create the canonical filename.
-            val routineCandidate = purpose != StartupDatabaseOpenPurpose.VERIFIED && !exceptionalRecovery &&
+            val routineCandidate = purpose.ordinaryLive && !exceptionalRecovery &&
                 DatabaseFilenameTransition.isCanonicalExisting(context)
             val keyStarted = timing?.clock()
             val key = try { DatabaseKeyManager.getOrCreatePassphrase(context) }

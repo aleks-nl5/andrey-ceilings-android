@@ -92,3 +92,23 @@ Source `4e4e588cd7002a4a4648ec09303341615b2ed557`, 0.6.7-ci47920322-perf. [PERF 
 Primary hotspot: verifyFrozenEstimateContents (3804/2653/4119 ms, ~80.2/69.5/77.6% of Activity DB-ready, or 80.5/69.0/78.1% of build time). Full audit in shared/db/FrozenRevisionAudit.kt: foreign_key_check, issuer assets/snapshots/preferences/numbering, relational provenance queries, consolidated historical reads, all numbering reservations, tombstones/workflow, individual frozen payloads/normalized fields/receipts. decodeFrozenIndividualEstimate performs JSON parse, decode, canonical re-encode/content proof and full geometry/pricing validation; verifyFrozenRevisionReceipt serializes already decoded calculation then parses it again. contentToken is collision-free length-prefixed string encoding, NOT cryptographic hash. Repeated work is a code-level candidate, not a measured internal attribution. Consolidated reads and issuer assets also candidates; no row counts or subphase timings yet.
 
 Next: retain fail-closed complete audit, especially import/restore/migration; prioritize eliminating redundant work with equivalent validation, inspect query plans and bounded within-audit reuse only with consistent snapshot and proven safety. Reuse existing corruption/provenance regression tests, targeted additional test only for real semantic change. Profile subgroups using reproducible synthetic fixture in automated/local benchmark where feasible, not another full manual campaign. Keep approved safe navigation-before-DB split separate; no persistent verified flag or bypass, no changes to crypto/KDF/WAL/schema without separate decision. Theoretical remaining Activity time subtracting full audit = 941/1164/1186 ms, NOT forecast or attainable target. No runtime optimization yet, no FULL/Ready/merge.
+
+## PERF v3 — Package B physical observations (08.12.2026)
+
+Source ea8bd14fa8337b7f9e003ca8a61e9e451f2e75f8, PERF #7 / artifact 16168237339, owner reports 6/6 (first cold + interaction per device). Compared against one v2 startup observation and v1 session medians; manual workload, fixture/thermal/cold equivalence not independently proven.
+
+| Device | v2 DB ready ms | v3 first / second ms | First change | v3 audit/admission ms | business ready ms first / second |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 12X API33 | 4745 | 1326 / 1301 | -72.1% | routine 300 / 293 | 1381 / 1348 |
+| Pad API36 | 3817 | 3689 / 3580 | -3.4% | full 2451 / 2469 | 3758 / 3648 |
+| Note9Pro API31 | 5305 | 1564 / 1755 | -70.5% | routine 353 / 415 | 1757 / 1967 |
+
+Pad both reused other_get, build begins -22/-43 ms, gate waits 3670/3540 ms; v2 alternate owner -31 ms. First tap accepted 1460, business-ready 3758 (2298 ms earlier; 18 ms placeholder next-frame proxy, not content-ready). Note first tap at 1755/1756, nearly simultaneous with business-ready marker 1757; do not treat as substantial early-input proof. All six observed COMPLETE only, no RUNNING contention proof. Calendar/reminder and backup default verified live opens found; actual Pad owner not identified. Hold S1B final acceptance.
+
+| Device | v1 mean/p95 ms | v3 mean/p95 ms | v3 wall / CPU ms | v3 PSS first / peak / last KiB |
+| --- | --- | --- | --- | --- |
+| 12X | 8.849 / 15 | 9.124 / 17 | 50411 / 17550 | 509515 / 509515 / 195299 |
+| Pad | 12.168 / 19 | 11.972 / 19 | 55917 / 15714 | 212131 / 230449 / 226169 |
+| Note | 25.844 / 43 | 27.388 / 80 | 42459 / 13331 | 128336 / 143694 / 143261 |
+
+One nonidentical interaction run each; Note p95 regression signal not confirmed, 12X transient high PSS warrants later RAM profiling, not leak proof. Pad one callback drop, others zero. Proceed with ordinary live caller correction and fixed purpose diagnostic before targeted Pad retest.
