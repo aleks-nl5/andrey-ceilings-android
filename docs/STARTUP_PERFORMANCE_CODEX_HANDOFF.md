@@ -21,6 +21,10 @@ The [baseline inventory and physical-device procedure](STARTUP_PERFORMANCE_BASEL
 
 Deliver inventory, baseline procedure/available evidence, scoped changes with rationale, actual before/after evidence and limitations, profile/CI receipts, risk-based device checklist, updated docs. Stop at any required physical-baseline dependency rather than fabricating comparisons. No Adaptive UI or future stage.
 
-## CURRENT task amendment — 07.12.2026
+## HISTORICAL task amendment — 07.12.2026
 
 PERF v1/v2 physical evidence complete. Owner-approved deferred audit lifecycle supersedes earlier optimization sequence where inconsistent. Begin [S1A safety foundations](STARTUP_PERFORMANCE_S1A_CODEX_TASK.md) on existing branch/PR. Keep startup full audit until reviewed safety coverage; S1B background lifecycle follows separate review. No new full manual baseline, no FULL/Ready/merge. Other approved performance stages remain queued.
+
+## CURRENT task amendment — 08.12.2026
+
+A/B accepted in bounded performance/UI + QUICK scope (schema35/floor27). C authorized and first calendar correction 4cebae4b accepted at QUICK #608 5/5. See [C implementation and continuation](STARTUP_PERFORMANCE_PACKAGE_C.md) and [handover](PROJECT_HANDOVER.md). Next contour synthetic comparison before any production parallelism; no measured C benefit or benchmark implementation yet. Assistant implementation without Codex remains owner direction. D/E/F grouping approved. No autonomous FULL/Ready/merge.

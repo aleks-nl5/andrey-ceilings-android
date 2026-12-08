@@ -1,4 +1,14 @@
-## CURRENT — Startup & Performance physical baseline preparation (07.12.2026)
+## CURRENT — Package C calendar QUICK accepted; contour evidence next (08.12.2026)
+
+Issue #214 / draft PR #215 / feat/startup-performance; base main 65281dce143258f2e11afcf93a80cf84081e8f7b. Libellaro 0.6.7, Android-first KMP/CMP, Nav3, SQLDelight/SQLCipher/WAL schema35/floor27.
+
+Owner confirms A/B manual audit smoothness and status/button correction on PERF #9; QUICK #607 5/5 exact b46b0b6a. Startup DB-ready v2 to v3/v4: 12X 4745→1326ms, Pad 3817→1357ms, Note9Pro 5305→1564ms; Pad alternate opener calendar_reminder identified and corrected. Manual audit Pad RUNNING28/PENDING27/COMPLETE2, p95 bin17ms, no perceived stalls. Accepted bounded performance/UI and QUICK scope, not exhaustive scheduled/native safety or FULL. No repeat A/B tests absent regression.
+
+C calendar correction runtime 4cebae4b000efbbca13d4f137d8b938a85320da1; owner reports green, independently verified QUICK #608 (48084867102) 5/5 successful including Android/JVM, Windows/iOS compilation and receipt. Existing QUICK-selected CalendarRepositoryTest includes new cancellation regression; individual XML not inspected. Calendar structured prefetch is implemented; physical benefit/acceptance pending integrated C. See docs/STARTUP_PERFORMANCE_PACKAGE_C.md.
+
+NEXT: measure pure contour preparation before introducing parallelism. Proposed short explicit opt-in PERF-only synthetic comparison of identical visible batches (sequential versus two bounded CPU tasks), warmup/repeated measurements, output equality, wall/CPU cost; no business DB/real data, no production parallel implementation or new benchmark APK created yet. Inspect exact cache identity, retirement and cancellation before any change; retain DB reads/transactions serial where required. Registry exact-read contention needs evidence; calculator already off Main/latest-only. Avoid speculative changes, preserve accepted motion/UX and security. No PC/thread traces or local Gradle available; no measured C speedup claimed. Owner requested documentation checkpoint only; no runtime/CI workflow changes or manual dispatch. Continue C as one integrated acceptance, then D RAM/resources, E UI smoothness, F profiles/tooling/final performance verification. No FULL/Ready/merge without explicit authorization. Temporary diagnostic push trigger must be removed before final integration.
+
+## HISTORICAL — Startup & Performance physical baseline preparation (07.12.2026)
 
 Libellaro 0.6.7, Android-first KMP/CMP, SQLDelight/SQLCipher/WAL schema31/floor27. Main `65281dce143258f2e11afcf93a80cf84081e8f7b`; N3 #211 and planning PR #213 merged, #210 closed, #212 open for later implementation. N3 postmerge Android #1438 and Objects Contract #12 passed. CMP #1175 Windows passed; Apple cancelled without runner/steps, receipt failed; owner reports debug rerun after runner unavailability, API latest startup_failure with no second-attempt jobs. Later main Android #1439 and CMP #1176 4/4 succeeded on documentation-only successor; no #1175 rerun needed. No regression inferred from runner failure.
 
