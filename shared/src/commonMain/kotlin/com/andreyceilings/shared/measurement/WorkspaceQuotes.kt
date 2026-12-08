@@ -25,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
@@ -467,10 +466,6 @@ internal fun ColumnScope.WorkspaceQuoteComposer(
                         quantityEditor = id
                     }) { Icon(Icons.Default.Edit, stringResource(Res.string.p5d_edit_quantity)) }
                 }
-                if (quantity != null && quantity.confirmed) {
-                    Text(displayElementMilli(line.sourceQuantityMilli), Modifier.padding(start = 52.dp),
-                        textDecoration = TextDecoration.LineThrough, style = MaterialTheme.typography.labelSmall)
-                }
                 if (id != null && quantityEditor == id && selected && eligible) {
                     val quantityText = quantity?.text ?: formatElementMilli(line.effectiveBillableQuantityMilli)
                     val validQuantity = TransientQuotePresenter.quantity(quantityText, line.unit) != null
@@ -641,9 +636,6 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
         itemsIndexed(frozen.rows, key = { _, it -> it.uuid }) { index, row ->
             WorkspaceListRow(index) {
                 WorkspaceFinancialRow(row.line, currency = frozen.currency)
-                if (row.line.quantityOrigin == QuantityOrigin.EXPLICIT_BILLABLE_OVERRIDE)
-                    Text(displayElementMilli(row.line.sourceQuantityMilli), Modifier.padding(start = 8.dp),
-                        textDecoration = TextDecoration.LineThrough, style = MaterialTheme.typography.labelSmall)
             }
         }
         if (frozen.omissions.isNotEmpty()) item {
