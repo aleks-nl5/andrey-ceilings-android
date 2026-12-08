@@ -1,8 +1,8 @@
 # Libellaro — Project Handover
 
-## CURRENT — Package B safe shell candidate; pre-bypass proof pending (08.12.2026)
+## CURRENT — Package B routine startup candidate (08.12.2026)
 
-Owner requested assistant implementation (Codex unavailable). Safe shell changes and temporary focused QUICK gate prepared in one candidate; [implementation record](STARTUP_PERFORMANCE_PACKAGE_B.md). Full startup audit remains ON until actual A targeted tests and safety equivalence are established. No local Gradle/native verification possible. No FULL/Ready/merge. Continue package B on this same branch.
+QUICK #602 5/5 success; targeted proof #1 Gradle migration verification and 49 JVM cases passed, 5 historical skips, report-parser-only red verified in logs. Routine Android foreground/cold worker admission now requests deferred historical traversal only for pinned existing current schema without recovery; full checks retained on exceptional/default/verification paths; mandatory FK/global/active issuer/structure/calendar and durable restriction read preserved. See [implementation record](STARTUP_PERFORMANCE_PACKAGE_B.md). One shared session audit, queued notification and PERF v3 phase observations. Integrated QUICK, independent review and comparative physical PERF pending. Local Gradle/native execution unavailable. No FULL/Ready/merge.
 
 ## CURRENT — Package A QUICK accepted; Package B task ready (08.12.2026)
 

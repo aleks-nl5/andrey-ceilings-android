@@ -260,14 +260,6 @@ private fun CeilingsAppContent(
     LaunchedEffect(calendarStore, calendarMode, firstWeekday) { calendarStore?.warmCurrentPeriod(calendarMode, firstWeekday) }
     val fallbackCalendarEditor = remember { mutableStateOf<CalendarEditorRoute?>(null) }
     var calendarEditor by (calendarStore?.editorRouteState ?: fallbackCalendarEditor)
-    LaunchedEffect(notificationWork, calendarStore, calendarEditor == null, settingsPlatform.restore.blocksNavigation, projectOperations.busy) {
-        if (!projectOperations.busy && !settingsPlatform.restore.blocksNavigation && notificationWork != null && calendarStore != null) {
-            if (calendarEditor == null) {
-                calendarEditor = CalendarEditorRoute.Open(notificationWork)
-                onNotificationOpened()
-            }
-        }
-    }
     val fallbackProjectCalendar = remember { mutableStateOf<String?>(null) }
     var projectCalendar by (calendarStore?.projectCalendarRoute ?: fallbackProjectCalendar)
     val projectCalendarStates = key(database) { rememberSaveableStateHolder() }
@@ -487,8 +479,16 @@ private fun CeilingsAppContent(
         updateNavigation(navigation.navigate(target))
     }
 
-    val canOpenCalendarNotification = !routeWriteBusy() && !quoteBusy && !documentEditsBusy &&
+    val canOpenCalendarNotification = businessReady && !routeWriteBusy() && !quoteBusy && !documentEditsBusy &&
+        !documentEditsDirty && !openSearch && !navigation.quickMeasurement && navigation.measurementEdit == null &&
+        navigation.measurementCreate == null && navigation.quoteRevision == null && navigation.projectQuote == null &&
         !settingsPlatform.restore.blocksNavigation && calendarStore != null && calendarEditor == null && projectCalendar == null
+    LaunchedEffect(notificationWork, canOpenCalendarNotification) {
+        if (notificationWork != null && canOpenCalendarNotification) {
+            calendarEditor = CalendarEditorRoute.Open(notificationWork)
+            onNotificationOpened()
+        }
+    }
     LaunchedEffect(notificationCalendar, canOpenCalendarNotification, tab) {
         if (notificationCalendar && canOpenCalendarNotification) {
             openSearch = false

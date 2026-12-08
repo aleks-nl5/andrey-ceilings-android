@@ -7,7 +7,7 @@ import com.andreyceilings.shared.estimate.*
 import com.andreyceilings.shared.profile.IssuerProfileRepository
 import com.andreyceilings.shared.settings.DocumentPreferencesRepository
 
-/** The synchronous audit remains mandatory for startup, migration, backup and restore. */
+/** Full synchronous audit for migration, import, backup, exceptional recovery and default opens. */
 fun verifyFrozenEstimateContents(driver: SqlDriver, version: Long = PriceCatalogSchema.version) {
     val audit = FrozenAuditChecks(driver, version)
     audit.foreignKeys()
@@ -16,6 +16,17 @@ fun verifyFrozenEstimateContents(driver: SqlDriver, version: Long = PriceCatalog
     if (version >= 24) audit.verifyConsolidatedHistory()
     val policies = if (version >= 22) audit.reservations() else emptyMap()
     for (store in audit.frozenTables) audit.verifyIndividuals(store) { policies[it] }
+}
+
+/** Mandatory subset on a routine Android current-schema open. No persisted
+ * authority is granted here: exact-use checks and the deferred audit remain
+ * responsible for historical document payloads, receipts and issuer assets. */
+internal fun verifyFrozenEstimateStartupAdmission(driver: SqlDriver) {
+    val audit = FrozenAuditChecks(driver, PriceCatalogSchema.version)
+    audit.foreignKeys()
+    audit.globalChecks.forEach { it() }
+    // Active issuer is not historical data; retain its full validation.
+    audit.issuer.current()
 }
 
 internal class FrozenAuditChecks(private val driver: SqlDriver, private val version: Long) {

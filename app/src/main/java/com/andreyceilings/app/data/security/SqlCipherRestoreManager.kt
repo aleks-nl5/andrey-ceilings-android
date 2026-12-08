@@ -23,6 +23,10 @@ internal object SqlCipherRestoreManager {
     private fun rollbackFile(context: Context) =
         File(context.getDatabasePath(CeilingsDatabase.DATABASE_NAME).parentFile, ROLLBACK_NAME)
 
+    /** Inspect before recovery removes the marker, so this open cannot become routine. */
+    fun hasPendingRecovery(context: Context): Boolean =
+        DatabaseKeyManager.hasPendingRestore(context) || rollbackFile(context).exists()
+
     /** Fail closed rather than create an empty DB if crash recovery fails. */
     @Synchronized
     fun recoverIfNeeded(context: Context) {

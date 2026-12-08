@@ -20,6 +20,30 @@ class ConsolidatedEstimateRepositoryTest {
     private val date = LocalDate(2026, 11, 26)
     private val discount = ConsolidatedDiscount(QuoteDiscountMode.FIXED, 101)
 
+    @Test fun startupAdmissionRetainsRelationsButDefersHistoricalReceiptValidation() = withDatabase { driver, db ->
+        val fixture = Fixture(db)
+        val damaged = fixture.individual()
+        val valid = fixture.individual()
+        verifyFrozenEstimateStartupAdmission(driver)
+        verifyFrozenEstimateContents(driver)
+        driver.execute(null, "UPDATE estimate_save_receipts SET command = '{}' WHERE revisionUuid = ?", 1) {
+            bindString(0, damaged.revisionUuid)
+        }
+        // A payload/receipt mismatch is deferred, not accepted as a valid document.
+        verifyFrozenEstimateStartupAdmission(driver)
+        assertFailsWith<FrozenEstimateIntegrityViolation> { verifyFrozenEstimateContents(driver) }
+        assertFailsWith<FrozenEstimateIntegrityViolation> {
+            fixture.individuals.exactIndividual(damaged.seriesUuid, damaged.revisionUuid)
+        }
+        assertTrue(db.deferredAuditQueries.isFinanceBlocked().executeAsOne())
+        assertNotNull(fixture.individuals.exactIndividual(valid.seriesUuid, valid.revisionUuid))
+        // Missing mandatory workflow coverage is still synchronously rejected.
+        driver.execute(null, "DELETE FROM estimate_revision_workflow WHERE revisionUuid = ?", 1) {
+            bindString(0, valid.revisionUuid)
+        }
+        assertFailsWith<FrozenEstimateIntegrityViolation> { verifyFrozenEstimateStartupAdmission(driver) }
+    }
+
     @Test fun versionsUseSharedNumberingAndRemainExactAfterDeletion() = withDatabase { driver, db ->
         val fixture = Fixture(db)
         val first = fixture.individual(common = true)

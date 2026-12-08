@@ -43,6 +43,8 @@ internal class StartupPerfCapture(private val activity: MainActivity) {
     private val routeFrames = ArrayDeque<Pair<String, Long>>()
     private var pendingRoot: Pair<String, Long>? = null
     private var firstAcceptedRoot = false
+    private var latestAuditPhase: String? = null
+    private val auditPhaseCounts = linkedMapOf<String, Int>()
     private var session: Session? = null
     private var lastSession: Session? = null
     private var worker: HandlerThread? = null
@@ -101,6 +103,14 @@ internal class StartupPerfCapture(private val activity: MainActivity) {
         }
     }
 
+    fun auditPhase(phase: String) = synchronized(lock) {
+        if (latestAuditPhase != phase) {
+            latestAuditPhase = phase
+            auditPhaseCounts[phase] = (auditPhaseCounts[phase] ?: 0) + 1
+            mark("audit_first_${phase.lowercase()}")
+        }
+    }
+
     fun rootAttempt() = mark("first_root_attempt")
     fun rootAccepted(route: String) {
         synchronized(lock) {
@@ -108,6 +118,7 @@ internal class StartupPerfCapture(private val activity: MainActivity) {
                 firstAcceptedRoot = true
                 mark("first_root_accepted")
             }
+            if (latestAuditPhase == "RUNNING") mark("first_root_accepted_during_audit")
             pendingRoot = route to clock()
         }
     }
@@ -221,9 +232,10 @@ internal class StartupPerfCapture(private val activity: MainActivity) {
         val startup = marks.entries.joinToString(" ") { (k,v) -> "$k=$v" }
         val db = phases.entries.joinToString(" ") { (k,v) -> "$k=$v" }
         val roots = routeFrames.joinToString(",") { (k,v) -> "$k:$v" }
-        "Libellaro Startup PERF v2\nsource=${BuildConfig.PERF_SOURCE_SHA} package=${BuildConfig.APPLICATION_ID} version=${BuildConfig.VERSION_NAME}\n" +
+        "Libellaro Startup PERF v3\nsource=${BuildConfig.PERF_SOURCE_SHA} package=${BuildConfig.APPLICATION_ID} version=${BuildConfig.VERSION_NAME}\n" +
             "device=${android.os.Build.MODEL} api=${android.os.Build.VERSION.SDK_INT}\n" +
             "activity_relative_ms: $startup\nphase_ms: $db\ndb_access: $databaseAccess\nroot_to_frame_proxy_ms: $roots\n" +
+            "audit_phase_observations: ${auditPhaseCounts.entries.joinToString(" ") { (k,v) -> "$k=$v" }}\n" +
             (lastSession?.summary() ?: "session=not_started")
     }
 

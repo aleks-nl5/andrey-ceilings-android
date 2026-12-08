@@ -21,6 +21,8 @@ import com.andreyceilings.shared.estimate.ImmutableEstimateRepository
 import com.andreyceilings.shared.db.PrototypeDatabase
 import com.andreyceilings.shared.db.createEncryptedPrototypeDriver
 import com.andreyceilings.shared.db.createEncryptedPrototypeDriverObserved
+import com.andreyceilings.shared.db.FrozenEstimateOpenMode
+import com.andreyceilings.shared.db.DeferredAuditPhase
 import java.io.Closeable
 import java.io.File
 
@@ -40,6 +42,8 @@ internal class CeilingsDatabase private constructor(
     internal val documentSettings = com.andreyceilings.shared.settings.DocumentSettingsStore(database)
     // Unlocked-session lifetime: retain in-flight shared edits across Activity recreation.
     internal val objectsClientsStore = com.andreyceilings.shared.objects.ObjectsClientsStore(database, System::currentTimeMillis, ProductionDatabaseGate::read)
+    // One coordinator/runner per actual encrypted session, including a cold worker.
+    internal val deferredAudit by lazy { objectsClientsStore.createDeferredAudit(driver) }
     private val clientDao = ClientDao(ClientRepository(database))
     private val projectDao = ProjectDao(ProjectRepository(database))
     private val measurementDao = RoomMeasurementDao(MeasurementRepository(database))
@@ -215,7 +219,10 @@ internal class CeilingsDatabase private constructor(
         // singleton monitor while crash recovery already owns its own monitor.
         internal fun hasOpenSession(): Boolean = INSTANCE != null
 
-        fun get(context: Context): CeilingsDatabase = get(context, requireExisting = false)
+        fun get(context: Context): CeilingsDatabase = get(context, requireExisting = false, purpose = StartupDatabaseOpenPurpose.VERIFIED)
+
+        internal fun getForStartup(context: Context): CeilingsDatabase =
+            get(context, requireExisting = false, purpose = StartupDatabaseOpenPurpose.FOREGROUND)
 
         /** Reuse the normal verified open path, but never create/rename a missing DB
          * or key from a restarted audit worker. Future app-lock admission belongs here.
@@ -223,16 +230,17 @@ internal class CeilingsDatabase private constructor(
         internal fun openExistingForAudit(context: Context): CeilingsDatabase? = ProductionDatabaseGate.read {
             synchronized(this) {
                 if (!AndroidDeferredAudit.deviceAllowsColdAudit(context) ||
-                    com.andreyceilings.app.data.security.SqlCipherRestoreManager.installing) return@synchronized null
+                    com.andreyceilings.app.data.security.SqlCipherRestoreManager.installing ||
+                    com.andreyceilings.app.data.security.SqlCipherRestoreManager.hasPendingRecovery(context)) return@synchronized null
                 INSTANCE?.let { return@synchronized it }
                 if (DatabaseFilenameTransition.activeName(context) != DATABASE_NAME ||
                     !context.getDatabasePath(DATABASE_NAME).let { it.isFile && it.length() > 16L } ||
                     !DatabaseKeyManager.existingKeyAvailableForAudit(context)) return@synchronized null
-                get(context, requireExisting = true)
+                get(context, requireExisting = true, purpose = StartupDatabaseOpenPurpose.COLD_AUDIT)
             }
         }
 
-        private fun get(context: Context, requireExisting: Boolean): CeilingsDatabase {
+        private fun get(context: Context, requireExisting: Boolean, purpose: StartupDatabaseOpenPurpose): CeilingsDatabase {
             val gateStarted = StartupPerfCapture.dbClock()
             return ProductionDatabaseGate.read {
                 StartupPerfCapture.dbDuration("db_gate_wait", gateStarted)
@@ -242,7 +250,7 @@ internal class CeilingsDatabase private constructor(
                     val existing = INSTANCE
                     val result = existing ?: run {
                         val timing = StartupPerfCapture.newDbBuildTiming()
-                        build(context.applicationContext, timing, requireExisting).also {
+                        build(context.applicationContext, timing, requireExisting, purpose).also {
                             INSTANCE = it
                             val watchStarted = timing?.clock()
                             it.watchCalendarIntegrations(context.applicationContext)
@@ -284,14 +292,20 @@ internal class CeilingsDatabase private constructor(
             }
         }
 
-        private fun build(context: Context, timing: StartupPerfCapture.DbBuildTiming?, requireExisting: Boolean): CeilingsDatabase {
+        private fun build(context: Context, timing: StartupPerfCapture.DbBuildTiming?, requireExisting: Boolean,
+            purpose: StartupDatabaseOpenPurpose): CeilingsDatabase {
             val recoveryStarted = timing?.clock()
+            val exceptionalRecovery = com.andreyceilings.app.data.security.SqlCipherRestoreManager.installing ||
+                com.andreyceilings.app.data.security.SqlCipherRestoreManager.hasPendingRecovery(context)
             // On an interrupted restore, never open or create an empty live DB.
             if (!com.andreyceilings.app.data.security.SqlCipherRestoreManager.installing) {
                 try { com.andreyceilings.app.data.security.SqlCipherRestoreManager.recoverIfNeeded(context) }
                 catch (failure: Throwable) { throw DatabaseStartupFailure(DatabaseStartupFailure.Stage.RECOVERY,failure) }
             }
             timing?.duration("db_recovery", recoveryStarted)
+            // Evaluate before prepare() can pin/rename/create the canonical filename.
+            val routineCandidate = purpose != StartupDatabaseOpenPurpose.VERIFIED && !exceptionalRecovery &&
+                DatabaseFilenameTransition.isCanonicalExisting(context)
             val keyStarted = timing?.clock()
             val key = try { DatabaseKeyManager.getOrCreatePassphrase(context) }
                 catch (failure: Throwable) { throw DatabaseStartupFailure(DatabaseStartupFailure.Stage.KEY,failure) }
@@ -321,7 +335,8 @@ internal class CeilingsDatabase private constructor(
                         context, key, name, enableWalForTesting = true, initializePriceCatalog = true,
                         requireExistingSchema = requireExisting || live.exists(),
                         minimumExistingVersion = com.andreyceilings.shared.db.PriceCatalogSchema.minimumInstalledVersion,
-                        phaseObserver = timing?.let { capture -> capture::record }
+                        phaseObserver = timing?.let { capture -> capture::record },
+                        frozenEstimateOpenMode = startupFrozenEstimateOpenMode(purpose, routineCandidate, exceptionalRecovery)
                     )
                 )
                 return try {
@@ -336,6 +351,14 @@ internal class CeilingsDatabase private constructor(
                     }
                     check((result.queryLong("SELECT count(*) FROM sqlite_master") ?: 0L) > 0L)
                     timing?.duration("db_session_verify", sessionStarted)
+                    val admissionStarted = timing?.clock()
+                    // Before INSTANCE or calendar watchers are published, prove the
+                    // durable restriction/evidence status is readable. A confirmed
+                    // restriction permits maintenance only; an unreadable status
+                    // fails open admission entirely (no business handle).
+                    val admission = result.deferredAudit.readStatusForAdmission()
+                    check(admission.phase != DeferredAuditPhase.UNAVAILABLE) { "Database integrity admission unavailable" }
+                    timing?.duration("db_integrity_admission", admissionStarted)
                     result
                 } catch (failure: Throwable) {
                     try {driver.close()}catch(closeFailure:Throwable){failure.addSuppressed(closeFailure)}

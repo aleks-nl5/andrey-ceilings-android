@@ -47,7 +47,7 @@ internal object AndroidDeferredAudit {
             it.audit.readStatusForAdmission()
             return it.audit
         }
-        val audit = database.objectsClientsStore.createDeferredAudit(database.driver)
+        val audit = database.deferredAudit
         val status = audit.readStatusForAdmission()
         session?.observer?.cancel()
         val current = Session(database, audit)

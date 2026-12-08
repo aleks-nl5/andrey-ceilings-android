@@ -6,7 +6,6 @@ import com.andreyceilings.shared.localization.AppLanguageState
 import com.andreyceilings.shared.localization.localizedAndroidContext
 import android.os.Bundle
 import android.content.Intent
-import com.andreyceilings.shared.calendar.WorkOccurrenceKey
 import com.andreyceilings.app.calendar.CalendarReminderRuntime
 import com.andreyceilings.app.calendar.OPEN_REMINDER_CALENDAR
 import android.os.SystemClock
@@ -53,8 +52,8 @@ class MainActivity : ComponentActivity() {
     private val storageWarning = mutableStateOf<StorageSpaceGuard.StartupWarning?>(null)
     private val themeMode = mutableStateOf(ThemeMode.SYSTEM)
     private val themePalette = mutableStateOf(ThemePalette.LIBELLARO)
-    private val notificationWork = mutableStateOf<WorkOccurrenceKey?>(null)
-    private val notificationCalendar = mutableStateOf(false)
+    private val notificationWork get() = navigationSession.notificationWork
+    private val notificationCalendar get() = navigationSession.notificationCalendar
     private val startupFailure = mutableStateOf<DatabaseStartupDiagnostics.Report?>(null)
 
     private fun saveThemeMode(mode: ThemeMode) {
@@ -97,20 +96,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleCalendarIntent(intent: Intent) {
-        if (intent.action == OPEN_REMINDER_CALENDAR) {
-            lifecycleScope.launch {
-                val valid = withContext(Dispatchers.IO) {
-                    runCatching { CalendarReminderRuntime.openOverflow(this@MainActivity, intent) }.getOrDefault(false)
-                }
-                if (valid) notificationCalendar.value = true
-            }
-            return
-        }
-        if (intent.action != "com.andreyceilings.app.calendar.OPEN") return
-        lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { CalendarReminderRuntime.open(this@MainActivity, intent) } }
-            result.getOrNull()?.let { notificationWork.value = it }
-        }
+        if (intent.action != OPEN_REMINDER_CALENDAR && intent.action != "com.andreyceilings.app.calendar.OPEN") return
+        navigationSession.queueCalendarIntent(intent)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -123,6 +110,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         startupPerf?.mark("super_on_create")
         navigationSession.restoreOnce(savedInstanceState?.getStringArrayList(NAVIGATION_STATE_KEY))
+        if (savedInstanceState == null) handleCalendarIntent(intent)
         // #144: remove the retired one-time trigger without changing the two active modes.
         AutomaticBackupSettings.removeLegacyDatabaseChangeMode(applicationContext)
         runCatching {
@@ -153,8 +141,8 @@ class MainActivity : ComponentActivity() {
                     val warning = StorageSpaceGuard.startupWarningData(applicationContext)
                     perf?.duration("storage_preflight", storageStarted)
                     val databaseOpenStartedAt = SystemClock.elapsedRealtime()
-                    val database = if (perf == null) CeilingsDatabase.get(applicationContext)
-                        else perf.captureDatabase { CeilingsDatabase.get(applicationContext) }
+                    val database = if (perf == null) CeilingsDatabase.getForStartup(applicationContext)
+                        else perf.captureDatabase { CeilingsDatabase.getForStartup(applicationContext) }
                     val databaseOpenedAt = SystemClock.elapsedRealtime()
                     PerformanceDiagnosticsLog.record(
                         applicationContext,
@@ -164,7 +152,6 @@ class MainActivity : ComponentActivity() {
                     database to warning
                 }
                 databaseState.value = db
-                if (savedInstanceState == null) handleCalendarIntent(intent)
                 storageWarning.value = warning
                 databaseOpening.value = false
                 startupPerf?.mark("database_ready")
@@ -187,7 +174,10 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(admittedDatabase) {
                 if (admittedDatabase != null) {
                     val audit = withContext(Dispatchers.IO) { AndroidDeferredAudit.admitted(applicationContext, admittedDatabase) }
-                    audit.status.collect { auditStatus = it }
+                    audit.status.collect {
+                        auditStatus = it
+                        startupPerf?.auditPhase(it.phase.name)
+                    }
                 }
             }
             val businessOpening = databaseOpening.value || (admittedDatabase != null && auditStatus == null)
@@ -195,6 +185,32 @@ class MainActivity : ComponentActivity() {
                 if (admittedDatabase != null && auditStatus?.restricted == false) {
                     startupPerf?.mark("business_database_ready")
                 }
+            }
+            val pendingCalendarIntent = navigationSession.pendingCalendarIntent.value
+            LaunchedEffect(admittedDatabase, auditStatus?.restricted, pendingCalendarIntent) {
+                if (admittedDatabase == null || auditStatus?.restricted != false || pendingCalendarIntent == null) return@LaunchedEffect
+                // Do not open the database through the reminder path before UI admission.
+                // Keep the latest explicit intent and consume it only once validation returns.
+                try {
+                    if (pendingCalendarIntent.action == OPEN_REMINDER_CALENDAR) {
+                        val valid = withContext(Dispatchers.IO) {
+                            CalendarReminderRuntime.openOverflow(this@MainActivity, pendingCalendarIntent)
+                        }
+                        if (navigationSession.pendingCalendarIntent.value === pendingCalendarIntent && valid)
+                            notificationCalendar.value = true
+                    } else {
+                        val work = withContext(Dispatchers.IO) {
+                            CalendarReminderRuntime.open(this@MainActivity, pendingCalendarIntent)
+                        }
+                        if (navigationSession.pendingCalendarIntent.value === pendingCalendarIntent && work != null)
+                            notificationWork.value = work
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Reminder validation fails closed; no editor is opened.
+                }
+                navigationSession.consumeCalendarIntent(pendingCalendarIntent)
             }
             AndroidAppLanguageResources(appLanguage) {
                 val strings = localizedAndroidContext()

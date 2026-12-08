@@ -41,6 +41,12 @@ fun createEncryptedPrototypeDriver(
     requireExistingSchema, minimumExistingVersion, phaseObserver = null, beforeMigration = beforeMigration
 )
 
+/** FULL is the default for all verification/isolated/migration callers.
+ * The production owner may request routine current-schema admission only after
+ * excluding recovery and filename transition. Creation and migration always
+ * force FULL, independently of the caller's request. */
+enum class FrozenEstimateOpenMode { FULL, ROUTINE_EXISTING }
+
 /** Android-only opt-in numeric phase observer. Null in all ordinary builds and callers. */
 fun createEncryptedPrototypeDriverObserved(
     context: Context,
@@ -51,7 +57,8 @@ fun createEncryptedPrototypeDriverObserved(
     requireExistingSchema: Boolean,
     minimumExistingVersion: Long?,
     phaseObserver: ((String, Long) -> Unit)?,
-    beforeMigration: ((SqlDriver, Long) -> Unit)? = null
+    beforeMigration: ((SqlDriver, Long) -> Unit)? = null,
+    frozenEstimateOpenMode: FrozenEstimateOpenMode = FrozenEstimateOpenMode.FULL,
 ): SqlDriver {
     require(passphrase.size == 32) { "Expected a 256-bit database passphrase" }
     require(databaseName.isNotBlank() && '/' !in databaseName && '\\' !in databaseName) {
@@ -59,8 +66,10 @@ fun createEncryptedPrototypeDriverObserved(
     }
     timedOpenPhase(phaseObserver, "driver_load_library") { System.loadLibrary("sqlcipher") }
     val schema = if (initializePriceCatalog) PriceCatalogSchema else PrototypeDatabase.Schema
+    var createdOrMigrated = false
     val observedSchema = object : SqlSchema<QueryResult.Value<Unit>> by schema {
         override fun create(driver: SqlDriver) = openStep(EncryptedDatabaseOpenStage.CREATE) {
+            createdOrMigrated = true
             if (requireExistingSchema && minimumExistingVersion != null) {
                 throw UnsupportedDatabaseVersion(0L, minimumExistingVersion, schema.version)
             }
@@ -82,6 +91,7 @@ fun createEncryptedPrototypeDriverObserved(
                 if (minimumExistingVersion != null && oldVersion < minimumExistingVersion) {
                     throw UnsupportedDatabaseVersion(oldVersion, minimumExistingVersion, schema.version)
                 }
+                createdOrMigrated = true
                 beforeMigration?.invoke(driver, oldVersion)
                 if(oldVersion in 8L..10L)verifyPointPlacementStructure(driver,oldVersion)
                 schema.migrate(driver,oldVersion,newVersion,*callbacks)
@@ -135,7 +145,23 @@ fun createEncryptedPrototypeDriverObserved(
         ).value }
         openStep(EncryptedDatabaseOpenStage.SCHEMA) {
             timedOpenPhase(phaseObserver, "driver_schema_structure") { PriceCatalogSchema.verifyStructure(driver) }
-            timedOpenPhase(phaseObserver, "driver_estimate_contents") { verifyFrozenEstimateContents(driver, PriceCatalogSchema.version) }
+            val routine = frozenEstimateOpenMode == FrozenEstimateOpenMode.ROUTINE_EXISTING &&
+                requireExistingSchema && initializePriceCatalog && enableWalForTesting &&
+                beforeMigration == null && !createdOrMigrated &&
+                driver.executeQuery(null, "PRAGMA user_version", { cursor ->
+                    QueryResult.Value(if (cursor.next().value) cursor.getLong(0) else null)
+                }, 0).value == PriceCatalogSchema.version
+            if (routine) {
+                // Keep mandatory relational/FK and active settings validation. Only
+                // historical payload/receipt traversal moves to the resumable audit.
+                timedOpenPhase(phaseObserver, "driver_estimate_startup_admission") {
+                    verifyFrozenEstimateStartupAdmission(driver)
+                }
+            } else {
+                timedOpenPhase(phaseObserver, "driver_estimate_contents") {
+                    verifyFrozenEstimateContents(driver, PriceCatalogSchema.version)
+                }
+            }
             timedOpenPhase(phaseObserver, "driver_calendar_contents") { verifyCalendarContents(driver) }
         }
         if (enableWalForTesting) {

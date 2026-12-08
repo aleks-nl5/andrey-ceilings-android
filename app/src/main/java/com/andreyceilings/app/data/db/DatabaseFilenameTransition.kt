@@ -28,6 +28,11 @@ internal object DatabaseFilenameTransition {
 
     fun anyDatabaseFiles(context: Context) = hasFiles(old(context)) || hasFiles(current(context))
 
+    /** Unknown or unpinned filename state takes the original full open path. */
+    fun isCanonicalExisting(context: Context): Boolean = prefs(context).getBoolean(COMPLETE, false) &&
+        activeName(context) == CeilingsDatabase.DATABASE_NAME &&
+        current(context).let { it.isFile && it.length() > 16L }
+
     /** A durable completion bit also selects the recovery target when a restore
      * has temporarily removed the live DB. Before it exists, recover old names.
      */

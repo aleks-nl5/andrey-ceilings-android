@@ -43,6 +43,11 @@ internal object DatabaseKeyManager {
         return passphrase
     }
 
+    @Synchronized
+    fun hasPendingRestore(context: Context): Boolean = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).let {
+        it.contains(PREF_RESTORE_ORIGINAL_KEY) || it.contains(PREF_RESTORE_RAW_BUNDLE) || it.contains(PREF_RESTORE_RAW_MANIFEST)
+    }
+
     /** No key creation or recovery from a cold audit worker. */
     @Synchronized
     fun existingKeyAvailableForAudit(context: Context): Boolean {
