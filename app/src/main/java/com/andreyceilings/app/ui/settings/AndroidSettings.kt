@@ -67,6 +67,7 @@ internal fun androidSettingsPlatform(
             info.versionName?.let { AppVersion(it, build) }
         }.getOrNull()
     }
+    val manualAuditRunning = operations.manualAuditRunning(database)
     return SettingsPlatform(
         backup = PortableBackupUi(
             busy = operations.portableBusy, status = operations.portableStatus?.text(strings),
@@ -116,8 +117,8 @@ internal fun androidSettingsPlatform(
             },
             inspect = { database?.let(operations::inspectDatabase) },
             checkpoint = { database?.let(operations::checkpoint) },
-            auditStatus = auditStatus?.let { deferredAuditMessage(strings, it) },
-            runAudit = database?.takeIf { auditStatus != null && auditStatus.phase != com.andreyceilings.shared.db.DeferredAuditPhase.RUNNING }
+            auditStatus = auditStatus?.let { deferredAuditMessage(strings, it, manualAuditRunning) },
+            runAudit = database?.takeIf { auditStatus != null && !manualAuditRunning }
                 ?.let { db -> { operations.runDeferredAudit(db) } },
         ),
         diagnostics = DiagnosticsUi(

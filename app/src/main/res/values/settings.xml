@@ -67,6 +67,7 @@
     <string name="p8a_native_disable_running">Вимикаю автоматичне резервування та очищаю автоматичні копії…</string>
     <string name="p8b_native_schema_version">Версія БД: %1$s</string>
     <string name="deferred_audit_pending">Очікує перевірки</string>
+    <string name="deferred_audit_incomplete">Перевірку не завершено</string>
     <string name="deferred_audit_running">Триває перевірка</string>
     <string name="deferred_audit_paused">Перевірку призупинено</string>
     <string name="deferred_audit_complete">Перевірку завершено</string>

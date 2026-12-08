@@ -176,8 +176,21 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         }
     }
 
+    // A logical manual check spans many RUNNING/PENDING engine slices.
+    // Keep ownership in the Activity ViewModel, not the current settings visit.
+    private var manualAuditDatabase by mutableStateOf<CeilingsDatabase?>(null)
+    fun manualAuditRunning(db: CeilingsDatabase?): Boolean = db != null && manualAuditDatabase === db
+
     fun runDeferredAudit(db: CeilingsDatabase) {
-        viewModelScope.launch { com.andreyceilings.app.data.db.AndroidDeferredAudit.manual(context, db) }
+        if (manualAuditRunning(db)) return
+        manualAuditDatabase = db
+        viewModelScope.launch {
+            try {
+                com.andreyceilings.app.data.db.AndroidDeferredAudit.manual(context, db)
+            } finally {
+                if (manualAuditDatabase === db) manualAuditDatabase = null
+            }
+        }
     }
 
     fun createPortable(db: CeilingsDatabase, value: String) {

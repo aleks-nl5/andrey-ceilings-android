@@ -112,3 +112,7 @@ Pad both reused other_get, build begins -22/-43 ms, gate waits 3670/3540 ms; v2 
 | Note | 25.844 / 43 | 27.388 / 80 | 42459 / 13331 | 128336 / 143694 / 143261 |
 
 One nonidentical interaction run each; Note p95 regression signal not confirmed, 12X transient high PSS warrants later RAM profiling, not leak proof. Pad one callback drop, others zero. Proceed with ordinary live caller correction and fixed purpose diagnostic before targeted Pad retest.
+
+## PERF v4 — alternate opener fixed and manual audit exercise (08.12.2026)
+
+Exact runtime 0730df4e, QUICK #606 5/5; PERF #8 artifact 16173422982. Pad cold build_purpose=calendar_reminder, starts -32ms, routine admission248ms, DB ready1357 vs v2 3817 (-64.4%, 2.81x), early accepted1023 vs business ready1420. Another foreground launch DB ready1345 / admission253; manual audit report RUNNING28/PENDING27/COMPLETE2, first running5799/pending5880 (observed interval81ms). Session wall34836/CPU23982 ms; 4372 frames mean11.255 p95 bin17, drops0; PSS170879/251665/251665KiB. Owner no perceived stalls, reports only flickering status/button. Nonidentical workloads, no exact per-slice/worker proof. Startup across all devices (v3 smartphones/v4 Pad) and bounded manual audit interaction accepted as performance evidence, UI follow-up required; native/FULL acceptance distinct.

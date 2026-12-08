@@ -1,6 +1,10 @@
 # Libellaro — Project Handover
 
-## CURRENT — Package B physical evidence / alternate live opener correction (08.12.2026)
+## CURRENT — Package A/B performance evidence accepted; audit presentation follow-up (08.12.2026)
+
+QUICK #606 5/5, PERF #8 exact 0730df4e. Pad calendar_reminder alternate opener confirmed, DB ready1357/1345 vs3817ms; all three devices improved. Manual audit report RUNNING28/PENDING27/COMPLETE2, mean11.255/p95 17ms, owner no stalls. Remaining UI defect: status/button flicker between engine slices. Stabilize manual operation label/button using session-bound ViewModel state and one automatic incomplete label, retain errors and raw PERF states. UA/EN localized, deterministic label test, temporary isolated PERF filter extended for visual verification. New QUICK/PERF pending; no repeated matrix, no FULL/Ready/merge; scheduled-worker contention/native recovery/backup proof still separate. After visual confirmation proceed to next large performance package.
+
+## Package B physical evidence / alternate live opener correction (08.12.2026)
 
 QUICK #605 5/5 green on bf27c808. PERF #7 runtime ea8bd14f, six reports received: Xiaomi 12X DB ready 1326/1301 vs 4745 ms; Note9Pro 1564/1755 vs 5305; Pad 3689/3580 vs 3817, alternate opener FULL both. Pad early root accepted 1460 vs business ready 3758 confirms independent shell; no active-audit contention evidence (all COMPLETE). Owner authorizes common correction, not device workaround: calendar reminders/system calendar/automatic backup ordinary live purposes, same routine eligibility and full exceptional/private snapshot verification, session audit scheduling without Activity, PERF v4 build_purpose. Actual Pad initiator not established. New QUICK/PERF pending, targeted Pad cold retest and RUNNING audit check; no full repeat, FULL/Ready/merge. See package B and physical baseline records.
 
