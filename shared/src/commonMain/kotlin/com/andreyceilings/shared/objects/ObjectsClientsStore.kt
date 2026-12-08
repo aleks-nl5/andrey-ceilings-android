@@ -375,11 +375,11 @@ class ObjectsClientsStore(
     @OptIn(ExperimentalCoroutinesApi::class)
     internal fun observeProjectCalendarPresentation(projectId: Long): Flow<ProjectCalendarPresentation?> =
         sessionClosed.flatMapLatest { closed ->
-            if (closed) flowOf(null)
+            if (closed) flowOf<ProjectCalendarPresentation?>(null)
             else combine(database.frozenRevisionQueries.frozenProjectionChanges().asFlow(),
                 database.workCalendarQueries.observeCalendar().asFlow()) { _, _ -> Unit }
                 .flatMapLatest {
-                    flow {
+                    flow<ProjectCalendarPresentation?> {
                         while (!sessionClosed.value) {
                             val snapshot = readProjectCalendarPresentation(projectId)
                             emit(snapshot)
