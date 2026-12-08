@@ -9,3 +9,8 @@ Temporary exact-branch QUICK step executes targeted shared A tests and SQLDeligh
 ## QUICK #600 correction (08.12.2026)
 
 QUICK #600 (48051975655) stopped before platform compilation: test_full_gate.test_quick_only_selects_current_schema_regressions rejected the temporary whole CalendarMigrationTest selector. Narrow the temporary proof to currentCalendarIntegrationReopenAndCorruptionAudit; existing selected calendar cases remain unchanged in standard QUICK, and DeferredAuditTest/AuditGenerationTest migration and evidence tests plus SQLDelight verification remain in the temporary step. CI policy and runtime unchanged. Actual test receipt pending; full startup audit still ON.
+
+
+## QUICK #601 correction (08.12.2026)
+
+QUICK #601 (48052547419) stopped at test_pr_merge_trigger_policy.test_pr_quick_does_not_use_native_db_or_all_instrumentation: QUICK explicitly allows only one shared JVM invocation and excludes SQLDelight migration verification. Restore draft-impact-feedback.yml byte-for-byte to pre-B source. Move unchanged focused proof to temporary isolated branch push workflow startup-audit-safety.yml, exact SHA, read-only permissions, no signing, no native/full tests, preserve XML receipts. Trigger only by changes to its own file on feat/startup-performance; remove temporary workflow after receipt before integration. Both QUICK and targeted safety proof required before enabling routine audit bypass. No runtime change or FULL/Ready/merge.

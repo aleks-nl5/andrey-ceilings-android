@@ -1,0 +1,71 @@
+name: Package B targeted audit safety proof
+on:
+  push:
+    branches: [feat/startup-performance]
+    paths:
+      - '.github/workflows/startup-audit-safety.yml'
+permissions:
+  contents: read
+concurrency:
+  group: startup-audit-safety-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  proof:
+    if: github.ref == 'refs/heads/feat/startup-performance'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify exact source
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.7.0'
+          cache-read-only: true
+      - name: Package B pre-bypass targeted database safety proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon :shared:verifySqlDelightMigration --stacktrace
+          gradle --no-daemon :shared:jvmTest \
+            --tests '*DeferredAuditTest' --tests '*AuditGenerationTest' \
+            --tests '*DashboardFinanceCacheTest' --tests '*ConsolidatedEstimateRepositoryTest' \
+            --tests '*FrozenRevisionValidationTest' --tests '*FrozenIndividualEstimateTest' \
+            --tests '*DocumentSettingsTest' \
+            --tests '*CalendarMigrationTest.currentCalendarIntegrationReopenAndCorruptionAudit' --stacktrace
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          required = {
+              'v34UpgradeAddsEvidenceStateWithoutResettingIdentity',
+              'pointOfUseEvidenceSurvivesRollbackAndInvalidatesFinanceWithoutBlockingValidDocument',
+              'unreadableAdmissionIsNotUnrestrictedAndTechnicalFailureIsNotDamage',
+              'missingConsolidatedMemberBlocksFinanceExportAndLinkedWrites',
+          }
+          passed = set()
+          for path in Path('shared/build/test-results/jvmTest').glob('TEST-*.xml'):
+              for case in ET.parse(path).getroot().iter('testcase'):
+                  name = case.attrib['name']
+                  outcome = 'SKIPPED' if case.find('skipped') is not None else 'FAILED' if case.find('failure') is not None or case.find('error') is not None else 'PASSED'
+                  print(f"{outcome} {case.attrib.get('classname', '')}.{name}")
+                  if outcome == 'PASSED':
+                      passed.add(name.split('(')[0])
+          assert required <= passed, f"Missing executed safety proofs: {required - passed}"
+          PY
+      - name: Preserve targeted test receipts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: startup-audit-safety-${{ github.sha }}
+          path: shared/build/test-results/jvmTest/TEST-*.xml
+          if-no-files-found: warn
+          retention-days: 7
