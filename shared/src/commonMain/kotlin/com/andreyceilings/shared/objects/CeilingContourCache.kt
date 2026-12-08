@@ -5,6 +5,7 @@ import com.andreyceilings.shared.measurement.MeasurementDrawingContour
 import com.andreyceilings.shared.measurement.MeasurementGeometryView
 import com.andreyceilings.shared.measurement.measurementDrawingContour
 import com.andreyceilings.shared.measurement.measurementGeometryForViewing
+import com.andreyceilings.shared.measurement.isHistoricalRectangleDrawing
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,7 +17,7 @@ internal data class CeilingContourSource(
     val lengthMeters: Double,
     val widthMeters: Double
 ) {
-    fun identity(): CeilingContourSource = if (shape == "rectangle" && drawingJson.filterNot { it.isWhitespace() } == "{}") copy(drawingJson = "{}")
+    fun identity(): CeilingContourSource = if (isHistoricalRectangleDrawing(shape, drawingJson)) copy(drawingJson = "{}")
         else copy(lengthMeters = 0.0, widthMeters = 0.0)
 
     fun project(): MeasurementDrawingContour? =

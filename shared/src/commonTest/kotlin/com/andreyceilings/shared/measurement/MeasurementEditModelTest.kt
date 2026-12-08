@@ -8,6 +8,45 @@ class MeasurementEditModelTest {
     private fun original() = MeasurementEditDocument(2, 100,
         MeasurementCreateFixtures.draft(1, "rectangle", MeasurementPrecision.ONE_MILLIMETER))
 
+    @Test fun savedHistoryBudgetStopsEncodingOlderDiscardedEntries() {
+        val history = (0 until 100).toList()
+        val encoded = mutableListOf<Int>()
+        val kept = boundedEditorHistory(history) {
+            encoded += it
+            it.toString().padEnd(16_000, 'x')
+        }
+        assertEquals(listOf(99, 98, 97, 96, 95), encoded)
+        assertEquals((96..99).map { it.toString().padEnd(16_000, 'x') }, kept)
+        assertTrue(boundedEditorHistory(listOf(1, 2)) { "x".repeat(64_001) }.isEmpty())
+        assertEquals((10..109).map { it.toString() }, boundedEditorHistory((0..109).toList()) { it.toString() })
+
+        val model = MeasurementEditModel(null, original())
+        val notes = (1..12).map { it.toString().padEnd(10_000, 'x') }
+        notes.forEach { model.accept(MeasurementCreateIntent.Notes(it)) }
+        val restored = assertNotNull(MeasurementEditModel.restore(null, model.snapshot(), 1, 2))
+        assertEquals(model.state.value.draft, restored.state.value.draft)
+        restored.undo()
+        assertEquals(notes[10], restored.state.value.draft.notes)
+        restored.redo()
+        assertEquals(notes[11], restored.state.value.draft.notes)
+    }
+
+    @Test fun legacyRectangleIdentityMatchesPreviousWhitespaceRuleWithoutCopyingCapturedJson() {
+        val examples = listOf("", "{}", " { \t } \n", "{", "}{", "{{}}", "{}{}", "{x}",
+            "{\\"x\\":1}", "\u2003{\u2003}\u2003", AndroidMeasurementFixtures.rectangleV2,
+            "{" + " ".repeat(262_142) + "}")
+        for (shape in listOf("rectangle", "polygon")) for (json in examples) {
+            val expected = shape == "rectangle" && json.filterNot { it.isWhitespace() } == "{}"
+            assertEquals(expected, isHistoricalRectangleDrawing(shape, json))
+            val source = com.andreyceilings.shared.objects.CeilingContourSource(shape, json, 5.0, 4.0)
+            assertEquals(if (expected) source.copy(drawingJson = "{}") else source.copy(lengthMeters = 0.0, widthMeters = 0.0),
+                source.identity())
+        }
+        assertIs<MeasurementGeometryView.HistoricalRectangle>(measurementGeometryForViewing("rectangle", " { } ", 5.0, 4.0))
+        assertIs<MeasurementGeometryView.Captured>(measurementGeometryForViewing("rectangle", AndroidMeasurementFixtures.rectangleV2, 0.0, 0.0))
+        assertEquals(MeasurementGeometryView.Unavailable, measurementGeometryForViewing("rectangle", "{bad}", 5.0, 4.0))
+    }
+
     @Test fun textInputIsOneUndoOperationAndBranchingClearsRedo() {
         val model = MeasurementEditModel(null, original())
         val before = model.state.value.draft

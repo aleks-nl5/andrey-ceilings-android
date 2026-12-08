@@ -58,6 +58,15 @@ data class ContourAnchorReference(val geometryJson: String, val walls: List<Ceil
 private data class CeilingFormHistory(val draft: String, val edits: Map<String,PointMountingEdit>, val wallGeneration:String="", val lines: Map<String,LinePlacementEdit> = emptyMap(), val lengths: Map<String,Long> = emptyMap(), val areas: AreaEditorState = AreaEditorState(), val additions: WorkspacePlacementDraft = WorkspacePlacementDraft(), val contourAnchorReference: ContourAnchorReference? = null)
 private data class CeilingWriteAttempt(val operation: String, val now: Long?)
 
+/** Preserve the newest contiguous history suffix and its original chronological order. */
+internal fun <T> boundedEditorHistory(history: List<T>, encode: (T) -> String): List<String> {
+    var remaining = 64_000
+    return history.takeLast(100).asReversed().asSequence().map(encode).takeWhile {
+        remaining -= it.length
+        remaining >= 0
+    }.toList().asReversed()
+}
+
 /** Input transactions are grouped by focus/Done. Shape, turn and topology changes are discrete. */
 class MeasurementEditModel(
     private val store: MeasurementEditStore?, original: MeasurementEditDocument,
@@ -1376,13 +1385,10 @@ class MeasurementEditModel(
             state.value.creating && state.value.saved && attempt == null && reconcileAttempt == null
         })?.let { put("approvedReloadId", it) }
         // Leave room for the draft and the rest of Android's saved instance state.
-        fun bounded(history: List<CeilingFormHistory>): List<String> {
-            var remaining = 64_000
-            return history.takeLast(100).asReversed().map { mountingCodec.encodeToString(it) }.takeWhile {
-                remaining -= it.length
-                remaining >= 0
-            }.asReversed()
-        }
+        // Encode newest-first and stop at the existing budget; never serialize
+        // older snapshots that would be discarded anyway.
+        fun bounded(history: List<CeilingFormHistory>): List<String> =
+            boundedEditorHistory(history) { mountingCodec.encodeToString(it) }
         putJsonArray("undo") { bounded(undo + listOfNotNull(inputStart?.takeIf { it != form() })).forEach { add(it) } }
         putJsonArray("redo") { bounded(redo).forEach { add(it) } }
     }.toString()
