@@ -1,4 +1,6 @@
-# S1B.3 — adaptive resumable integrity audit and shared coordinator
+# S1B.3 — historical substage specification (superseded as standalone task)
+
+**Do not execute this as a standalone task.** Use [Package A — S1B.3–S1B.5](STARTUP_PERFORMANCE_PACKAGE_A_CODEX_TASK.md). Historical boundaries below are superseded by the combined packet.
 
 08.12.2026 · #214 / existing Draft PR #215 · feat/startup-performance. Accepted S1B.2 runtime `0f9ede2e96efb3b40ac45f1a4348562df8d08833`; QUICK #592 attempt 2 5/5. Read AGENTS.md, CURRENT PROJECT_HANDOVER.md, STARTUP_PERFORMANCE_DEFERRED_AUDIT.md, STARTUP_PERFORMANCE_S1A.md, STARTUP_PERFORMANCE_S1B1.md, STARTUP_PERFORMANCE_S1B2.md and DB_MIGRATION_RELEASE_POLICY.md. Use approved eight S1B decisions. Android-first shared Kotlin. Keep full routine startup audit ON. No repeated broad preflight.
 
