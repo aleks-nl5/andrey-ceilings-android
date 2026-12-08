@@ -2,11 +2,42 @@ package com.andreyceilings.shared.measurement
 
 import com.andreyceilings.shared.calculation.*
 import com.andreyceilings.shared.navigation.*
+import com.andreyceilings.shared.livepricing.*
 import kotlin.test.*
 
 class MeasurementEditModelTest {
     private fun original() = MeasurementEditDocument(2, 100,
         MeasurementCreateFixtures.draft(1, "rectangle", MeasurementPrecision.ONE_MILLIMETER))
+
+    @Test fun draftPricingReusesOnlyTransientGestureStateAndRejectsStaleInputs() {
+        val model = MeasurementEditModel(null, MeasurementEditDocument(0L, 0L,
+            MeasurementCreateDraft(1, MeasurementPrecision.ONE_MILLIMETER, "Preview",
+                outline = MeasurementOutlineDraft.Template("rectangle", mapOf("length" to "4", "width" to "3")))))
+        val basis = DraftPricingBasis.Created("project", ActiveCatalogSnapshot(emptyList()))
+        val cache = DraftPricingProjectionCache(model)
+        val before = model.state.value
+        val first = assertIs<DraftPricingResult.Loaded>(cache.project(before, basis))
+        model.setLineMoveTarget(1)
+        model.setAreaMoveVertex(1)
+        val gesture = model.state.value
+        assertNotSame(before, gesture)
+        assertSame(first, cache.project(gesture, basis))
+        val direct = assertIs<DraftPricingResult.Loaded>(projectDraftPricing(model, gesture, basis))
+        assertEquals(direct.projection, first.projection)
+        assertEquals(direct.preview, first.preview)
+        assertEquals(DraftPricingResult.Unavailable(PricingProblemCode.STALE_SOURCE), cache.project(before, basis))
+        val restored = assertIs<DraftPricingResult.Loaded>(cache.project(gesture, basis))
+        assertNotSame(first, restored)
+        val nextBasis = basis.copy(catalog = basis.catalog.copy(versionToken = "next"))
+        assertNotSame(restored, cache.project(gesture, nextBasis))
+        model.accept(MeasurementCreateIntent.Dimension("length", "5"))
+        val changed = assertIs<DraftPricingResult.Loaded>(cache.project(model.state.value, nextBasis))
+        assertEquals(15.0, changed.projection.geometry.areaSquareMeters)
+        model.accept(MeasurementCreateIntent.Dimension("length", ""))
+        assertEquals(DraftPricingResult.Unavailable(PricingProblemCode.INVALID_GEOMETRY),
+            cache.project(model.state.value, nextBasis))
+        assertNull(cache.project(model.state.value, null))
+    }
 
     @Test fun imeMotionFollowsSystemEndpointsWithoutAnotherClock() {
         fun sample(current: Int, source: Int, target: Int) =

@@ -237,9 +237,8 @@ internal fun MeasurementEditContent(
             }
         }
     }
-    val draftPricing = remember(model, state, pricingBasis) {
-        pricingBasis?.let { projectDraftPricing(model, state, it) }
-    }
+    val draftPricingCache = remember(model) { DraftPricingProjectionCache(model) }
+    val draftPricing = draftPricingCache.project(state, pricingBasis)
     val sideIds = (draft.outline as? MeasurementOutlineDraft.Orthogonal)?.sides?.map { it.inputId }
     var selected by rememberSaveable(measurementUuid, draft.shape, sideIds) {
         mutableStateOf<Int?>(null)
