@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.andreyceilings.shared.livepricing.*
@@ -170,7 +171,8 @@ internal fun WorkspaceFinancialRow(line: LiveEstimateLine, showRate: Boolean = f
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             else if (line.quantityOrigin == QuantityOrigin.EXPLICIT_BILLABLE_OVERRIDE) {
                 Text(stringResource(Res.string.p5d_override_quantity, displayElementMilli(line.effectiveBillableQuantityMilli), displayUnitLabel(line.unit)),
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Text(displayMoney(line.totalCents, currency), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)

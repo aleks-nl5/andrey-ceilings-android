@@ -185,12 +185,18 @@ class TransientQuotePresenter(val measurementUuid: String, val sessionId: String
         if (!editable) return
         val edit = mutable.value.edits[elementUuid] ?: return
         val e = loaded?.source?.elements?.find { it.uuid == elementUuid } ?: return
-        if (quantity(edit.text, e.unit) == null) return
+        val value = quantity(edit.text, e.unit) ?: return
+        val line = mutable.value.lines.firstOrNull { it.elementUuid == elementUuid } ?: return
+        if (value == line.sourceQuantityMilli) {
+            resetQuantity(elementUuid)
+            return
+        }
+        if (edit.confirmed) return
         mutable.value = mutable.value.copy(edits = mutable.value.edits + (elementUuid to edit.copy(confirmed = true)))
         changed(); rebuild()
     }
     fun resetQuantity(elementUuid: String) {
-        if (!editable) return
+        if (!editable || elementUuid !in mutable.value.edits) return
         mutable.value = mutable.value.copy(edits = mutable.value.edits - elementUuid)
         changed(); rebuild()
     }
