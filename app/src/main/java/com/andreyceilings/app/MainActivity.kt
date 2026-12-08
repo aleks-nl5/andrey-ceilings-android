@@ -190,13 +190,19 @@ class MainActivity : ComponentActivity() {
                     audit.status.collect { auditStatus = it }
                 }
             }
+            val businessOpening = databaseOpening.value || (admittedDatabase != null && auditStatus == null)
+            LaunchedEffect(admittedDatabase, auditStatus?.restricted) {
+                if (admittedDatabase != null && auditStatus?.restricted == false) {
+                    startupPerf?.mark("business_database_ready")
+                }
+            }
             AndroidAppLanguageResources(appLanguage) {
                 val strings = localizedAndroidContext()
                 CeilingsTheme(mode = themeMode.value, palette = themePalette.value, onPaletteChange = ::saveThemePalette) {
                     val appContent: @androidx.compose.runtime.Composable () -> Unit = {
                     AndroidEstimateDocumentExport {
                         CeilingsApp(
-                            databaseOpening = databaseOpening.value,
+                            databaseOpening = businessOpening,
                             appLanguage = appLanguage,
                             navigationState = navigationSession.state,
                             themeMode = themeMode.value,
@@ -206,7 +212,7 @@ class MainActivity : ComponentActivity() {
                                 if (databaseOpening.value || (admittedDatabase != null && auditStatus == null)) R.string.database_opening else R.string.database_active
                             ),
                             database = admittedDatabase.takeIf { auditStatus?.restricted == false },
-                            maintenanceDatabase = admittedDatabase,
+                            maintenanceDatabase = admittedDatabase.takeUnless { businessOpening },
                             auditStatus = auditStatus,
                             notificationWork = notificationWork.value,
                             onNotificationOpened = { notificationWork.value = null },

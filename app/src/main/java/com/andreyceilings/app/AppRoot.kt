@@ -198,15 +198,17 @@ private fun CeilingsAppContent(
     val measurementCreateNavigationGuard = editorSession.navigationGuard
     val projectOperations = editorSession.projectOperations
     SideEffect {
-        if (database != null || maintenanceDatabase != null) editorSession.nav3Database = database
+        editorSession.nav3Database = database
         measurementCreateNavigationGuard.quoteSession.navigate(navigation)
         measurementCreateNavigationGuard.bindQuotes(database?.objectsClientsStore?.measurementDetails?.elements)
     }
     val measurementFullscreen by measurementCreateNavigationGuard.fullscreen.collectAsState()
     val tab = navigation.current
     val settingsVisible = tab == AppTab.SETTINGS && !navigation.quickMeasurement
+    val businessReady = database != null && !databaseOpening
     val settingsPlatform = androidSettingsPlatform(
-        navigation.settingsPage.takeIf { settingsVisible }, maintenanceDatabase, databaseStatus, { replacement ->
+        navigation.settingsPage.takeIf { settingsVisible && (businessReady || startupRouteMayRenderWithoutDatabase(navigation, databaseOpening)) },
+        maintenanceDatabase.takeUnless { databaseOpening }, databaseStatus, { replacement ->
             editorSession.nav3Database = null
             onDatabaseReplaced(replacement)
         }, auditStatus,
@@ -415,8 +417,12 @@ private fun CeilingsAppContent(
         navigation = next
     }
     fun updateNavigation(proposed: AppNavigationState) {
-        if (databaseOpening || settingsPlatform.restore.blocksNavigation || documentEditsBusy || quoteBusy || routeWriteBusy()) return
-        if ((navigation.quoteRevision != null || navigation.projectQuote != null) && proposed != navigation) {
+        if (settingsPlatform.restore.blocksNavigation || documentEditsBusy || quoteBusy || routeWriteBusy()) return
+        if (!businessReady && !startupNavigationAllowedWithoutDatabase(navigation, proposed)) return
+        // A restored quote route may have no mounted editor yet. Only a live
+        // editor owns the exit dialog; preserve its existing guard when admitted.
+        if ((navigation.quoteRevision != null || navigation.projectQuote != null) && proposed != navigation &&
+            (businessReady || quoteExit != null)) {
             val origin = navigation
             val generation = editorSession.nav3RouteGeneration
             quoteExit?.request(if (proposed == origin.back()) null else {
@@ -443,7 +449,7 @@ private fun CeilingsAppContent(
 
     var initialSearch by remember { mutableStateOf("") }
     // Only the screens without their own search field need the global action.
-    val showGlobalSearch = !databaseOpening && !isMeasurementDetailsOpen && when {
+    val showGlobalSearch = businessReady && !isMeasurementDetailsOpen && when {
         navigation.measurementProjectPicker -> false
         tab == AppTab.OBJECTS -> isProjectDetailsOpen
         tab == AppTab.MEASUREMENTS || tab == AppTab.ESTIMATES || tab == AppTab.PRICES || tab == AppTab.SETTINGS -> false
@@ -457,7 +463,7 @@ private fun CeilingsAppContent(
     fun navigateTo(target: AppTab, clients: Boolean = false, query: String = "") {
         if (BuildConfig.STARTUP_DIAGNOSTICS && target != tab)
             (context.findActivity() as? MainActivity)?.startupPerf?.rootAttempt()
-        if (databaseOpening || settingsPlatform.restore.blocksNavigation || target == tab ||
+        if (settingsPlatform.restore.blocksNavigation || target == tab ||
             routeWriteBusy() || quoteBusy || documentEditsBusy) return
         calendarReturnOverlay = null
         if (target == AppTab.OBJECTS) {
@@ -470,7 +476,7 @@ private fun CeilingsAppContent(
     }
 
     fun openNested(target: AppTab, query: String = "", clients: Boolean = false) {
-        if (databaseOpening || settingsPlatform.restore.blocksNavigation || target == tab ||
+        if (settingsPlatform.restore.blocksNavigation || target == tab ||
             routeWriteBusy() || quoteBusy || documentEditsBusy) return
         initialSearch = query
         if (target == AppTab.OBJECTS) {
@@ -493,7 +499,7 @@ private fun CeilingsAppContent(
 
     var checkingProject by remember { mutableStateOf(false) }
     fun startQuickCreate(action: AppQuickCreate) {
-        if (routeWriteBusy() || quoteBusy || documentEditsBusy) return
+        if (!businessReady || routeWriteBusy() || quoteBusy || documentEditsBusy) return
         if (action == AppQuickCreate.OBJECT) {
             updateNavigation(navigation.requestQuickCreate(action))
             return
@@ -650,7 +656,7 @@ private fun CeilingsAppContent(
     val backOverlay = openSearch || calendarEditor != null || projectCalendar != null ||
         pendingSettingsNavigation != null || completionProject != null || detachedCalendarWorks > 0
     val latestBackOverlay by rememberUpdatedState(backOverlay)
-    val navigationBlocked by rememberUpdatedState(databaseOpening || settingsPlatform.restore.blocksNavigation || documentEditsBusy || quoteBusy)
+    val navigationBlocked by rememberUpdatedState(settingsPlatform.restore.blocksNavigation || documentEditsBusy || quoteBusy)
     val latestSubtab by rememberUpdatedState(backToObjectsList)
     val latestDirty by rememberUpdatedState(documentEditsDirty)
     val latestReturnOverlay by rememberUpdatedState(calendarReturnOverlay)
@@ -933,10 +939,16 @@ private fun CeilingsAppContent(
                 val background = if (entry.projectQuote != null) androidx.compose.ui.graphics.Color.Transparent
                     else MaterialTheme.colorScheme.background
                 Box(Modifier.fillMaxSize().background(background)) {
-                        if (databaseOpening && (navigation.quickMeasurement || tab !in setOf(AppTab.DASHBOARD, AppTab.PRICES))) {
-                            // Restored routes keep their identity, but must not mount a null-session editor.
-                            CeilingsLoadingBar(Modifier.padding(horizontal = 16.dp)
-                                .padding(top = topContentPadding))
+                        if (!businessReady && !startupRouteMayRenderWithoutDatabase(entry, databaseOpening)) {
+                            // Keep restored route identity without mounting a null-session
+                            // editor or enabling a data/restore action before admission.
+                            if (databaseOpening) {
+                                CeilingsLoadingBar(Modifier.padding(horizontal = 16.dp)
+                                    .padding(top = topContentPadding))
+                            } else {
+                                Text(databaseStatus, modifier = Modifier.padding(horizontal = 16.dp)
+                                    .padding(top = topContentPadding), color = MaterialTheme.colorScheme.onSurface)
+                            }
                         } else if (entry.projectQuote != null) {
                             val quote = checkNotNull(entry.projectQuote)
                             database?.objectsClientsStore?.measurementDetails?.elements?.let { editor ->
@@ -1174,7 +1186,7 @@ private fun CeilingsAppContent(
         }
 
         fun openCalendarRegistryTarget(hit: GlobalRegistryTarget) {
-            if (projectOperations.busy) return
+            if (!businessReady || projectOperations.busy) return
             if (hit is GlobalRegistryTarget.Ceiling && tab == AppTab.OBJECTS && navigation.projectDetails?.projectId == hit.projectId) {
                 updateNavigation(navigation.openLinkedCeiling(hit.projectId, hit.id))
                 return
@@ -1303,7 +1315,8 @@ private fun CeilingsAppContent(
                 })
         }
 
-        if (!nav3OwnsChrome && !isMeasurementEditOpen && !measurementFullscreen && !navigation.measurementProjectPicker) {
+        if (!nav3OwnsChrome && (!businessReady ||
+                !isMeasurementEditOpen && !measurementFullscreen && !navigation.measurementProjectPicker)) {
             RenderBottomBar()
         }
     }
