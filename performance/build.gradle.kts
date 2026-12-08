@@ -34,5 +34,7 @@ androidComponents {
 dependencies {
     implementation("androidx.benchmark:benchmark-macro-junit4:1.5.0")
     implementation("androidx.test.ext:junit:1.2.1")
+    // Explicit compile and runtime dependency for AndroidJUnitRunner and @LargeTest.
+    implementation("androidx.test:runner:1.6.2")
     implementation("androidx.test.uiautomator:uiautomator:2.3.0")
 }
