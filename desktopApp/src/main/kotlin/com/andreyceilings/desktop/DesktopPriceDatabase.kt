@@ -5,6 +5,7 @@ import com.andreyceilings.shared.objects.ObjectsClientsStore
 import com.andreyceilings.shared.dashboard.DashboardStore
 import com.andreyceilings.shared.db.PriceRepository
 import com.andreyceilings.shared.db.PrototypeDatabase
+import com.andreyceilings.shared.db.RawCommitNotifications
 import com.andreyceilings.shared.db.SqlCipherWindowsDriverFactory
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -78,7 +79,7 @@ internal class DesktopPriceDatabase private constructor(
                 val driver = SqlCipherWindowsDriverFactory.open(file, derivedKey)
                 return try {
                     com.andreyceilings.shared.db.openDesktopPriceCatalog(driver, previouslyExisting)
-                    val database = PrototypeDatabase(driver)
+                    val database = PrototypeDatabase(RawCommitNotifications(driver))
                     // Verify real encrypted tables before accepting password.
                     PriceRepository(database).all()
                     val objects = ObjectsClientsStore(database, System::currentTimeMillis)

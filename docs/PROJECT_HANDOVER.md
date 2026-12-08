@@ -1,6 +1,10 @@
 # Libellaro — Project Handover
 
-## CURRENT — S1B.2 resumed with approved v33 (08.12.2026)
+## CURRENT — S1B.2 dashboard finance cache for review (08.12.2026)
+
+Issue #214 and Draft PR #215 contain the verified dashboard finance cache and schema v33. The corrected v32 fingerprint from `8ed6a3ea` is the supported v32 predecessor. The install and portable restore floor remains v27. Full startup auditing is enabled. See the [implementation and verification record](STARTUP_PERFORMANCE_S1B2.md). Independent review is the next gate.
+
+## HISTORICAL — S1B.2 resumed with approved v33 (08.12.2026)
 
 Issue #214 / Draft PR #215 / feat/startup-performance. Owner decision (08.12.2026): signed CI test APK artifacts are not public stable releases and do not independently establish a compatibility obligation. Codex reported two installable v32 CI artifacts (4494e0a6 / 16148728066 and 8ed6a3ea / 16151125323); artifact existence independently verified, source mapping reported by Codex (signer workflow metadata itself points to main), no installation confirmed, GitHub Releases list empty. Approve S1B.2 schema v33 using 8ed6a3ea as the sole supported v32 fingerprint. Earlier 4494e0a6 v32 is an unsupported intermediate test variant: reject it safely with existing fingerprint/recovery behavior, never automatically delete/reset or mutate it through an unverified upgrade. Preserve v27–31 paths and floor27 until scheduled pre-release cleanup. Subsequent monotonic schema increments within the already approved S1B service-data scope do not require a separate owner decision merely because CI produced test APKs; preserve reviewed current predecessor and existing supported migration/restore contracts, fresh/migrated equivalence and targeted tests. No exhaustive intermediate-schema matrix. Public stable or non-disposable user-data compatibility and protected-upgrade requirements remain unchanged; this is not permission for unrelated DDL or weakening integrity. Codex stopped before committing, reported local stash@{0}, targeted tests incomplete; revised [S1B.2 task](STARTUP_PERFORMANCE_S1B2_CODEX_TASK.md) supersedes prior distribution stop. Runtime remains corrected v32; v33 not yet implemented. Preserve full startup audit ON, no FULL/Ready/merge.
 

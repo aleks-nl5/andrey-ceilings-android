@@ -25,8 +25,6 @@ import com.andreyceilings.shared.db.SelectProjectQuoteMetadata
 import com.andreyceilings.shared.registry.CeilingFinance
 import com.andreyceilings.shared.registry.CeilingQuoteKind
 import com.andreyceilings.shared.registry.quoteSeries
-import com.andreyceilings.shared.livepricing.PricingMath
-import com.andreyceilings.shared.livepricing.PricingOverflow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -137,6 +135,12 @@ class ObjectsClientsStore(
     private val consolidatedEstimates = ConsolidatedEstimateRepository(database)
     private val sessionClosed = MutableStateFlow(false)
     private val projectRead = Mutex()
+    private val dashboardFinance = DashboardFinanceCache(database, sessionClosed, projectRead) { projectId ->
+        val approvals = database.consolidatedQuotesQueries.approvedFinance(projectId).executeAsList()
+        val candidates = estimates.projectQuoteMetadata(projectId, approvedOnly = true).executeAsList()
+        val summary = verifiedProjectQuoteSummary(candidates, approvals)
+        summary.approvedByCurrency.takeUnless { summary.approvedUnavailable }
+    }
     private val contourPreparation = Mutex()
     private val contours = CeilingContourCache(capacity = 160)
     private val objectsCache = SessionReadCache<ObjectsClientsRows>()
@@ -194,6 +198,7 @@ class ObjectsClientsStore(
     /** Android's production driver drains physical reads under its restore gate. */
     fun closeProjectReads() {
         sessionClosed.value = true
+        dashboardFinance.close()
         pickerSave.value = PickerProjectSave.Idle
         contours.close()
         objectsCache.close()
@@ -375,23 +380,7 @@ class ObjectsClientsStore(
             executeAsOne().let { it.individualCount + it.consolidatedCount }
         }
 
-    internal fun observeDashboardFinance(): Flow<Map<String, Long>?> = observeFrozenProjection {
-        val byProject = estimates.projectQuoteMetadata(null, approvedOnly = true).executeAsList().groupBy { it.ownerId }
-        val approvals = database.consolidatedQuotesQueries.approvedFinance(null).executeAsList().groupBy { it.ownerId }
-        val totals = mutableMapOf<String, Long>()
-        for (projectId in byProject.keys + approvals.keys) {
-            val summary = verifiedProjectQuoteSummary(byProject[projectId].orEmpty(), approvals[projectId].orEmpty())
-            if (summary.approvedUnavailable) return@observeFrozenProjection null
-            try {
-                summary.approvedByCurrency.forEach { (currency, amount) ->
-                    totals[currency] = PricingMath.add(totals[currency] ?: 0L, amount)
-                }
-            } catch (_: PricingOverflow) {
-                return@observeFrozenProjection null
-            }
-        }
-        totals.entries.sortedBy { it.key }.associate { it.toPair() }
-    }
+    internal fun observeDashboardFinance(): Flow<Map<String, Long>?> = dashboardFinance.amounts
 
     // The subscription includes payload, receipts, memberships and issuer bindings,
     // not just the SQL used to pick winners. Publish only a fresh session snapshot.

@@ -32,6 +32,8 @@ class ProductionDatabaseStartupTest {
 
     @Test fun v31FilenameTransitionKeepsCommittedWalAndExistingKey() = filenameTransition(31L)
 
+    @Test fun v32FilenameTransitionKeepsCommittedWalAndExistingKey() = filenameTransition(32L)
+
     private fun filenameTransition(version: Long) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val writerName = "filename-transition-writer.db"
@@ -82,9 +84,10 @@ class ProductionDatabaseStartupTest {
 
     /** Build the audited previous DDL, not a current database with a forged user_version. */
     private fun installExactSupportedPreviousSchema(driver: app.cash.sqldelight.db.SqlDriver, version: Long) {
-        require(version in 27L..31L)
+        require(version in 27L..32L)
         PrototypeDatabase(driver).transaction {
             removeAuditGenerationSchema(driver)
+            if (version == 32L) PrototypeDatabase.Schema.migrate(driver, 31, 32)
             if (version < 31L) driver.execute(null, "DROP TABLE calculator_preferences", 0)
             if (version < 30L) driver.execute(null, "DROP TABLE calendar_sync_rule_intent", 0)
             if (version < 29L) driver.execute(null, "DROP TABLE calendar_portable_intent", 0)

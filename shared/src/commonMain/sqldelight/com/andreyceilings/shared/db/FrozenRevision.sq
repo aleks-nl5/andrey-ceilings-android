@@ -286,6 +286,8 @@ SELECT 1 AS signal WHERE EXISTS (
     UNION ALL SELECT 1 FROM estimate_number_reservations WHERE 0
     UNION ALL SELECT 1 FROM issuer_individual_revisions WHERE 0
     UNION ALL SELECT 1 FROM issuer_consolidated_revisions WHERE 0
+    UNION ALL SELECT 1 FROM issuer_snapshots WHERE 0
+    UNION ALL SELECT 1 FROM issuer_assets WHERE 0
     UNION ALL SELECT 1 FROM consolidated_series WHERE 0
     UNION ALL SELECT 1 FROM consolidated_revisions WHERE 0
     UNION ALL SELECT 1 FROM consolidated_workflow WHERE 0

@@ -11,6 +11,21 @@ CREATE TABLE audit_v32_project (
     generation INTEGER NOT NULL CHECK (typeof(generation) = 'integer' AND generation >= 0)
 );
 
+CREATE TABLE audit_v33_finance_summary (
+    projectId INTEGER NOT NULL PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE ON UPDATE CASCADE,
+    projectUuid TEXT NOT NULL,
+    databaseIdentity TEXT NOT NULL,
+    replacementEpoch TEXT NOT NULL,
+    financeGeneration INTEGER NOT NULL,
+    projectGeneration INTEGER NOT NULL,
+    policyVersion INTEGER NOT NULL,
+    amounts TEXT NOT NULL,
+    proof TEXT NOT NULL
+);
+
+CREATE INDEX audit_v33_consolidated_workflow_project ON consolidated_workflow(projectId);
+CREATE INDEX audit_v33_consolidated_revisions_project ON consolidated_revisions(projectId);
+
 CREATE TABLE audit_v32_change (
     oldOwner INTEGER,
     newOwner INTEGER,
@@ -58,6 +73,7 @@ WHEN old.id IS NOT new.id OR old.uuid IS NOT new.uuid OR old.deletedAt IS NOT ne
 BEGIN
     SELECT RAISE(ABORT, 'Invalid project audit identity') WHERE new.id <= 0;
     UPDATE audit_v32_project SET projectId = new.id WHERE projectId = old.id AND old.id != new.id;
+    DELETE FROM audit_v33_finance_summary WHERE projectId = new.id AND new.deletedAt IS NOT NULL;
     INSERT INTO audit_v32_change VALUES (0, new.id, old.id IS NOT new.id OR old.uuid IS NOT new.uuid);
 END;
 
@@ -89,7 +105,8 @@ CREATE TRIGGER audit_v32_room_measurements_update AFTER UPDATE ON room_measureme
 WHEN old.id IS NOT new.id OR old.projectId IS NOT new.projectId OR old.uuid IS NOT new.uuid OR old.deletedAt IS NOT new.deletedAt
 BEGIN
     INSERT INTO audit_v32_change VALUES (NULLIF(old.projectId, 0),
-        NULLIF(new.projectId, 0), old.id IS NOT new.id OR old.projectId IS NOT new.projectId OR old.uuid IS NOT new.uuid);
+        NULLIF(new.projectId, 0), old.id IS NOT new.id OR old.projectId IS NOT new.projectId OR old.uuid IS NOT new.uuid
+        OR EXISTS (SELECT 1 FROM estimate_series WHERE measurementUuid = new.uuid AND projectId IS NOT new.projectId));
 END;
 
 CREATE TRIGGER audit_v32_room_measurements_delete AFTER DELETE ON room_measurements
@@ -862,3 +879,35 @@ UPDATE audit_v32_generation SET singleton = singleton WHERE singleton = 1;
 
 rotateReplacementEpoch:
 UPDATE audit_v32_generation SET replacementEpoch = lower(hex(randomblob(16))) WHERE singleton = 1;
+
+readActiveProjectGenerations:
+SELECT p.id, p.uuid, s.generation
+FROM projects p
+LEFT JOIN audit_v32_project s ON s.projectId = p.id AND typeof(s.generation) = 'integer'
+WHERE p.deletedAt IS NULL ORDER BY p.id;
+
+readFinanceSummary:
+SELECT amounts, proof FROM audit_v33_finance_summary
+WHERE projectId = :projectId AND projectUuid = :projectUuid AND databaseIdentity = :databaseIdentity
+AND replacementEpoch = :replacementEpoch AND financeGeneration = :financeGeneration
+AND projectGeneration = :projectGeneration AND policyVersion = :policyVersion
+AND typeof(projectUuid) = 'text' AND typeof(databaseIdentity) = 'text' AND typeof(replacementEpoch) = 'text'
+AND typeof(financeGeneration) = 'integer' AND typeof(projectGeneration) = 'integer' AND typeof(policyVersion) = 'integer'
+AND typeof(amounts) = 'text' AND length(CAST(amounts AS BLOB)) <= 4096
+AND typeof(proof) = 'text' AND length(CAST(proof AS BLOB)) = 64;
+
+saveFinanceSummary:
+INSERT INTO audit_v33_finance_summary
+    (projectId, projectUuid, databaseIdentity, replacementEpoch, financeGeneration, projectGeneration, policyVersion, amounts, proof)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(projectId) DO UPDATE SET
+    projectUuid = excluded.projectUuid, databaseIdentity = excluded.databaseIdentity,
+    replacementEpoch = excluded.replacementEpoch, financeGeneration = excluded.financeGeneration,
+    projectGeneration = excluded.projectGeneration, policyVersion = excluded.policyVersion,
+    amounts = excluded.amounts, proof = excluded.proof;
+
+deleteFinanceSummary:
+DELETE FROM audit_v33_finance_summary WHERE projectId = ?;
+
+rawFinanceChanges:
+SELECT oldOwner FROM audit_v32_change WHERE 0;

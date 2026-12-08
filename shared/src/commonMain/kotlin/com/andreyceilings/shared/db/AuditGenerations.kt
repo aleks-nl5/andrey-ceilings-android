@@ -24,6 +24,13 @@ internal data class ProjectGenerationStamp(
     val projectGeneration: Long,
 )
 
+internal data class ActiveFinanceGenerations(
+    val databaseIdentity: String,
+    val replacementEpoch: String,
+    val financeGeneration: Long,
+    val projects: List<ProjectGenerationStamp>,
+)
+
 /** Capture alongside the source read in its transaction. Publication callbacks are synchronous DB writes. */
 internal class AuditGenerations(private val database: PrototypeDatabase) {
     private val queries = database.auditGenerationQueries
@@ -38,10 +45,19 @@ internal class AuditGenerations(private val database: PrototypeDatabase) {
         // A missing global row must fail even when the project is absent or deleted.
         val databaseStamp = global()
         val row = queries.readProject(projectId).executeAsOneOrNull() ?: return@transactionWithResult null
-        val generation = checkNotNull(row.generation) { "Missing project audit generation" }
-        check(generation in 0..databaseStamp.auditGeneration) { "Invalid project audit generation" }
-        ProjectGenerationStamp(databaseStamp.databaseIdentity, databaseStamp.replacementEpoch,
-            projectId, row.uuid, databaseStamp.financeGeneration, generation)
+        databaseStamp.projectStamp(projectId, row.uuid, row.generation)
+    }
+
+    fun activeFinance(): ActiveFinanceGenerations = database.transactionWithResult {
+        val stamp = global()
+        ActiveFinanceGenerations(stamp.databaseIdentity, stamp.replacementEpoch, stamp.financeGeneration,
+            queries.readActiveProjectGenerations().executeAsList().map { stamp.projectStamp(it.id, it.uuid, it.generation) })
+    }
+
+    private fun AuditGenerationStamp.projectStamp(id: Long, uuid: String, value: Long?): ProjectGenerationStamp {
+        val generation = checkNotNull(value) { "Missing project audit generation" }
+        check(id > 0 && uuid.isNotBlank() && generation in 0..auditGeneration) { "Invalid project audit generation" }
+        return ProjectGenerationStamp(databaseIdentity, replacementEpoch, id, uuid, financeGeneration, generation)
     }
 
     fun publishIfCurrent(expected: AuditGenerationStamp, publish: () -> Unit): Boolean =
@@ -83,7 +99,7 @@ fun rotateRestoredAuditEpoch(driver: SqlDriver) {
 
 internal fun verifyAuditGenerationStructure(driver: SqlDriver, version: Long) {
     val definitions = driver.executeQuery(null, """
-        SELECT sql FROM sqlite_master WHERE name GLOB 'audit_v32_*' ORDER BY name
+        SELECT sql FROM sqlite_master WHERE name GLOB 'audit_v3[23]_*' ORDER BY name
     """.trimIndent(), { cursor ->
         QueryResult.Value(buildList {
             while (cursor.next().value) add(checkNotNull(cursor.getString(0))
@@ -95,7 +111,12 @@ internal fun verifyAuditGenerationStructure(driver: SqlDriver, version: Long) {
         return
     }
     val fingerprint = SHA256().digest(definitions.joinToString("\n").encodeToByteArray()).toHexString()
-    if (fingerprint != "ca44765ce04285a3f6231556e83da2b112ae00e90468ae8ebb79aaca3de7bb11")
+    val expected = when (version) {
+        32L -> "ca44765ce04285a3f6231556e83da2b112ae00e90468ae8ebb79aaca3de7bb11"
+        33L -> "b27b3e73b11d3b23f5de542431b839112e85d76b6d5a0b597cdda87c07a5f8ed"
+        else -> error("Unsupported audit schema version")
+    }
+    if (fingerprint != expected)
         throw SchemaFingerprintMismatch("audit_v32_objects")
 }
 

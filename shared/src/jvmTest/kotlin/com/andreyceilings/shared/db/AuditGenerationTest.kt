@@ -27,6 +27,69 @@ import kotlin.test.assertTrue
 
 class AuditGenerationTest {
     @Test
+    fun correctedV32UpgradePreservesIssuedRowsAndGenerationIdentity() = withDatabase { driver, db ->
+        installCorrectedV32(driver)
+        val source = MeasurementPricingFixture.seed(db)
+        val repo = ImmutableEstimateRepository(db)
+        val issued = repo.saveIndividual(FrozenIndividualEstimateProof.command(db, source), 2026, 600)
+        val exact = assertNotNull(repo.exactIndividual(issued.seriesUuid, issued.initialRevisionUuid))
+        val receipt = db.frozenEstimateQueries.selectV1ReceiptByRevision(issued.initialRevisionUuid).executeAsOne()
+        val reservation = db.estimateIssuanceQueries.selectReservation(issued.seriesUuid).executeAsOne()
+        val generations = AuditGenerations(db)
+        val global = generations.global()
+        val stamp = generations.project(source.projectId)
+
+        assertFailsWith<IllegalStateException> {
+            PriceCatalogSchema.migrate(driver, 32, 33, AfterVersion(32) { error("Inject v33 rollback") })
+        }
+        assertEquals(32L, scalar(driver, "PRAGMA user_version"))
+        PriceCatalogSchema.verifyStructure(driver, 32)
+
+        openDesktopPriceCatalog(driver, previouslyExisting = true)
+        assertEquals(33L, scalar(driver, "PRAGMA user_version"))
+        PriceCatalogSchema.verifyStructure(driver, 33)
+        assertEquals(global, generations.global())
+        assertEquals(stamp, generations.project(source.projectId))
+        assertEquals(exact, repo.exactIndividual(issued.seriesUuid, issued.initialRevisionUuid))
+        assertEquals(receipt, db.frozenEstimateQueries.selectV1ReceiptByRevision(issued.initialRevisionUuid).executeAsOne())
+        assertEquals(reservation, db.estimateIssuanceQueries.selectReservation(issued.seriesUuid).executeAsOne())
+        assertEquals(0L, scalar(driver, "SELECT count(*) FROM audit_v33_finance_summary"))
+        openDesktopPriceCatalog(driver, previouslyExisting = true)
+    }
+
+    @Test
+    fun obsoleteV32FingerprintIsRejectedBeforeAnyMigration() = withDatabase { driver, db ->
+        installCorrectedV32(driver)
+        val projectId = project(db, "Preserved")
+        // Recreate the DDL differences of 4494e0a6 from the corrected v32 fixture.
+        execute(driver, "DROP INDEX audit_v32_series_measurement")
+        execute(driver, "DROP INDEX audit_v32_member_measurement")
+        execute(driver, "DROP TRIGGER audit_v32_room_measurements_insert")
+        execute(driver, """
+            CREATE TRIGGER audit_v32_room_measurements_insert AFTER INSERT ON room_measurements
+            BEGIN INSERT INTO audit_v32_change VALUES (0, NULLIF(new.projectId, 0), 1); END;
+        """.trimIndent())
+        for (table in listOf("document_numbering_editor", "document_preferences", "document_sequence_floors",
+            "estimate_issuance_policy", "estimate_number_settings", "issuer_profile")) {
+            for (operation in listOf("INSERT", "UPDATE")) {
+                val originalRow = if (operation == "UPDATE") " AND (current.rowid IS NOT old.rowid)" else ""
+                execute(driver, """
+                    CREATE TRIGGER audit_v32_${table}_collision_${operation.lowercase()} BEFORE $operation ON $table
+                    WHEN EXISTS (SELECT 1 FROM $table current WHERE ((current.rowid = new.rowid))$originalRow)
+                    BEGIN INSERT INTO audit_v32_change VALUES (0, 0, 1); END;
+                """.trimIndent())
+            }
+        }
+        val before = AuditGenerations(db).global()
+        val failure = assertFailsWith<SchemaFingerprintMismatch> { openDesktopPriceCatalog(driver, previouslyExisting = true) }
+        assertEquals("audit_v32_objects", failure.objectId)
+        assertEquals(32L, scalar(driver, "PRAGMA user_version"))
+        assertEquals(0L, scalar(driver, "SELECT count(*) FROM sqlite_master WHERE name GLOB 'audit_v33_*'"))
+        assertEquals(before, AuditGenerations(db).global())
+        assertEquals("Preserved", ProjectRepository(db).find(projectId)?.title)
+    }
+
+    @Test
     fun v31MigrationPreservesFrozenRowsAndBackfillsProjects() = withDatabase { driver, db ->
         val repo = ImmutableEstimateRepository(db)
         val source = MeasurementPricingFixture.seed(db)
@@ -46,8 +109,8 @@ class AuditGenerationTest {
         assertEquals(frozen, repo.exactIndividual(issued.seriesUuid, issued.initialRevisionUuid))
 
         openDesktopPriceCatalog(driver, previouslyExisting = true)
-        assertEquals(32L, scalar(driver, "PRAGMA user_version"))
-        PriceCatalogSchema.verifyStructure(driver, 32) // Same exact object fingerprint as fresh v32.
+        assertEquals(33L, scalar(driver, "PRAGMA user_version"))
+        PriceCatalogSchema.verifyStructure(driver, 33) // Same exact object fingerprint as fresh v33.
         assertEquals(frozen, repo.exactIndividual(issued.seriesUuid, issued.initialRevisionUuid))
         assertEquals(receipt, db.frozenEstimateQueries.selectV1ReceiptByRevision(issued.initialRevisionUuid).executeAsOne())
         assertEquals(reservations, db.estimateIssuanceQueries.selectAllReservations().executeAsList())
@@ -332,12 +395,19 @@ class AuditGenerationTest {
     fun missingOrRewrittenTriggerIsRejectedEvenWithSameName() = withDatabase { driver, _ ->
         execute(driver, "DROP TRIGGER audit_v32_projects_insert")
         execute(driver, "CREATE TRIGGER audit_v32_projects_insert AFTER INSERT ON projects BEGIN SELECT 1; END")
-        assertFailsWith<SchemaFingerprintMismatch> { PriceCatalogSchema.verifyStructure(driver, 32) }
+        assertFailsWith<SchemaFingerprintMismatch> { PriceCatalogSchema.verifyStructure(driver, 33) }
         assertFailsWith<SchemaFingerprintMismatch> { PriceCatalogSchema.verifyStructure(driver, 31) }
     }
 
     private fun project(db: PrototypeDatabase, title: String) =
         ProjectRepository(db).createReturningId(null, title, createdAt = 500)
+
+    private fun installCorrectedV32(driver: JdbcSqliteDriver) {
+        removeAuditGenerationSchema(driver)
+        PriceCatalogSchema.migrate(driver, 31, 32)
+        execute(driver, "PRAGMA user_version = 32")
+        PriceCatalogSchema.verifyStructure(driver, 32)
+    }
 
     private fun scalar(driver: JdbcSqliteDriver, sql: String) = PriceNameUniquenessProof.scalar(driver, sql)
 
