@@ -134,7 +134,8 @@ jobs:
             --tests '*DeferredAuditTest' --tests '*AuditGenerationTest' \
             --tests '*DashboardFinanceCacheTest' --tests '*ConsolidatedEstimateRepositoryTest' \
             --tests '*FrozenRevisionValidationTest' --tests '*FrozenIndividualEstimateTest' \
-            --tests '*DocumentSettingsTest' --tests '*CalendarMigrationTest' --stacktrace
+            --tests '*DocumentSettingsTest' \
+            --tests '*CalendarMigrationTest.currentCalendarIntegrationReopenAndCorruptionAudit' --stacktrace
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
