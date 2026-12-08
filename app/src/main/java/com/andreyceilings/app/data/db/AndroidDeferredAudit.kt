@@ -4,12 +4,10 @@ import android.content.Context
 import android.app.KeyguardManager
 import android.os.UserManager
 import kotlinx.coroutines.CancellationException
-import app.cash.sqldelight.coroutines.asFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -61,8 +59,7 @@ internal object AndroidDeferredAudit {
         }
         current.observer.launch {
             var previous: Boolean? = null
-            database.database.deferredAuditQueries.isFinanceBlocked().asFlow()
-                .map { it.executeAsOne() }.distinctUntilChanged()
+            audit.observeFinanceRestriction().distinctUntilChanged()
                 .catch { failure ->
                     if (failure is CancellationException) throw failure
                     if (auditFor(database) === audit) audit.readStatusForAdmission()

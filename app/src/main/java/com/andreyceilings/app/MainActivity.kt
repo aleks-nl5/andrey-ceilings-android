@@ -196,7 +196,7 @@ class MainActivity : ComponentActivity() {
                     val appContent: @androidx.compose.runtime.Composable () -> Unit = {
                     AndroidEstimateDocumentExport {
                         CeilingsApp(
-                            databaseOpening = databaseOpening.value || (admittedDatabase != null && auditStatus == null),
+                            databaseOpening = databaseOpening.value,
                             appLanguage = appLanguage,
                             navigationState = navigationSession.state,
                             themeMode = themeMode.value,

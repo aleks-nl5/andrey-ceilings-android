@@ -1,6 +1,9 @@
 package com.andreyceilings.shared.db
 
 import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.coroutines.asFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import com.andreyceilings.shared.estimate.FrozenEstimateIntegrityViolation
 import com.andreyceilings.shared.estimate.UnsupportedFrozenEstimateCurrency
 import com.andreyceilings.shared.estimate.UnsupportedFrozenEstimateFormat
@@ -79,6 +82,8 @@ class DeferredAudit internal constructor(
     }
 
     fun isRestricted(): Boolean = queries.isRestricted().executeAsOne()
+
+    fun observeFinanceRestriction(): Flow<Boolean> = queries.isFinanceBlocked().asFlow().map { it.executeAsOne() }
 
     /** One scheduler or manual caller owns the run. Each transaction covers at most one validation unit. */
     suspend fun resume(manual: Boolean = false, allowed: () -> Boolean = { true }): DeferredAuditStatus {
