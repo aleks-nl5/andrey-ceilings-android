@@ -8,13 +8,12 @@ on:
         options: [compile, generate, compare]
         default: compile
         required: true
-  # Temporary draft bootstrap: compile only, no emulator or timing jobs.
+  # Temporary draft bootstrap: this workflow-file change requests generation.
+  # Remove before integration; source-only pushes must not launch emulators.
   push:
     branches: [feat/startup-performance]
     paths:
       - '.github/workflows/performance.yml'
-      - 'app/src/benchmark/**'
-      - 'performance/**'
 permissions:
   contents: read
 concurrency:
@@ -25,7 +24,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      OPERATION: ${{ github.event_name == 'workflow_dispatch' && inputs.operation || 'compile' }}
+      OPERATION: ${{ github.event_name == 'workflow_dispatch' && inputs.operation || 'generate' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -76,6 +75,31 @@ jobs:
           disable-animations: false
           emulator-options: -no-snapshot -no-window -gpu swiftshader -noaudio -no-boot-anim
           script: gradle --no-daemon -PperformanceTooling=true :performance:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andreyceilings.performance.GenerateProfiles --stacktrace
+      - name: Verify generated profile evidence
+        if: env.OPERATION == 'generate'
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          import re
+
+          output = Path("performance/build/outputs/connected_android_test_additional_output")
+          inventory = []
+          for path in sorted(output.rglob("*-prof.txt")):
+              data = path.read_bytes()
+              lines = [line for line in data.decode("utf-8").splitlines() if line.strip() and not line.startswith("#")]
+              owned = sum(bool(re.match(r"^[HSP]*Lcom/andreyceilings/", line)) for line in lines)
+              inventory.append({"file": str(path.relative_to(output)), "sha256": hashlib.sha256(data).hexdigest(),
+                                "rules": len(lines), "app_owned_rules": owned})
+          Path("performance-receipt/profile-inventory.json").write_text(json.dumps(inventory, indent=2) + "\n")
+          print(json.dumps(inventory, indent=2))
+          for method, suffix in (("startup", "-baseline-prof.txt"), ("startup", "-startup-prof.txt"),
+                                 ("rootNavigation", "-baseline-prof.txt")):
+              assert any(method + suffix in row["file"] and row["app_owned_rules"] > 0 for row in inventory), (
+                  f"Missing nonempty app-owned rules for {method}{suffix}"
+              )
+          PY
       - name: Compare compilation modes (emulator smoke only)
         if: env.OPERATION == 'compare'
         uses: reactivecircus/android-emulator-runner@v2
