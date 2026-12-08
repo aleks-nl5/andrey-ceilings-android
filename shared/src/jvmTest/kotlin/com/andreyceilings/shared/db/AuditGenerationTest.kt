@@ -1,0 +1,275 @@
+package com.andreyceilings.shared.db
+
+import app.cash.sqldelight.db.AfterVersion
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.andreyceilings.shared.estimate.ConsolidatedDiscount
+import com.andreyceilings.shared.estimate.ConsolidatedDocumentRef
+import com.andreyceilings.shared.estimate.ConsolidatedDraft
+import com.andreyceilings.shared.estimate.ConsolidatedEstimateRepository
+import com.andreyceilings.shared.estimate.ConsolidatedSave
+import com.andreyceilings.shared.estimate.ImmutableEstimateRepository
+import com.andreyceilings.shared.estimate.consolidatedSourceProof
+import com.andreyceilings.shared.livepricing.QuoteDiscountMode
+import kotlinx.datetime.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class AuditGenerationTest {
+    @Test
+    fun v31MigrationPreservesFrozenRowsAndBackfillsProjects() = withDatabase { driver, db ->
+        val repo = ImmutableEstimateRepository(db)
+        val source = MeasurementPricingFixture.seed(db)
+        val issued = repo.saveIndividual(FrozenIndividualEstimateProof.command(db, source), 2026, 600)
+        val frozen = repo.exactIndividual(issued.seriesUuid, issued.initialRevisionUuid)
+        val receipt = db.frozenEstimateQueries.selectV1ReceiptByRevision(issued.initialRevisionUuid).executeAsOne()
+        val reservations = db.estimateIssuanceQueries.selectAllReservations().executeAsList()
+        removeAuditGenerationSchema(driver)
+        execute(driver, "PRAGMA user_version = 31")
+        PriceCatalogSchema.verifyStructure(driver, 31)
+
+        assertFailsWith<IllegalStateException> {
+            PriceCatalogSchema.migrate(driver, 31, 32, AfterVersion(31) { error("Inject upgrade rollback") })
+        }
+        assertEquals(31L, scalar(driver, "PRAGMA user_version"))
+        PriceCatalogSchema.verifyStructure(driver, 31)
+        assertEquals(frozen, repo.exactIndividual(issued.seriesUuid, issued.initialRevisionUuid))
+
+        openDesktopPriceCatalog(driver, previouslyExisting = true)
+        assertEquals(32L, scalar(driver, "PRAGMA user_version"))
+        PriceCatalogSchema.verifyStructure(driver, 32) // Same exact object fingerprint as fresh v32.
+        assertEquals(frozen, repo.exactIndividual(issued.seriesUuid, issued.initialRevisionUuid))
+        assertEquals(receipt, db.frozenEstimateQueries.selectV1ReceiptByRevision(issued.initialRevisionUuid).executeAsOne())
+        assertEquals(reservations, db.estimateIssuanceQueries.selectAllReservations().executeAsList())
+        val generations = AuditGenerations(db)
+        val stamp = assertNotNull(generations.project(source.projectId))
+        assertEquals(0L, stamp.projectGeneration)
+        assertEquals(0L, stamp.financeGeneration)
+        assertEquals(0L, generations.global().auditGeneration)
+        openDesktopPriceCatalog(driver, previouslyExisting = true)
+        assertEquals(stamp, generations.project(source.projectId))
+        assertEquals(27L, PriceCatalogSchema.minimumInstalledVersion)
+        assertEquals(27L, PriceCatalogSchema.minimumPortableRestoreVersion)
+    }
+
+    @Test
+    fun localCommittedWorkAndUnrelatedChangesKeepTheirScope() = withDatabase { driver, db ->
+        val source = MeasurementPricingFixture.seed(db)
+        val otherId = project(db, "Independent")
+        val repo = ImmutableEstimateRepository(db)
+        val issued = repo.saveIndividual(FrozenIndividualEstimateProof.command(db, source), 2026, 600)
+        val generations = AuditGenerations(db)
+        val sourceStamp = assertNotNull(generations.project(source.projectId))
+        val otherStamp = assertNotNull(generations.project(otherId))
+        val initialGlobal = generations.global()
+
+        execute(driver, "UPDATE projects SET title = 'Changed address label', updatedAt = updatedAt + 1")
+        execute(driver, "UPDATE room_measurements SET lengthMeters = lengthMeters + 1, updatedAt = updatedAt + 1")
+        execute(driver, "UPDATE price_items SET updatedAt = updatedAt + 1")
+        execute(driver, "UPDATE calendar_settings SET zoneId = 'UTC'")
+        execute(driver, "UPDATE estimate_v1_frozen SET totalCents = totalCents")
+        assertEquals(initialGlobal, generations.global())
+        assertEquals(sourceStamp, generations.project(source.projectId))
+
+        execute(driver, "UPDATE estimate_revision_workflow SET status = 'SENT', version = version + 1")
+        assertEquals(initialGlobal.auditGeneration + 1, generations.global().auditGeneration)
+        assertEquals(initialGlobal.financeGeneration, generations.global().financeGeneration)
+        val after = assertNotNull(generations.project(source.projectId))
+        assertNotEquals(sourceStamp, after)
+        assertEquals(otherStamp, generations.project(otherId))
+        assertEquals("SENT", repo.exactIndividual(issued.seriesUuid, issued.initialRevisionUuid)?.status?.name)
+
+        assertFalse(generations.publishIfCurrent(sourceStamp) { error("Stale publication") })
+        assertFalse(generations.publishIfCurrent(initialGlobal) { error("Stale global publication") })
+        assertTrue(generations.publishIfCurrent(otherStamp) {})
+        val beforeRollback = generations.global()
+        assertFailsWith<IllegalStateException> {
+            db.transaction {
+                execute(driver, "UPDATE estimate_revision_workflow SET status = 'REJECTED'")
+                assertNotEquals(after, generations.project(source.projectId))
+                error("Roll back business and generation together")
+            }
+        }
+        assertEquals(after, generations.project(source.projectId))
+        assertEquals(beforeRollback, generations.global())
+        assertEquals("SENT", repo.exactIndividual(issued.seriesUuid, issued.initialRevisionUuid)?.status?.name)
+
+        execute(driver, "INSERT INTO estimate_issuance_policy VALUES (1, '{}')")
+        assertEquals(beforeRollback.financeGeneration, generations.global().financeGeneration)
+        assertNotEquals(beforeRollback.auditGeneration, generations.global().auditGeneration)
+        execute(driver, "INSERT INTO issuer_assets VALUES ('" + "a".repeat(64) + "', 'image/png', 1, 1, X'00')")
+        assertTrue(generations.global().financeGeneration > beforeRollback.financeGeneration)
+        assertFalse(generations.publishIfCurrent(otherStamp) { error("Wide invalidation missed") })
+    }
+
+    @Test
+    fun consolidatedMembersAndCrossTableReceiptConflictsInvalidateCorrectScopes() = withDatabase { driver, db ->
+        val source = MeasurementPricingFixture.seed(db)
+        val otherId = project(db, "Independent")
+        val owner = assertNotNull(ProjectRepository(db).find(source.projectId))
+        val repo = ImmutableEstimateRepository(db)
+        val issued = repo.saveIndividual(FrozenIndividualEstimateProof.command(db, source), 2026, 600)
+        val quote = assertNotNull(repo.exactIndividual(issued.seriesUuid, issued.initialRevisionUuid))
+        val ref = ConsolidatedDocumentRef(source.measurementUuid, issued.seriesUuid, issued.initialRevisionUuid,
+            quote.frozen.consolidatedSourceProof())
+        val result = ConsolidatedEstimateRepository(db).save(
+            ConsolidatedSave(newRecordUuid(), owner.id, owner.uuid, null, null,
+                ConsolidatedDraft("Consolidated", ConsolidatedDiscount(QuoteDiscountMode.FIXED, 0), listOf(ref))),
+            LocalDate(2026, 1, 1), 700
+        )
+        val generations = AuditGenerations(db)
+        val before = assertNotNull(generations.project(owner.id))
+        val independent = assertNotNull(generations.project(otherId))
+        execute(driver, "DELETE FROM consolidated_members")
+        assertFalse(generations.publishIfCurrent(before) { error("Stale consolidated membership admitted") })
+        assertTrue(generations.publishIfCurrent(independent) {})
+
+        val operation = db.consolidatedQuotesQueries.revision(result.revisionUuid).executeAsOne().operationUuid
+        driver.execute(null, "UPDATE estimate_save_receipts SET operationUuid = ?", 1) { bindString(0, operation) }
+        assertFalse(generations.publishIfCurrent(independent) { error("Cross-table operation conflict missed") })
+    }
+
+    @Test
+    fun ownershipReplacementOrphansAndRetiredProjectsRejectOldStamps() = withDatabase { driver, db ->
+        val source = MeasurementPricingFixture.seed(db)
+        val second = project(db, "Destination")
+        val third = project(db, "Independent")
+        val repo = ImmutableEstimateRepository(db)
+        val issued = repo.saveIndividual(FrozenIndividualEstimateProof.command(db, source), 2026, 600)
+        val generations = AuditGenerations(db)
+        val global = generations.global()
+        val before = assertNotNull(generations.project(source.projectId))
+        val secondBefore = assertNotNull(generations.project(second))
+        val thirdBefore = assertNotNull(generations.project(third))
+        assertFails {
+            execute(driver, "UPDATE room_measurements SET projectId = $second WHERE projectId = ${source.projectId}")
+        }
+        assertEquals(global, generations.global())
+        execute(driver, "UPDATE estimate_series SET measurementUuid = NULL WHERE projectId = ${source.projectId}")
+        val unlinked = assertNotNull(generations.project(source.projectId))
+        execute(driver, "UPDATE estimate_series SET projectId = $second WHERE projectId = ${source.projectId}")
+        assertTrue(assertNotNull(generations.project(source.projectId)).projectGeneration > unlinked.projectGeneration)
+        assertTrue(assertNotNull(generations.project(source.projectId)).projectGeneration > before.projectGeneration)
+        assertTrue(assertNotNull(generations.project(second)).projectGeneration > secondBefore.projectGeneration)
+        assertEquals(thirdBefore, generations.project(third))
+        driver.execute(null, "UPDATE estimate_series SET measurementUuid = ? WHERE projectId = $second", 1) {
+            bindString(0, source.measurementUuid)
+        }
+        assertTrue(generations.global().financeGeneration > global.financeGeneration)
+        assertFalse(generations.publishIfCurrent(thirdBefore) { error("Relationship fallback missed") })
+
+        val thirdCurrent = assertNotNull(generations.project(third))
+        execute(driver, "UPDATE projects SET deletedAt = 5000 WHERE id = $third")
+        assertNull(generations.project(third))
+        assertFalse(generations.publishIfCurrent(thirdCurrent) { error("Retired scope admitted") })
+
+        val replacementId = project(db, "Replacement")
+        val prior = assertNotNull(generations.project(replacementId))
+        // recursive_triggers is deliberately off here. SQLite can omit REPLACE's implicit DELETE trigger.
+        execute(driver, "PRAGMA recursive_triggers = OFF")
+        execute(driver, """
+            INSERT OR REPLACE INTO projects(id, title, createdAt, uuid, updatedAt)
+            VALUES ($replacementId, 'Replacement active row', 700, '${prior.projectUuid}', 700)
+        """.trimIndent())
+        assertFalse(generations.publishIfCurrent(prior) { error("Project ID reuse admitted") })
+        val beforeRowIdChange = assertNotNull(generations.project(replacementId))
+        val movedId = replacementId + 500
+        execute(driver, "UPDATE projects SET rowid = $movedId WHERE id = $replacementId")
+        assertFalse(generations.publishIfCurrent(beforeRowIdChange) { error("Old rowid admitted") })
+        assertNotNull(generations.project(movedId))
+        execute(driver, "DELETE FROM projects WHERE id = $movedId")
+        assertEquals(0L, scalar(driver, "SELECT count(*) FROM audit_v32_project WHERE projectId = $replacementId"))
+        assertEquals(0L, scalar(driver, "SELECT count(*) FROM audit_v32_project WHERE projectId = $movedId"))
+
+        val beforeOrphan = generations.global()
+        execute(driver, "PRAGMA foreign_keys = OFF")
+        execute(driver, """
+            INSERT INTO estimate_revision_tombstones VALUES ('missing-revision', 700)
+        """.trimIndent())
+        assertTrue(generations.global().financeGeneration > beforeOrphan.financeGeneration)
+        assertNotNull(repo.revision(issued.initialRevisionUuid))
+
+        execute(driver, "UPDATE estimate_series SET projectId = 0 WHERE projectId = $second")
+        val beforeUnownedWorkflow = generations.global()
+        execute(driver, "UPDATE estimate_revision_workflow SET version = version + 1")
+        assertTrue(generations.global().financeGeneration > beforeUnownedWorkflow.financeGeneration)
+    }
+
+    @Test
+    fun malformedMetadataAndOverflowAbortWithoutMutatingBusinessRows() = withDatabase { driver, db ->
+        val project = project(db, "Original")
+        val generations = AuditGenerations(db)
+        val initial = assertNotNull(generations.project(project))
+        val global = generations.global()
+        assertFails { execute(driver, "UPDATE OR IGNORE projects SET id = 0 WHERE id = $project") }
+        assertEquals(initial, generations.project(project))
+        assertEquals(global, generations.global())
+        execute(driver, "DELETE FROM audit_v32_project WHERE projectId = $project")
+        assertFailsWith<IllegalStateException> { generations.project(project) }
+        assertFails { execute(driver, "UPDATE projects SET deletedAt = 700 WHERE id = $project") }
+        assertFailsWith<IllegalStateException> { PriceCatalogSchema.verifyStructure(driver) }
+        assertNotNull(ProjectRepository(db).find(project))
+        execute(driver, "INSERT INTO audit_v32_project VALUES ($project, ${initial.projectGeneration})")
+        execute(driver, "PRAGMA ignore_check_constraints = ON")
+        execute(driver, "UPDATE audit_v32_generation SET financeGeneration = 'malformed'")
+        assertFailsWith<IllegalStateException> { generations.global() }
+        assertFails { execute(driver, "UPDATE projects SET deletedAt = 700 WHERE id = $project") }
+        assertNotNull(ProjectRepository(db).find(project))
+        execute(driver, "UPDATE audit_v32_generation SET financeGeneration = 0, auditGeneration = 9223372036854775807")
+        execute(driver, "PRAGMA ignore_check_constraints = OFF")
+        assertFails { execute(driver, "UPDATE OR IGNORE projects SET deletedAt = 700 WHERE id = $project") }
+        assertEquals(Long.MAX_VALUE, generations.global().auditGeneration)
+        assertNotNull(ProjectRepository(db).find(project))
+        execute(driver, "DELETE FROM audit_v32_generation")
+        assertFailsWith<IllegalStateException> { generations.global() }
+        assertFails { execute(driver, "UPDATE OR IGNORE projects SET deletedAt = 700 WHERE id = $project") }
+        assertNotNull(ProjectRepository(db).find(project))
+    }
+
+    @Test
+    fun restoredEpochAndDifferentDatabaseRejectClonedPublicationTokens() = withDatabase { driver, db ->
+        val projectId = project(db, "Restore")
+        val generations = AuditGenerations(db)
+        val original = generations.global()
+        val prior = assertNotNull(generations.project(projectId))
+        rotateRestoredAuditEpoch(driver)
+        val restored = generations.global()
+        assertEquals(original.copy(replacementEpoch = restored.replacementEpoch), restored)
+        assertNotEquals(original.replacementEpoch, restored.replacementEpoch)
+        assertFalse(generations.publishIfCurrent(prior) { error("Old epoch admitted") })
+        assertTrue(generations.publishIfCurrent(assertNotNull(generations.project(projectId))) {})
+        withDatabase { _, otherDb ->
+            project(otherDb, "Independent database")
+            assertFalse(AuditGenerations(otherDb).publishIfCurrent(restored) { error("Foreign DB admitted") })
+        }
+    }
+
+    @Test
+    fun missingOrRewrittenTriggerIsRejectedEvenWithSameName() = withDatabase { driver, _ ->
+        execute(driver, "DROP TRIGGER audit_v32_projects_insert")
+        execute(driver, "CREATE TRIGGER audit_v32_projects_insert AFTER INSERT ON projects BEGIN SELECT 1; END")
+        assertFailsWith<SchemaFingerprintMismatch> { PriceCatalogSchema.verifyStructure(driver, 32) }
+        assertFailsWith<SchemaFingerprintMismatch> { PriceCatalogSchema.verifyStructure(driver, 31) }
+    }
+
+    private fun project(db: PrototypeDatabase, title: String) =
+        ProjectRepository(db).createReturningId(null, title, createdAt = 500)
+
+    private fun scalar(driver: JdbcSqliteDriver, sql: String) = PriceNameUniquenessProof.scalar(driver, sql)
+
+    private fun execute(driver: JdbcSqliteDriver, sql: String) { driver.execute(null, sql, 0) }
+
+    private fun withDatabase(block: (JdbcSqliteDriver, PrototypeDatabase) -> Unit) {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            execute(driver, "PRAGMA foreign_keys = ON")
+            PriceCatalogSchema.create(driver)
+            block(driver, PrototypeDatabase(driver))
+        }
+    }
+}

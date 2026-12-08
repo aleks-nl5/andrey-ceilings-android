@@ -3,9 +3,10 @@ package com.andreyceilings.app.data.security
 import android.content.Context
 import com.andreyceilings.app.data.db.CeilingsDatabase
 import com.andreyceilings.app.data.db.DatabaseFilenameTransition
+import com.andreyceilings.shared.db.rotateRestoredAuditEpoch
+import com.andreyceilings.shared.settings.BackupPhase
 import java.io.File
 import java.io.FileOutputStream
-import com.andreyceilings.shared.settings.BackupPhase
 
 /**
  * Staged SQLCipher restore with a durable encrypted rollback snapshot.
@@ -210,6 +211,10 @@ internal object SqlCipherRestoreManager {
             val restored = CeilingsDatabase.get(context)
             check(restored.checkIntegrity()) { "Імпортована БД не пройшла integrity_check." }
             onPhase(BackupPhase.FINALIZING)
+            rotateRestoredAuditEpoch(restored.driver)
+            // Make the replacement epoch durable before clearing the rollback marker.
+            val checkpoint = restored.checkpoint(CeilingsDatabase.WalMode.FULL)
+            check(checkpoint.complete && checkpoint.frames >= 0) { "Restored audit epoch checkpoint failed" }
             DatabaseKeyManager.finishPendingRestore(context)
             pending = false
             if(!rawRecovery) rollback.delete()

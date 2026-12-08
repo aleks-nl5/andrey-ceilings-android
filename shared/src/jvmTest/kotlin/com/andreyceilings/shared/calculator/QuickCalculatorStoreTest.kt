@@ -239,6 +239,7 @@ class QuickCalculatorStoreTest {
         try {
             open().use { driver ->
                 PriceCatalogSchema.create(driver)
+                removeAuditGenerationSchema(driver)
                 driver.execute(null, "DROP TABLE calculator_preferences", 0)
                 driver.execute(null, "PRAGMA user_version=30", 0)
                 PriceCatalogSchema.verifyStructure(driver, 30)
@@ -252,7 +253,7 @@ class QuickCalculatorStoreTest {
                 val preferences = QuickCalculatorPreferencesRepository(db)
                 val default = QuickCalculatorPreferences()
                 assertEquals(default, preferences.load())
-                assertEquals(31L, scalar(driver, "PRAGMA user_version"))
+                assertEquals(PriceCatalogSchema.version, scalar(driver, "PRAGMA user_version"))
                 assertTrue(preferences.save(default, edited))
                 assertFalse(preferences.save(default, default))
             }

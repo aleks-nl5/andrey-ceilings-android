@@ -30,6 +30,8 @@ class ProductionDatabaseStartupTest {
 
     @Test fun v30FilenameTransitionKeepsCommittedWalAndExistingKey() = filenameTransition(30L)
 
+    @Test fun v31FilenameTransitionKeepsCommittedWalAndExistingKey() = filenameTransition(31L)
+
     private fun filenameTransition(version: Long) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val writerName = "filename-transition-writer.db"
@@ -80,9 +82,10 @@ class ProductionDatabaseStartupTest {
 
     /** Build the audited previous DDL, not a current database with a forged user_version. */
     private fun installExactSupportedPreviousSchema(driver: app.cash.sqldelight.db.SqlDriver, version: Long) {
-        require(version in 27L..30L)
+        require(version in 27L..31L)
         PrototypeDatabase(driver).transaction {
-            driver.execute(null, "DROP TABLE calculator_preferences", 0)
+            removeAuditGenerationSchema(driver)
+            if (version < 31L) driver.execute(null, "DROP TABLE calculator_preferences", 0)
             if (version < 30L) driver.execute(null, "DROP TABLE calendar_sync_rule_intent", 0)
             if (version < 29L) driver.execute(null, "DROP TABLE calendar_portable_intent", 0)
             if (version == 27L) {
@@ -118,8 +121,8 @@ class ProductionDatabaseStartupTest {
                         "UPDATE calendar_portable_intent SET remindersRequested=1, busyRequested=0", 0)
                     if (version >= 30L) driver.execute(null,
                         "UPDATE calendar_sync_rule_intent SET suspended=1", 0)
+                    if (version >= 31L) database.calculatorPreferencesQueries.setCalculatorPreferences(0, 1, 0)
                     if (version < PriceCatalogSchema.version) installExactSupportedPreviousSchema(driver, version)
-                    else database.calculatorPreferencesQueries.setCalculatorPreferences(0, 1, 0)
                     work
                 }
                 val source = context.getDatabasePath(name)
@@ -425,6 +428,7 @@ class ProductionDatabaseStartupTest {
             WorkSchedule(WorkTimeMode.DATE_ONLY, TimeZone.UTC, listOf(WorkDay(0))),
             "Production calendar round trip", "MEASURE")
         val workKey = assertIs<CalendarSaveResult.Saved>(calendar.save(CalendarSave(workDraft))).key
+        val backedUpGeneration = db.database.auditGenerationQueries.readGlobal().executeAsOne()
         val envelope=PortableBackupManager.create(context,db,"production-round-trip".toCharArray())
         try {
             val contents=PortableBackupManager.validate(context,envelope,"production-round-trip".toCharArray())
@@ -433,6 +437,9 @@ class ProductionDatabaseStartupTest {
                 assertTrue(calendar.delete(workKey, work.version, CalendarEditScope.OCCURRENCE))
                 assertNull(calendar.exact(workKey))
                 val restored=SqlCipherRestoreManager.restore(context,contents)
+                val restoredGeneration = restored.database.auditGenerationQueries.readGlobal().executeAsOne()
+                assertTrue(backedUpGeneration.replacementEpoch != restoredGeneration.replacementEpoch)
+                assertEquals(backedUpGeneration.copy(replacementEpoch = restoredGeneration.replacementEpoch), restoredGeneration)
                 assertEquals(expected,restored.clients().count())
                 assertEquals(expectedLines,LinePlacementRepository(restored.database).all())
                 assertEquals(workDraft, CalendarRepository(restored.database).exact(workKey)?.draft)

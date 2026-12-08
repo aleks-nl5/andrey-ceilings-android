@@ -21,6 +21,8 @@ object PriceCatalogSchema : SqlSchema<QueryResult.Value<Unit>> {
         verifyCalendarStructure(driver, version)
         if (version >= 27) verifyDocumentSettingsStructure(driver)
         verifyCalculatorPreferencesSchema(driver, version)
+        verifyAuditGenerationStructure(driver, version)
+        if (version >= 32L) verifyAuditGenerationContents(driver)
     }
 
     // The production support floor is explicit, not automatically the latest version.
@@ -69,6 +71,7 @@ object PriceCatalogSchema : SqlSchema<QueryResult.Value<Unit>> {
         if (oldVersion >= 16) verifyFrozenEstimateStructure(driver, oldVersion)
         verifyCalendarStructure(driver, oldVersion)
         verifyCalculatorPreferencesSchema(driver, oldVersion)
+        verifyAuditGenerationStructure(driver, oldVersion)
         var statement=0
         val observed=object:SqlDriver by driver {
             override fun execute(identifier:Int?,sql:String,parameters:Int,binders:(app.cash.sqldelight.db.SqlPreparedStatement.()->Unit)?):QueryResult<Long> {

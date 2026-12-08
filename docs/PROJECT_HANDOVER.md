@@ -1,6 +1,10 @@
 # Libellaro — Project Handover
 
-## CURRENT — S1B.1 resumed on test-only schemas (08.12.2026)
+## CURRENT — S1B.1 foundations for independent review (08.12.2026)
+
+Issue #214 and Draft PR #215 contain the v31 → v32 transactional migration, global and project generations, and restore-epoch admission. The installed and portable restore floor is v27. Full startup auditing stays enabled. See the [implemented trigger matrix and verification record](STARTUP_PERFORMANCE_S1B1.md). Independent review is the next gate. S1B.0 applies before the first schema-changing update to a public or non-disposable baseline under the owner clarification below.
+
+## HISTORICAL — S1B.1 resumed on test-only schemas (08.12.2026)
 
 Issue #214, Draft PR #215, feat/startup-performance. Owner clarified that current DBs are disposable test data; approved continuation of v32 using existing transactional migration. Owner clarification (08.12.2026): all currently deployed databases are disposable pre-release test data. Decisions 05/06/09 on additional protected pre-upgrade snapshot, post-commit rollback/recovery and dedicated storage admission are mandatory before distributing the first schema-changing update to a public/user-data baseline (or any earlier deployment containing real non-disposable user data), not a prerequisite to current test-only schema changes or initial fresh-install public baseline. Preserve existing transactional migration, schema/content verification, encryption/WAL, backup/restore and fail-closed behavior; no destructive reset, no removal of supported paths during S1B, no production protection bypass. Record and implement the deferred protection with the first applicable migration before distribution. Existing historical test-schema cleanup/final audit and fresh-init/current backup-restore proof remain unchanged. Codex preflight e480f525 is accepted as gap inventory, not v32 implementation. [Revised S1B.1 task](STARTUP_PERFORMANCE_S1B1_CODEX_TASK.md) is current; [S1B.0](STARTUP_PERFORMANCE_MIGRATION_GATE_CODEX_TASK.md) deferred to first applicable public update. Runtime remains v31/floor27, full startup audit ON. Eight architecture decisions unchanged. No new runtime code, FULL, Ready or merge in this checkpoint.
 

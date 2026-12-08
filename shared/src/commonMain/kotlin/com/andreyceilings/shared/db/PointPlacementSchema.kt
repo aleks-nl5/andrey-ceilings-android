@@ -5,7 +5,8 @@ import app.cash.sqldelight.db.SqlDriver
 
 /** Diagnostic identifiers are restricted to application-owned objects, never SQL or user values. */
 class SchemaFingerprintMismatch(val objectId: String) : IllegalStateException("Unsupported schema fingerprint") {
-    init { require(objectId=="point_objects" || objectId in pointV8SchemaDefinitions || objectId in pointV9SchemaDefinitions ||
+    init { require(objectId in setOf("point_objects", "audit_v32_unexpected", "audit_v32_objects") ||
+        objectId in pointV8SchemaDefinitions || objectId in pointV9SchemaDefinitions ||
         objectId in pointV11SchemaDefinitions || objectId in pointV10SchemaDefinitions || objectId in pointV20SchemaDefinitions) { "Unknown schema diagnostic identifier" } }
 }
 

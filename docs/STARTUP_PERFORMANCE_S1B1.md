@@ -1,10 +1,26 @@
-# S1B.1 preflight and migration gate
+# S1B.1 transactional change tracking
 
 [Issue #214](https://github.com/aleks-nl5/andrey-ceilings-android/issues/214) · [Draft PR #215](https://github.com/aleks-nl5/andrey-ceilings-android/pull/215) · [Implementation packet](STARTUP_PERFORMANCE_S1B1_CODEX_TASK.md) · [Eight decisions](STARTUP_PERFORMANCE_DEFERRED_AUDIT.md)
 
-Inspected `d53c1c19726a46e327f60b009b19e01d3db2cd67`. The packet directs implementation to stop when the existing mechanisms cannot satisfy the protected migration policy. This gate is blocked. Production remains at v31, with installed and portable floor v27 and full startup auditing enabled. The matrix and design below are review inputs for the eventual migration.
+## Current implementation
 
-## CURRENT — owner scope clarification (08.12.2026)
+Migration `31.sqm` creates the same v32 tables and triggers as a fresh database. It seeds a database identity and replacement epoch, initializes the global counters and backfills the project generations at zero in the migration transaction. The installed and portable restore floor stays v27. Fresh and migrated opens verify the stored SQL fingerprint and generation rows. Full startup, migration and restore audits stay enabled.
+
+`audit_v32_generation` stores the global audit serial and the last serial that invalidated finance across all projects. `audit_v32_project` stores the last affected serial for each project. A trigger inserts an event into `audit_v32_change` and consumes it within the same statement. The table is empty after committed work. Indexed lookups resolve affected identities and validate the metadata before advancing the serial. A rollback reverts both the business mutation and its serials. Missing or malformed generations and exhaustion abort tracked writes.
+
+| Trigger scope | Committed changes |
+| --- | --- |
+| Project-local and global audit | Individual estimate series, revisions and lines, frozen payloads, workflows, choices, tombstones, receipts and issuer bindings. Consolidated series, revisions, members, workflow and issuer bindings. Updates capture both owners. Project insertion and soft delete, and measurement soft delete, advance their local scope. |
+| Global audit | Nonconflicting writes to issuance and numbering settings, numbering editor and sequence floors, document preferences and issuer profile. A fresh number reservation with no owner or operation receipt affects audit at insertion. Writes to these policies do not rewrite frozen documents. |
+| Global audit and finance across projects | Unresolved owners, ownership or identity changes on measurement roots, project identity changes and physical deletion, measurement insertion and physical deletion, and ambiguous dependencies such as a member with mismatched owners or a cross-table operation/revision collision. Shared issuer snapshot/asset changes, existing number reservation edits and deletes also use this path. |
+| SQLite replacement | Before-trigger indexed probes cover conflicts that could hide an implicit delete, including physical rowid replacement. An upsert or ignored insert that hits such a probe may conservatively advance the shared finance stamp. Unchanged ordinary UPDATE values are ignored by the after triggers. |
+| Outside generation coverage | Calendar, live pricing, calculator, and geometry or display-only edits that leave project and measurement identity/activity intact. Full integrity and foreign-key checks still cover their existing scope. |
+
+Capture generation stamps with the data read in a short transaction. `AuditGenerations.publishIfCurrent` claims the writer lock before comparing a stamp and running a synchronous publication. A new database or successful restore rejects stamps from the previous identity or epoch. Android rotates the restored epoch under the existing exclusive gate and checkpoints the WAL before clearing the rollback marker. Interrupted restore uses the existing rollback path. A later session coordinator must also retire in-memory work when its source session closes.
+
+The candidate finance-summary and audit-checkpoint layouts below remain design inputs. No results or checkpoints are persisted in this stage. Review and finalize the service schema before accepting a v32 baseline. Once a v32 fingerprint has been distributed and accepted, an incompatible change requires a reviewed forward migration. Generation equality only establishes freshness against tracked writes. Exact read, export and save validation continue to establish content integrity.
+
+## Owner scope clarification (08.12.2026)
 
 Owner clarification (08.12.2026): all currently deployed databases are disposable pre-release test data. Decisions 05/06/09 on additional protected pre-upgrade snapshot, post-commit rollback/recovery and dedicated storage admission are mandatory before distributing the first schema-changing update to a public/user-data baseline (or any earlier deployment containing real non-disposable user data), not a prerequisite to current test-only schema changes or initial fresh-install public baseline. Preserve existing transactional migration, schema/content verification, encryption/WAL, backup/restore and fail-closed behavior; no destructive reset, no removal of supported paths during S1B, no production protection bypass. Record and implement the deferred protection with the first applicable migration before distribution. Existing historical test-schema cleanup/final audit and fresh-init/current backup-restore proof remain unchanged. The preflight gap is recorded for future public updates, not a current S1B.1 stop condition. Resume the revised S1B.1 packet; no v32 implementation existed at this checkpoint. The historical native protected-upgrade proof below is deferred; targeted transactional v32 migration/generation tests remain required.
 
@@ -41,7 +57,7 @@ Apply INSERT/UPDATE/DELETE coverage to every included table. The proposed scopes
 
 Most frozen-domain links are restrictive, indexed identities, or explicitly checked provenance. A trigger must never use a table scan to find all documents affected by a shared digest, operation UUID or invalid link. Use indexed point lookups and a conservative global fallback if endpoints are absent, mismatched or too broad. Address SQLite row replacement explicitly. With recursive triggers disabled, implicit deletes from `INSERT OR REPLACE` can omit DELETE-trigger effects. Existing generated upserts use UPDATE clauses; a future capture proof must account for raw REPLACE and FK actions too.
 
-## Foundation contract after the gate
+## Preflight design and candidate service layouts
 
 - One checked singleton holds durable DB identity, replacement epoch and shared invalidations. Keep global audit invalidation independent of financial-wide invalidation so a proven local financial edit can advance the affected project and global relationship audit without dirtying every finance summary. Project generations key to live project identity with indexed lookup. Retired identities must not admit a stale scope if a numeric ID is reused. Relevant trigger writes share the business transaction. No-op updates use null-safe value comparisons on relevant fields. Missing rows, invalid types, inconsistent project identity and signed 64-bit exhaustion fail closed rather than allocating a reused generation or silently reseeding. Verify fresh and migrated trigger bodies and metadata constraints against a version-aware fingerprint. Service writes belong to separate tables, outside the business trigger set.
 - Read exact sources and generation stamps in one short transaction. Compare DB/epoch, policy and relevant global/project stamps in the publication transaction before admission. Session retirement also rejects late in-memory results. A restore of an earlier copy can bring its own old epoch and checkpoints. Advance replacement identity before exposing the newly validated session, under exclusive recovery admission. If publication cannot prove marker/epoch ordering across a crash or rollback, discard checkpoint/cache admission conservatively. A stamp match establishes freshness against tracked writes; exact and full verification still establish content integrity.
@@ -49,7 +65,7 @@ Most frozen-domain links are restrictive, indexed identities, or explicitly chec
 - A fresh/migrated v32 shape must have one accepted fingerprint. Before any v32 APK is distributed, review and finalize the initial migration plus any service-table layout included in that version. If a compatible service layout cannot be finalized, keep the v32 build undistributed. An already distributed/accepted v32 cannot silently acquire a different incompatible schema fingerprint.
 - Pending proof on an isolated populated v31 fixture includes fresh/migrated equivalence, preserving receipts and amounts, real commits and rollbacks, OLD/NEW remapping, indirect and raw SQL mutations, unrelated updates/no-ops, deletion/reuse, missing metadata and overflow, stale publish rejection, and Android failure/restart with a protected pre-migration image. Device SQLCipher must cover the live and legacy basename, committed WAL, ENOSPC, post-upgrade verification failure and process loss.
 
-No schema v32 or runtime implementation was enabled at this preflight.
+This preflight was recorded on v31 at `d53c1c19726a46e327f60b009b19e01d3db2cd67`. The implementation and scope clarification above supersede its stop condition.
 
 ## Checks on the current v31 baseline
 
@@ -63,3 +79,23 @@ git diff --check
 ```
 
 Gradle 9.7.0 / JDK 21 completed successfully. SQLDelight verified current migration snapshots against the v31 schema. Four Android JVM cases ran without failures or skips across `DatabaseStartupDiagnosticsTest` and `AutomaticBackupPublicationGateTest`. `StorageSpaceGuardTest` resides in Android instrumentation and did not run on this Linux host. All 57 CI policy tests passed. No v32, native crash-recovery or device execution is inferred from these results.
+
+## S1B.1 verification
+
+```bash
+gradle --offline --no-daemon --max-workers=2 --continue \
+  :shared:verifySqlDelightMigration :shared:jvmTest \
+  --tests '*AuditGenerationTest' --tests '*CalendarMigrationTest' \
+  --tests '*QuickCalculatorStoreTest' --tests '*ConsolidatedEstimateRepositoryTest' \
+  --tests '*FrozenRevisionValidationTest' --tests '*PointPlacementJdbcTest' \
+  :shared:compileCommonMainKotlinMetadata :desktopApp:compileKotlin \
+  :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin
+python3 -B -m unittest discover -s ci/tests
+git diff --check
+```
+
+An additional SQLite 3.53.1 check using the current SQL DDL confirmed rejection of invalid project rowids under `OR IGNORE`, movement of the stamp with a valid rowid change and finance-wide invalidation for a zero-owner orphan. `EXPLAIN QUERY PLAN` used indexed access for all 56 collision probes.
+
+Gradle 9.7.0 and JDK 21 verified the SQLDelight migrations and ran the targeted JVM suite. Of 34 discovered cases, 30 passed and four existing historical or Windows-specific cases were skipped. All seven `AuditGenerationTest` cases passed. All 57 CI policy tests passed.
+
+Common Kotlin metadata, the desktop JVM target, the Android debug app and the Android instrumentation sources compiled successfully. The first offline run lacked AndroidX test dependencies. `gradle --no-daemon --max-workers=2 :app:compileDebugAndroidTestKotlin` resolved them and completed successfully. Android instrumented tests were compiled only. Native Windows SQLCipher and iOS simulator tests were outside this Linux verification.
