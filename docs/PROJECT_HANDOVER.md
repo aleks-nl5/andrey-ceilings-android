@@ -1,5 +1,9 @@
 # Libellaro — Project Handover
 
+## CURRENT — Package A QUICK accepted; Package B task ready (08.12.2026)
+
+Package A review/QUICK gate accepted 08.12.2026: owner reports green; independently verified [QUICK #598](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/48046359632) completed/success, all five jobs including Android release/JVM, Windows and iOS compilation and receipt. Exact head 71d263e0644400d35ffcc4dd0aa1f7360e82373f changes docs only from runtime 1cde5d9249ab2f461d185882eb44cb15c30f6c8c. #597 cancelled, superseded; no code regression inferred from cancellation. Android log confirms selected shared JVM run includes ConsolidatedEstimateRepositoryTest and succeeds; no per-method XML receipt inspected. DeferredAuditTest, AuditGenerationTest, DashboardFinanceCacheTest and targeted new migration/evidence cases are not explicitly selected by that shared QUICK command; exact execution is not established. Before routine audit bypass, run the focused A suites on unchanged runtime as the first step of B, report actual tests/skips and resolve confirmed safety failures. No separate CI/physical stop gate; one combined B task. Native SQLCipher/restore races, cold worker and large-unit writer contention still unproven. Schema35/floor27, full startup audit ON at this checkpoint; no native physical/FULL acceptance. [Package B task](STARTUP_PERFORMANCE_PACKAGE_B_CODEX_TASK.md). No Ready/merge/FULL.
+
 ## CURRENT — Package A corrected; awaiting QUICK #597 (08.12.2026)
 
 Issue #214 / Draft PR #215 / feat/startup-performance. Main 65281dce143258f2e11afcf93a80cf84081e8f7b.
