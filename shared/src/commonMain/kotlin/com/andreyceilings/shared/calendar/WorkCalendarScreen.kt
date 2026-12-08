@@ -188,10 +188,16 @@ fun WorkCalendarScreen(
         dateValue = nextPeriod(date, mode, direction).toString()
         scope.launch { list.scrollToItem(0) }
     }
-    LaunchedEffect(store, range, zone, mode, firstDay, options != null, foreground) {
-        if (!foreground || options == null) return@LaunchedEffect
-        store?.prefetch(periodOf(nextPeriod(date, mode, -1), mode, firstDay), zone)
-        store?.prefetch(periodOf(nextPeriod(date, mode, 1), mode, firstDay), zone)
+    val periodReady = period is CalendarRead.Ready
+    val scrolling = list.isScrollInProgress
+    LaunchedEffect(store, range, zone, mode, firstDay, options != null, foreground,
+        query.isBlank(), periodReady, scrolling) {
+        if (!foreground || options == null || query.isNotBlank() || !periodReady || scrolling) return@LaunchedEffect
+        store?.prefetchAdjacent(
+            periodOf(nextPeriod(date, mode, -1), mode, firstDay),
+            periodOf(nextPeriod(date, mode, 1), mode, firstDay),
+            zone,
+        )
     }
     val filtered = (if (query.isBlank()) period.data() else search.data()).orEmpty().filter {
         (project == null || it.draft.projectUuid == project) &&

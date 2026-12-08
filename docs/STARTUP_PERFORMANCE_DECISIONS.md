@@ -50,3 +50,7 @@ Physical PERF v2 shows frozen estimate audit dominates startup. Owner agreed to 
 Owner approved fixed 7-day full audit cadence measured from last successful completion, resumable valid progress, no catch-up runs after absence, no overlapping backup and a manual check in DB diagnostics. Exact safety design pending; see canonical deferred audit document.
 
 Additional owner approvals: C change-aware resumable progress; C dynamic time budget (initial 50–100 ms, measured adjustment); C scope-aware integrity restrictions; recovery via independently verified previous revisions/measurement and existing validated backup/restore, no automatic repair, protect known-good backups. See canonical deferred audit document for constraints and remaining design.
+
+## 08.12.2026 — owner-approved remaining grouping
+
+A/B database/startup accepted at bounded physical performance/UI and QUICK scope. C: CPU, structured background work, visible priority and useful prefetch, subscriptions. D: RAM/cache/resource lifecycle. E: Compose/list/editor frame performance. F: Android Baseline/Startup Profiles, standard tooling, manual Performance CI, combined comparative review and owner-authorized FULL. One existing draft PR, no new functional scope, retain evidence-led acceptance and safety constraints. See package C inventory/implementation record.

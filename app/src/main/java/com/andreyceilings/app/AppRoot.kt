@@ -257,7 +257,13 @@ private fun CeilingsAppContent(
         calendarStorage.edit().putString("mode", mode.name).apply()
     }
     val firstWeekday = kotlinx.datetime.DayOfWeek.entries[(java.util.Calendar.getInstance().firstDayOfWeek + 5) % 7]
-    LaunchedEffect(calendarStore, calendarMode, firstWeekday) { calendarStore?.warmCurrentPeriod(calendarMode, firstWeekday) }
+    var calendarWarmCompleted by remember(calendarStore, calendarMode, firstWeekday) { mutableStateOf(false) }
+    LaunchedEffect(calendarStore, calendarMode, firstWeekday, tab) {
+        if (tab == AppTab.DASHBOARD && calendarStore != null && !calendarWarmCompleted) {
+            calendarStore.warmCurrentPeriod(calendarMode, firstWeekday)
+            calendarWarmCompleted = true
+        }
+    }
     val fallbackCalendarEditor = remember { mutableStateOf<CalendarEditorRoute?>(null) }
     var calendarEditor by (calendarStore?.editorRouteState ?: fallbackCalendarEditor)
     val fallbackProjectCalendar = remember { mutableStateOf<String?>(null) }

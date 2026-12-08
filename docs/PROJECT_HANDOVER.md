@@ -1,6 +1,10 @@
 # Libellaro — Project Handover
 
-## CURRENT — Package A/B performance evidence accepted; audit presentation follow-up (08.12.2026)
+## CURRENT — Package C calendar work ownership (08.12.2026)
+
+Owner visually accepts audit presentation on PERF #9; QUICK #607 verified 5/5 exact b46b0b6a. A/B startup and manual audit performance + UI acceptance complete, native FULL remains separate. Owner approved C/D/E/F grouping. C inventory in PR comment 7520281171. First C correction: calendar speculative reads are structured under destination effect rather than detached session launches; delay adjacent reads until visible period ready and not scrolling/searching, cancel obsolete delay/queue, split warm projections, Android dashboard-only one warm per session/mode/weekday. Existing cache/read/error semantics and desktop caller preserved. Cancellation regression in existing QUICK CalendarRepositoryTest. No unmeasured contour parallelism; remaining C review/profiling pending. Local Gradle unavailable; new QUICK pending. No FULL/Ready/merge.
+
+## Package A/B performance evidence accepted; audit presentation follow-up (08.12.2026)
 
 QUICK #606 5/5, PERF #8 exact 0730df4e. Pad calendar_reminder alternate opener confirmed, DB ready1357/1345 vs3817ms; all three devices improved. Manual audit report RUNNING28/PENDING27/COMPLETE2, mean11.255/p95 17ms, owner no stalls. Remaining UI defect: status/button flicker between engine slices. Stabilize manual operation label/button using session-bound ViewModel state and one automatic incomplete label, retain errors and raw PERF states. UA/EN localized, deterministic label test, temporary isolated PERF filter extended for visual verification. New QUICK/PERF pending; no repeated matrix, no FULL/Ready/merge; scheduled-worker contention/native recovery/backup proof still separate. After visual confirmation proceed to next large performance package.
 
