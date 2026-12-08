@@ -1,5 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:label="Libellaro Benchmark">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <application android:label="@string/benchmark_launcher_name" tools:replace="android:label">
         <profileable android:shell="true" />
     </application>
 </manifest>

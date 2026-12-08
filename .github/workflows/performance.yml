@@ -11,7 +11,10 @@ on:
   # Temporary draft bootstrap: compile only, no emulator or timing jobs.
   push:
     branches: [feat/startup-performance]
-    paths: ['.github/workflows/performance.yml']
+    paths:
+      - '.github/workflows/performance.yml'
+      - 'app/src/benchmark/**'
+      - 'performance/**'
 permissions:
   contents: read
 concurrency:
