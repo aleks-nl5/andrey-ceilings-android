@@ -196,16 +196,16 @@ class MainActivity : ComponentActivity() {
                     val appContent: @androidx.compose.runtime.Composable () -> Unit = {
                     AndroidEstimateDocumentExport {
                         CeilingsApp(
-                            databaseOpening = databaseOpening.value,
+                            databaseOpening = databaseOpening.value || (admittedDatabase != null && auditStatus == null),
                             appLanguage = appLanguage,
                             navigationState = navigationSession.state,
                             themeMode = themeMode.value,
                             onThemeModeChange = ::saveThemeMode,
                             databaseStatus = if (auditStatus?.restricted == true) strings.getString(R.string.deferred_audit_restricted)
                             else databaseFailure.value?.localizedStatus(strings) ?: strings.getString(
-                                if (databaseOpening.value) R.string.database_opening else R.string.database_active
+                                if (databaseOpening.value || (admittedDatabase != null && auditStatus == null)) R.string.database_opening else R.string.database_active
                             ),
-                            database = admittedDatabase.takeUnless { auditStatus?.restricted == true },
+                            database = admittedDatabase.takeIf { auditStatus?.restricted == false },
                             maintenanceDatabase = admittedDatabase,
                             auditStatus = auditStatus,
                             notificationWork = notificationWork.value,

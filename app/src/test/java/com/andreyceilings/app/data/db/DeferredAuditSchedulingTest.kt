@@ -14,5 +14,6 @@ class DeferredAuditSchedulingTest {
         assertEquals(1_000L, deferredAuditContinuation(DeferredAuditStatus(), 21_000))
         assertEquals(30_000L, deferredAuditContinuation(DeferredAuditStatus(DeferredAuditPhase.PAUSED), 21_000))
         assertNull(deferredAuditContinuation(DeferredAuditStatus(DeferredAuditPhase.DAMAGED, restricted = true), 21_000))
+        assertEquals(30 * 60 * 1000L, deferredAuditContinuation(DeferredAuditStatus(DeferredAuditPhase.UNAVAILABLE, restricted = true), 21_000))
     }
 }

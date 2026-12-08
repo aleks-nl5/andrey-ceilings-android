@@ -914,3 +914,7 @@ SELECT oldOwner FROM audit_v32_change WHERE 0;
 
 clearFinanceSummaries:
 DELETE FROM audit_v33_finance_summary;
+
+-- The trigger advances both audit and finance generations atomically.
+invalidateIntegrityEvidence:
+INSERT INTO audit_v32_change VALUES (0, 0, 1);

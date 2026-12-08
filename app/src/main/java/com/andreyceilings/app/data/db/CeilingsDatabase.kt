@@ -214,7 +214,24 @@ internal class CeilingsDatabase private constructor(
         // singleton monitor while crash recovery already owns its own monitor.
         internal fun hasOpenSession(): Boolean = INSTANCE != null
 
-        fun get(context: Context): CeilingsDatabase {
+        fun get(context: Context): CeilingsDatabase = get(context, requireExisting = false)
+
+        /** Reuse the normal verified open path, but never create/rename a missing DB
+         * or key from a restarted audit worker. Future app-lock admission belongs here.
+         */
+        internal fun openExistingForAudit(context: Context): CeilingsDatabase? = ProductionDatabaseGate.read {
+            synchronized(this) {
+                if (!AndroidDeferredAudit.deviceAllowsColdAudit(context) ||
+                    com.andreyceilings.app.data.security.SqlCipherRestoreManager.installing) return@synchronized null
+                INSTANCE?.let { return@synchronized it }
+                if (DatabaseFilenameTransition.activeName(context) != DATABASE_NAME ||
+                    !context.getDatabasePath(DATABASE_NAME).let { it.isFile && it.length() > 16L } ||
+                    !DatabaseKeyManager.existingKeyAvailableForAudit(context)) return@synchronized null
+                get(context, requireExisting = true)
+            }
+        }
+
+        private fun get(context: Context, requireExisting: Boolean): CeilingsDatabase {
             val gateStarted = StartupPerfCapture.dbClock()
             return ProductionDatabaseGate.read {
                 StartupPerfCapture.dbDuration("db_gate_wait", gateStarted)
@@ -224,7 +241,7 @@ internal class CeilingsDatabase private constructor(
                     val existing = INSTANCE
                     val result = existing ?: run {
                         val timing = StartupPerfCapture.newDbBuildTiming()
-                        build(context.applicationContext, timing).also {
+                        build(context.applicationContext, timing, requireExisting).also {
                             INSTANCE = it
                             val watchStarted = timing?.clock()
                             it.watchCalendarIntegrations(context.applicationContext)
@@ -266,7 +283,7 @@ internal class CeilingsDatabase private constructor(
             }
         }
 
-        private fun build(context: Context, timing: StartupPerfCapture.DbBuildTiming?): CeilingsDatabase {
+        private fun build(context: Context, timing: StartupPerfCapture.DbBuildTiming?, requireExisting: Boolean): CeilingsDatabase {
             val recoveryStarted = timing?.clock()
             // On an interrupted restore, never open or create an empty live DB.
             if (!com.andreyceilings.app.data.security.SqlCipherRestoreManager.installing) {
@@ -289,6 +306,7 @@ internal class CeilingsDatabase private constructor(
                 }
                 timing?.duration("db_filename", filenameStarted)
                 val live = context.getDatabasePath(name)
+                if (requireExisting) check(live.isFile && live.length() > 16L) { "Existing audit database required" }
                 // PR #29: switch only the Android production SQLCipher
                 // opening boundary from DELETE to WAL; the helper configures
                 // WAL-aware connections and verifies journal_mode=wal before
@@ -300,7 +318,7 @@ internal class CeilingsDatabase private constructor(
                 val driver = ProductionDatabaseGate.wrap(
                     createEncryptedPrototypeDriverObserved(
                         context, key, name, enableWalForTesting = true, initializePriceCatalog = true,
-                        requireExistingSchema = live.exists(),
+                        requireExistingSchema = requireExisting || live.exists(),
                         minimumExistingVersion = com.andreyceilings.shared.db.PriceCatalogSchema.minimumInstalledVersion,
                         phaseObserver = timing?.let { capture -> capture::record }
                     )

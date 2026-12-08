@@ -17,7 +17,7 @@ import kotlinx.coroutines.yield
 import org.kotlincrypto.hash.sha2.SHA256
 import kotlin.time.TimeSource
 
-private const val AUDIT_POLICY = 1L
+private const val AUDIT_POLICY = 2L
 private const val AUDIT_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000L
 private const val PROJECT_DONE = 3L
 private const val GLOBAL_RELATIONS = 3L
@@ -66,7 +66,16 @@ class DeferredAudit internal constructor(
             else -> DeferredAuditPhase.PENDING
         }
         DeferredAuditStatus(phase, valid?.lastSuccess, (record?.restricted ?: 0) != 0L)
-    }.also { if (!closed() && state.value.phase != DeferredAuditPhase.RUNNING) state.value = it }
+    }.also { if (!closed() && (it.restricted || state.value.phase != DeferredAuditPhase.RUNNING)) state.value = it }
+
+    /** An unreadable admission status must never be interpreted as an unrestricted database. */
+    fun readStatusForAdmission(): DeferredAuditStatus = try {
+        readStatus()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        DeferredAuditStatus(DeferredAuditPhase.UNAVAILABLE, restricted = true).also { state.value = it }
+    }
 
     fun isRestricted(): Boolean = queries.isRestricted().executeAsOne()
 
@@ -109,7 +118,6 @@ class DeferredAudit internal constructor(
 
     private fun runUnit(startNew: Boolean, ensureActive: () -> Unit): DeferredAuditStatus? = database.transactionWithResult<DeferredAuditStatus?> {
         if (closed()) return@transactionWithResult state.value.copy(phase = DeferredAuditPhase.PAUSED)
-        database.auditGenerationQueries.claimPublication()
         val stamp = generations.global()
         val prior = queries.readRun().executeAsOneOrNull()?.takeIf { sameDatabase(it, stamp) }
         var run = prior?.takeIf(::validRun)
@@ -133,22 +141,30 @@ class DeferredAudit internal constructor(
                 GLOBAL_PROJECTS -> {
                     // Projects include retired ones. Global FK verification handles missing owners
                     // and orphan rows, including tables outside the finance generation namespace.
-                    val pending = queries.readProjects().executeAsList().firstNotNullOfOrNull { row ->
+                    // The run cursor is the last completed project ID. A tracked
+                    // generation change resets the global cursor and rechecks each
+                    // project's stamped proof. No all-project scan for every document.
+                    val after = run.cursor.toLongOrNull() ?: 0L
+                    val row = queries.readNextProject(after).executeAsOneOrNull()
+                    if (row != null) {
                         val generation = row.generation
-                        checkFrozen(generation != null && generation in 0..stamp.auditGeneration)
+                        checkFrozen(row.id > after && generation != null && generation in 0..stamp.auditGeneration)
                         val identity = ProjectGenerationStamp(stamp.databaseIdentity, stamp.replacementEpoch,
                             row.id, row.uuid, stamp.financeGeneration, requireNotNull(generation))
                         val progress = ProjectProgress(row.phase ?: 0, row.cursor.orEmpty())
                         val current = if (progress.phase in 0..PROJECT_DONE &&
                             row.proof == projectProof(identity, progress.phase, progress.cursor)) progress else ProjectProgress()
-                        if (current.phase == PROJECT_DONE) null else identity to current
-                    }
-                    if (pending != null) {
-                        projectUnit(pending.first, pending.second)
-                        write(run)
+                        if (current.phase == PROJECT_DONE) write(run.copy(cursor = row.id.toString()))
+                        else {
+                            projectUnit(identity, current)
+                            write(run)
+                        }
                     } else {
-                        // Check nontracked FK changes in the same writer-claimed transaction
-                        // that admits the completed generation coverage.
+                        // A write upgrade that loses its SQLite snapshot must fail,
+                        // not admit stale coverage. Claim the writer only at completion;
+                        // ordinary validation and checkpoint writes share one transaction.
+                        database.auditGenerationQueries.claimPublication()
+                        check(generations.global() == stamp) { "Audit scope changed before completion" }
                         checks.foreignKeys()
                         ensureActive()
                         if (closed()) throw CancellationException("Audit session retired")
@@ -164,21 +180,22 @@ class DeferredAudit internal constructor(
             null
         } catch (_: FrozenEstimateIntegrityViolation) {
             ensureActive()
-            recordRestriction(stamp, run, 1)
+            recordRestriction(run, 1)
         } catch (_: UnsupportedFrozenEstimateFormat) {
-            recordRestriction(stamp, run, 2)
+            recordRestriction(run, 2)
         } catch (_: UnsupportedFrozenEstimateCurrency) {
-            recordRestriction(stamp, run, 2)
+            recordRestriction(run, 2)
         } catch (_: InvalidFrozenEstimateDrawing) {
-            recordRestriction(stamp, run, 2)
+            recordRestriction(run, 2)
         }
     }
 
-    private fun recordRestriction(stamp: AuditGenerationStamp, run: Audit_v34_run, reason: Long): DeferredAuditStatus {
+    private fun recordRestriction(run: Audit_v34_run, reason: Long): DeferredAuditStatus {
         queries.clearProjects()
+        database.auditGenerationQueries.invalidateIntegrityEvidence()
         database.auditGenerationQueries.clearFinanceSummaries()
         val restriction = if (run.restricted == 1L) 1 else reason
-        write(newRun(stamp, run.lastSuccess, restriction))
+        write(newRun(generations.global(), run.lastSuccess, restriction))
         val phase = if (restriction == 1L) DeferredAuditPhase.DAMAGED else DeferredAuditPhase.UNRESOLVED
         return DeferredAuditStatus(phase, run.lastSuccess, restricted = true)
     }

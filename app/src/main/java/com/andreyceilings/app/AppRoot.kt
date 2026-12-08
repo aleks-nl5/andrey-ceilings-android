@@ -198,7 +198,7 @@ private fun CeilingsAppContent(
     val measurementCreateNavigationGuard = editorSession.navigationGuard
     val projectOperations = editorSession.projectOperations
     SideEffect {
-        if (database != null || auditStatus?.restricted == true) editorSession.nav3Database = database
+        if (database != null || maintenanceDatabase != null) editorSession.nav3Database = database
         measurementCreateNavigationGuard.quoteSession.navigate(navigation)
         measurementCreateNavigationGuard.bindQuotes(database?.objectsClientsStore?.measurementDetails?.elements)
     }
@@ -207,7 +207,7 @@ private fun CeilingsAppContent(
     val settingsVisible = tab == AppTab.SETTINGS && !navigation.quickMeasurement
     val settingsPlatform = androidSettingsPlatform(
         navigation.settingsPage.takeIf { settingsVisible }, maintenanceDatabase, databaseStatus, { replacement ->
-            editorSession.nav3Database = replacement
+            editorSession.nav3Database = null
             onDatabaseReplaced(replacement)
         }, auditStatus,
     )
