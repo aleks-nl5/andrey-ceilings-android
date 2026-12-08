@@ -1,6 +1,10 @@
 # Libellaro — Project Handover
 
-## CURRENT — Package B review corrections (08.12.2026)
+## CURRENT — Package B QUICK #604 fixture correction (08.12.2026)
+
+QUICK #604 Android shared JVM: 240/241 pass; existing approvalReplacementDeapprovalAndObjectFinanceAreAtomic failed second cache-session read (expected UAH 31474, null). Android compilation/unit and PERF #7 passed, Windows green. Corrected only failing test fixture to file-backed JDBC + commit notification wrapper and sequential session lifetime, durable cache/generation assertions and bounded reads. Root cause plausible, not proven until exact successor checks. Runtime unchanged from ea8bd14f. See package B record; physical acceptance and FULL/Ready/merge remain held.
+
+## Package B review corrections (08.12.2026)
 
 QUICK #603 green and PERF #6 signed artifact 16165243342 on 3a47125a; review found P1.1–P1.3/P2.1–P2.2. All five corrected in one candidate: fail-closed status reads, exact session gate and retirement, confirmed restricted restore/raw rollback and null reopen, recheck audit lease, ViewModel session-bound notification delivery. See package B record. New QUICK/PERF pending; no physical acceptance or FULL/Ready/merge. Earlier entries below historical.
 

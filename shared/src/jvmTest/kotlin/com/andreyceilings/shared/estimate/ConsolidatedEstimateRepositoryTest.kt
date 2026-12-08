@@ -1,6 +1,9 @@
 package com.andreyceilings.shared.estimate
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.db.QueryResult
+import kotlinx.coroutines.withTimeout
 import com.andreyceilings.shared.db.*
 import com.andreyceilings.shared.estimate.EstimateWorkflowStatus.*
 import com.andreyceilings.shared.livepricing.PricingOverflow
@@ -135,7 +138,7 @@ class ConsolidatedEstimateRepositoryTest {
         verifyFrozenEstimateContents(driver)
     }
 
-    @Test fun approvalReplacementDeapprovalAndObjectFinanceAreAtomic() = withDatabase { driver, db ->
+    @Test fun approvalReplacementDeapprovalAndObjectFinanceAreAtomic() = withFileDatabase { driver, db ->
         val f = Fixture(db)
         val a = f.individual()
         val b = f.individual()
@@ -152,24 +155,41 @@ class ConsolidatedEstimateRepositoryTest {
         assertFails { MeasurementRepository(db).delete(ceiling.id) }
         assertFails { ProjectRepository(db).delete(f.projectId) }
         assertEquals(APPROVED, f.status(a))
-        val store = ObjectsClientsStore(db) { 754 }
-        val summary = runBlocking { store.observeProjectQuoteSummary(f.projectId).filterNotNull().first() }
-        assertEquals(a.frozen.amounts.finalCents + b.frozen.amounts.finalCents + c.frozen.amounts.finalCents - 101L,
-            summary.approvedCents)
-        assertEquals(summary.approvedByCurrency, runBlocking { store.observeDashboardFinance().first() })
+        // A production session owns exactly one finance cache. The old
+        // in-memory fixture shared a JDBC transaction across dispatcher threads
+        // and created two independently refreshing session stores at once.
+        val expected = runBlocking {
+            val store = ObjectsClientsStore(db) { 754 }
+            try {
+                val summary = withTimeout(5_000) { store.observeProjectQuoteSummary(f.projectId).filterNotNull().first() }
+                assertEquals(a.frozen.amounts.finalCents + b.frozen.amounts.finalCents + c.frozen.amounts.finalCents - 101L,
+                    summary.approvedCents)
+                val amounts = assertNotNull(summary.approvedByCurrency)
+                assertEquals(amounts, withTimeout(5_000) { store.observeDashboardFinance().first() })
+                amounts
+            } finally { store.closeAndAwaitProjectReads() }
+        }
+        // Prove the durable cache exists before a new session admits it.
+        assertEquals(1L, driver.executeQuery(null, "SELECT count(*) FROM audit_v33_finance_summary",
+            { cursor -> cursor.next(); QueryResult.Value(cursor.getLong(0)) }, 0).value)
         val reopenedDashboard = ObjectsClientsStore(db) { 754 }
         runBlocking {
             try {
-                assertEquals(summary.approvedByCurrency, reopenedDashboard.observeDashboardFinance().first())
+                assertEquals(expected, withTimeout(5_000) { reopenedDashboard.observeDashboardFinance().first() })
+                val before = assertNotNull(AuditGenerations(db).project(f.projectId))
+                db.transaction {
+                    driver.execute(null, "UPDATE consolidated_revisions SET finalCents = finalCents + 1", 0)
+                }
+                assertTrue(assertNotNull(AuditGenerations(db).project(f.projectId)).projectGeneration > before.projectGeneration)
+                val damaged = withTimeout(5_000) { reopenedDashboard.observeProjectQuoteSummary(f.projectId).filterNotNull().first() }
+                assertTrue(damaged.approvedUnavailable)
+                assertNull(damaged.approvedCents)
+                assertNull(withTimeout(5_000) { reopenedDashboard.observeDashboardFinance().first() })
+                db.transaction {
+                    driver.execute(null, "UPDATE consolidated_revisions SET finalCents = finalCents - 1", 0)
+                }
             } finally { reopenedDashboard.closeAndAwaitProjectReads() }
         }
-        driver.execute(null, "UPDATE consolidated_revisions SET finalCents = finalCents + 1", 0)
-        val damaged = runBlocking { store.observeProjectQuoteSummary(f.projectId).filterNotNull().first() }
-        assertTrue(damaged.approvedUnavailable)
-        assertNull(damaged.approvedCents)
-        assertNull(runBlocking { store.observeDashboardFinance().first() })
-        driver.execute(null, "UPDATE consolidated_revisions SET finalCents = finalCents - 1", 0)
-        runBlocking { store.closeAndAwaitProjectReads() }
 
         val second = f.consolidated.save(f.command(listOf(a), "Second", first.revisionUuid), date, 752)
         val replacement = assertNotNull(f.consolidated.confirmation(second.revisionUuid, APPROVED))
@@ -361,6 +381,20 @@ class ConsolidatedEstimateRepositoryTest {
             pool.shutdownNow()
             directory.toFile().deleteRecursively()
         }
+    }
+
+    private fun withFileDatabase(run: (SqlDriver, PrototypeDatabase) -> Unit) {
+        val directory = Files.createTempDirectory("consolidated-finance-reopen")
+        try {
+            RawCommitNotifications(JdbcSqliteDriver("jdbc:sqlite:${directory.resolve("business.db")}",
+                java.util.Properties().apply {
+                    setProperty("foreign_keys", "true")
+                    setProperty("busy_timeout", "10000")
+                })).use { driver ->
+                PriceCatalogSchema.create(driver)
+                run(driver, PrototypeDatabase(driver))
+            }
+        } finally { directory.toFile().deleteRecursively() }
     }
 
     private fun withDatabase(run: (JdbcSqliteDriver, PrototypeDatabase) -> Unit) {
