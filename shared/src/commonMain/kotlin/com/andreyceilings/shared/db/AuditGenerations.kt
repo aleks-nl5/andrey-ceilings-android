@@ -95,7 +95,7 @@ internal fun verifyAuditGenerationStructure(driver: SqlDriver, version: Long) {
         return
     }
     val fingerprint = SHA256().digest(definitions.joinToString("\n").encodeToByteArray()).toHexString()
-    if (fingerprint != "972a08e73ff5fcc8bf95dda24e694e00ff866b1d2edeffaeba229e5ef6e6490f")
+    if (fingerprint != "ca44765ce04285a3f6231556e83da2b112ae00e90468ae8ebb79aaca3de7bb11")
         throw SchemaFingerprintMismatch("audit_v32_objects")
 }
 

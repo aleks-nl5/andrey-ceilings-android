@@ -14,7 +14,7 @@ internal fun removeAuditGenerationSchema(driver: SqlDriver) {
         })
     }, 0).value
     for ((type, name) in objects) {
-        check(type == "trigger" || type == "table")
+        check(type == "trigger" || type == "table" || type == "index")
         check(name.matches(Regex("audit_v32_[A-Za-z0-9_]+")))
         driver.execute(null, "DROP $type $name", 0)
     }

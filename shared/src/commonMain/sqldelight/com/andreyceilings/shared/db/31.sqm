@@ -17,6 +17,9 @@ CREATE TABLE audit_v32_change (
     broadFinance INTEGER NOT NULL CHECK (broadFinance IN (0, 1))
 );
 
+CREATE INDEX audit_v32_series_measurement ON estimate_series(measurementUuid);
+CREATE INDEX audit_v32_member_measurement ON consolidated_members(measurementUuid);
+
 CREATE TRIGGER audit_v32_record AFTER INSERT ON audit_v32_change
 BEGIN
     SELECT RAISE(ABORT, 'Invalid audit generation')
@@ -79,7 +82,7 @@ END;
 CREATE TRIGGER audit_v32_room_measurements_insert AFTER INSERT ON room_measurements
 BEGIN
     INSERT INTO audit_v32_change VALUES (0,
-        NULLIF(new.projectId, 0), 1);
+        NULLIF(new.projectId, 0), (EXISTS (SELECT 1 FROM estimate_series WHERE measurementUuid = new.uuid) OR EXISTS (SELECT 1 FROM consolidated_members WHERE measurementUuid = new.uuid)));
 END;
 
 CREATE TRIGGER audit_v32_room_measurements_update AFTER UPDATE ON room_measurements
@@ -709,66 +712,6 @@ BEGIN
     INSERT INTO audit_v32_change VALUES (0, 0, 1);
 END;
 
-CREATE TRIGGER audit_v32_document_numbering_editor_collision_insert BEFORE INSERT ON document_numbering_editor
-WHEN EXISTS (SELECT 1 FROM document_numbering_editor current WHERE ((current.rowid = new.rowid)))
-BEGIN
-    INSERT INTO audit_v32_change VALUES (0, 0, 1);
-END;
-
-CREATE TRIGGER audit_v32_document_numbering_editor_collision_update BEFORE UPDATE ON document_numbering_editor
-WHEN EXISTS (SELECT 1 FROM document_numbering_editor current WHERE ((current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
-BEGIN
-    INSERT INTO audit_v32_change VALUES (0, 0, 1);
-END;
-
-CREATE TRIGGER audit_v32_document_preferences_collision_insert BEFORE INSERT ON document_preferences
-WHEN EXISTS (SELECT 1 FROM document_preferences current WHERE ((current.rowid = new.rowid)))
-BEGIN
-    INSERT INTO audit_v32_change VALUES (0, 0, 1);
-END;
-
-CREATE TRIGGER audit_v32_document_preferences_collision_update BEFORE UPDATE ON document_preferences
-WHEN EXISTS (SELECT 1 FROM document_preferences current WHERE ((current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
-BEGIN
-    INSERT INTO audit_v32_change VALUES (0, 0, 1);
-END;
-
-CREATE TRIGGER audit_v32_document_sequence_floors_collision_insert BEFORE INSERT ON document_sequence_floors
-WHEN EXISTS (SELECT 1 FROM document_sequence_floors current WHERE ((current.rowid = new.rowid)))
-BEGIN
-    INSERT INTO audit_v32_change VALUES (0, 0, 1);
-END;
-
-CREATE TRIGGER audit_v32_document_sequence_floors_collision_update BEFORE UPDATE ON document_sequence_floors
-WHEN EXISTS (SELECT 1 FROM document_sequence_floors current WHERE ((current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
-BEGIN
-    INSERT INTO audit_v32_change VALUES (0, 0, 1);
-END;
-
-CREATE TRIGGER audit_v32_estimate_issuance_policy_collision_insert BEFORE INSERT ON estimate_issuance_policy
-WHEN EXISTS (SELECT 1 FROM estimate_issuance_policy current WHERE ((current.rowid = new.rowid)))
-BEGIN
-    INSERT INTO audit_v32_change VALUES (0, 0, 1);
-END;
-
-CREATE TRIGGER audit_v32_estimate_issuance_policy_collision_update BEFORE UPDATE ON estimate_issuance_policy
-WHEN EXISTS (SELECT 1 FROM estimate_issuance_policy current WHERE ((current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
-BEGIN
-    INSERT INTO audit_v32_change VALUES (0, 0, 1);
-END;
-
-CREATE TRIGGER audit_v32_estimate_number_settings_collision_insert BEFORE INSERT ON estimate_number_settings
-WHEN EXISTS (SELECT 1 FROM estimate_number_settings current WHERE ((current.rowid = new.rowid)))
-BEGIN
-    INSERT INTO audit_v32_change VALUES (0, 0, 1);
-END;
-
-CREATE TRIGGER audit_v32_estimate_number_settings_collision_update BEFORE UPDATE ON estimate_number_settings
-WHEN EXISTS (SELECT 1 FROM estimate_number_settings current WHERE ((current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
-BEGIN
-    INSERT INTO audit_v32_change VALUES (0, 0, 1);
-END;
-
 CREATE TRIGGER audit_v32_estimate_revision_choice_collision_insert BEFORE INSERT ON estimate_revision_choice
 WHEN EXISTS (SELECT 1 FROM estimate_revision_choice current WHERE ((current.rowid = new.rowid)))
 BEGIN
@@ -885,18 +828,6 @@ END;
 
 CREATE TRIGGER audit_v32_issuer_individual_revisions_collision_update BEFORE UPDATE ON issuer_individual_revisions
 WHEN EXISTS (SELECT 1 FROM issuer_individual_revisions current WHERE ((current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
-BEGIN
-    INSERT INTO audit_v32_change VALUES (0, 0, 1);
-END;
-
-CREATE TRIGGER audit_v32_issuer_profile_collision_insert BEFORE INSERT ON issuer_profile
-WHEN EXISTS (SELECT 1 FROM issuer_profile current WHERE ((current.rowid = new.rowid)))
-BEGIN
-    INSERT INTO audit_v32_change VALUES (0, 0, 1);
-END;
-
-CREATE TRIGGER audit_v32_issuer_profile_collision_update BEFORE UPDATE ON issuer_profile
-WHEN EXISTS (SELECT 1 FROM issuer_profile current WHERE ((current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
 BEGIN
     INSERT INTO audit_v32_change VALUES (0, 0, 1);
 END;

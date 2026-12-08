@@ -1,6 +1,10 @@
 # Libellaro — Project Handover
 
-## CURRENT — S1B.1 foundations for independent review (08.12.2026)
+## CURRENT — S1B.1 independent review corrections (08.12.2026)
+
+Issue #214 / Draft PR #215. Codex v32 foundation 4494e0a6: transactional global/project generation tracking, verified trigger schema, restore epoch rotation, floor27, full startup audit ON. QUICK #588 Android/JVM and Windows/classifier passed when checked; iOS was running. Review P2.1/P2.2 corrected: ordinary room insertion is local with indexed orphan-link fallback; audit-only settings UPSERT no longer broadly invalidates finance. Updated v32 fresh/migration fingerprint and fixture cleanup, two targeted tests pending CI. No accepted/distributed v32 baseline, no cache or deferred audit consumer yet. See STARTUP_PERFORMANCE_S1B1.md. Do not launch FULL/Ready/merge; next review exact QUICK and then S1B.2 after acceptance.
+
+## HISTORICAL — S1B.1 foundations for independent review (08.12.2026)
 
 Issue #214 and Draft PR #215 contain the v31 → v32 transactional migration, global and project generations, and restore-epoch admission. The installed and portable restore floor is v27. Full startup auditing stays enabled. See the [implemented trigger matrix and verification record](STARTUP_PERFORMANCE_S1B1.md). Independent review is the next gate. S1B.0 applies before the first schema-changing update to a public or non-disposable baseline under the owner clarification below.
 

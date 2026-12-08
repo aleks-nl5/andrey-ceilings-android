@@ -10,6 +10,10 @@ import com.andreyceilings.shared.estimate.ConsolidatedSave
 import com.andreyceilings.shared.estimate.ImmutableEstimateRepository
 import com.andreyceilings.shared.estimate.consolidatedSourceProof
 import com.andreyceilings.shared.livepricing.QuoteDiscountMode
+import com.andreyceilings.shared.calculation.MeasurementPrecision
+import com.andreyceilings.shared.measurement.MeasurementCreateDraft
+import com.andreyceilings.shared.measurement.MeasurementCreateStore
+import com.andreyceilings.shared.measurement.MeasurementOutlineDraft
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -106,6 +110,80 @@ class AuditGenerationTest {
         execute(driver, "INSERT INTO issuer_assets VALUES ('" + "a".repeat(64) + "', 'image/png', 1, 1, X'00')")
         assertTrue(generations.global().financeGeneration > beforeRollback.financeGeneration)
         assertFalse(generations.publishIfCurrent(otherStamp) { error("Wide invalidation missed") })
+    }
+
+    @Test
+    fun newMeasurementInvalidatesOnlyOwnerUnlessAnExistingDocumentReferencesItsUuid() = withDatabase { driver, db ->
+        val source = MeasurementPricingFixture.seed(db)
+        val independent = project(db, "Independent")
+        val repo = ImmutableEstimateRepository(db)
+        repo.saveIndividual(FrozenIndividualEstimateProof.command(db, source), 2026, 600)
+        val generations = AuditGenerations(db)
+        val prior = assertNotNull(generations.project(source.projectId))
+        val other = assertNotNull(generations.project(independent))
+
+        fun addMeasurement(uuid: String) {
+            val draft = MeasurementCreateDraft(source.projectId, MeasurementPrecision.ONE_MILLIMETER, "Additional room", "",
+                MeasurementOutlineDraft.Template("rectangle", mapOf("length" to "4", "width" to "3")), uuid)
+            MeasurementCreateStore(db) { 800 }.create(draft)
+        }
+
+        addMeasurement(newRecordUuid())
+        assertNotEquals(prior, generations.project(source.projectId))
+        assertEquals(other, generations.project(independent))
+        assertTrue(generations.publishIfCurrent(other) {})
+
+        // A malformed pre-existing link may become resolvable when a room is inserted.
+        // Do not assume the UUID is unreferenced merely because the room does not yet exist.
+        val orphanUuid = newRecordUuid()
+        driver.execute(null, "UPDATE estimate_series SET measurementUuid = ? WHERE projectId = ${source.projectId}", 1) {
+            bindString(0, orphanUuid)
+        }
+        val beforeOrphanResolution = assertNotNull(generations.project(independent))
+        addMeasurement(orphanUuid)
+        assertFalse(generations.publishIfCurrent(beforeOrphanResolution) { error("Orphan resolution must invalidate broadly") })
+    }
+
+    @Test
+    fun ordinarySettingsUpsertsAndReplacementDoNotDirtyFrozenFinance() = withDatabase { driver, db ->
+        val owner = project(db, "Independent")
+        val generations = AuditGenerations(db)
+        val stamp = assertNotNull(generations.project(owner))
+        val statements = listOf(
+            "INSERT INTO document_preferences VALUES (1, 'UAH', 1, '{}', '{}') ON CONFLICT(singleton) DO UPDATE SET currency = excluded.currency, currencyVersion = excluded.currencyVersion, moneyFormat = excluded.moneyFormat, pdfDefaults = excluded.pdfDefaults",
+            "INSERT INTO document_numbering_editor VALUES (1, '{}') ON CONFLICT(singleton) DO UPDATE SET settings = excluded.settings",
+            "INSERT INTO estimate_issuance_policy VALUES (1, '{}') ON CONFLICT(id) DO UPDATE SET policy = excluded.policy",
+            "INSERT INTO document_sequence_floors VALUES (2026, 'INDIVIDUAL', 2) ON CONFLICT(issueYear, estimateType) DO UPDATE SET minimumNext = max(minimumNext, excluded.minimumNext)"
+        )
+        for (statement in statements) {
+            execute(driver, statement)
+            val after = generations.global()
+            execute(driver, statement)
+            assertEquals(after, generations.global(), "No-op settings UPSERT changed generations")
+            assertEquals(stamp, generations.project(owner))
+        }
+        val beforeChange = generations.global()
+        execute(driver, "UPDATE document_preferences SET currency = 'EUR', currencyVersion = currencyVersion + 1")
+        assertTrue(generations.global().auditGeneration > beforeChange.auditGeneration)
+        assertEquals(stamp, generations.project(owner))
+        val beforeReplace = generations.global()
+        execute(driver, "PRAGMA recursive_triggers = OFF")
+        execute(driver, "INSERT OR REPLACE INTO document_numbering_editor VALUES (1, '{\"changed\":true}')")
+        assertTrue(generations.global().auditGeneration > beforeReplace.auditGeneration)
+        assertEquals(stamp, generations.project(owner))
+        assertTrue(generations.publishIfCurrent(stamp) {})
+
+        // Issuer assets/snapshots are shared immutable document dependencies, unlike
+        // the current profile pointer. Changing the pointer must not invalidate finance.
+        val digest = "b".repeat(64)
+        execute(driver, "INSERT INTO issuer_snapshots VALUES ('$digest', '{}', NULL, NULL)")
+        val afterSnapshot = assertNotNull(generations.project(owner))
+        val profileUpsert = "INSERT INTO issuer_profile VALUES (1, '$digest') ON CONFLICT(singleton) DO UPDATE SET snapshotDigest = excluded.snapshotDigest"
+        execute(driver, profileUpsert)
+        val afterProfile = generations.global()
+        execute(driver, profileUpsert)
+        assertEquals(afterProfile, generations.global())
+        assertEquals(afterSnapshot, generations.project(owner))
     }
 
     @Test
