@@ -2,6 +2,8 @@ package com.andreyceilings.shared.measurement
 
 import com.andreyceilings.shared.localization.LocalRegionalFormat
 import com.andreyceilings.shared.input.MeasurementInputFocus
+import com.andreyceilings.shared.input.imeMotionInsets
+import com.andreyceilings.shared.input.imeLerp
 import com.andreyceilings.shared.input.LocalMeasurementInputFocus
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -623,11 +625,13 @@ internal fun MeasurementEditContent(
         overlay is PointOverlayState.Missing || overlay is PointOverlayState.Unavailable
     val editorPadding = measurementEditorPadding(contentPadding, systemTopInset)
     val tabRowHeight = 48.dp
-    val keyboard = if (active) imeInsets ?: WindowInsets.ime else WindowInsets(0, 0, 0, 0)
-    val keyboardVisible = keyboard.getBottom(LocalDensity.current) > 0
+    val imeMotion = imeMotionInsets(if (active) imeInsets else WindowInsets(0, 0, 0, 0))
+    val keyboard = imeMotion.current
+    val imeDensity = LocalDensity.current
+    fun imeFraction() = imeMotion.sample(imeDensity).openFraction
     val inputFocus = remember(imeInsets) { MeasurementInputFocus(imeInsets) }
     fun BoxWithConstraintsScope.bodyHeight(headerHeight: Dp) = (maxHeight - headerHeight).coerceAtLeast(0.dp)
-    fun BoxWithConstraintsScope.inlineKeyboardPanel() = keyboardVisible && maxWidth >= 480.dp && maxHeight < 140.dp
+    fun BoxWithConstraintsScope.inlineKeyboardPanel() = keyboard.getBottom(imeDensity) > 0 && maxWidth >= 480.dp && maxHeight < 140.dp
 
     // Keep navigation pinned during typing. Only the very short landscape
     // IME layout prioritizes the focused field and the two essential FABs.
@@ -638,12 +642,13 @@ internal fun MeasurementEditContent(
         return when {
             inlineKeyboardPanel() -> maxHeight
             expandedQuote -> bodyHeight
-            keyboardVisible -> maxOf(
-                bodyHeight * 0.50f,
-                minOf(192.dp + tabRowHeight, bodyHeight * 0.75f),
-                minOf(tabRowHeight + 88.dp, bodyHeight)
+            else -> imeLerp(
+                (bodyHeight * 0.60f).coerceAtMost((bodyHeight - 64.dp).coerceAtLeast(0.dp)),
+                maxOf(bodyHeight * 0.50f,
+                    minOf(192.dp + tabRowHeight, bodyHeight * 0.75f),
+                    minOf(tabRowHeight + 88.dp, bodyHeight)),
+                imeFraction()
             )
-            else -> (bodyHeight * 0.60f).coerceAtMost((bodyHeight - 64.dp).coerceAtLeast(0.dp))
         }
     }
 
@@ -786,20 +791,22 @@ internal fun MeasurementEditContent(
                 }
             }
             val normalPanelHeight = normalPanelHeight(headerHeight)
+            val ime = imeMotion.sample(imeDensity)
+            val keyboardVisible = ime.current > 0
+            val keyboardEngaged = ime.engaged
+            val chromeFraction = 1f - ime.openFraction
             // Keep tabs and their camera-fit boundary EXACTLY where they were.
             // Only the scrolling panel grows beneath the transparent OS navigation
             // bar when the keyboard is hidden; the last item gets safe scroll padding.
             val normalNavigationUnderlay =
-                if (!fullscreen && !keyboardVisible) editorPadding.calculateBottomPadding() else 0.dp
+                if (!fullscreen) editorPadding.calculateBottomPadding() * chromeFraction else 0.dp
             val bodyHeight = bodyHeight(headerHeight)
-            val sheetContentHeight = when {
-                inlineKeyboardPanel -> maxHeight
-                keyboardVisible -> bodyHeight
-                else -> (bodyHeight - 104.dp).coerceAtLeast(0.dp)
-            }
             val visibleSheet = if (sheet == MeasurementSheet.CLOSED) lastOpenSheet else sheet
-            val sheetMaxHeight = if (expandedQuote || visibleSheet == MeasurementSheet.EXPANDED || keyboardVisible)
-                sheetContentHeight else minOf(sheetContentHeight, maxHeight * 0.32f)
+            val closedImeSheetHeight = (bodyHeight - 104.dp).coerceAtLeast(0.dp)
+            val hiddenImeSheetHeight = if (expandedQuote || visibleSheet == MeasurementSheet.EXPANDED)
+                closedImeSheetHeight else minOf(closedImeSheetHeight, maxHeight * 0.32f)
+            val sheetMaxHeight = if (inlineKeyboardPanel) maxHeight
+                else imeLerp(hiddenImeSheetHeight, bodyHeight, ime.openFraction)
             val contextPanel: @Composable (Modifier) -> Unit = { panelModifier ->
                 val type = MaterialTheme.typography
                 MaterialTheme(typography = type.copy(
@@ -1142,7 +1149,7 @@ internal fun MeasurementEditContent(
                     exit = shrinkVertically(tween(SheetMotionMillis), shrinkTowards = Alignment.Bottom)
                 ) {
                     Column(Modifier.fillMaxWidth().animateContentSize(
-                        animationSpec = if (keyboardVisible) snap() else tween(SheetMotionMillis),
+                        animationSpec = if (keyboardEngaged) snap() else tween(SheetMotionMillis),
                         alignment = Alignment.BottomCenter
                     )) {
                         if (!keyboardVisible) {
@@ -1180,6 +1187,8 @@ internal fun MeasurementEditContent(
         }
     ) { headerHeight ->
         val normalPanelHeight = normalPanelHeight(headerHeight)
+        val ime = imeMotion.sample(imeDensity)
+        val keyboardVisible = ime.current > 0
         val inlineKeyboardPanel = inlineKeyboardPanel()
         val tabBleed = if (normalTabsVisible()) minOf(tabRowHeight, normalPanelHeight) else 0.dp
         val headerBleed = if (!fullscreen && !inlineKeyboardPanel) headerHeight else 0.dp
@@ -1240,7 +1249,7 @@ internal fun MeasurementEditContent(
                             } else null,
                             fitTop = if (fullscreen) headerHeight else 0.dp,
                             fitBottom = if (fullscreen) 56.dp else 0.dp,
-                            cameraFitReady = active && !keyboardVisible &&
+                            cameraFitReady = active && !ime.engaged &&
                                 overlay !is PointOverlayState.Loading && !state.checking,
                             selectedSide = selected, onSelectSide = ::select, fullscreen = fullscreen,
                             onEmptyTap = {

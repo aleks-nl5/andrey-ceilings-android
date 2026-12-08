@@ -8,6 +8,22 @@ class MeasurementEditModelTest {
     private fun original() = MeasurementEditDocument(2, 100,
         MeasurementCreateFixtures.draft(1, "rectangle", MeasurementPrecision.ONE_MILLIMETER))
 
+    @Test fun imeMotionFollowsSystemEndpointsWithoutAnotherClock() {
+        fun sample(current: Int, source: Int, target: Int) =
+            com.andreyceilings.shared.input.ImeMotionSample(current, source, target)
+        assertEquals(0f, sample(0, 0, 400).openFraction)
+        assertEquals(0.5f, sample(200, 0, 400).openFraction)
+        assertEquals(0.5f, sample(200, 400, 0).openFraction)
+        assertEquals(1f, sample(400, 0, 400).openFraction)
+        assertEquals(1f, sample(300, 400, 300).openFraction)
+        assertEquals(0f, sample(0, 0, 0).openFraction)
+        assertTrue(sample(0, 400, 0).engaged)
+        assertFalse(sample(0, 0, 0).engaged)
+        assertTrue(sample(400, 0, 400).settledOpen)
+        assertFalse(sample(200, 0, 400).settledOpen)
+        assertFalse(sample(0, 400, 0).settledOpen)
+    }
+
     @Test fun savedHistoryBudgetStopsEncodingOlderDiscardedEntries() {
         val history = (0 until 100).toList()
         val encoded = mutableListOf<Int>()

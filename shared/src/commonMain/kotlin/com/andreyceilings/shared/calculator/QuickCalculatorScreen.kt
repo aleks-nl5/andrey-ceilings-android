@@ -2,6 +2,8 @@ package com.andreyceilings.shared.calculator
 
 import com.andreyceilings.shared.localization.displayUnitLabel
 import com.andreyceilings.shared.input.MeasurementInputFocus
+import com.andreyceilings.shared.input.imeMotionInsets
+import com.andreyceilings.shared.input.imeLerp
 import com.andreyceilings.shared.input.LocalMeasurementInputFocus
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -225,13 +227,17 @@ fun QuickCalculatorScreen(
         }
     }
 
-    val ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-    val keyboardVisible = ime > 0.dp
-    val navPadding = if (keyboardVisible) 0.dp else padding.calculateBottomPadding()
+    val imeMotion = imeMotionInsets()
+    val imeDensity = LocalDensity.current
+    val ime = imeMotion.sample(imeDensity)
+    val keyboardVisible = ime.engaged
+    val hiddenNavPadding = padding.calculateBottomPadding()
+    val navPadding = imeLerp(hiddenNavPadding, 0.dp, ime.openFraction)
     val bottom = CeilingsCreateFabBottomInset
-    val keyboardSpace = if (keyboardVisible) ime + 8.dp else 0.dp
-    val bottomReserve = if (keyboardVisible) 8.dp else
-        (bottom + CeilingsFabProfile.CREATE.drawSize + 8.dp - navPadding).coerceAtLeast(0.dp)
+    val keyboardSpace = with(imeDensity) { ime.current.toDp() } + 8.dp * ime.openFraction
+    val bottomReserve = imeLerp(
+        (bottom + CeilingsFabProfile.CREATE.drawSize + 8.dp - hiddenNavPadding).coerceAtLeast(0.dp),
+        8.dp, ime.openFraction)
     val inputFocus = remember { MeasurementInputFocus(null) }
     LaunchedEffect(keyboardVisible) { if (keyboardVisible) menuOpen = false }
     val safe = WindowInsets.safeDrawing.asPaddingValues()

@@ -8,6 +8,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
+import com.andreyceilings.shared.input.imeMotionInsets
+import com.andreyceilings.shared.input.imeLerp
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -241,12 +243,11 @@ internal fun ConsolidatedEstimateScreen(
     Dialog(onDismissRequest = { exit() }, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center) {
-            val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+            val ime = imeMotionInsets().sample(LocalDensity.current)
             // Use the available area while the keyboard is open; keep the footer reachable.
-            val dialogHeight = if (keyboardVisible) maxHeight else {
-                val fraction = if (individual != null) 0.78f else 0.55f
-                (maxHeight * fraction).coerceIn(minOf(300.dp, maxHeight), maxHeight)
-            }
+            val fraction = if (individual != null) 0.78f else 0.55f
+            val dialogHeight = imeLerp((maxHeight * fraction).coerceIn(minOf(300.dp, maxHeight), maxHeight),
+                maxHeight, ime.openFraction)
             Surface(Modifier.widthIn(max = 640.dp).fillMaxWidth().height(dialogHeight),
                 shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 2.dp, shadowElevation = 6.dp) {

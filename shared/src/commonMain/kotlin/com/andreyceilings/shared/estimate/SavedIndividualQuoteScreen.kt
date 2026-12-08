@@ -2,6 +2,8 @@ package com.andreyceilings.shared.estimate
 
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
 import androidx.compose.foundation.layout.*
+import com.andreyceilings.shared.input.imeMotionInsets
+import com.andreyceilings.shared.input.imeLerp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -80,9 +82,10 @@ fun SavedIndividualQuoteDialog(
     Dialog(onDismissRequest = ::exit, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center) {
-            val keyboardVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-            val dialogHeight = if (keyboardVisible || session.presenter != null) maxHeight
-                else (maxHeight * 0.78f).coerceIn(minOf(300.dp, maxHeight), maxHeight)
+            val ime = imeMotionInsets().sample(androidx.compose.ui.platform.LocalDensity.current)
+            val dialogHeight = if (session.presenter != null) maxHeight else imeLerp(
+                (maxHeight * 0.78f).coerceIn(minOf(300.dp, maxHeight), maxHeight),
+                maxHeight, ime.openFraction)
             Surface(Modifier.widthIn(max = 640.dp).fillMaxWidth().height(dialogHeight),
                 shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface,
                 contentColor = MaterialTheme.colorScheme.onSurface, tonalElevation = 2.dp, shadowElevation = 6.dp) {
