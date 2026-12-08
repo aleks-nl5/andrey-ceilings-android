@@ -174,6 +174,10 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         }
     }
 
+    fun runDeferredAudit(db: CeilingsDatabase) {
+        viewModelScope.launch { com.andreyceilings.app.data.db.AndroidDeferredAudit.manual(context, db) }
+    }
+
     fun createPortable(db: CeilingsDatabase, value: String) {
         if (page != SettingsPage.BACKUP || portableBusy || value.length < 10) return
         portableBusy = true
@@ -186,7 +190,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
             try {
                 withContext(Dispatchers.IO) {
                     timedBackup("create", { phase -> publishPortablePhase(visit, phase) }) { phase ->
-                        bytes = PortableBackupManager.create(context, db, secret, phase)
+                        bytes = db.objectsClientsStore.withBackgroundDatabaseLease { PortableBackupManager.create(context, db, secret, phase) }
                     }
                 }
                 if (!isVisit(SettingsPage.BACKUP, visit)) return@launch
@@ -356,7 +360,9 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                     withContext(Dispatchers.IO) {
                         timedBackup("restore", { phase -> viewModelScope.launch { if (replacingDatabase) restorePhase = phase } }) { phase ->
                             if (currentDatabase == null) SqlCipherRestoreManager.restoreUnavailableWithProgress(context, contents, confirmed = true, onPhase = phase)
-                            else SqlCipherRestoreManager.restoreWithProgress(context, contents, phase)
+                            else currentDatabase.objectsClientsStore.withBackgroundDatabaseLease {
+                                SqlCipherRestoreManager.restoreConfirmed(context, currentDatabase, contents, phase)
+                            }
                         }
                     }
                 } catch (cancelled: CancellationException) {
@@ -562,8 +568,8 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
 
     // Only technical phase names and elapsed milliseconds; never paths, keys,
     // passwords or business data. Diagnostics remain opt-in DEBUG-only.
-    private fun <T> timedBackup(operation: String, publish: (BackupPhase) -> Unit,
-        work: ((BackupPhase) -> Unit) -> T): T {
+    private suspend fun <T> timedBackup(operation: String, publish: (BackupPhase) -> Unit,
+        work: suspend ((BackupPhase) -> Unit) -> T): T {
         var current: BackupPhase? = null
         var started = SystemClock.elapsedRealtime()
         fun record() {

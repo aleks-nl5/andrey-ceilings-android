@@ -172,6 +172,15 @@ internal fun DatabaseSettings(database: DatabaseSettingsUi) {
             Text(stringResource(Res.string.p8a_checkpoint))
         }
     }
+    database.auditStatus?.let { report ->
+        SettingsCard(Res.string.deferred_audit_title) {
+            SettingsStatus(report)
+            OutlinedButton(onClick = { database.runAudit?.invoke() }, enabled = database.runAudit != null,
+                modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(Res.string.deferred_audit_check))
+            }
+        }
+    }
 }
 
 @Composable

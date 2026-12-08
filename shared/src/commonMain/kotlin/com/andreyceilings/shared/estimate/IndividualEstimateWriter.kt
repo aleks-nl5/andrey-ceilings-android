@@ -1,5 +1,7 @@
 package com.andreyceilings.shared.estimate
 
+import com.andreyceilings.shared.db.requireIntegrityAdmission
+
 import com.andreyceilings.shared.db.*
 import com.andreyceilings.shared.livepricing.*
 import com.andreyceilings.shared.measurement.*
@@ -19,6 +21,7 @@ internal fun ImmutableEstimateRepository.saveIndividual(
     // SQLite writer lock is claimed before receipt/source/settings reads. The host has already
     // registered this operation; Android's outer transaction owns the physical restore lease.
     database.priceGroupsQueries.claimCatalogWrite()
+    database.requireIntegrityAdmission()
     if (!isEstimateUuid(request.operationUuid) || !isEstimateUuid(request.sessionId) || request.projectId <= 0 ||
         validEstimateTitle(request.title) != request.title || now <= 0 || target == null && (issueDate == null || issueDate.year !in 1000..9999))
         fail(IndividualEstimateSaveFailure.Reason.INVALID_COMMAND)

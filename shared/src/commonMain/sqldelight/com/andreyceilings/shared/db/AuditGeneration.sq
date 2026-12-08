@@ -911,3 +911,6 @@ DELETE FROM audit_v33_finance_summary WHERE projectId = ?;
 
 rawFinanceChanges:
 SELECT oldOwner FROM audit_v32_change WHERE 0;
+
+clearFinanceSummaries:
+DELETE FROM audit_v33_finance_summary;

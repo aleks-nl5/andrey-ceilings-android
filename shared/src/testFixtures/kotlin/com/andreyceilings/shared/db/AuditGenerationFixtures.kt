@@ -6,7 +6,7 @@ import app.cash.sqldelight.db.SqlDriver
 /** Fixture helper for creating a real pre-v32 schema from the generated one. */
 internal fun removeAuditGenerationSchema(driver: SqlDriver) {
     val objects = driver.executeQuery(null, """
-        SELECT type, name FROM sqlite_master WHERE name GLOB 'audit_v3[23]_*'
+        SELECT type, name FROM sqlite_master WHERE name GLOB 'audit_v3[234]_*'
         ORDER BY CASE WHEN type = 'trigger' THEN 0 ELSE 1 END, name
     """.trimIndent(), { cursor ->
         QueryResult.Value(buildList {
@@ -15,7 +15,7 @@ internal fun removeAuditGenerationSchema(driver: SqlDriver) {
     }, 0).value
     for ((type, name) in objects) {
         check(type == "trigger" || type == "table" || type == "index")
-        check(name.matches(Regex("audit_v3[23]_[A-Za-z0-9_]+")))
+        check(name.matches(Regex("audit_v3[234]_[A-Za-z0-9_]+")))
         driver.execute(null, "DROP $type $name", 0)
     }
 }

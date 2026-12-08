@@ -5,6 +5,7 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.andreyceilings.app.data.db.CeilingsDatabase
+import com.andreyceilings.app.data.db.ProductionDatabaseGate
 import com.andreyceilings.app.data.security.PortableBackupManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -34,42 +35,50 @@ class AutomaticBackupWorker(
             if (!folder.isDirectory || !folder.canWrite()) return@withContext Result.failure()
 
             val database = CeilingsDatabase.get(applicationContext)
-            val bytes = PortableBackupManager.create(applicationContext, database, password)
-            backup = bytes
-            automaticBackupPublication.mutex.withLock {
-                fun stillCurrent() = automaticBackupPublication.isCurrent(generation) &&
-                    AutomaticBackupSettings.anyEnabled(applicationContext) &&
-                    BackupPasswordStore.folder(applicationContext) == folderUri
-
-                currentCoroutineContext().ensureActive()
-                if (!stillCurrent()) return@withLock Result.success()
-                val finalName = BackupFileNames.automatic()
-                check(folder.findFile(finalName) == null)
-                val partial = folder.createFile(BackupFileNames.MIME, BackupFileNames.partial())
-                    ?: return@withLock Result.retry()
-                var published = false
-                try {
-                    applicationContext.contentResolver.openOutputStream(partial.uri, "w").use { stream ->
-                        checkNotNull(stream) { "Не вдалося відкрити файл резервної копії." }
-                        stream.write(bytes)
-                        stream.flush()
+            fun eligible() = !database.objectsClientsStore.isReadSessionClosed() &&
+                !database.database.deferredAuditQueries.isRestricted().executeAsOne()
+            database.objectsClientsStore.withBackgroundDatabaseLease {
+                if (!eligible()) return@withBackgroundDatabaseLease Result.success()
+                val bytes = PortableBackupManager.create(applicationContext, database, password)
+                backup = bytes
+                automaticBackupPublication.mutex.withLock {
+                    fun stillCurrent() = automaticBackupPublication.canPublish(generation) {
+                        AutomaticBackupSettings.anyEnabled(applicationContext) &&
+                            BackupPasswordStore.folder(applicationContext) == folderUri && eligible()
                     }
+
                     currentCoroutineContext().ensureActive()
                     if (!stillCurrent()) return@withLock Result.success()
-                    check(partial.renameTo(finalName)) { "Не вдалося завершити запис резервної копії." }
-                    check(partial.name == finalName)
-                    published = true
+                    val finalName = BackupFileNames.automatic()
+                    check(folder.findFile(finalName) == null)
+                    val partial = folder.createFile(BackupFileNames.MIME, BackupFileNames.partial())
+                        ?: return@withLock Result.retry()
+                    var published = false
+                    try {
+                        applicationContext.contentResolver.openOutputStream(partial.uri, "w").use { stream ->
+                            checkNotNull(stream) { "Не вдалося відкрити файл резервної копії." }
+                            stream.write(bytes)
+                            stream.flush()
+                        }
+                        currentCoroutineContext().ensureActive()
+                        ProductionDatabaseGate.read {
+                            if (!stillCurrent()) return@read Result.success()
+                            check(partial.renameTo(finalName)) { "Не вдалося завершити запис резервної копії." }
+                            check(partial.name == finalName)
+                            published = true
 
-                    // Serialize both publishers and explicit disable cleanup, including partial cleanup.
-                    val deleted = folder.listFiles()
-                        .filter { it.isFile && BackupFileNames.automaticStamp(it.name) != null }
-                        .sortedWith(compareByDescending<DocumentFile> { BackupFileNames.automaticStamp(it.name) }.thenByDescending { it.name })
-                        .drop(5)
-                        .map { it.delete() }
-                    check(deleted.all { it })
-                    Result.success()
-                } finally {
-                    if (!published) partial.delete()
+                            // Serialize both publishers and explicit disable cleanup, including partial cleanup.
+                            val deleted = folder.listFiles()
+                                .filter { it.isFile && BackupFileNames.automaticStamp(it.name) != null }
+                                .sortedWith(compareByDescending<DocumentFile> { BackupFileNames.automaticStamp(it.name) }.thenByDescending { it.name })
+                                .drop(5)
+                                .map { it.delete() }
+                            check(deleted.all { it })
+                            Result.success()
+                        }
+                    } finally {
+                        if (!published) partial.delete()
+                    }
                 }
             }
         } catch (cancelled: CancellationException) {

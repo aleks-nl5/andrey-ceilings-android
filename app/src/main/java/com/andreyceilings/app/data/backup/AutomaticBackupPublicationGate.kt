@@ -13,6 +13,7 @@ internal class AutomaticBackupPublicationGate {
     fun capture(): Long = epoch.get()
     fun invalidate() { epoch.incrementAndGet() }
     fun isCurrent(captured: Long): Boolean = captured == epoch.get()
+    fun canPublish(captured: Long, eligible: () -> Boolean): Boolean = isCurrent(captured) && eligible()
 }
 
 internal val automaticBackupPublication = AutomaticBackupPublicationGate()

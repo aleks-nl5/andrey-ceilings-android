@@ -151,6 +151,8 @@ internal fun CeilingsApp(
     navigationState: MutableState<AppNavigationState>? = null,
     databaseOpening: Boolean = false,
     appLanguage: AppLanguageState,
+    maintenanceDatabase: CeilingsDatabase? = database,
+    auditStatus: com.andreyceilings.shared.db.DeferredAuditStatus? = null,
 ) {
     val documentSettings = database?.documentSettings
     ProvideDocumentMoneySettings(documentSettings) {
@@ -158,7 +160,7 @@ internal fun CeilingsApp(
             CeilingsAppContent(
                 databaseStatus, database, onDatabaseReplaced, themeMode, onThemeModeChange,
                 initialNavigation, appLanguage, notificationWork, onNotificationOpened,
-                notificationCalendar, onNotificationCalendarOpened, documentSettings, navigationState, databaseOpening,
+                notificationCalendar, onNotificationCalendarOpened, documentSettings, navigationState, databaseOpening, maintenanceDatabase, auditStatus,
             )
         }
     }
@@ -181,6 +183,8 @@ private fun CeilingsAppContent(
     documentSettings: DocumentSettingsStore?,
     navigationState: MutableState<AppNavigationState>?,
     databaseOpening: Boolean,
+    maintenanceDatabase: CeilingsDatabase?,
+    auditStatus: com.andreyceilings.shared.db.DeferredAuditStatus?,
 ) {
     val routeState = navigationState ?: rememberSaveable(stateSaver = navigationStateSaver) {
         mutableStateOf(initialNavigation.restoreCeilingWorkspace())
@@ -194,7 +198,7 @@ private fun CeilingsAppContent(
     val measurementCreateNavigationGuard = editorSession.navigationGuard
     val projectOperations = editorSession.projectOperations
     SideEffect {
-        if (database != null) editorSession.nav3Database = database
+        if (database != null || auditStatus?.restricted == true) editorSession.nav3Database = database
         measurementCreateNavigationGuard.quoteSession.navigate(navigation)
         measurementCreateNavigationGuard.bindQuotes(database?.objectsClientsStore?.measurementDetails?.elements)
     }
@@ -202,10 +206,10 @@ private fun CeilingsAppContent(
     val tab = navigation.current
     val settingsVisible = tab == AppTab.SETTINGS && !navigation.quickMeasurement
     val settingsPlatform = androidSettingsPlatform(
-        navigation.settingsPage.takeIf { settingsVisible }, database, databaseStatus, { replacement ->
+        navigation.settingsPage.takeIf { settingsVisible }, maintenanceDatabase, databaseStatus, { replacement ->
             editorSession.nav3Database = replacement
             onDatabaseReplaced(replacement)
-        },
+        }, auditStatus,
     )
     val registryState = rememberSaveableStateHolder()
     var sessionGeneration by remember { mutableIntStateOf(0) }
@@ -367,6 +371,11 @@ private fun CeilingsAppContent(
     fun pickerBusy() = navigation.measurementProjectPicker &&
         database?.objectsClientsStore?.pickerProjectCreationPending() == true
     fun routeWriteBusy() = projectOperations.busy || priceBusy || pickerBusy() || registryDeleteBusy
+    SideEffect {
+        maintenanceDatabase?.objectsClientsStore?.prioritizeInteractiveDatabaseWork(
+            routeWriteBusy() || quoteBusy || documentEditsBusy || settingsPlatform.restore.blocksNavigation
+        )
+    }
     fun applyNavigation(next: AppNavigationState) {
         if (next != navigation && routeWriteBusy()) return
         if (navigation != next) {

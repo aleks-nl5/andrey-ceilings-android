@@ -107,6 +107,12 @@ class ConsolidatedEstimateRepositoryTest {
         assertEquals(a.frozen.amounts.finalCents + b.frozen.amounts.finalCents + c.frozen.amounts.finalCents - 101L,
             summary.approvedCents)
         assertEquals(summary.approvedByCurrency, runBlocking { store.observeDashboardFinance().first() })
+        val reopenedDashboard = ObjectsClientsStore(db) { 754 }
+        runBlocking {
+            try {
+                assertEquals(summary.approvedByCurrency, reopenedDashboard.observeDashboardFinance().first())
+            } finally { reopenedDashboard.closeAndAwaitProjectReads() }
+        }
         driver.execute(null, "UPDATE consolidated_revisions SET finalCents = finalCents + 1", 0)
         val damaged = runBlocking { store.observeProjectQuoteSummary(f.projectId).filterNotNull().first() }
         assertTrue(damaged.approvedUnavailable)

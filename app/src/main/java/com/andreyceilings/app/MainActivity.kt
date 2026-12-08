@@ -23,6 +23,13 @@ import androidx.compose.material3.TextButton
 import com.andreyceilings.app.data.security.StorageSpaceGuard
 import com.andreyceilings.app.data.PerformanceDiagnosticsLog
 import com.andreyceilings.app.data.db.CeilingsDatabase
+import com.andreyceilings.app.data.db.AndroidDeferredAudit
+import com.andreyceilings.shared.db.DeferredAuditStatus
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.collect
 import com.andreyceilings.app.data.db.DatabaseStartupDiagnostics
 import com.andreyceilings.app.data.backup.BackupPasswordStore
 import com.andreyceilings.app.data.backup.AutomaticBackupScheduler
@@ -71,6 +78,11 @@ class MainActivity : ComponentActivity() {
             AutomaticBackupScheduler.triggerOnBackground(applicationContext)
         }
         super.onStop()
+    }
+
+    override fun onUserInteraction() {
+        AndroidDeferredAudit.onInteraction()
+        super.onUserInteraction()
     }
 
     override fun onDestroy() {
@@ -170,6 +182,14 @@ class MainActivity : ComponentActivity() {
         }
         val appLanguage = AppLanguageState(AndroidAppLanguageStorage(this))
         setContent {
+            val admittedDatabase = databaseState.value
+            var auditStatus by remember(admittedDatabase) { mutableStateOf<DeferredAuditStatus?>(null) }
+            LaunchedEffect(admittedDatabase) {
+                if (admittedDatabase != null) {
+                    val audit = withContext(Dispatchers.IO) { AndroidDeferredAudit.admitted(applicationContext, admittedDatabase) }
+                    audit.status.collect { auditStatus = it }
+                }
+            }
             AndroidAppLanguageResources(appLanguage) {
                 val strings = localizedAndroidContext()
                 CeilingsTheme(mode = themeMode.value, palette = themePalette.value, onPaletteChange = ::saveThemePalette) {
@@ -181,10 +201,13 @@ class MainActivity : ComponentActivity() {
                             navigationState = navigationSession.state,
                             themeMode = themeMode.value,
                             onThemeModeChange = ::saveThemeMode,
-                            databaseStatus = databaseFailure.value?.localizedStatus(strings) ?: strings.getString(
+                            databaseStatus = if (auditStatus?.restricted == true) strings.getString(R.string.deferred_audit_restricted)
+                            else databaseFailure.value?.localizedStatus(strings) ?: strings.getString(
                                 if (databaseOpening.value) R.string.database_opening else R.string.database_active
                             ),
-                            database = databaseState.value,
+                            database = admittedDatabase.takeUnless { auditStatus?.restricted == true },
+                            maintenanceDatabase = admittedDatabase,
+                            auditStatus = auditStatus,
                             notificationWork = notificationWork.value,
                             onNotificationOpened = { notificationWork.value = null },
                             notificationCalendar = notificationCalendar.value,

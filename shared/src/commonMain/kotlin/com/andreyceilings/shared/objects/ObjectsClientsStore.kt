@@ -135,12 +135,25 @@ class ObjectsClientsStore(
     private val consolidatedEstimates = ConsolidatedEstimateRepository(database)
     private val sessionClosed = MutableStateFlow(false)
     private val projectRead = Mutex()
-    private val dashboardFinance = DashboardFinanceCache(database, sessionClosed, projectRead) { projectId ->
+    private val backgroundDatabaseWork = com.andreyceilings.shared.db.SessionDatabaseWork()
+    private val dashboardFinance = DashboardFinanceCache(database, sessionClosed, projectRead, backgroundDatabaseWork) { projectId ->
         val approvals = database.consolidatedQuotesQueries.approvedFinance(projectId).executeAsList()
         val candidates = estimates.projectQuoteMetadata(projectId, approvedOnly = true).executeAsList()
         val summary = verifiedProjectQuoteSummary(candidates, approvals)
         summary.approvedByCurrency.takeUnless { summary.approvedUnavailable }
     }
+
+    fun createDeferredAudit(driver: app.cash.sqldelight.db.SqlDriver) =
+        com.andreyceilings.shared.db.DeferredAudit(driver, database, backgroundDatabaseWork, nowMillis) { sessionClosed.value }
+
+    fun isReadSessionClosed(): Boolean = sessionClosed.value
+
+    suspend fun <T> withBackgroundDatabaseLease(operation: suspend () -> T): T =
+        backgroundDatabaseWork.unit.withLock { operation() }
+
+    fun interactiveDatabaseWorkPending(): Boolean = backgroundDatabaseWork.urgent.value
+
+    fun prioritizeInteractiveDatabaseWork(active: Boolean) { backgroundDatabaseWork.urgent.value = active }
     private val contourPreparation = Mutex()
     private val contours = CeilingContourCache(capacity = 160)
     private val objectsCache = SessionReadCache<ObjectsClientsRows>()

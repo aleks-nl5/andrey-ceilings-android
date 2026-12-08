@@ -1,6 +1,10 @@
 # Libellaro — Project Handover
 
-## CURRENT — Package A (S1B.3–S1B.5) combined implementation (08.12.2026)
+## CURRENT — Package A for integrated review (08.12.2026)
+
+Issue #214 and Draft PR #215 contain schema v34, resumable audit checkpoints, the session finance coordinator, Android continuation, Database settings audit status and the existing raw recovery path for confirmed damage. The installed and portable restore floor remains v27. Full startup auditing is enabled. See the [implementation and verification record](STARTUP_PERFORMANCE_PACKAGE_A.md) for the coverage, scheduling bounds and review limits.
+
+## HISTORICAL — Package A (S1B.3–S1B.5) combined implementation packet (08.12.2026)
 
 Issue #214 / Draft PR #215 / feat/startup-performance. Owner-approved execution regrouping (08.12.2026): finish the remaining database/startup optimization in two implementation packages, A = S1B.3 + S1B.4 + S1B.5 (adaptive resumable audit, Android scheduling, diagnostics and recovery safeguards), B = S1B.6 + S1B.7 (safe startup split, early navigation and comparative physical PERF). Internal substage labels remain for traceability, not separate review/CI/physical stop gates. One integrated Codex task and independent review/QUICK cycle per package; focused local tests during implementation, no unnecessary separate dispatches. Physical comparative acceptance after B. Keep full routine startup audit ON throughout A; B may remove it only after A's safety/coverage review. Preserve existing FULL/Ready/merge authorization policy. Other measured CPU/RAM/UI/profile optimization remains subject to the approved overall performance plan, not silently declared complete. Accepted S1B.2 runtime 0f9ede2e, QUICK #592 attempt2 5/5; schema v33/floor27, full startup audit ON. [Current Codex packet](STARTUP_PERFORMANCE_PACKAGE_A_CODEX_TASK.md) supersedes standalone S1B.3 task. S1B.2 review follow-ups integrated. No runtime change or Codex execution in this documentation checkpoint.
 

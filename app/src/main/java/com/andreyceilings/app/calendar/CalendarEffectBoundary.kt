@@ -10,6 +10,9 @@ internal fun <T> withCalendarEffects(
     isolatedStore: CalendarStore? = null,
     effect: CalendarStore.IntegrationAccess.() -> T,
 ): T = ProductionDatabaseGate.calendarEffects {
-    val store = isolatedStore ?: CeilingsDatabase.get(context).objectsClientsStore.calendar
+    val store = isolatedStore ?: CeilingsDatabase.get(context).let { database ->
+        check(!database.database.deferredAuditQueries.isRestricted().executeAsOne()) { "Database integrity restriction" }
+        database.objectsClientsStore.calendar
+    }
     store.atIntegrationBoundary(effect)
 }

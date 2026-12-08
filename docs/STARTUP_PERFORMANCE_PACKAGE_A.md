@@ -1,0 +1,54 @@
+# Startup & Performance package A
+
+[Draft PR #215](https://github.com/aleks-nl5/andrey-ceilings-android/pull/215) · [Combined task](STARTUP_PERFORMANCE_PACKAGE_A_CODEX_TASK.md)
+
+## Audit coverage
+
+Schema v34 adds two encrypted service tables. `33.sqm` preserves the v32 and v33 migrations and the v27 install and portable restore floor. The version-aware fingerprints cover the new tables and index. The synchronous audit remains active for startup and the existing migration, backup and restore paths.
+
+| Phase | Check and work unit |
+| --- | --- |
+| Issuer and number data | Keysets over assets, snapshots and reservations. Each unit checks one asset, one snapshot with its referenced assets, or one reservation and its number provenance. |
+| Global relations | One existing invariant query or settings check per unit. Includes issuer bindings, document and numbering settings, reservation ownership, number and operation namespaces, revision parent topology, workflow, choice, tombstones, both frozen tables and receipt relations. Legacy lines remain subject to the existing FK check. |
+| Project documents | Keysets through the initial and follow-up frozen stores and the consolidated revision store. Uses the same individual checks as the synchronous audit, including historical receipts and identity, and exact historical consolidated validation including dependencies. Includes retired projects. |
+| Completion | Under the SQLite writer claim, require every current project's proof and check the current global generation. Run the whole database foreign-key check in the same transaction, including calendar and non-estimate relationships and missing owners. Calendar content and storage integrity retain their existing independent verification paths. |
+
+Checkpoints bind progress to database identity, restore epoch, validator policy and the applicable audit or finance/project generations. A change restarts dependent global phases. Unchanged projects can reuse their proof during the same run. The next scheduled audit or a manual recheck of a completed audit starts a new pass. A damaged checkpoint is retried conservatively and a persisted restriction stays in effect until a complete recheck succeeds.
+
+## Work, presentation and recovery
+
+- A session lease coordinates audit, dashboard refresh and backup preparation. Project validation and audit release the lease and transaction between units. The audit cooperatively yields around an 80 ms slice, reduced to 50 ms under interactive pressure. Native SQL and a single document with its dependencies may overrun the slice.
+- The dashboard uses one warmed session refresh job, including when the screen is hidden. Visible demand takes priority over hidden work when the session reports interactive work. Subscribers share exact calculation and aggregate publication. An initial replay still needs generation admission and existing collectors retain the last eligible complete display during ordinary refresh.
+- Android schedules one unique battery-not-low WorkManager chain based on the last completed audit or pending progress. The interval is seven days. The worker continues only an admitted live session, so process loss or lock leaves the checkpoint for the next admitted session. Manual checks use the same engine. The worker defers during recent interaction, busy UI writes and severe thermal pressure. Automatic backup holds the background lease, and final publication and rotation check eligibility again under the existing publication and restore gates. There is no new background open path.
+- Confirmed persisted-value violations and unsupported or unresolved document formats are distinguished from cancellation and technical failures. The conservative restriction is database-wide because this package does not prove unaffected document scopes in the presence of a global or unlocalized fault. The transaction records the restriction and invalidates durable finance and audit results. Android withdraws the business database from the UI while keeping Settings and recovery available. Exact frozen reads and writes also check the durable restriction. The Database settings show status, last successful completion, cadence and a manual check.
+- Confirmed damage can use the existing explicitly confirmed unavailable-database restore path after retirement under the exclusive gate. That path verifies the incoming backup and preserves the original encrypted raw rollback bundle. Unresolved or transient failures do not automatically use that fallback.
+
+## Review limits
+
+The cold dashboard unit remains one project's existing approved projection, which can include a large consolidated document. No device-latency claim is made. The budget is a scheduling target and the record-level audit tests demonstrate a work boundary, not a timing bound. The Android worker does not reopen an encrypted session after process loss. Calendar alarm and sync effects retain their own admission gates; this package does not certify calendar content by an audit checkpoint. This package does not authorize removal of the startup audit.
+
+## Local verification
+
+```bash
+gradle --offline --no-daemon --max-workers=2 --continue \
+  :shared:verifySqlDelightMigration :shared:jvmTest \
+  --tests '*DeferredAuditTest' --tests '*DashboardFinanceCacheTest' \
+  --tests '*AuditGenerationTest' --tests '*ConsolidatedEstimateRepositoryTest' \
+  --tests '*DocumentSettingsTest' --tests '*CalendarMigrationTest' \
+  :shared:compileCommonMainKotlinMetadata :desktopApp:compileKotlin \
+  :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin \
+  :app:testDebugUnitTest --tests '*AutomaticBackupPublicationGateTest' \
+  --tests '*DatabaseStartupDiagnosticsTest' --tests '*DeferredAuditSchedulingTest'
+
+gradle --offline --no-daemon --max-workers=2 :shared:jvmTest \
+  --tests '*DeferredAuditTest' --tests '*DashboardFinanceCacheTest' \
+  --tests '*AuditGenerationTest' --tests '*ConsolidatedEstimateRepositoryTest' \
+  --tests '*DocumentSettingsTest' --tests '*CalendarMigrationTest' \
+  --tests '*FrozenRevisionValidationTest' --tests '*FrozenIndividualEstimateTest'
+
+python3 -B -m unittest discover -s ci/tests
+```
+
+The integrated build passed SQLDelight verification and compiled shared metadata, desktop JVM, Android debug and Android instrumentation. The selected Android JVM suites passed all six cases, including cadence and eligibility checks. The Android instrumentation sources were compiled only. Native Windows SQLCipher, iOS simulator and physical-device measurements were outside this Linux verification. All 57 CI policy tests passed.
+
+The final shared JVM run passed 50 of 57 selected tests. Seven existing historical or native-platform cases were skipped. In the synthetic project with twelve approved estimates, the cold dashboard performed twelve exact reads. A warm access performed no further exact reads. The audit visited one revision key per document unit and retained the completed project's coverage when another project changed.

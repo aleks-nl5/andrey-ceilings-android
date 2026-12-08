@@ -61,6 +61,8 @@ data class DatabaseSettingsUi(
     val copyStatus: () -> Unit,
     val inspect: () -> Unit,
     val checkpoint: () -> Unit,
+    val auditStatus: String? = null,
+    val runAudit: (() -> Unit)? = null,
 )
 
 data class DiagnosticsUi(

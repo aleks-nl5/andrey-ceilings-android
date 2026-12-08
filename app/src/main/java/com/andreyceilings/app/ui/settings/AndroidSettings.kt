@@ -24,6 +24,7 @@ internal fun androidSettingsPlatform(
     database: CeilingsDatabase?,
     databaseStatus: String,
     onDatabaseReplaced: (CeilingsDatabase) -> Unit,
+    auditStatus: com.andreyceilings.shared.db.DeferredAuditStatus? = null,
 ): SettingsPlatform {
     val strings = localizedAndroidContext()
     val context = LocalContext.current.applicationContext
@@ -115,6 +116,9 @@ internal fun androidSettingsPlatform(
             },
             inspect = { database?.let(operations::inspectDatabase) },
             checkpoint = { database?.let(operations::checkpoint) },
+            auditStatus = auditStatus?.let { deferredAuditMessage(strings, it) },
+            runAudit = database?.takeIf { auditStatus != null && auditStatus.phase != com.andreyceilings.shared.db.DeferredAuditPhase.RUNNING }
+                ?.let { db -> { operations.runDeferredAudit(db) } },
         ),
         diagnostics = DiagnosticsUi(
             exportStatus = operations.databaseDumpStatus?.text(strings),

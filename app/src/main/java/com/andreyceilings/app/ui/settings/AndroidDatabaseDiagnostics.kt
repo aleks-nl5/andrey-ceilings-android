@@ -98,3 +98,19 @@ internal fun createDatabaseDump(context: Context, db: CeilingsDatabase): File {
         throw failure
     }
 }
+
+internal fun deferredAuditMessage(context: Context, status: com.andreyceilings.shared.db.DeferredAuditStatus): String {
+    val phase = when (status.phase) {
+        com.andreyceilings.shared.db.DeferredAuditPhase.PENDING -> R.string.deferred_audit_pending
+        com.andreyceilings.shared.db.DeferredAuditPhase.RUNNING -> R.string.deferred_audit_running
+        com.andreyceilings.shared.db.DeferredAuditPhase.PAUSED -> R.string.deferred_audit_paused
+        com.andreyceilings.shared.db.DeferredAuditPhase.COMPLETE -> R.string.deferred_audit_complete
+        com.andreyceilings.shared.db.DeferredAuditPhase.DAMAGED -> R.string.deferred_audit_damaged
+        com.andreyceilings.shared.db.DeferredAuditPhase.UNRESOLVED -> R.string.deferred_audit_unresolved
+        com.andreyceilings.shared.db.DeferredAuditPhase.UNAVAILABLE -> R.string.deferred_audit_unavailable
+    }
+    val last = status.lastSuccess?.let {
+        context.getString(R.string.deferred_audit_last, android.text.format.DateFormat.getDateFormat(context).format(java.util.Date(it)))
+    } ?: context.getString(R.string.deferred_audit_never)
+    return listOf(context.getString(phase), last, context.getString(R.string.deferred_audit_cadence)).joinToString("\n")
+}

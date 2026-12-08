@@ -28,11 +28,12 @@ import kotlin.test.assertTrue
 class AuditGenerationTest {
     @Test
     fun correctedV32UpgradePreservesIssuedRowsAndGenerationIdentity() = withDatabase { driver, db ->
-        installCorrectedV32(driver)
         val source = MeasurementPricingFixture.seed(db)
         val repo = ImmutableEstimateRepository(db)
         val issued = repo.saveIndividual(FrozenIndividualEstimateProof.command(db, source), 2026, 600)
-        val exact = assertNotNull(repo.exactIndividual(issued.seriesUuid, issued.initialRevisionUuid))
+        installCorrectedV32(driver)
+        execute(driver, "UPDATE estimate_revision_workflow SET version = version + 1")
+        val exact = assertNotNull(repo.individualForAudit(issued.seriesUuid, issued.initialRevisionUuid, includeDeleted = true))
         val receipt = db.frozenEstimateQueries.selectV1ReceiptByRevision(issued.initialRevisionUuid).executeAsOne()
         val reservation = db.estimateIssuanceQueries.selectReservation(issued.seriesUuid).executeAsOne()
         val generations = AuditGenerations(db)
@@ -46,8 +47,8 @@ class AuditGenerationTest {
         PriceCatalogSchema.verifyStructure(driver, 32)
 
         openDesktopPriceCatalog(driver, previouslyExisting = true)
-        assertEquals(33L, scalar(driver, "PRAGMA user_version"))
-        PriceCatalogSchema.verifyStructure(driver, 33)
+        assertEquals(PriceCatalogSchema.version, scalar(driver, "PRAGMA user_version"))
+        PriceCatalogSchema.verifyStructure(driver)
         assertEquals(global, generations.global())
         assertEquals(stamp, generations.project(source.projectId))
         assertEquals(exact, repo.exactIndividual(issued.seriesUuid, issued.initialRevisionUuid))
@@ -106,11 +107,11 @@ class AuditGenerationTest {
         }
         assertEquals(31L, scalar(driver, "PRAGMA user_version"))
         PriceCatalogSchema.verifyStructure(driver, 31)
-        assertEquals(frozen, repo.exactIndividual(issued.seriesUuid, issued.initialRevisionUuid))
+        assertEquals(frozen, repo.individualForAudit(issued.seriesUuid, issued.initialRevisionUuid, includeDeleted = true))
 
         openDesktopPriceCatalog(driver, previouslyExisting = true)
-        assertEquals(33L, scalar(driver, "PRAGMA user_version"))
-        PriceCatalogSchema.verifyStructure(driver, 33) // Same exact object fingerprint as fresh v33.
+        assertEquals(PriceCatalogSchema.version, scalar(driver, "PRAGMA user_version"))
+        PriceCatalogSchema.verifyStructure(driver) // Same exact object fingerprint as fresh v33.
         assertEquals(frozen, repo.exactIndividual(issued.seriesUuid, issued.initialRevisionUuid))
         assertEquals(receipt, db.frozenEstimateQueries.selectV1ReceiptByRevision(issued.initialRevisionUuid).executeAsOne())
         assertEquals(reservations, db.estimateIssuanceQueries.selectAllReservations().executeAsList())
@@ -395,7 +396,7 @@ class AuditGenerationTest {
     fun missingOrRewrittenTriggerIsRejectedEvenWithSameName() = withDatabase { driver, _ ->
         execute(driver, "DROP TRIGGER audit_v32_projects_insert")
         execute(driver, "CREATE TRIGGER audit_v32_projects_insert AFTER INSERT ON projects BEGIN SELECT 1; END")
-        assertFailsWith<SchemaFingerprintMismatch> { PriceCatalogSchema.verifyStructure(driver, 33) }
+        assertFailsWith<SchemaFingerprintMismatch> { PriceCatalogSchema.verifyStructure(driver) }
         assertFailsWith<SchemaFingerprintMismatch> { PriceCatalogSchema.verifyStructure(driver, 31) }
     }
 

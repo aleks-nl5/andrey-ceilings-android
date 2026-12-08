@@ -5,27 +5,40 @@ import com.andreyceilings.shared.db.ActiveFinanceGenerations
 import com.andreyceilings.shared.db.AuditGenerations
 import com.andreyceilings.shared.db.ProjectGenerationStamp
 import com.andreyceilings.shared.db.PrototypeDatabase
+import com.andreyceilings.shared.db.SessionDatabaseWork
 import com.andreyceilings.shared.livepricing.PricingMath
 import com.andreyceilings.shared.livepricing.PricingOverflow
 import com.andreyceilings.shared.money.EstimateCurrency
 import com.andreyceilings.shared.registry.SessionReadCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.yield
+import kotlinx.coroutines.withContext
 import org.kotlincrypto.hash.sha2.SHA256
 
 private const val FINANCE_POLICY_VERSION = 1L
@@ -35,52 +48,82 @@ internal class DashboardFinanceCache(
     private val database: PrototypeDatabase,
     private val sessionClosed: StateFlow<Boolean>,
     private val projectRead: Mutex,
+    private val work: SessionDatabaseWork = SessionDatabaseWork(),
     private val verifiedAmounts: (Long) -> Map<String, Long>?,
 ) {
     private val generations = AuditGenerations(database)
     private val queries = database.auditGenerationQueries
-    private val refresh = Mutex()
+    private val job = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val started = MutableStateFlow(false)
+    private val visible = MutableStateFlow(0)
+    private val requests = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val ram = SessionReadCache<Map<ProjectGenerationStamp, Map<String, Long>>>()
+    private val restriction = database.deferredAuditQueries.isRestricted()
     private val changes = merge(
         database.frozenRevisionQueries.frozenProjectionChanges().asFlow().map { Unit },
         queries.rawFinanceChanges().asFlow().map { Unit },
+        restriction.asFlow().map { query -> projectRead.withLock { !sessionClosed.value && query.executeAsOne() } }
+            .distinctUntilChanged().map { Unit },
+        requests,
     )
 
-    // Existing collectors retain the last display while a refresh is pending. New collectors
-    // always pass admission before seeing a value, including when navigating back to the screen.
+    // A single session job keeps warmed summaries current, including when the dashboard is hidden.
+    // A new subscriber admits the replay against current stamps before showing it.
+    private val results = flow {
+        started.first { it }
+        emitAll(changes.conflate().map {
+            combine(visible, work.urgent) { count, busy -> count > 0 || !busy }.first { it }
+            try {
+                refreshAmounts()
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                ram.record(null)
+                AdmittedTotals(null, null)
+            }
+        })
+    }.catch { failure ->
+        if (failure is CancellationException || failure !is Exception) throw failure
+        ram.record(null)
+        emit(AdmittedTotals(null, null))
+    }.shareIn(job, SharingStarted.Eagerly, replay = 1)
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val amounts: Flow<Map<String, Long>?> = sessionClosed.flatMapLatest { closed ->
-        if (closed) flowOf(null) else changes.conflate().map {
-            refresh.withLock {
-                try {
-                    refreshAmounts()
-                } catch (failure: Exception) {
-                    if (failure is CancellationException) throw failure
-                    ram.record(null)
-                    null
+        if (closed) flowOf<Map<String, Long>?>(null) else flow<Map<String, Long>?> {
+            visible.update { it + 1 }
+            started.value = true
+            requests.tryEmit(Unit)
+            try {
+                results.collect { result ->
+                    val current = withContext(Dispatchers.Default) {
+                        projectRead.withLock {
+                            if (sessionClosed.value || restriction.executeAsOne()) null
+                            else if (result.scope == null) false else generations.activeFinance() == result.scope
+                        }
+                    }
+                    if (current != false || result.amounts == null) emit(result.amounts.takeIf { current == true })
                 }
-            }
-        }.catch { failure ->
-                if (failure is CancellationException || failure !is Exception) throw failure
-                ram.record(null)
-                emit(null)
+            } finally { visible.update { it - 1 } }
         }
-    }.buffer(0).flowOn(Dispatchers.Default)
-        .map { it.takeUnless { sessionClosed.value } }.distinctUntilChanged()
+    }.distinctUntilChanged()
 
-    fun close() = ram.close()
+    fun close() { job.cancel(); ram.close() }
 
     private data class ProjectAmounts(val totals: Map<String, Long>?, val needsPublication: Boolean)
-    private data class AdmittedTotals(val amounts: Map<String, Long>?)
+    private data class AdmittedTotals(val scope: ActiveFinanceGenerations?, val amounts: Map<String, Long>?)
     private data class RefreshPlan(val scope: ActiveFinanceGenerations, val prepared: Map<ProjectGenerationStamp, Map<String, Long>>)
 
-    private suspend fun refreshAmounts(): Map<String, Long>? {
+    private suspend fun refreshAmounts(): AdmittedTotals {
+        if (projectRead.withLock { sessionClosed.value || restriction.executeAsOne() }) {
+            ram.record(null)
+            return AdmittedTotals(null, null)
+        }
         repeat(3) {
             val plan = admitted {
                 val scope = generations.activeFinance()
                 val stamps = scope.projects.toHashSet()
                 RefreshPlan(scope, ram.value.orEmpty().filterKeys { it in stamps })
-            } ?: return null
+            } ?: return AdmittedTotals(null, null)
             val prepared = plan.prepared.toMutableMap()
             for (stamp in plan.scope.projects) {
                 if (stamp in prepared) continue
@@ -94,7 +137,7 @@ internal class DashboardFinanceCache(
                 if (project.needsPublication) {
                     val published = admitted {
                         generations.publishIfCurrent(stamp) {
-                            if (!sessionClosed.value) persist(stamp, project.totals)
+                            if (!sessionClosed.value && !restriction.executeAsOne()) persist(stamp, project.totals)
                         }
                     }
                     if (published != true) break
@@ -104,21 +147,24 @@ internal class DashboardFinanceCache(
             }
             val totals = admitted<AdmittedTotals> {
                 database.transactionWithResult<AdmittedTotals?> {
-                    if (generations.activeFinance() != plan.scope) null
-                    else AdmittedTotals(if (prepared.size == plan.scope.projects.size) aggregate(prepared.values) else null)
+                    if (restriction.executeAsOne()) AdmittedTotals(null, null)
+                    else if (generations.activeFinance() != plan.scope) null
+                    else AdmittedTotals(plan.scope, if (prepared.size == plan.scope.projects.size) aggregate(prepared.values) else null)
                 }
             }
             if (totals != null) {
                 ram.record(totals.amounts?.let { prepared.entries.take(FINANCE_RAM_PROJECT_LIMIT).associate { it.toPair() } })
-                return totals.amounts.takeUnless { sessionClosed.value }
+                return if (sessionClosed.value) AdmittedTotals(null, null) else totals
             }
         }
         ram.record(null)
-        return null
+        return AdmittedTotals(null, null)
     }
 
-    private suspend fun <T : Any> admitted(read: () -> T?): T? = projectRead.withLock {
-        if (sessionClosed.value) null else read().takeUnless { sessionClosed.value }
+    private suspend fun <T : Any> admitted(read: () -> T?): T? = work.unit.withLock {
+        projectRead.withLock {
+            if (sessionClosed.value) null else read().takeUnless { sessionClosed.value }
+        }
     }
 
     private fun prepare(stamp: ProjectGenerationStamp): ProjectAmounts {

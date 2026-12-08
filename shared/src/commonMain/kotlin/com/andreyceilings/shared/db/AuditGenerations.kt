@@ -99,7 +99,7 @@ fun rotateRestoredAuditEpoch(driver: SqlDriver) {
 
 internal fun verifyAuditGenerationStructure(driver: SqlDriver, version: Long) {
     val definitions = driver.executeQuery(null, """
-        SELECT sql FROM sqlite_master WHERE name GLOB 'audit_v3[23]_*' ORDER BY name
+        SELECT sql FROM sqlite_master WHERE name GLOB 'audit_v3[234]_*' ORDER BY name
     """.trimIndent(), { cursor ->
         QueryResult.Value(buildList {
             while (cursor.next().value) add(checkNotNull(cursor.getString(0))
@@ -114,6 +114,7 @@ internal fun verifyAuditGenerationStructure(driver: SqlDriver, version: Long) {
     val expected = when (version) {
         32L -> "ca44765ce04285a3f6231556e83da2b112ae00e90468ae8ebb79aaca3de7bb11"
         33L -> "b27b3e73b11d3b23f5de542431b839112e85d76b6d5a0b597cdda87c07a5f8ed"
+        34L -> "d8d367e283b2ce9c98ad836a66182b1e51c0b75429b1fad37638aed0040c4b2e"
         else -> error("Unsupported audit schema version")
     }
     if (fingerprint != expected)

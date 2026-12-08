@@ -1,6 +1,7 @@
 package com.andreyceilings.shared.estimate
 
 import com.andreyceilings.shared.db.PrototypeDatabase
+import com.andreyceilings.shared.db.requireIntegrityAdmission
 import com.andreyceilings.shared.db.newRecordUuid
 import com.andreyceilings.shared.money.EstimateCurrency
 import com.andreyceilings.shared.profile.IssuerProfileRepository
@@ -93,7 +94,11 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
     fun read(revisionUuid: String, historical: Boolean = false): SavedConsolidatedEstimate? =
         database.transactionWithResult { readInTransaction(revisionUuid, historical) }
 
-    private fun readInTransaction(revisionUuid: String, historical: Boolean): SavedConsolidatedEstimate? {
+    internal fun readForAudit(revisionUuid: String): SavedConsolidatedEstimate? =
+        database.transactionWithResult { readInTransaction(revisionUuid, historical = true, audit = true) }
+
+    private fun readInTransaction(revisionUuid: String, historical: Boolean, audit: Boolean = false): SavedConsolidatedEstimate? {
+        if (!audit) database.requireIntegrityAdmission()
         val row = quotes.revision(revisionUuid).executeAsOneOrNull() ?: return null
         val workflow = requireFrozen(quotes.workflow(revisionUuid).executeAsOneOrNull())
         val project = requireFrozen(quotes.projectIdentity(row.projectId).executeAsOneOrNull())
@@ -150,7 +155,7 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
                 member.individualRevisionUuid == ref.revisionUuid
         })
         val approved = status == EstimateWorkflowStatus.APPROVED
-        val sources = readSources(row.projectId, frozen.projectUuid, frozen.draft.selection, active = approved)
+        val sources = readSources(row.projectId, frozen.projectUuid, frozen.draft.selection, active = approved, audit = audit)
         checkFrozen(sources.all { it.frozen.currency == frozen.currency && (!approved || it.status == status) } &&
             sources.zip(frozen.draft.selection) { saved, ref -> saved.member(ref) } == frozen.members &&
             validateFrozenValue { consolidatedAmounts(frozen.members.map { it.finalCents }, frozen.draft.discount) } == frozen.amounts)
@@ -330,14 +335,15 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
     }
 
     private fun readSources(projectId: Long, projectUuid: String, refs: List<ConsolidatedDocumentRef>,
-        active: Boolean): List<SavedIndividualQuote> {
+        active: Boolean, audit: Boolean): List<SavedIndividualQuote> {
         checkFrozen(validSourceReferences(refs))
         return refs.map { ref ->
             if (active) {
                 val room = requireFrozen(business.selectMeasurementByUuid(ref.measurementUuid).executeAsOneOrNull())
                 checkFrozen(room.projectId == projectId && room.deletedAt == null)
             }
-            val saved = requireFrozen(if (active) individual.exactIndividual(ref.seriesUuid, ref.revisionUuid)
+            val saved = requireFrozen(if (audit) individual.individualForAudit(ref.seriesUuid, ref.revisionUuid, includeDeleted = !active)
+                else if (active) individual.exactIndividual(ref.seriesUuid, ref.revisionUuid)
                 else individual.historicalIndividual(ref.seriesUuid, ref.revisionUuid))
             checkFrozen(matchesSource(saved, ref, projectId, projectUuid))
             saved
@@ -379,6 +385,7 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
 
     internal fun <T> write(operation: () -> T): T = database.transactionWithResult {
         database.priceGroupsQueries.claimCatalogWrite()
+        database.requireIntegrityAdmission()
         operation()
     }
 }

@@ -1,6 +1,7 @@
 package com.andreyceilings.shared.estimate
 
 import com.andreyceilings.shared.db.PrototypeDatabase
+import com.andreyceilings.shared.db.requireIntegrityAdmission
 import com.andreyceilings.shared.db.newRecordUuid
 import kotlin.math.abs
 import kotlinx.datetime.LocalDate
@@ -77,7 +78,11 @@ class ImmutableEstimateRepository(private val database: PrototypeDatabase) {
     internal fun historicalIndividual(seriesUuid: String, revisionUuid: String): SavedIndividualQuote? =
         database.transactionWithResult { readIndividual(seriesUuid, revisionUuid, includeDeleted = true) }
 
-    private fun readIndividual(seriesUuid: String, revisionUuid: String, includeDeleted: Boolean): SavedIndividualQuote? {
+    internal fun individualForAudit(seriesUuid: String, revisionUuid: String, includeDeleted: Boolean): SavedIndividualQuote? =
+        database.transactionWithResult { readIndividual(seriesUuid, revisionUuid, includeDeleted, audit = true) }
+
+    private fun readIndividual(seriesUuid: String, revisionUuid: String, includeDeleted: Boolean, audit: Boolean = false): SavedIndividualQuote? {
+        if (!audit) database.requireIntegrityAdmission()
         val frozen = database.frozenRevisionQueries
         val rows = frozen.selectHistoricalExactRevision(seriesUuid, revisionUuid).executeAsList()
         if (rows.isEmpty()) {
@@ -173,6 +178,7 @@ class ImmutableEstimateRepository(private val database: PrototypeDatabase) {
         return try {
             database.transactionWithResult {
                 database.priceGroupsQueries.claimCatalogWrite()
+                database.requireIntegrityAdmission()
                 val workflow = database.revisionWorkflowQueries
                 val revision = revision(revisionUuid) ?: return@transactionWithResult false
                 val exact = exactIndividual(revision.seriesUuid, revisionUuid) ?: return@transactionWithResult false
@@ -325,6 +331,7 @@ class ImmutableEstimateRepository(private val database: PrototypeDatabase) {
         val issuance = database.estimateIssuanceQueries
         return database.transactionWithResult {
             database.priceGroupsQueries.claimCatalogWrite()
+            database.requireIntegrityAdmission()
             fun conflict(): Nothing = throw IndividualEstimateSaveFailure(IndividualEstimateSaveFailure.Reason.OPERATION_CONFLICT)
             if (database.consolidatedQuotesQueries.receipt(operationUuid).executeAsOneOrNull() != null ||
                 database.frozenEstimateQueries.selectEstimateSaveReceipt(operationUuid).executeAsOneOrNull() != null ||
@@ -382,6 +389,7 @@ class ImmutableEstimateRepository(private val database: PrototypeDatabase) {
         require(deletedAt > 0)
         database.transaction {
             database.priceGroupsQueries.claimCatalogWrite()
+            database.requireIntegrityAdmission()
             if (database.frozenRevisionQueries.countFrozenSeries(seriesUuid).executeAsOne() == 0L) {
                 queries.softDeleteEstimateSeries(deletedAt, seriesUuid).executeAsOneOrNull()
             }
@@ -392,6 +400,7 @@ class ImmutableEstimateRepository(private val database: PrototypeDatabase) {
         require(now > 0 && expectedStatusVersion > 0)
         return database.transactionWithResult {
             database.priceGroupsQueries.claimCatalogWrite()
+            database.requireIntegrityAdmission()
             if (exactIndividual(seriesUuid, revisionUuid) == null) return@transactionWithResult false
             database.frozenRevisionQueries.insertRevisionTombstone(
                 deletedAt = now, revisionUuid = revisionUuid, seriesUuid = seriesUuid,
@@ -408,6 +417,7 @@ class ImmutableEstimateRepository(private val database: PrototypeDatabase) {
         require(now > 0)
         return database.transactionWithResult {
             database.priceGroupsQueries.claimCatalogWrite()
+            database.requireIntegrityAdmission()
             val active = individualHistory(seriesUuid)
             if (active.isEmpty() || active.any { it.status == null || it.status == EstimateWorkflowStatus.APPROVED } ||
                 active.associate { it.revisionUuid to it.statusVersion } != expectedActiveVersions

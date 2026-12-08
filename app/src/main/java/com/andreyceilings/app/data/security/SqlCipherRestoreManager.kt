@@ -94,6 +94,16 @@ internal object SqlCipherRestoreManager {
             }
         }
 
+    /** Called only after the existing backup verification and explicit restore confirmation. */
+    internal fun restoreConfirmed(context: Context, session: CeilingsDatabase, contents: PortableBackupPayload.Contents,
+        onPhase: (BackupPhase) -> Unit): CeilingsDatabase = CeilingsDatabase.withExclusiveRestoreLock {
+        val audit = com.andreyceilings.app.data.db.AndroidDeferredAudit.auditFor(session)
+        if (audit?.readStatus()?.phase == com.andreyceilings.shared.db.DeferredAuditPhase.DAMAGED) {
+            CeilingsDatabase.closeAndReset()
+            restoreUnavailableWithProgress(context, contents, confirmed = true, onPhase = onPhase)
+        } else restoreWithProgress(context, contents, onPhase)
+    }
+
     /** Explicit UI confirmation is required; there must be no live session/driver. */
     fun restoreUnavailable(context: Context, contents: PortableBackupPayload.Contents, confirmed: Boolean,
         onCheckpoint: ((RestoreCheckpoint) -> Unit)? = null): CeilingsDatabase =
@@ -136,6 +146,7 @@ internal object SqlCipherRestoreManager {
         rawRecovery: Boolean = false,
         onPhase: (BackupPhase) -> Unit = {}
     ): CeilingsDatabase {
+        com.andreyceilings.app.data.backup.automaticBackupPublication.invalidate()
         onPhase(BackupPhase.PREPARING_RESTORE)
         recoverIfNeeded(context)
         // Normal restore has a verified session; resolve its actual path only after startup migration.
