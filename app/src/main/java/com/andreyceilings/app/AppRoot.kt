@@ -43,6 +43,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
@@ -139,6 +142,7 @@ internal val navigationStateSaver = Saver<AppNavigationState, ArrayList<String>>
     restore = { AppNavigationState.restore(it).restoreCeilingWorkspace() }
 )
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun CeilingsApp(
     databaseStatus: String, database: CeilingsDatabase?, onDatabaseReplaced: (CeilingsDatabase?) -> Unit,
@@ -913,6 +917,7 @@ private fun CeilingsAppContent(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .then(if (BuildConfig.PERFORMANCE_TOOLING) Modifier.semantics { testTagsAsResourceId = true } else Modifier)
             .then(if (tab == AppTab.OBJECTS) Modifier.dismissCardSwipeOnInteraction(cardSwipes) else Modifier)
             .nestedScroll(if (settingsVisible || tab == AppTab.PRICES || isProjectDetailsOpen || isMeasurementDetailsOpen ||
                 navigation.measurementProjectPicker) passiveDetailsScroll

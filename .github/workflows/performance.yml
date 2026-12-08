@@ -1,0 +1,97 @@
+name: Performance (manual)
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "Compile tooling, collect candidate profiles, or verify packaged profiles on emulator"
+        type: choice
+        options: [compile, generate, compare]
+        default: compile
+        required: true
+  # Temporary draft bootstrap: compile only, no emulator or timing jobs.
+  push:
+    branches: [feat/startup-performance]
+    paths: ['.github/workflows/performance.yml']
+permissions:
+  contents: read
+concurrency:
+  group: performance-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  performance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      OPERATION: ${{ github.event_name == 'workflow_dispatch' && inputs.operation || 'compile' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.7.0'
+          cache-read-only: true
+      - name: Compile isolated APK and test APK
+        run: gradle --no-daemon -PperformanceTooling=true :app:assembleBenchmark :performance:assembleBenchmark --stacktrace
+      - name: Record candidate identity
+        run: |
+          set -euo pipefail
+          mkdir -p performance-receipt
+          apk="$(find app/build/outputs/apk/benchmark -name '*.apk' -print -quit)"
+          test -n "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > performance-receipt/apk-badging.txt
+          grep -q "^package: name='com.andreyceilings.app.benchmark'" performance-receipt/apk-badging.txt
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          sha256sum "$apk" > performance-receipt/apk-sha256.txt
+          printf 'source=%s\noperation=%s\nfixture=empty-isolated-catalog-v1\n' "$GITHUB_SHA" "$OPERATION" > performance-receipt/source.txt
+          unzip -Z1 "$apk" > performance-receipt/apk-entries.txt
+          if [[ "$OPERATION" == compare ]]; then
+            test -s app/src/main/baseline-prof.txt
+            test -s app/src/main/startup-prof.txt
+            grep -Fxq assets/dexopt/baseline.prof performance-receipt/apk-entries.txt
+          fi
+      - name: Enable KVM
+        if: env.OPERATION != 'compile'
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+      - name: Generate candidate profiles on fresh API 35 emulator
+        if: env.OPERATION == 'generate'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: false
+          emulator-options: -no-snapshot -no-window -gpu swiftshader -noaudio -no-boot-anim
+          script: gradle --no-daemon -PperformanceTooling=true :performance:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andreyceilings.performance.GenerateProfiles --stacktrace
+      - name: Compare compilation modes (emulator smoke only)
+        if: env.OPERATION == 'compare'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: false
+          emulator-options: -no-snapshot -no-window -gpu swiftshader -noaudio -no-boot-anim
+          script: gradle --no-daemon -PperformanceTooling=true :performance:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andreyceilings.performance.StartupBenchmarks -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR --stacktrace
+      - name: Preserve exact-source evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: performance-${{ github.sha }}-${{ env.OPERATION }}
+          path: |
+            performance-receipt/
+            performance/build/outputs/connected_android_test_additional_output/
+            performance/build/outputs/androidTest-results/
+            performance/build/reports/androidTests/
+          if-no-files-found: warn
+          retention-days: 7

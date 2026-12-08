@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -215,6 +216,7 @@ private fun AppFloatingItem(
 
     Column(
         modifier = modifier.fillMaxHeight()
+            .testTag("navigation-${destination.id}")
             .semantics { if (!destination.actionOnly) this.selected = selected }
             .combinedClickable(
                 interactionSource = interactions,
