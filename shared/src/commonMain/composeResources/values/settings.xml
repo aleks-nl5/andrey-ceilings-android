@@ -155,6 +155,7 @@
     <string name="precision_one_centimeter">1 см</string>
     <string name="precision_five_millimeters">5 мм</string>
     <string name="precision_one_millimeter">1 мм</string>
+    <string name="perf_release_068">Швидший запуск і стабільніша навігація.\nПлавніше оновлення реєстрів, фінансових даних і курсів валют.\nВиправлення відображення креслень та автофокус першої довжини нового заміру.</string>
     <string name="p11a_release_067">Єдиний редактор нових та наявних замірів.\nУкраїнська та англійська локалізація, незалежний регіональний формат і вибір мови PDF.\nПокращення клавіатури, форм, швидкого вибору об’єкта та інтерфейсу.</string>
     <string name="deferred_audit_title">Перевірка цілісності</string>
     <string name="deferred_audit_check">Перевірити цілісність</string>

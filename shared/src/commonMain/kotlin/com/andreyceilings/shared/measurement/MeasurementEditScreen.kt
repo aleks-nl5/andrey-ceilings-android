@@ -220,6 +220,11 @@ internal fun MeasurementEditContent(
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val measurementUuid = state.original.draft.recordUuid
+    // Only the fresh creation route gets one initial focus attempt; saveable state
+    // prevents another keyboard opening after restoration or panel re-entry.
+    var initialLengthFocusHandled by rememberSaveable(measurementUuid) {
+        mutableStateOf(!state.creating || state.dirty || creationParent == null)
+    }
     var fullscreen by rememberSaveable(measurementUuid) { mutableStateOf(navigationGuard?.fullscreen?.value == true) }
     val draft = state.draft
     val pricingBasis by key(model, draft.projectId, measurementUuid, state.creating) {
@@ -897,7 +902,10 @@ internal fun MeasurementEditContent(
                                 MeasurementEditContext.CONTOUR -> {
                                     MeasurementShapePicker(
                                         draft.shape, enabled && active, showDialogs = active,
-                                        onDialogVisibilityChanged = { if (ownsEditor()) shapePickerOpen = it },
+                                        onDialogVisibilityChanged = { if (ownsEditor()) {
+                                            shapePickerOpen = it
+                                            if (it) initialLengthFocusHandled = true
+                                        } },
                                     ) { shape ->
                                         if (ownsEditor() && shape != draft.shape && !model.promptForDirtyElementBeforeNavigation()) {
                                             if (draft.outline.hasEnteredDimensions()) pendingShape = shape
@@ -906,8 +914,31 @@ internal fun MeasurementEditContent(
                                     }
                                     val nameFocus = remember { FocusRequester() }
                                     val notesFocus = remember { FocusRequester() }
+                                    val firstLengthFocus = remember { FocusRequester() }
                                     MeasurementSelectedFields(model, draft, selected, validation, enabled && active, ::selectSideFromField,
-                                        followingField = nameFocus, showDialogs = active, ownsEditor = ::ownsEditor)
+                                        followingField = nameFocus, showDialogs = active, ownsEditor = ::ownsEditor,
+                                        firstField = firstLengthFocus,
+                                        onFieldFocused = { initialLengthFocusHandled = true })
+                                    val initialFocusEligible = active && enabled && parentReady && state.creating &&
+                                        !fullscreen && !shapePickerOpen && !state.dirty &&
+                                        draft.outline !is MeasurementOutlineDraft.Captured
+                                    LaunchedEffect(model, initialFocusEligible, draft.shape) {
+                                        if (initialFocusEligible && !initialLengthFocusHandled) {
+                                            try {
+                                                // Allow the ordinary entry motion (300 ms) and field layout to settle.
+                                                delay(320)
+                                                withFrameNanos { }
+                                                if (!initialLengthFocusHandled && ownsEditor() &&
+                                                    model.state.value.creating && !model.state.value.dirty) {
+                                                    initialLengthFocusHandled = true
+                                                    firstLengthFocus.requestFocus()
+                                                }
+                                            } finally {
+                                                // Never reopen the IME after leaving or cancelling this attempt.
+                                                initialLengthFocusHandled = true
+                                            }
+                                        }
+                                    }
                                     CompactOutlinedStringField(draft.name,
                                         { if (ownsEditor()) model.accept(MeasurementCreateIntent.Name(it), grouped = true) },
                                         label = stringResource(Res.string.p5b_measurement_name),
@@ -915,7 +946,10 @@ internal fun MeasurementEditContent(
                                         modifier = Modifier.fillMaxWidth()
                                             .testTag("measurement-edit-contour-name").focusRequester(nameFocus)
                                             .onFocusChanged { if (ownsEditor()) {
-                                                if (it.isFocused) model.beginInput() else model.commitInput()
+                                                if (it.isFocused) {
+                                                    initialLengthFocusHandled = true
+                                                    model.beginInput()
+                                                } else model.commitInput()
                                             } },
                                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                                         keyboardActions = KeyboardActions(onNext = { if (ownsEditor()) notesFocus.requestFocus() }),
@@ -927,7 +961,10 @@ internal fun MeasurementEditContent(
                                         modifier = Modifier.fillMaxWidth()
                                             .testTag("measurement-edit-contour-notes").focusRequester(notesFocus)
                                             .onFocusChanged { if (ownsEditor()) {
-                                                if (it.isFocused) model.beginInput() else model.commitInput()
+                                                if (it.isFocused) {
+                                                    initialLengthFocusHandled = true
+                                                    model.beginInput()
+                                                } else model.commitInput()
                                             } })
                                 }
                                 MeasurementEditContext.ELEMENTS -> {
@@ -1510,6 +1547,8 @@ private fun MeasurementSelectedFields(
     followingField: FocusRequester?,
     showDialogs: Boolean,
     ownsEditor: () -> Boolean,
+    firstField: FocusRequester,
+    onFieldFocused: () -> Unit,
 ) {
     val errors = validation.contourIssues.filter { it.code != MeasurementContourIssueCode.MISSING }
         .flatMap { it.fields }.toSet()
@@ -1520,7 +1559,7 @@ private fun MeasurementSelectedFields(
     val density = LocalDensity.current
     val inputFocus: (Boolean) -> Unit = { focused ->
         if (ownsEditor()) {
-            if (focused) { model.commitInput(); model.beginInput() } else model.commitInput()
+            if (focused) { onFieldFocused(); model.commitInput(); model.beginInput() } else model.commitInput()
         }
     }
     selected?.let { side ->
@@ -1552,7 +1591,7 @@ private fun MeasurementSelectedFields(
             }
             is MeasurementOutlineDraft.Template -> {
                 val keys = CeilingShapeTemplates.template(outline.shape)!!.parameterKeys
-                val requesters = remember(keys) { List(keys.size) { FocusRequester() } }
+                val requesters = remember(keys, firstField) { List(keys.size) { if (it == 0) firstField else FocusRequester() } }
                 MeasurementDimensionRows(keys.size, columns) { index, cell ->
                     val key = keys[index]
                     val wall = measurementTemplateWallLabel(outline.shape, key)
@@ -1570,7 +1609,7 @@ private fun MeasurementSelectedFields(
             is MeasurementOutlineDraft.Orthogonal -> {
                 val labels = measurementSideLabels(outline.sides.size)
                 val ids = outline.sides.map { it.inputId }
-                val requesters = remember(ids) { List(ids.size) { FocusRequester() } }
+                val requesters = remember(ids, firstField) { List(ids.size) { if (it == 0) firstField else FocusRequester() } }
                 MeasurementDimensionRows(outline.sides.size, columns) { i, cell ->
                     val side = outline.sides[i]
                     key(side.inputId) {

@@ -28,8 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.andreyceilings.shared.localization.localizedAndroidContext
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.CancellationException
-import com.andreyceilings.shared.objects.runSyntheticContourComparison
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -54,8 +52,6 @@ internal class StartupPerfCapture(private val activity: MainActivity) {
     private var listener: Window.OnFrameMetricsAvailableListener? = null
     private var sampleJob: Job? = null
     private var running by mutableStateOf(false)
-    private var contourJob: Job? = null
-    private var contourBusy by mutableStateOf(false)
 
     fun clock(): Long = SystemClock.elapsedRealtime()
     fun mark(name: String) {
@@ -216,7 +212,6 @@ internal class StartupPerfCapture(private val activity: MainActivity) {
         running = true
     }
     fun stop(reason: String) {
-        contourJob?.cancel()
         val current = session ?: return
         synchronized(current) {
             current.active = false
@@ -259,43 +254,22 @@ internal class StartupPerfCapture(private val activity: MainActivity) {
             Text(strings.getString(if (running) R.string.perf_stop else R.string.perf_open))
         }
         if (open) AlertDialog(
-            onDismissRequest = { contourJob?.cancel(); open = false },
+            onDismissRequest = { open = false },
             title = { Text(strings.getString(R.string.perf_title)) },
             text = {
                 Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                    TextButton(enabled = !contourBusy, onClick = {
-                        if (BuildConfig.STARTUP_DIAGNOSTICS && !contourBusy) {
-                            contourBusy = true
-                            snapshot = report()
-                            contourJob = activity.lifecycleScope.launch {
-                                try {
-                                    val result = runSyntheticContourComparison()
-                                    snapshot = report() + "\n" + result
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (_: Exception) {
-                                    snapshot = report() + "\ncontour_comparison=failed"
-                                } finally {
-                                    contourBusy = false
-                                    contourJob = null
-                                }
-                            }
-                        }
-                    }) {
-                        Text(strings.getString(if (contourBusy) R.string.perf_contour_running else R.string.perf_contour_compare))
-                    }
                     Text(snapshot)
                 }
             },
             confirmButton = {
-                TextButton(enabled = !contourBusy, onClick = {
+                TextButton(onClick = {
                     val clipboard = activity.getSystemService(ClipboardManager::class.java)
                     clipboard.setPrimaryClip(ClipData.newPlainText(strings.getString(R.string.perf_title), snapshot))
                     open = false
                 }) { Text(strings.getString(R.string.perf_copy)) }
             },
             dismissButton = {
-                TextButton(enabled = !contourBusy, onClick = { open = false; start() }) {
+                TextButton(onClick = { open = false; start() }) {
                     Text(strings.getString(R.string.perf_start))
                 }
             }

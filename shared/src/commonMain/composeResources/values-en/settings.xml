@@ -154,6 +154,7 @@
     <string name="precision_one_centimeter">1 cm</string>
     <string name="precision_five_millimeters">5 mm</string>
     <string name="precision_one_millimeter">1 mm</string>
+    <string name="perf_release_068">Faster startup and more stable navigation.\nSmoother updates to registers, financial data and exchange rates.\nDrawing display fixes and initial focus on the first length of a new measurement.</string>
     <string name="p11a_release_067">Unified editor for new and existing measurements.\nUkrainian and English localization, independent regional formats and PDF language selection.\nImproved keyboard handling, forms, quick project selection and interface.</string>
     <string name="deferred_audit_title">Integrity audit</string>
     <string name="deferred_audit_check">Check integrity</string>

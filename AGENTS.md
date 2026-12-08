@@ -1,4 +1,12 @@
-## CURRENT — Package C calendar QUICK accepted; contour evidence next (08.12.2026)
+## CURRENT — Package C physical acceptance and 0.6.8 follow-up (08.12.2026)
+
+Owner reports PERF #10 (3a96ef205f5b1360cbcdda46b0aa29c846a95ae7) physical 6/6 PASS: vertex labels after save, reopen drawing, ceiling/quote registry stability, finance after status change, cold currency card, rapid calendar changes. Three reports (Xiaomi 12X API33, Redmi Note 9 Pro API31, Redmi Pad 2 Pro API36). DB ready 1290/2124/2340 ms, business ready 1344/2327/2487 ms; first window commit 301/949/720 ms. Single observation each; root attempt/accepted marks can be out of order and are not TTID/TTFD. Session not started; no frame/RAM claim.
+
+Synthetic contour comparison: 15/40 contours per batch, five batches per sample, seven measured pairs, equality all samples. Median wall ms seq/two tasks: 12X 23.550/15.422 and 36.000/27.236; Note 9 Pro 16.515/12.476 and 29.014/26.965; Pad 9.023/9.357 and 17.527/17.992. Whole-process CPU cost generally higher; no meaningful consistent per-batch benefit. Owner agrees retain production sequential preparation, retire only opt-in synthetic experiment and its strings; no more contour benchmark runs. Existing cache/read/security unchanged.
+
+Owner also requests 0.6.8 and initial focus on first length of new measurement. Version name/history UK/EN updated; existing monotonic versionCode unchanged. One saveable focus attempt in actual fresh creation contour after parent readiness and a short 320 ms entry-motion allowance, cancelled on leaving; do not steal an already focused field or reopen on existing measurement or repeated composition. Physical IME behavior and timing pending on phone/tablet; not a measured transition-completion signal. No local Gradle run. Exact new QUICK/PERF needed for the focused acceptance; prior 6/6 remains evidence only for PERF #10. No FULL, Ready, merge. After focused verification/review proceed D RAM/resources, E UI smoothness, F profiles/tooling under existing scope.
+
+## HISTORICAL — Package C calendar QUICK accepted; contour evidence next (08.12.2026)
 
 Issue #214 / draft PR #215 / feat/startup-performance; base main 65281dce143258f2e11afcf93a80cf84081e8f7b. Libellaro 0.6.7, Android-first KMP/CMP, Nav3, SQLDelight/SQLCipher/WAL schema35/floor27.
 
