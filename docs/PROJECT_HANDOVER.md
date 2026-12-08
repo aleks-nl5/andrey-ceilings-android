@@ -1,6 +1,10 @@
 # Libellaro — Project Handover
 
-## CURRENT — Package B routine startup candidate (08.12.2026)
+## CURRENT — Package B review corrections (08.12.2026)
+
+QUICK #603 green and PERF #6 signed artifact 16165243342 on 3a47125a; review found P1.1–P1.3/P2.1–P2.2. All five corrected in one candidate: fail-closed status reads, exact session gate and retirement, confirmed restricted restore/raw rollback and null reopen, recheck audit lease, ViewModel session-bound notification delivery. See package B record. New QUICK/PERF pending; no physical acceptance or FULL/Ready/merge. Earlier entries below historical.
+
+## Package B routine startup candidate (08.12.2026)
 
 QUICK #602 5/5 success; targeted proof #1 Gradle migration verification and 49 JVM cases passed, 5 historical skips, report-parser-only red verified in logs. Routine Android foreground/cold worker admission now requests deferred historical traversal only for pinned existing current schema without recovery; full checks retained on exceptional/default/verification paths; mandatory FK/global/active issuer/structure/calendar and durable restriction read preserved. See [implementation record](STARTUP_PERFORMANCE_PACKAGE_B.md). One shared session audit, queued notification and PERF v3 phase observations. Integrated QUICK, independent review and comparative physical PERF pending. Local Gradle/native execution unavailable. No FULL/Ready/merge.
 

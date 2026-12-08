@@ -23,7 +23,7 @@ internal fun androidSettingsPlatform(
     page: SettingsPage?,
     database: CeilingsDatabase?,
     databaseStatus: String,
-    onDatabaseReplaced: (CeilingsDatabase) -> Unit,
+    onDatabaseReplaced: (CeilingsDatabase?) -> Unit,
     auditStatus: com.andreyceilings.shared.db.DeferredAuditStatus? = null,
 ): SettingsPlatform {
     val strings = localizedAndroidContext()
@@ -53,8 +53,8 @@ internal fun androidSettingsPlatform(
             databaseDump.launch("andrey_ceilings_sqldelight_test.db")
         }
     }
-    LaunchedEffect(operations.reopenedDatabase) {
-        operations.takeReopenedDatabase()?.let(onReplaced)
+    LaunchedEffect(operations.reopenCompleted) {
+        if (operations.reopenCompleted) onReplaced(operations.takeReopenedDatabase())
     }
 
     val showVersion = page == SettingsPage.ABOUT || page == SettingsPage.ROOT

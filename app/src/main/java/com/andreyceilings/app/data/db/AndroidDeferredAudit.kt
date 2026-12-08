@@ -34,18 +34,24 @@ internal object AndroidDeferredAudit {
     private const val WORK = "libellaro_deferred_integrity_audit"
     private class Session(val database: CeilingsDatabase, val audit: DeferredAudit) {
         val manual = AtomicBoolean()
+        val retired = AtomicBoolean()
         val observer = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
     @Volatile private var session: Session? = null
+    private val productionSessionRetired = AtomicBoolean()
+    fun allowsColdOpen(): Boolean = !productionSessionRetired.get()
     private val lastInteraction = AtomicLong(-1_000)
 
     fun onInteraction() { lastInteraction.set(SystemClock.uptimeMillis()) }
 
-    @Synchronized
-    fun admitted(context: Context, database: CeilingsDatabase, schedule: Boolean = true): DeferredAudit {
-        session?.takeIf { it.database === database }?.let {
+    // Gate before coordinator monitor, matching restore's lock order. Never
+    // register an old handle after the exclusive replacement has completed.
+    fun admitted(context: Context, database: CeilingsDatabase, schedule: Boolean = true): DeferredAudit? =
+        ProductionDatabaseGate.read { synchronized(this) {
+        if (!CeilingsDatabase.isCurrentSession(database)) return@synchronized null
+        session?.takeIf { it.database === database && !it.retired.get() }?.let {
             it.audit.readStatusForAdmission()
-            return it.audit
+            return@synchronized it.audit
         }
         val audit = database.deferredAudit
         val status = audit.readStatusForAdmission()
@@ -58,26 +64,30 @@ internal object AndroidDeferredAudit {
             else WorkManager.getInstance(context).cancelUniqueWork(WORK)
         }
         current.observer.launch {
-            var previous: Boolean? = null
+            // A first true emission can race initial scheduling; do not require
+            // an earlier false emission to accelerate the due date.
             audit.observeFinanceRestriction().distinctUntilChanged()
                 .catch { failure ->
                     if (failure is CancellationException) throw failure
                     if (auditFor(database) === audit) audit.readStatusForAdmission()
                 }.collect { blocked ->
                     if (auditFor(database) !== audit) return@collect
-                    val was = previous
-                    previous = blocked
                     val latest = audit.readStatusForAdmission()
                     // Accelerate a distant due date when direct evidence is found.
-                    if (blocked && was == false && !latest.restricted)
+                    if (shouldAccelerateDeferredAudit(blocked, latest))
                         scheduleNext(context, database, audit, latest, ExistingWorkPolicy.REPLACE)
                 }
         }
-        return audit
-    }
+        audit
+    } }
 
-    fun retired(database: CeilingsDatabase) {
-        session?.takeIf { it.database === database }?.observer?.cancel()
+    fun retired(database: CeilingsDatabase, wasPublished: Boolean) {
+        if (wasPublished) productionSessionRetired.set(true)
+        // Keep the retired marker so a queued worker cannot reopen this process.
+        session?.takeIf { it.database === database }?.let {
+            it.retired.set(true)
+            it.observer.cancel()
+        }
     }
 
     fun deviceAllowsColdAudit(context: Context): Boolean =
@@ -85,7 +95,8 @@ internal object AndroidDeferredAudit {
             context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == false
 
     fun auditFor(database: CeilingsDatabase?): DeferredAudit? = session?.takeIf {
-        it.database === database && !it.database.objectsClientsStore.isReadSessionClosed()
+        it.database === database && !it.retired.get() && CeilingsDatabase.isCurrentSession(it.database) &&
+            !it.database.objectsClientsStore.isReadSessionClosed()
     }?.audit
 
     suspend fun manual(context: Context, database: CeilingsDatabase) = withContext(Dispatchers.IO) {
@@ -106,6 +117,7 @@ internal object AndroidDeferredAudit {
         // A retired session is not reopened in this process. After process death
         // only the existing verified database/key path is eligible, while unlocked.
         if (session == null) {
+            if (!allowsColdOpen()) return@withContext true
             if (!deviceAllowsColdAudit(context)) {
                 enqueue(context, TimeUnit.MINUTES.toMillis(30), ExistingWorkPolicy.APPEND_OR_REPLACE)
                 return@withContext true
@@ -117,7 +129,8 @@ internal object AndroidDeferredAudit {
             } catch (_: Exception) {
                 return@withContext attempt >= 3
             } ?: return@withContext true
-            admitted(context.applicationContext, database, schedule = false)
+            if (admitted(context.applicationContext, database, schedule = false) == null)
+                return@withContext true
         }
         val current = session ?: return@withContext true
         if (auditFor(current.database) !== current.audit) return@withContext true
@@ -135,12 +148,13 @@ internal object AndroidDeferredAudit {
         true
     }
 
-    @Synchronized
     private fun scheduleNext(context: Context, database: CeilingsDatabase, audit: DeferredAudit,
-        status: DeferredAuditStatus, policy: ExistingWorkPolicy) {
-        if (auditFor(database) !== audit) return
-        val delay = deferredAuditContinuation(status, System.currentTimeMillis()) ?: return
-        enqueue(context, delay, policy)
+        status: DeferredAuditStatus, policy: ExistingWorkPolicy) = ProductionDatabaseGate.read {
+        synchronized(this) {
+            if (auditFor(database) !== audit) return@synchronized
+            val delay = deferredAuditContinuation(status, System.currentTimeMillis()) ?: return@synchronized
+            enqueue(context, delay, policy)
+        }
     }
 
     private fun enqueue(context: Context, delay: Long, policy: ExistingWorkPolicy) {
@@ -154,6 +168,9 @@ internal object AndroidDeferredAudit {
     private fun thermalPressure(context: Context): Boolean = Build.VERSION.SDK_INT >= 29 &&
         (context.getSystemService(PowerManager::class.java)?.currentThermalStatus ?: 0) >= PowerManager.THERMAL_STATUS_SEVERE
 }
+
+internal fun shouldAccelerateDeferredAudit(blocked: Boolean, status: DeferredAuditStatus): Boolean =
+    blocked && !status.restricted && status.phase != DeferredAuditPhase.COMPLETE
 
 internal fun deferredAuditContinuation(status: DeferredAuditStatus, now: Long): Long? {
     if (status.restricted && status.phase != DeferredAuditPhase.UNAVAILABLE) return null

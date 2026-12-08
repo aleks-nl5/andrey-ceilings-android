@@ -6,7 +6,6 @@ import com.andreyceilings.shared.localization.AppLanguageState
 import com.andreyceilings.shared.localization.localizedAndroidContext
 import android.os.Bundle
 import android.content.Intent
-import com.andreyceilings.app.calendar.CalendarReminderRuntime
 import com.andreyceilings.app.calendar.OPEN_REMINDER_CALENDAR
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
@@ -52,8 +51,6 @@ class MainActivity : ComponentActivity() {
     private val storageWarning = mutableStateOf<StorageSpaceGuard.StartupWarning?>(null)
     private val themeMode = mutableStateOf(ThemeMode.SYSTEM)
     private val themePalette = mutableStateOf(ThemePalette.LIBELLARO)
-    private val notificationWork get() = navigationSession.notificationWork
-    private val notificationCalendar get() = navigationSession.notificationCalendar
     private val startupFailure = mutableStateOf<DatabaseStartupDiagnostics.Report?>(null)
 
     private fun saveThemeMode(mode: ThemeMode) {
@@ -151,6 +148,7 @@ class MainActivity : ComponentActivity() {
                     )
                     database to warning
                 }
+                navigationSession.bindCalendarSession(db)
                 databaseState.value = db
                 storageWarning.value = warning
                 databaseOpening.value = false
@@ -174,7 +172,14 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(admittedDatabase) {
                 if (admittedDatabase != null) {
                     val audit = withContext(Dispatchers.IO) { AndroidDeferredAudit.admitted(applicationContext, admittedDatabase) }
-                    audit.status.collect {
+                    if (audit == null) {
+                        if (databaseState.value === admittedDatabase) {
+                            navigationSession.bindCalendarSession(null)
+                            databaseState.value = null
+                            databaseFailure.value = DatabaseStartupDiagnostics.report(
+                                IllegalStateException("Database session retired during admission"))
+                        }
+                    } else audit.status.collect {
                         auditStatus = it
                         startupPerf?.auditPhase(it.phase.name)
                     }
@@ -186,31 +191,14 @@ class MainActivity : ComponentActivity() {
                     startupPerf?.mark("business_database_ready")
                 }
             }
-            val pendingCalendarIntent = navigationSession.pendingCalendarIntent.value
+            val pendingCalendarIntent = navigationSession.calendar.pending.value
             LaunchedEffect(admittedDatabase, auditStatus?.restricted, pendingCalendarIntent) {
-                if (admittedDatabase == null || auditStatus?.restricted != false || pendingCalendarIntent == null) return@LaunchedEffect
-                // Do not open the database through the reminder path before UI admission.
-                // Keep the latest explicit intent and consume it only once validation returns.
-                try {
-                    if (pendingCalendarIntent.action == OPEN_REMINDER_CALENDAR) {
-                        val valid = withContext(Dispatchers.IO) {
-                            CalendarReminderRuntime.openOverflow(this@MainActivity, pendingCalendarIntent)
-                        }
-                        if (navigationSession.pendingCalendarIntent.value === pendingCalendarIntent && valid)
-                            notificationCalendar.value = true
-                    } else {
-                        val work = withContext(Dispatchers.IO) {
-                            CalendarReminderRuntime.open(this@MainActivity, pendingCalendarIntent)
-                        }
-                        if (navigationSession.pendingCalendarIntent.value === pendingCalendarIntent && work != null)
-                            notificationWork.value = work
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    // Reminder validation fails closed; no editor is opened.
-                }
-                navigationSession.consumeCalendarIntent(pendingCalendarIntent)
+                if (admittedDatabase != null && auditStatus?.restricted == false && pendingCalendarIntent != null)
+                    navigationSession.validateCalendarIntent(applicationContext, admittedDatabase, pendingCalendarIntent)
+            }
+            val calendarDelivery = navigationSession.calendar.delivery.value?.takeIf {
+                it.session === admittedDatabase && CeilingsDatabase.isCurrentSession(it.session) &&
+                    auditStatus?.restricted == false
             }
             AndroidAppLanguageResources(appLanguage) {
                 val strings = localizedAndroidContext()
@@ -230,14 +218,16 @@ class MainActivity : ComponentActivity() {
                             database = admittedDatabase.takeIf { auditStatus?.restricted == false },
                             maintenanceDatabase = admittedDatabase.takeUnless { businessOpening },
                             auditStatus = auditStatus,
-                            notificationWork = notificationWork.value,
-                            onNotificationOpened = { notificationWork.value = null },
-                            notificationCalendar = notificationCalendar.value,
-                            onNotificationCalendarOpened = { notificationCalendar.value = false },
+                            notificationWork = (calendarDelivery?.result as? MainNavigationSession.CalendarTarget.Work)?.key,
+                            onNotificationOpened = { navigationSession.calendar.consume(calendarDelivery) },
+                            notificationCalendar = calendarDelivery?.result == MainNavigationSession.CalendarTarget.Calendar,
+                            onNotificationCalendarOpened = { navigationSession.calendar.consume(calendarDelivery) },
                             onDatabaseReplaced = { refreshed ->
+                                navigationSession.bindCalendarSession(refreshed, replacement = refreshed !== databaseState.value || refreshed == null)
                                 databaseState.value = refreshed
                                 startupFailure.value = null
-                                databaseFailure.value = null
+                                databaseFailure.value = if (refreshed == null) DatabaseStartupDiagnostics.report(
+                                    IllegalStateException("Database unavailable after restore")) else null
                             }
                         )
                     }

@@ -63,7 +63,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     var restoreBusy by mutableStateOf(false)
         private set
     private var replacingDatabase by mutableStateOf(false)
-    val blocksNavigation: Boolean get() = replacingDatabase || reopenedDatabase != null
+    val blocksNavigation: Boolean get() = replacingDatabase || reopenCompleted
     var restorePhase by mutableStateOf<BackupPhase?>(null)
         private set
     var restoreStatus by mutableStateOf<SettingsMessage?>(null)
@@ -79,6 +79,8 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     val restoreConfirming get() = pendingRestore != null
     val clearsPreV22Estimates get() = pendingRestore?.clearsPreV22Estimates == true
     var reopenedDatabase by mutableStateOf<CeilingsDatabase?>(null)
+        private set
+    var reopenCompleted by mutableStateOf(false)
         private set
 
     var periodic by mutableStateOf(false)
@@ -368,12 +370,19 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    reopenedDatabase = withContext(Dispatchers.IO) { runCatching { CeilingsDatabase.get(context) }.getOrNull() }
+                    reopenedDatabase = withContext(Dispatchers.IO) {
+                        try { CeilingsDatabase.get(context) }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { null }
+                    }
+                    // Null is a real result, not "no result yet": drop the closed handle.
+                    reopenCompleted = true
                     val diagnostic = DatabaseStartupDiagnostics.report(failure)
                     restoreStatus = SettingsMessage(R.string.p8a_native_restore_failed, diagnostic.code)
                     return@launch
                 }
                 reopenedDatabase = restored
+                reopenCompleted = true
                 restoreStatus = SettingsMessage(R.string.p8a_native_restore_ok)
                 restoreStatus = withContext(Dispatchers.IO) {
                     runCatching {
@@ -398,7 +407,10 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         }
     }
 
-    fun takeReopenedDatabase(): CeilingsDatabase? = reopenedDatabase.also { reopenedDatabase = null }
+    fun takeReopenedDatabase(): CeilingsDatabase? = reopenedDatabase.also {
+        reopenedDatabase = null
+        reopenCompleted = false
+    }
 
     fun chooseFolder(launch: () -> Unit) {
         if (page != SettingsPage.BACKUP || folderPickerOpen || automaticBusy) return

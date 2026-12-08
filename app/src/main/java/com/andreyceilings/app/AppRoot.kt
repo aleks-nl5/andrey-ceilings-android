@@ -141,7 +141,7 @@ internal val navigationStateSaver = Saver<AppNavigationState, ArrayList<String>>
 
 @Composable
 internal fun CeilingsApp(
-    databaseStatus: String, database: CeilingsDatabase?, onDatabaseReplaced: (CeilingsDatabase) -> Unit,
+    databaseStatus: String, database: CeilingsDatabase?, onDatabaseReplaced: (CeilingsDatabase?) -> Unit,
     themeMode: ThemeMode, onThemeModeChange: (ThemeMode) -> Unit,
     initialNavigation: AppNavigationState = AppNavigationState(),
     notificationWork: WorkOccurrenceKey? = null,
@@ -171,7 +171,7 @@ internal fun CeilingsApp(
 private fun CeilingsAppContent(
     databaseStatus: String,
     database: CeilingsDatabase?,
-    onDatabaseReplaced: (CeilingsDatabase) -> Unit,
+    onDatabaseReplaced: (CeilingsDatabase?) -> Unit,
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
     initialNavigation: AppNavigationState,

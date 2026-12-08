@@ -92,8 +92,8 @@ class DeferredAuditTest {
             verifyFrozenEstimateContents(driver)
             val first = engine(driver, db)
             repeat(2) {
-                var once = true
-                val paused = first.resume { once.also { once = false } }.phase
+                var remainingChecks = 2
+                val paused = first.resume { (remainingChecks-- > 0) }.phase
                 assertTrue(paused == DeferredAuditPhase.PAUSED || paused == DeferredAuditPhase.PENDING)
             }
             assertEquals(2L, scalar(driver, "SELECT phase FROM audit_v34_run"))
@@ -216,8 +216,8 @@ class DeferredAuditTest {
 
             val audit = engine(driver, db)
             suspend fun step() {
-                var once = true
-                audit.resume { once.also { once = false } }
+                var remainingChecks = 2
+                audit.resume { (remainingChecks-- > 0) }
             }
             fun covered(id: Long) = scalar(driver, "SELECT count(*) FROM audit_v34_project WHERE projectId = $id AND phase = 3")
             fun cursor(id: Long) = driver.executeQuery(null, "SELECT cursor FROM audit_v34_project WHERE projectId = $id", { c ->

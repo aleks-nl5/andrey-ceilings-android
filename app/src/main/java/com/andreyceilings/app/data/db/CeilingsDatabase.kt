@@ -98,8 +98,11 @@ internal class CeilingsDatabase private constructor(
         }
     }
 
+    @Volatile private var retired = false
+
     override fun close() {
-        AndroidDeferredAudit.retired(this)
+        retired = true
+        AndroidDeferredAudit.retired(this, INSTANCE === this)
         quickCalculator.retire()
         priceCsv.retire()
         // The production restore gate has drained every outer pricing transaction before this call.
@@ -219,6 +222,10 @@ internal class CeilingsDatabase private constructor(
         // singleton monitor while crash recovery already owns its own monitor.
         internal fun hasOpenSession(): Boolean = INSTANCE != null
 
+        /** Identity only: callers performing effects must also hold the production gate. */
+        internal fun isCurrentSession(database: CeilingsDatabase): Boolean =
+            INSTANCE === database && !database.retired
+
         fun get(context: Context): CeilingsDatabase = get(context, requireExisting = false, purpose = StartupDatabaseOpenPurpose.VERIFIED)
 
         internal fun getForStartup(context: Context): CeilingsDatabase =
@@ -228,6 +235,7 @@ internal class CeilingsDatabase private constructor(
          * or key from a restarted audit worker. Future app-lock admission belongs here.
          */
         internal fun openExistingForAudit(context: Context): CeilingsDatabase? = ProductionDatabaseGate.read {
+            if (!AndroidDeferredAudit.allowsColdOpen()) return@read null
             synchronized(this) {
                 if (!AndroidDeferredAudit.deviceAllowsColdAudit(context) ||
                     com.andreyceilings.app.data.security.SqlCipherRestoreManager.installing ||

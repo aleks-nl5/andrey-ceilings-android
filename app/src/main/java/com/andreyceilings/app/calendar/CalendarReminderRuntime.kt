@@ -24,6 +24,7 @@ import androidx.work.WorkerParameters
 import com.andreyceilings.app.MainActivity
 import com.andreyceilings.app.R
 import com.andreyceilings.app.data.db.ProductionDatabaseGate
+import com.andreyceilings.app.data.db.CeilingsDatabase
 import com.andreyceilings.shared.calendar.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -468,10 +469,10 @@ internal object CalendarReminderRuntime {
         }
     }
 
-    suspend fun openOverflow(context: Context, intent: Intent): Boolean = operations.withLock {
+    suspend fun openOverflow(context: Context, intent: Intent, expectedSession: CeilingsDatabase? = null): Boolean = operations.withLock {
         if (intent.action != OPEN_REMINDER_CALENDAR) return@withLock false
         val (token, generation, action) = intent.data?.pathSegments?.takeIf { it.size == 3 } ?: return@withLock false
-        withCalendarEffects(context) {
+        withCalendarEffects(context, expectedSession = expectedSession) {
             val state = CalendarDeviceState(context)
             if (action != "calendar" || generation != state.generation || !allowed(context, state) ||
                 state.overflow.isEmpty() || token != overflowToken(state.overflow)) return@withCalendarEffects false
@@ -529,10 +530,10 @@ internal object CalendarReminderRuntime {
             active?.extras?.getString(PAYLOAD_EXTRA) == contentSignature(state, work, snapshot.settings, types)
     }
 
-    suspend fun open(context: Context, intent: Intent): WorkOccurrenceKey? = operations.withLock {
+    suspend fun open(context: Context, intent: Intent, expectedSession: CeilingsDatabase? = null): WorkOccurrenceKey? = operations.withLock {
         if (intent.action != "com.andreyceilings.app.calendar.OPEN") return@withLock null
         val (id, generation, action) = intent.data?.pathSegments?.takeIf { it.size == 3 } ?: return@withLock null
-        withCalendarEffects(context) {
+        withCalendarEffects(context, expectedSession = expectedSession) {
             val state = CalendarDeviceState(context)
             if (generation != state.generation || !allowed(context, state)) return@withCalendarEffects null
             val key = decode(id)?.key ?: return@withCalendarEffects null

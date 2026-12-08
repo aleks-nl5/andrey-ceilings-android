@@ -89,7 +89,9 @@ class DeferredAudit internal constructor(
     suspend fun resume(manual: Boolean = false, allowed: () -> Boolean = { true }): DeferredAuditStatus {
         if (closed() || !runner.tryLock()) return status.value
         try {
-            val initial = readStatus()
+            // An unreadable admission is not a merely interrupted audit.
+            val initial = readStatusForAdmission()
+            if (initial.phase == DeferredAuditPhase.UNAVAILABLE) return initial
             if (!manual && (initial.restricted || initial.delayUntilDue(now()) > 0)) return initial
             state.value = initial.copy(phase = DeferredAuditPhase.RUNNING)
             val slice = TimeSource.Monotonic.markNow()
@@ -100,7 +102,13 @@ class DeferredAudit internal constructor(
             do {
                 currentCoroutineContext().ensureActive()
                 if (closed() || !allowed()) return publishPhase(DeferredAuditPhase.PAUSED)
-                val result = work.unit.withLock { runUnit(startNew) { caller.ensureActive() } }
+                val result = work.unit.withLock {
+                    caller.ensureActive()
+                    // The lease may have been held by finance/backup while the
+                    // user started interacting, the device locked, or restore retired us.
+                    if (closed() || !allowed()) return publishPhase(DeferredAuditPhase.PAUSED)
+                    runUnit(startNew) { caller.ensureActive() }
+                }
                 if (result != null) return result.also { state.value = it }
                 startNew = false
                 yield()

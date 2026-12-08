@@ -101,10 +101,15 @@ internal object SqlCipherRestoreManager {
     /** Called only after the existing backup verification and explicit restore confirmation. */
     internal fun restoreConfirmed(context: Context, session: CeilingsDatabase, contents: PortableBackupPayload.Contents,
         onPhase: (BackupPhase) -> Unit): CeilingsDatabase = CeilingsDatabase.withExclusiveRestoreLock {
-        val audit = com.andreyceilings.app.data.db.AndroidDeferredAudit.auditFor(session)
-        if (audit?.readStatus()?.phase == com.andreyceilings.shared.db.DeferredAuditPhase.DAMAGED) {
-            CeilingsDatabase.closeAndReset()
-            restoreUnavailableWithProgress(context, contents, confirmed = true, onPhase = onPhase)
+        check(CeilingsDatabase.isCurrentSession(session)) { "Restore session changed" }
+        val status = session.deferredAudit.readStatusForAdmission()
+        if (requiresRawRestore(status)) {
+            // Validate the incoming image before retiring even a restricted live session.
+            // Explicit confirmation and byte-exact rollback remain mandatory.
+            synchronized(this) {
+                restoreLocked(context.applicationContext, contents, null, rawRecovery = true,
+                    onPhase = onPhase, restrictedSession = session)
+            }
         } else restoreWithProgress(context, contents, onPhase)
     }
 
@@ -148,7 +153,8 @@ internal object SqlCipherRestoreManager {
         onCheckpoint: ((RestoreCheckpoint) -> Unit)?,
         stageOutput: (File) -> FileOutputStream = { FileOutputStream(it) },
         rawRecovery: Boolean = false,
-        onPhase: (BackupPhase) -> Unit = {}
+        onPhase: (BackupPhase) -> Unit = {},
+        restrictedSession: CeilingsDatabase? = null,
     ): CeilingsDatabase {
         com.andreyceilings.app.data.backup.automaticBackupPublication.invalidate()
         onPhase(BackupPhase.PREPARING_RESTORE)
@@ -188,6 +194,10 @@ internal object SqlCipherRestoreManager {
             onPhase(BackupPhase.ROLLBACK)
             com.andreyceilings.app.calendar.CalendarReminderRuntime.pauseForRestore(context)
             if(rawRecovery) {
+                restrictedSession?.let {
+                    check(CeilingsDatabase.isCurrentSession(it)) { "Restore session changed" }
+                    CeilingsDatabase.closeAndReset()
+                }
                 check(!CeilingsDatabase.hasOpenSession())
                 val bundle=RawDatabaseRecovery.capture(RawDatabaseRecovery.root(context),live,
                     DatabaseKeyManager.currentWrappedForRecovery(context)) {
@@ -287,3 +297,6 @@ internal object SqlCipherRestoreManager {
             }
     }
 }
+
+/** Only the explicitly confirmed restricted-session path may use raw rollback. */
+internal fun requiresRawRestore(status: com.andreyceilings.shared.db.DeferredAuditStatus): Boolean = status.restricted

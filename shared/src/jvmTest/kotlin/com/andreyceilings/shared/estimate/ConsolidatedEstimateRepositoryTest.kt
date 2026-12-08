@@ -9,6 +9,7 @@ import com.andreyceilings.shared.objects.ObjectsClientsStore
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
 import kotlinx.datetime.LocalDate
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
@@ -19,6 +20,31 @@ import kotlin.test.*
 class ConsolidatedEstimateRepositoryTest {
     private val date = LocalDate(2026, 11, 26)
     private val discount = ConsolidatedDiscount(QuoteDiscountMode.FIXED, 101)
+
+    @Test fun startupAuditAdmissionReadFailureClosesAdmissionAndLeaseRechecksEligibility() = withDatabase { driver, db ->
+        runBlocking {
+            val work = SessionDatabaseWork()
+            val audit = DeferredAudit(driver, db, work, { 9000L }, { false })
+            work.unit.lock()
+            var allowed = true
+            val running = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                audit.resume { allowed }
+            }
+            try {
+                assertFalse(running.isCompleted)
+                allowed = false
+            } finally { work.unit.unlock() }
+            assertEquals(DeferredAuditPhase.PAUSED, running.await().phase)
+            assertNull(db.deferredAuditQueries.readRun().executeAsOneOrNull())
+            driver.execute(null, "DROP TABLE audit_v35_evidence", 0)
+            for (manual in listOf(false, true)) {
+                val status = audit.resume(manual)
+                assertEquals(DeferredAuditPhase.UNAVAILABLE, status.phase)
+                assertTrue(status.restricted)
+                assertTrue(audit.status.value.restricted)
+            }
+        }
+    }
 
     @Test fun startupAdmissionRetainsRelationsButDefersHistoricalReceiptValidation() = withDatabase { driver, db ->
         val fixture = Fixture(db)
