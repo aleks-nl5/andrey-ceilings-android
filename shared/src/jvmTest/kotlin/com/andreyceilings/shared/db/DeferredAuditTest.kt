@@ -35,6 +35,7 @@ class DeferredAuditTest {
         openDesktopPriceCatalog(driver, true)
         val issued = repo.saveIndividual(FrozenIndividualEstimateProof.command(db, fixture), 2026, 600)
         val frozen = assertNotNull(repo.exactIndividual(issued.seriesUuid, issued.initialRevisionUuid))
+        sql(driver, "DROP TABLE audit_v35_evidence")
         sql(driver, "DROP INDEX audit_v34_consolidated_cursor")
         sql(driver, "DROP TABLE audit_v34_project")
         sql(driver, "DROP TABLE audit_v34_run")
@@ -46,7 +47,7 @@ class DeferredAuditTest {
         }
         PriceCatalogSchema.verifyStructure(driver, 33)
         openDesktopPriceCatalog(driver, true)
-        assertEquals(34L, scalar(driver, "PRAGMA user_version"))
+        assertEquals(35L, scalar(driver, "PRAGMA user_version"))
         PriceCatalogSchema.verifyStructure(driver)
         assertEquals(stamp, AuditGenerations(db).global())
         assertEquals(frozen, repo.exactIndividual(issued.seriesUuid, issued.initialRevisionUuid))
@@ -121,6 +122,28 @@ class DeferredAuditTest {
                 assertFalse(engine.isRestricted())
                 assertNotNull(repo.exactIndividual(issued.seriesUuid, issued.initialRevisionUuid))
             } finally { store.closeAndAwaitProjectReads() }
+        }
+    }
+
+    @Test
+    fun pointOfUseEvidenceSurvivesRollbackAndInvalidatesFinanceWithoutBlockingValidDocument() = runBlocking {
+        withDatabase { driver, db ->
+            val fixture = MeasurementPricingFixture.seed(db)
+            val repo = ImmutableEstimateRepository(db)
+            val issued = repo.saveIndividual(FrozenIndividualEstimateProof.command(db, fixture), 2026, 600)
+            val other = MeasurementPricingFixture.seed(db)
+            val valid = repo.saveIndividual(FrozenIndividualEstimateProof.command(db, other), 2026, 601)
+            sql(driver, "UPDATE estimate_save_receipts SET command = '{}' WHERE revisionUuid = '${issued.initialRevisionUuid}'")
+            val damagedStamp = AuditGenerations(db).global()
+            assertFailsWith<FrozenEstimateIntegrityViolation> {
+                db.transaction { repo.exactIndividual(issued.seriesUuid, issued.initialRevisionUuid) }
+            }
+            assertTrue(db.deferredAuditQueries.hasPendingEvidence().executeAsOne())
+            assertTrue(db.deferredAuditQueries.isFinanceBlocked().executeAsOne())
+            assertFalse(db.deferredAuditQueries.isRestricted().executeAsOne())
+            assertTrue(AuditGenerations(db).global().financeGeneration > damagedStamp.financeGeneration)
+            assertNotNull(repo.exactIndividual(valid.seriesUuid, valid.initialRevisionUuid))
+            assertEquals(DeferredAuditPhase.DAMAGED, finish(engine(driver, db)).phase)
         }
     }
 

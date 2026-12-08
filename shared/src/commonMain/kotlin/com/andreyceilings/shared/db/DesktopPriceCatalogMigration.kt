@@ -37,6 +37,8 @@ fun openDesktopPriceCatalog(driver: SqlDriver, previouslyExisting: Boolean) {
         val structuralVersion = when {
             calendarSchemaExists(driver) -> {
                 val calendarVersion = when {
+                    persistedVersion >= 35L ||
+                        persistedVersion == 0L && columns("audit_v35_evidence").isNotEmpty() -> 35L
                     persistedVersion >= 34L ||
                         persistedVersion == 0L && columns("audit_v34_run").isNotEmpty() -> 34L
                     persistedVersion >= 33L ||

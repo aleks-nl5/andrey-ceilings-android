@@ -58,7 +58,7 @@ internal class DashboardFinanceCache(
     private val visible = MutableStateFlow(0)
     private val requests = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val ram = SessionReadCache<Map<ProjectGenerationStamp, Map<String, Long>>>()
-    private val restriction = database.deferredAuditQueries.isRestricted()
+    private val restriction = database.deferredAuditQueries.isFinanceBlocked()
     private val changes = merge(
         database.frozenRevisionQueries.frozenProjectionChanges().asFlow().map { Unit },
         queries.rawFinanceChanges().asFlow().map { Unit },

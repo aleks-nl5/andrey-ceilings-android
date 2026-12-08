@@ -4,6 +4,14 @@ import android.content.Context
 import android.app.KeyguardManager
 import android.os.UserManager
 import kotlinx.coroutines.CancellationException
+import app.cash.sqldelight.coroutines.asFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
@@ -27,6 +35,7 @@ internal object AndroidDeferredAudit {
     private const val WORK = "libellaro_deferred_integrity_audit"
     private class Session(val database: CeilingsDatabase, val audit: DeferredAudit) {
         val manual = AtomicBoolean()
+        val observer = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
     @Volatile private var session: Session? = null
     private val lastInteraction = AtomicLong(-1_000)
@@ -41,13 +50,32 @@ internal object AndroidDeferredAudit {
         }
         val audit = database.objectsClientsStore.createDeferredAudit(database.driver)
         val status = audit.readStatusForAdmission()
-        session = Session(database, audit)
+        session?.observer?.cancel()
+        val current = Session(database, audit)
+        session = current
         if (schedule) runCatching {
             val delay = deferredAuditContinuation(status, System.currentTimeMillis())
             if (delay != null) enqueue(context, delay, ExistingWorkPolicy.REPLACE)
             else WorkManager.getInstance(context).cancelUniqueWork(WORK)
         }
+        current.observer.launch {
+            var previous: Boolean? = null
+            database.database.deferredAuditQueries.isFinanceBlocked().asFlow()
+                .map { it.executeAsOne() }.distinctUntilChanged().collect { blocked ->
+                    if (auditFor(database) !== audit) return@collect
+                    val was = previous
+                    previous = blocked
+                    val latest = audit.readStatusForAdmission()
+                    // Accelerate a distant due date when direct evidence is found.
+                    if (blocked && was == false && !latest.restricted)
+                        scheduleNext(context, database, audit, latest, ExistingWorkPolicy.REPLACE)
+                }
+        }
         return audit
+    }
+
+    fun retired(database: CeilingsDatabase) {
+        session?.takeIf { it.database === database }?.observer?.cancel()
     }
 
     fun deviceAllowsColdAudit(context: Context): Boolean =

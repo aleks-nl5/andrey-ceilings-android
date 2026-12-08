@@ -2,6 +2,7 @@ package com.andreyceilings.shared.estimate
 
 import com.andreyceilings.shared.db.PrototypeDatabase
 import com.andreyceilings.shared.db.requireIntegrityAdmission
+import com.andreyceilings.shared.db.observeIntegrityRead
 import com.andreyceilings.shared.db.newRecordUuid
 import com.andreyceilings.shared.money.EstimateCurrency
 import com.andreyceilings.shared.profile.IssuerProfileRepository
@@ -92,7 +93,9 @@ internal class ConsolidatedEstimateRepository(private val database: PrototypeDat
     }
 
     fun read(revisionUuid: String, historical: Boolean = false): SavedConsolidatedEstimate? =
-        database.transactionWithResult { readInTransaction(revisionUuid, historical) }
+        database.observeIntegrityRead(recheck = { readInTransaction(revisionUuid, historical, audit = true) }) {
+            readInTransaction(revisionUuid, historical)
+        }
 
     internal fun readForAudit(revisionUuid: String): SavedConsolidatedEstimate? =
         database.transactionWithResult { readInTransaction(revisionUuid, historical = true, audit = true) }

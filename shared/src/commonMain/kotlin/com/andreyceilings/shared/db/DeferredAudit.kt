@@ -62,6 +62,7 @@ class DeferredAudit internal constructor(
         val phase = when {
             record?.restricted == 1L -> DeferredAuditPhase.DAMAGED
             record?.restricted == 2L -> DeferredAuditPhase.UNRESOLVED
+            queries.hasPendingEvidence().executeAsOne() -> DeferredAuditPhase.PENDING
             valid?.phase == GLOBAL_DONE -> DeferredAuditPhase.COMPLETE
             else -> DeferredAuditPhase.PENDING
         }
@@ -169,6 +170,7 @@ class DeferredAudit internal constructor(
                         ensureActive()
                         if (closed()) throw CancellationException("Audit session retired")
                         val completed = now()
+                        queries.clearEvidence()
                         write(run.copy(phase = GLOBAL_DONE, cursor = "", lastSuccess = completed, restricted = 0))
                         return@transactionWithResult DeferredAuditStatus(DeferredAuditPhase.COMPLETE, completed)
                     }
@@ -211,7 +213,16 @@ class DeferredAudit internal constructor(
         }
         val next = if (key == null) ProjectProgress(phase + 1) else {
             if (phase == 2L) checks.verifyConsolidated(key)
-            else checks.verifyIndividuals(checks.frozenTables[phase.toInt()], key, checks::verifyReservation)
+            else {
+                checks.verifyIndividuals(checks.frozenTables[phase.toInt()], key, checks::verifyReservation)
+                // An incident from an exact read requires the exact-read invariants,
+                // not merely the historical synchronous-audit subset, before clearance.
+                if (queries.hasPendingEvidence().executeAsOne()) {
+                    val repository = com.andreyceilings.shared.estimate.ImmutableEstimateRepository(database)
+                    val revision = com.andreyceilings.shared.estimate.requireFrozen(repository.revision(key))
+                    com.andreyceilings.shared.estimate.requireFrozen(repository.individualForAudit(revision.seriesUuid, key, includeDeleted = true))
+                }
+            }
             ProjectProgress(phase, key)
         }
         queries.writeProject(stamp.projectId, next.phase, next.cursor, projectProof(stamp, next.phase, next.cursor))
@@ -253,3 +264,58 @@ private fun auditProof(vararg parts: Any?) = SHA256().digest(parts.joinToString(
 }.encodeToByteArray()).toHexString()
 
 internal fun PrototypeDatabase.requireIntegrityAdmission() = checkFrozen(!deferredAuditQueries.isRestricted().executeAsOne())
+
+/** Only typed persisted-data validation evidence; never generic SQL/IO/cancellation errors. */
+private fun integrityEvidenceReason(failure: Throwable): Long? = when (failure) {
+    is FrozenEstimateIntegrityViolation -> 1L
+    is UnsupportedFrozenEstimateFormat, is UnsupportedFrozenEstimateCurrency, is InvalidFrozenEstimateDrawing -> 2L
+    else -> null
+}
+
+/** Invalidate derived results immediately, without declaring unrelated documents damaged.
+ * The bounded audit owns the eventual global restriction/clearance decision.
+ */
+fun recordLiveIntegrityEvidence(database: PrototypeDatabase, failure: Throwable): Boolean {
+    val reason = integrityEvidenceReason(failure) ?: return false
+    database.transaction {
+        if (database.deferredAuditQueries.isRestricted().executeAsOne()) return@transaction
+        val stamp = AuditGenerations(database).global()
+        database.auditGenerationQueries.invalidateIntegrityEvidence()
+        database.auditGenerationQueries.clearFinanceSummaries()
+        database.deferredAuditQueries.writeEvidence(stamp.databaseIdentity, stamp.replacementEpoch, reason)
+    }
+    return true
+}
+
+/** Register recheck on both transaction outcomes. Only record a failure that
+ * remains after commit/rollback, not temporary inconsistent writer state.
+ */
+internal fun <T> PrototypeDatabase.observeIntegrityRead(recheck: (() -> T)? = null, read: () -> T): T = transactionWithResult {
+    requireIntegrityAdmission()
+    try {
+        read()
+    } catch (failure: Exception) {
+        if (integrityEvidenceReason(failure) != null) {
+            val observed = AuditGenerations(this@observeIntegrityRead).global()
+            val confirm: () -> Unit = {
+                this@observeIntegrityRead.transaction {
+                    val current = AuditGenerations(this@observeIntegrityRead).global()
+                    if (current.databaseIdentity == observed.databaseIdentity &&
+                        current.replacementEpoch == observed.replacementEpoch &&
+                        !this@observeIntegrityRead.deferredAuditQueries.isRestricted().executeAsOne()) {
+                        try {
+                            (recheck ?: read)()
+                        } catch (persisted: Exception) {
+                            if (integrityEvidenceReason(persisted) != null)
+                                recordLiveIntegrityEvidence(this@observeIntegrityRead, persisted)
+                            else throw persisted
+                        }
+                    }
+                }
+            }
+            afterCommit(confirm)
+            afterRollback(confirm)
+        }
+        throw failure
+    }
+}

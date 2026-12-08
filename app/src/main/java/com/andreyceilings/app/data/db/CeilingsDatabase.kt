@@ -95,6 +95,7 @@ internal class CeilingsDatabase private constructor(
     }
 
     override fun close() {
+        AndroidDeferredAudit.retired(this)
         quickCalculator.retire()
         priceCsv.retire()
         // The production restore gate has drained every outer pricing transaction before this call.

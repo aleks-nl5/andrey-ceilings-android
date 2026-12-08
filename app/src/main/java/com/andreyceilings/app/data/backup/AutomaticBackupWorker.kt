@@ -36,7 +36,7 @@ class AutomaticBackupWorker(
 
             val database = CeilingsDatabase.get(applicationContext)
             fun eligible() = !database.objectsClientsStore.isReadSessionClosed() &&
-                !database.database.deferredAuditQueries.isRestricted().executeAsOne()
+                !database.database.deferredAuditQueries.isFinanceBlocked().executeAsOne()
             database.objectsClientsStore.withBackgroundDatabaseLease {
                 if (!eligible()) return@withBackgroundDatabaseLease Result.success()
                 val bytes = PortableBackupManager.create(applicationContext, database, password)

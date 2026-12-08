@@ -20,6 +20,13 @@ CREATE TABLE audit_v34_project (
 
 CREATE INDEX audit_v34_consolidated_cursor ON consolidated_revisions(projectId, revisionUuid);
 
+CREATE TABLE audit_v35_evidence (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    databaseIdentity TEXT NOT NULL,
+    replacementEpoch TEXT NOT NULL,
+    reason INTEGER NOT NULL CHECK (reason IN (1, 2))
+);
+
 readRun:
 SELECT * FROM audit_v34_run WHERE id = 1;
 
@@ -68,3 +75,29 @@ SELECT EXISTS (
         ON r.databaseIdentity = g.databaseIdentity AND r.replacementEpoch = g.replacementEpoch
     WHERE r.id = 1 AND r.restricted != 0
 );
+
+-- Pending evidence blocks aggregate finance and ordinary backup until recheck.
+-- Global admission remains separate, so independently verified documents work.
+hasPendingEvidence:
+SELECT EXISTS (
+    SELECT 1 FROM audit_v35_evidence e JOIN audit_v32_generation g
+      ON e.databaseIdentity = g.databaseIdentity AND e.replacementEpoch = g.replacementEpoch
+    WHERE e.id = 1
+);
+
+isFinanceBlocked:
+SELECT EXISTS (
+    SELECT 1 FROM audit_v35_evidence e JOIN audit_v32_generation g
+      ON e.databaseIdentity = g.databaseIdentity AND e.replacementEpoch = g.replacementEpoch
+    WHERE e.id = 1
+) OR EXISTS (
+    SELECT 1 FROM audit_v34_run r JOIN audit_v32_generation g
+      ON r.databaseIdentity = g.databaseIdentity AND r.replacementEpoch = g.replacementEpoch
+    WHERE r.id = 1 AND r.restricted != 0
+);
+
+writeEvidence:
+INSERT OR REPLACE INTO audit_v35_evidence VALUES (1, ?, ?, ?);
+
+clearEvidence:
+DELETE FROM audit_v35_evidence;

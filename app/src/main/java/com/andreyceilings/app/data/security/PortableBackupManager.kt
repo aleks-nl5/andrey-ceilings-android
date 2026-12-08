@@ -6,6 +6,7 @@ import app.cash.sqldelight.db.SqlDriver
 import com.andreyceilings.app.data.db.CeilingsDatabase
 import com.andreyceilings.shared.db.createEncryptedPrototypeDriver
 import com.andreyceilings.shared.db.PriceCatalogSchema
+import com.andreyceilings.shared.db.recordLiveIntegrityEvidence
 import java.io.File
 import com.andreyceilings.shared.settings.BackupPhase
 
@@ -62,6 +63,10 @@ internal object PortableBackupManager {
             return snapshot
         } catch (failure: Throwable) {
             context.deleteDatabase(snapshot.name)
+            // Only typed verification evidence from our live snapshot; never
+            // an incoming backup or a generic I/O failure.
+            try { recordLiveIntegrityEvidence(database.database, failure) }
+            catch (reportFailure: Exception) { failure.addSuppressed(reportFailure) }
             throw failure
         }
     }

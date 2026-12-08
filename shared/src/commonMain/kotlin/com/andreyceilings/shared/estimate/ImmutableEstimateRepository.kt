@@ -2,6 +2,7 @@ package com.andreyceilings.shared.estimate
 
 import com.andreyceilings.shared.db.PrototypeDatabase
 import com.andreyceilings.shared.db.requireIntegrityAdmission
+import com.andreyceilings.shared.db.observeIntegrityRead
 import com.andreyceilings.shared.db.newRecordUuid
 import kotlin.math.abs
 import kotlinx.datetime.LocalDate
@@ -73,10 +74,10 @@ class ImmutableEstimateRepository(private val database: PrototypeDatabase) {
         database.frozenRevisionQueries.selectProjectQuoteMetadata(projectId, if (approvedOnly) 1L else 0L)
 
     fun exactIndividual(seriesUuid: String, revisionUuid: String): SavedIndividualQuote? =
-        database.transactionWithResult { readIndividual(seriesUuid, revisionUuid, includeDeleted = false) }
+        database.observeIntegrityRead { readIndividual(seriesUuid, revisionUuid, includeDeleted = false) }
 
     internal fun historicalIndividual(seriesUuid: String, revisionUuid: String): SavedIndividualQuote? =
-        database.transactionWithResult { readIndividual(seriesUuid, revisionUuid, includeDeleted = true) }
+        database.observeIntegrityRead { readIndividual(seriesUuid, revisionUuid, includeDeleted = true) }
 
     internal fun individualForAudit(seriesUuid: String, revisionUuid: String, includeDeleted: Boolean): SavedIndividualQuote? =
         database.transactionWithResult { readIndividual(seriesUuid, revisionUuid, includeDeleted, audit = true) }
@@ -148,7 +149,7 @@ class ImmutableEstimateRepository(private val database: PrototypeDatabase) {
             revisionUuid, row.versionNumber, row.parentRevisionUuid, row.projectId, choice.selectedRevisionUuid, choice.version)
     }
 
-    internal fun latestIndividual(seriesUuid: String): SavedIndividualQuote? = database.transactionWithResult {
+    internal fun latestIndividual(seriesUuid: String): SavedIndividualQuote? = database.observeIntegrityRead {
         database.frozenRevisionQueries.activeIndividualHead(seriesUuid).executeAsOneOrNull()
             ?.let { requireFrozen(readIndividual(seriesUuid, it, includeDeleted = false)) }
     }
@@ -156,7 +157,7 @@ class ImmutableEstimateRepository(private val database: PrototypeDatabase) {
     fun individualHistory(seriesUuid: String): List<SavedIndividualQuote> = activeIndividuals(seriesUuid = seriesUuid)
 
     internal fun activeIndividuals(seriesUuid: String? = null, projectId: Long? = null,
-        measurementUuid: String? = null): List<SavedIndividualQuote> = database.transactionWithResult {
+        measurementUuid: String? = null): List<SavedIndividualQuote> = database.observeIntegrityRead {
         database.frozenRevisionQueries.activeIndividualReferences(seriesUuid, projectId, measurementUuid).executeAsList().map {
             requireFrozen(readIndividual(it.seriesUuid, it.revisionUuid, includeDeleted = false))
         }
@@ -244,7 +245,9 @@ class ImmutableEstimateRepository(private val database: PrototypeDatabase) {
     }
 
     internal fun requireKnownApprovalScope(projectId: Long, measurementUuid: String) {
-        checkFrozen(!database.frozenRevisionQueries.hasInvalidActiveIndividualWorkflow(projectId, measurementUuid).executeAsOne())
+        database.observeIntegrityRead {
+            checkFrozen(!database.frozenRevisionQueries.hasInvalidActiveIndividualWorkflow(projectId, measurementUuid).executeAsOne())
+        }
     }
 
     internal fun requireActiveWorkflowRevision(revisionUuid: String): SavedIndividualQuote {
