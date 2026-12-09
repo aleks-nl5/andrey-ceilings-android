@@ -17,6 +17,7 @@ import java.nio.file.Files
 import java.util.Properties
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -199,6 +200,30 @@ class DashboardFinanceCacheTest {
     }
 
     @Test
+    fun transientRestrictionReadFailureDoesNotEndDashboardUpdates() = runBlocking {
+        withDatabase { driver, db ->
+            project(db, "Transient restriction read")
+            val cache = DashboardFinanceCache(db, MutableStateFlow(false), Mutex()) { mapOf("UAH" to 7L) }
+            val updates = Channel<Map<String, Long>?>(Channel.UNLIMITED)
+            val collector = launch { cache.amounts.collect { updates.send(it) } }
+            try {
+                assertEquals(mapOf("UAH" to 7L), withTimeout(5_000) { updates.receive() })
+                val stamp = AuditGenerations(db).global()
+                driver.failNextRestrictionRead.set(true)
+                db.deferredAuditQueries.writeEvidence(stamp.databaseIdentity, stamp.replacementEpoch, 1)
+                assertNull(withTimeout(5_000) { updates.receive() })
+                assertTrue(!driver.failNextRestrictionRead.get())
+                // Clearing the verified incident wakes the same collector, not a new DB session.
+                db.deferredAuditQueries.clearEvidence()
+                assertEquals(mapOf("UAH" to 7L), withTimeout(5_000) { updates.receive() })
+            } finally {
+                collector.cancelAndJoin()
+                cache.close()
+            }
+        }
+    }
+
+    @Test
     fun rejectsChangeBetweenReadAndPublication() = runBlocking {
         withDatabase { driver, db ->
             val first = project(db, "First")
@@ -287,6 +312,7 @@ class DashboardFinanceCacheTest {
     private class ObservedDriver(private val delegate: SqlDriver) : SqlDriver by delegate {
         val exactReads = AtomicInteger()
         val durableReads = AtomicInteger()
+        val failNextRestrictionRead = AtomicBoolean(false)
         val beforeNextTransaction = AtomicReference<(() -> Unit)?>()
         val afterNextFinanceSave = AtomicReference<(() -> Unit)?>()
 
@@ -297,6 +323,8 @@ class DashboardFinanceCacheTest {
 
         override fun <R> executeQuery(identifier: Int?, sql: String, mapper: (SqlCursor) -> QueryResult<R>,
             parameters: Int, binders: (SqlPreparedStatement.() -> Unit)?): QueryResult<R> {
+            if ("FROM audit_v35_evidence e" in sql && "OR EXISTS" in sql &&
+                failNextRestrictionRead.compareAndSet(true, false)) error("Injected transient restriction read failure")
             if ("END AS isActive" in sql) exactReads.incrementAndGet()
             if (sql.startsWith("SELECT amounts, proof FROM audit_v33_finance_summary")) durableReads.incrementAndGet()
             return delegate.executeQuery(identifier, sql, mapper, parameters, binders)

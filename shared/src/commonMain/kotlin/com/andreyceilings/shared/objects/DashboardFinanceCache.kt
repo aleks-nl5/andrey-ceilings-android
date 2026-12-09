@@ -62,8 +62,19 @@ internal class DashboardFinanceCache(
     private val changes = merge(
         database.frozenRevisionQueries.frozenProjectionChanges().asFlow().map { Unit },
         queries.rawFinanceChanges().asFlow().map { Unit },
-        restriction.asFlow().map { query -> projectRead.withLock { !sessionClosed.value && query.executeAsOne() } }
-            .distinctUntilChanged().map { Unit },
+        restriction.asFlow().map { query ->
+            // A transient read failure must not terminate the shared session observer.
+            // Unknown is distinct from either known restriction state; refresh still
+            // performs the authoritative admission read and fails closed on failure.
+            projectRead.withLock {
+                if (sessionClosed.value) null else try {
+                    query.executeAsOne()
+                } catch (failure: Exception) {
+                    if (failure is CancellationException) throw failure
+                    null
+                }
+            }
+        }.distinctUntilChanged().map { Unit },
         requests,
     )
 
@@ -95,13 +106,20 @@ internal class DashboardFinanceCache(
             requests.tryEmit(Unit)
             try {
                 results.collect { result ->
-                    val current = withContext(Dispatchers.Default) {
-                        projectRead.withLock {
-                            database.transactionWithResult {
-                                if (sessionClosed.value || restriction.executeAsOne()) null
-                                else if (result.scope == null) false else generations.activeFinance() == result.scope
+                    val current = try {
+                        withContext(Dispatchers.Default) {
+                            projectRead.withLock {
+                                if (sessionClosed.value) null else database.transactionWithResult {
+                                    if (sessionClosed.value || restriction.executeAsOne()) null
+                                    else if (result.scope == null) false else generations.activeFinance() == result.scope
+                                }
                             }
                         }
+                    } catch (failure: Exception) {
+                        if (failure is CancellationException) throw failure
+                        // Do not admit a cached amount on an unreadable scope and
+                        // do not end this collector; later results can recover.
+                        null
                     }
                     if (current != false || result.amounts == null) emit(result.amounts.takeIf { current == true })
                 }
