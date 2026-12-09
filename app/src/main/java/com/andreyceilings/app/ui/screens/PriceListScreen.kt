@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.andreyceilings.app.data.db.CeilingsDatabase
 import com.andreyceilings.shared.prices.PriceCatalogRead
@@ -31,7 +32,7 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun PriceListScreen(database: CeilingsDatabase?, darkTheme: Boolean, onBack: () -> Unit,
     databaseOpening: Boolean = false, ownsEntry: () -> Boolean = { true },
-    onBusy: (Boolean) -> Unit = {}) {
+    onBusy: (Boolean) -> Unit = {}, bottomChromeReserve: Dp = 84.dp) {
     val store = remember(database) { database?.objectsClientsStore?.priceCatalog }
     val csvFiles = key(database) { rememberAndroidPriceCsvFiles(database?.priceCsv) }
     var retry by remember(store) { mutableIntStateOf(0) }
@@ -58,7 +59,7 @@ internal fun PriceListScreen(database: CeilingsDatabase?, darkTheme: Boolean, on
                 start = 16.dp,
                 end = 16.dp,
                 top = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding(),
-                bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + 84.dp
+                bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + bottomChromeReserve
             ),
             onSave = { original, draft ->
                 withContext(Dispatchers.IO) {

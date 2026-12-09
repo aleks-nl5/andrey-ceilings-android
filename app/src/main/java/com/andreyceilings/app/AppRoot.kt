@@ -84,6 +84,7 @@ import com.andreyceilings.shared.localization.AppLanguageState
 import com.andreyceilings.shared.theme.CeilingsEdge
 import com.andreyceilings.shared.theme.CeilingsEdgeDefaults
 import com.andreyceilings.shared.theme.CeilingsEdgeGradient
+import com.andreyceilings.shared.adaptive.AdaptiveNavigation
 import com.andreyceilings.shared.navigation.AppHeader
 import com.andreyceilings.shared.navigation.AppNavigationState
 import com.andreyceilings.shared.settings.SettingsScreen
@@ -286,12 +287,17 @@ private fun CeilingsAppContent(
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
+    val workspacePreferences = rememberAndroidWorkspacePreferences()
+    val adaptiveWindow = rememberAdaptiveWindow(context.findActivity(), configuration, density)
+    val navigationLayout = adaptiveWindow.navigation(workspacePreferences.value.expandedNavigation)
+    val stableStartInset = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+        .asPaddingValues().calculateStartPadding(layoutDirection)
     val language = localizedAndroidContext().resources.configuration.locales[0].toLanguageTag()
     // The Settings root includes the calendar integration warning dot; its
     // state may change while a child is open without a new database session.
     val calendarWarnings = LocalCalendarIntegrationWarnings.current
     val previewSession = remember(database, sessionGeneration, useDarkTheme, palette, colorScheme,
-        configuration, density, layoutDirection, language, formatting, calendarWarnings) { Any() }
+        configuration, density, layoutDirection, language, formatting, calendarWarnings, navigationLayout) { Any() }
     var backLifecycleGeneration by remember { mutableIntStateOf(0) }
     // Each tab opens with the app header visible. Previously the same TopAppBar
     // scroll state survived tab changes, so opening Price List after scrolling
@@ -681,6 +687,10 @@ private fun CeilingsAppContent(
     val nav3Mounted = database != null && !databaseOpening &&
         objectsNavigation.supports(navigation) && requestedClientId == null
     val nav3OwnsChrome = nav3Mounted && isProjectDetailsOpen
+    val sideNavigationVisible = navigationLayout != AdaptiveNavigation.BOTTOM &&
+        (!businessReady || !isMeasurementEditOpen && !measurementFullscreen && !navigation.measurementProjectPicker)
+    val latestSideNavigationVisible by rememberUpdatedState(sideNavigationVisible)
+    var backGestureActive by remember { mutableStateOf(false) }
     val latestNav3Mounted by rememberUpdatedState(nav3Mounted)
     val latestDb by rememberUpdatedState(database)
     val appSceneMounted = database != null && !databaseOpening
@@ -749,6 +759,7 @@ private fun CeilingsAppContent(
                 }
             }
             try {
+                backGestureActive = true
                 events.collect { event ->
                     val request = backRequest()
                     val allowed = gesture.check(request, canGoBack())
@@ -779,6 +790,7 @@ private fun CeilingsAppContent(
                     lastBackPressTime = 0L
                 }
             } finally {
+                backGestureActive = false
                 monitor.cancel()
                 gesture.cancel()
                 previewGesture.cancel()
@@ -815,7 +827,10 @@ private fun CeilingsAppContent(
         measurementPrecision,
     )
     val topContentPadding = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding() + 56.dp + 16.dp
-    val bottomContentPadding = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + 64.dp + 16.dp
+    val compactNavigation = navigationLayout == AdaptiveNavigation.BOTTOM
+    val bottomContentPadding = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() +
+        (if (compactNavigation) 80.dp else 16.dp)
+    val registryBottomReserve = if (compactNavigation) 84.dp else 20.dp
 
     // 50% transparent at the screen edges, fading smoothly to fully transparent
     // over the app content. Android's own system bars remain truly transparent.
@@ -881,7 +896,11 @@ private fun CeilingsAppContent(
     }
 
     @Composable
-    fun BoxScope.RenderBottomBar(interactive: Boolean = true, ownsInput: () -> Boolean = { true }) {
+    fun BoxScope.RenderNavigation(
+        layout: AdaptiveNavigation,
+        interactive: Boolean = true,
+        ownsInput: () -> Boolean = { true },
+    ) {
         FloatingNavigationBar(
             selectedTab = tab,
             darkTheme = useDarkTheme,
@@ -900,8 +919,22 @@ private fun CeilingsAppContent(
                     }
                 }
             },
-            modifier = Modifier.align(Alignment.BottomCenter).testTag("global-bottom-navigation")
+            layout = layout,
+            onToggleExpanded = if (layout != AdaptiveNavigation.BOTTOM && adaptiveWindow.supportsExpandedNavigation) ({
+                if (ownsInput()) workspacePreferences.update { it.withExpandedNavigation(!it.expandedNavigation) }
+            }) else null,
+            modifier = if (layout == AdaptiveNavigation.BOTTOM) {
+                Modifier.align(Alignment.BottomCenter).testTag("global-bottom-navigation")
+            } else {
+                Modifier.align(Alignment.CenterStart).padding(start = stableStartInset)
+                    .testTag("global-side-navigation")
+            }
         )
+    }
+
+    @Composable
+    fun BoxScope.RenderBottomBar(interactive: Boolean = true, ownsInput: () -> Boolean = { true }) {
+        if (compactNavigation) RenderNavigation(AdaptiveNavigation.BOTTOM, interactive, ownsInput)
     }
 
     // Overlay the app bars on a full-screen content layer. The screen can scroll
@@ -913,9 +946,14 @@ private fun CeilingsAppContent(
             updateNavigation(destination)
         }, onContinue = { pendingSettingsNavigation = null })
     }
+    // The persistent rail is outside NavDisplay. The scene and its keys stay in
+    // the same composition slot when the viewport changes; compact chrome keeps
+    // its original owners, including the guarded Objects parent preview.
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .padding(start = if (sideNavigationVisible) stableStartInset + navigationLayout.widthDp.dp else 0.dp)
             .background(MaterialTheme.colorScheme.background)
             .then(if (BuildConfig.PERFORMANCE_TOOLING) {
                 val semantics = Modifier.semantics { testTagsAsResourceId = true }
@@ -1009,7 +1047,7 @@ private fun CeilingsAppContent(
                                         documentEditsBusy = busy
                                     }
                                 },
-                                bottomBarPadding = PaddingValues(bottom = if (WindowInsets.isImeVisible) 0.dp else 72.dp),
+                                bottomBarPadding = PaddingValues(bottom = if (WindowInsets.isImeVisible || !compactNavigation) 0.dp else 72.dp),
                                 modifier = Modifier.nestedScroll(screenScrollConnection),
                                 foreground = active,
                             )
@@ -1061,6 +1099,7 @@ private fun CeilingsAppContent(
                                             }
                                         },
                                         headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
+                                        bottomChromeReserve = registryBottomReserve,
                                         openCreateProject = navigation.pendingQuickCreate == AppQuickCreate.OBJECT,
                                         onCreateProjectConsumed = { navigateEntry(navigation.consumeQuickCreate(AppQuickCreate.OBJECT)) }
                                     ) }
@@ -1092,6 +1131,7 @@ private fun CeilingsAppContent(
                                         onPickerHeaderProgress = { if (ownsEntry()) pickerTitleProgress = it },
                                         active = active, ownsEntry = ::ownsEntry,
                                         onRegistryDeleteBusy = { if (ownsEntry()) registryDeleteBusy = it },
+                                        bottomChromeReserve = registryBottomReserve,
                                     )
                                     AppTab.ESTIMATES -> QuoteRegistryScreen(database?.objectsClientsStore,
                                         PaddingValues(top = topContentPadding, bottom = bottomContentPadding), initialSearch, searchRequest,
@@ -1110,7 +1150,8 @@ private fun CeilingsAppContent(
                                         onRevisionSaved = { saved -> if (ownsEntry()) applyNavigation(entry.openQuoteRevision(saved)) })
                                     AppTab.PRICES -> PriceListScreen(database, darkTheme = useDarkTheme,
                                         databaseOpening = databaseOpening, onBack = { navigateEntry(navigation.back()) },
-                                        ownsEntry = ::ownsEntry, onBusy = { if (ownsEntry()) priceBusy = it })
+                                        ownsEntry = ::ownsEntry, onBusy = { if (ownsEntry()) priceBusy = it },
+                                        bottomChromeReserve = registryBottomReserve)
                                     AppTab.CALENDAR -> WorkCalendarScreen(calendarStore, calendarMode, { if (ownsEntry()) setCalendarMode(it) },
                                         onEdit = { if (ownsEntry()) calendarEditor = it }, contentPadding = PaddingValues(start = 16.dp, end = 16.dp,
                                             top = topContentPadding, bottom = bottomContentPadding),
@@ -1333,6 +1374,16 @@ private fun CeilingsAppContent(
         if (!nav3OwnsChrome && (!businessReady ||
                 !isMeasurementEditOpen && !measurementFullscreen && !navigation.measurementProjectPicker)) {
             RenderBottomBar()
+        }
+    }
+        if (sideNavigationVisible) {
+            val origin = navigation
+            val generation = editorSession.nav3RouteGeneration
+            fun ownsSideInput() = latestSideNavigationVisible && routeState.value == origin &&
+                editorSession.nav3RouteGeneration == generation && !backGestureActive &&
+                !latestBackOverlay && !navigationBlocked && !routeWriteBusy() &&
+                (editorSession.nav3Database ?: lastDatabase) === database
+            RenderNavigation(navigationLayout, interactive = ownsSideInput(), ownsInput = ::ownsSideInput)
         }
     }
 }
