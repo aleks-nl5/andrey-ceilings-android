@@ -106,10 +106,10 @@ internal class DashboardFinanceCache(
             requests.tryEmit(Unit)
             try {
                 results.collect { result ->
-                    val current = try {
-                        withContext(Dispatchers.Default) {
-                            projectRead.withLock {
-                                if (sessionClosed.value) null else database.transactionWithResult {
+                    val current: Boolean? = try {
+                        withContext<Boolean?>(Dispatchers.Default) {
+                            projectRead.withLock<Boolean?> {
+                                if (sessionClosed.value) null else database.transactionWithResult<Boolean?> {
                                     if (sessionClosed.value || restriction.executeAsOne()) null
                                     else if (result.scope == null) false else generations.activeFinance() == result.scope
                                 }
