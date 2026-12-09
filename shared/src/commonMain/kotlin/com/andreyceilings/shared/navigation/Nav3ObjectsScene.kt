@@ -79,6 +79,15 @@ internal fun nav3ObjectsFamilyKeys(state: AppNavigationState): List<Nav3ObjectsK
     return nav3ObjectsFamilyKeys(parent)?.plus(key)
 }
 
+/** Only routes with the real registry as their parent may show it alongside
+ * a project. Editor/quick-create/linked return paths keep their original viewport. */
+internal fun nav3ObjectsSupportsSplit(state: AppNavigationState): Boolean {
+    if (state.calendarLinkReturn != null) return false
+    val keys = nav3ObjectsFamilyKeys(state) ?: return false
+    return keys.firstOrNull() == Nav3ObjectsKey.Registry &&
+        (keys.size == 1 || keys.size == 2 && keys.last() is Nav3ObjectsKey.Project)
+}
+
 /** Verify the host is supplying the exact same narrow route, not a shadow route. */
 internal fun nav3ObjectsSceneMatches(
     state: AppNavigationState,

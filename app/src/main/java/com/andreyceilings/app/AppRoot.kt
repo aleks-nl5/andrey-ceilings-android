@@ -1109,7 +1109,22 @@ private fun CeilingsAppContent(
                                         onOpenMeasurement = { projectId, measurementId ->
                                             navigateEntry(navigation.openCeilingWorkspace(projectId, measurementId))
                                         },
-                                        onOpenProject = { navigateEntry(navigation.openProject(it)) },
+                                        onOpenProject = { id ->
+                                            if (!backGestureActive && !latestBackOverlay && !routeWriteBusy()) {
+                                                navigateEntry(navigation.openProject(id))
+                                            }
+                                        },
+                                        allowPaneInput = {
+                                            ownsEntry() && !backGestureActive && !latestBackOverlay &&
+                                                !navigationBlocked && !routeWriteBusy()
+                                        },
+                                        onPaneWidthChange = { width ->
+                                            if (ownsEntry() && !backGestureActive && !latestBackOverlay &&
+                                                !navigationBlocked && !routeWriteBusy()) workspacePreferences.update {
+                                                if (width == null) it.resetSection(WorkspaceSection.OBJECTS)
+                                                else it.withPaneWidth(WorkspaceSection.OBJECTS, width)
+                                            }
+                                        },
                                         onOpenCeilingRegistry = { if (ownsEntry()) openNested(AppTab.MEASUREMENTS) },
                                         initialClients = objectsStartInClients,
                                         initialSearch = initialSearch,

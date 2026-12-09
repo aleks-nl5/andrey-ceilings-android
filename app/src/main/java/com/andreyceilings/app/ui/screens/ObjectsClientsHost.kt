@@ -78,6 +78,8 @@ internal fun ObjectsClientsHost(
     foreground: Boolean = true,
     onOpenQuoteRevision: ((String?) -> Unit)? = null,
     bottomChromeReserve: Dp = 84.dp,
+    onPaneWidthChange: ((Int?) -> Unit)? = null,
+    allowPaneInput: () -> Boolean = { true },
 ) {
     val context = LocalContext.current
     val store = remember(database) {
@@ -114,6 +116,8 @@ internal fun ObjectsClientsHost(
 
     ObjectsClientsScreen(
         foreground = foreground,
+        onPaneWidthChange = onPaneWidthChange,
+        allowPaneInput = allowPaneInput,
         onOpenQuoteRevision = onOpenQuoteRevision,
         rows = rows,
         rowsReady = loadedRows != null,

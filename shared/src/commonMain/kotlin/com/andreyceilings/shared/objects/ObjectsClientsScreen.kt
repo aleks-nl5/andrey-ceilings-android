@@ -1,6 +1,18 @@
 package com.andreyceilings.shared.objects
 
 import com.andreyceilings.shared.ui.CeilingsLoadingBar
+import com.andreyceilings.shared.adaptive.AdaptiveLayoutPolicy
+import com.andreyceilings.shared.adaptive.AdaptivePaneResizeHandle
+import com.andreyceilings.shared.adaptive.WorkspaceSection
+import com.andreyceilings.shared.adaptive.LocalWorkspaceSpacing
+import com.andreyceilings.shared.adaptive.WorkspaceSpacing
+import com.andreyceilings.shared.adaptive.rememberAdaptivePaneSizing
+import com.andreyceilings.shared.navigation.nav3ObjectsSupportsSplit
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.runtime.key
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -215,7 +227,10 @@ fun ObjectsClientsScreen(
     editorContentPadding: PaddingValues = contentPadding,
     foreground: Boolean = true,
     onOpenQuoteRevision: ((String?) -> Unit)? = null,
+    onPaneWidthChange: ((Int?) -> Unit)? = null,
+    allowPaneInput: () -> Boolean = { true },
 ) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
     // Only a platform host with Objects navigation enabled supplies this context.
     val host = LocalNav3ObjectsHost.current
     val navigationHost = host?.takeIf {
@@ -224,7 +239,17 @@ fun ObjectsClientsScreen(
             requestCreateProject || requestedClientId != null, ::nav3ObjectsFamilyKeys,
         ) && detailsStore != null && measurementCreateNavigationGuard != null
     }
+    var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
+    val paneSizing = rememberAdaptivePaneSizing(
+        WorkspaceSection.OBJECTS, maxWidth.value.toInt(),
+        allowed = onPaneWidthChange != null && selectedTab == ObjectsClientsTab.PROJECTS &&
+            navigationHost?.state?.let(::nav3ObjectsSupportsSplit) == true,
+    )
+    val paneWidth = paneSizing.widthDp
+    val splitDetail = paneWidth != null && detailsProjectId != null
+    val latestSplitDetail by rememberUpdatedState(splitDetail)
     val registryInteractive = foreground && (navigationHost == null || detailsProjectId == null)
+    val registryBrowseInteractive = registryInteractive || (foreground && splitDetail)
     val origin = host?.state
     val originGeneration = host?.generation
     fun ownsOrigin() = foreground &&
@@ -243,7 +268,6 @@ fun ObjectsClientsScreen(
             searchFocused = false
         }
     }
-    var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
     var search by rememberSaveable { mutableStateOf(initialSearch) }
     var selectedWork by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedPayment by rememberSaveable { mutableStateOf<String?>(null) }
@@ -253,6 +277,13 @@ fun ObjectsClientsScreen(
     var deletionError by remember { mutableStateOf<org.jetbrains.compose.resources.StringResource?>(null) }
     var busy by remember { mutableStateOf(false) }
     val operations = host?.projectOperations
+    // A visible list beside a selected project is a navigation-only projection.
+    // It does not own registry writes, modal editors, delete or client actions.
+    fun registryBrowseOwnsInput() = registryOwnsInput() ||
+        (latestSplitDetail && ownsOrigin() && allowPaneInput() && operations?.busy != true &&
+            !busy && editor == null && deleting == null && viewedClientId == null)
+    fun paneOwnsInput() = ownsOrigin() && allowPaneInput() && operations?.busy != true &&
+        !busy && editor == null && deleting == null && viewedClientId == null
     // Claim the route and operation before launching. The token remains held
     // until the admitted call returns, even if its dialog is being disposed.
     fun startModalWrite(write: suspend () -> Unit) {
@@ -319,7 +350,7 @@ fun ObjectsClientsScreen(
             if (message != null) add("message")
         }
     }
-    val listState = rememberRegistryScroll(rowKeys, selectedTab.name, detailsProjectId == null, resetKey = search)
+    val listState = rememberRegistryScroll(rowKeys, selectedTab.name, detailsProjectId == null || splitDetail, resetKey = search)
     LaunchedEffect(deleting) { deletionError = null }
 
     // Keep the on-scroll focus action fresh inside the remembered connection.
@@ -327,14 +358,14 @@ fun ObjectsClientsScreen(
     // Conflated events do not invalidate Compose on every pointer delta.
     // A single collector owns the reveal; fling and list-idle callbacks must
     // never compete to flip fabVisible back and forth.
-    val fabScrollEvents = remember(host, detailsStore, registryInputIncarnation) { Channel<Unit>(Channel.CONFLATED) }
+    val fabScrollEvents = remember(host, detailsStore, registryInputIncarnation, splitDetail) { Channel<Unit>(Channel.CONFLATED) }
     val fabGestureConnection = remember(fabScrollEvents) {
         object : NestedScrollConnection {
             override fun onPreScroll(
                 available: Offset,
                 source: NestedScrollSource
             ): Offset {
-                if (registryOwnsInput() && source == NestedScrollSource.UserInput &&
+                if (registryBrowseOwnsInput() && source == NestedScrollSource.UserInput &&
                     kotlin.math.abs(available.y) > 0.5f) {
                     fabVisible = false
                     fabScrollEvents.trySend(Unit)
@@ -367,8 +398,8 @@ fun ObjectsClientsScreen(
             }
         }
     }
-    LaunchedEffect(fabScrollEvents, listState, registryInteractive) {
-        if (!registryInteractive) return@LaunchedEffect
+    LaunchedEffect(fabScrollEvents, listState, registryBrowseInteractive) {
+        if (!registryBrowseInteractive) return@LaunchedEffect
         fabScrollEvents.receiveAsFlow().collectLatest {
             delay(120L) // Wait for a quiet moment after the final scroll delta.
             snapshotFlow { listState.isScrollInProgress }.first { !it }
@@ -454,7 +485,7 @@ fun ObjectsClientsScreen(
                         MaterialTheme.colorScheme.surface, pinnedControlsProgress))
             },
             bottomGradient = false, // Host owns navigation and its single fade.
-            header = { Spacer(Modifier.height(headerSpace)) },
+            header = { Spacer(Modifier.height(if (splitDetail) systemTopInset + 16.dp else headerSpace)) },
             pinned = {
                 Column(
                     modifier = Modifier.fillMaxWidth()
@@ -462,7 +493,25 @@ fun ObjectsClientsScreen(
                         .padding(bottom = 5.dp),
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    Row(
+                    if (paneWidth != null) {
+                        val changeWidth = checkNotNull(onPaneWidthChange)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(Res.string.p6c_objects), Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleMedium)
+                            IconButton(onClick = { if (paneOwnsInput()) changeWidth(null) },
+                                enabled = paneOwnsInput(), modifier = Modifier.size(48.dp)) {
+                                Icon(Icons.Default.Refresh, stringResource(Res.string.adaptive_pane_reset))
+                            }
+                            AdaptivePaneResizeHandle(
+                                section = WorkspaceSection.OBJECTS, contentWidthDp = paneSizing.contentWidthDp,
+                                widthDp = paneWidth, onPreviewWidth = paneSizing.preview,
+                                onCommitWidth = { if (paneOwnsInput()) changeWidth(it) },
+                                onReset = { if (paneOwnsInput()) changeWidth(null) },
+                                enabled = paneOwnsInput(),
+                            )
+                        }
+                    }
+                    if (!splitDetail) Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
@@ -477,10 +526,10 @@ fun ObjectsClientsScreen(
                     }
                     CompactObjectsSearchField(
                         value = search,
-                        onChange = { if (registryOwnsInput()) { search = it; openSwipe = null } },
-                        onClear = { if (registryOwnsInput()) { search = ""; openSwipe = null } },
-                        onFocusChange = { if (registryOwnsInput()) { searchFocused = it; if (it) cardSwipes.dismiss() } },
-                        enabled = registryInteractive,
+                        onChange = { if (registryBrowseOwnsInput()) { search = it; openSwipe = null } },
+                        onClear = { if (registryBrowseOwnsInput()) { search = ""; openSwipe = null } },
+                        onFocusChange = { if (registryBrowseOwnsInput()) { searchFocused = it; if (it) cardSwipes.dismiss() } },
+                        enabled = registryBrowseInteractive,
                     )
                 }
             },
@@ -488,15 +537,15 @@ fun ObjectsClientsScreen(
                 // Results overlay is attached to the *pinned* search bar, not to the
                 // LazyColumn. It remains immediately below the field no matter how far
                 // the projects/clients list was scrolled. Keyboard resize limits height.
-                if (registryInteractive && databaseAvailable && searchFocused && search.isNotBlank() &&
+                if (registryBrowseInteractive && databaseAvailable && searchFocused && search.isNotBlank() &&
                     editor == null && deleting == null && viewedClientId == null) {
                     ObjectsSearchSuggestions(
-                        results = results,
+                        results = if (splitDetail) results.copy(clients = emptyList()) else results,
                         activeTab = selectedTab,
                         maxPanelHeight = (viewportHeight - measuredPadding.calculateTopPadding())
                             .coerceAtLeast(0.dp).coerceAtMost(320.dp),
                         onProject = { project ->
-                            if (registryOwnsInput()) {
+                            if (registryBrowseOwnsInput()) {
                                 dismissSearchFocus()
                                 openSwipe = null
                                 onOpenProject(project.id)
@@ -510,14 +559,14 @@ fun ObjectsClientsScreen(
                                 viewedClientId = client.id
                             }
                         },
-                        onDismiss = { if (registryOwnsInput()) dismissSearchFocus() },
+                        onDismiss = { if (registryBrowseOwnsInput()) dismissSearchFocus() },
                         modifier = Modifier.align(Alignment.TopCenter)
                             .padding(horizontal = horizontalOverlayInset)
                             .offset(y = measuredPadding.calculateTopPadding())
                             .zIndex(3f)
                     )
                 }
-                val showFab = databaseAvailable && rowsReady && !rowsReadFailed && !busy && fabVisible && editor == null && viewedClientId == null && !searchFocused
+                val showFab = !splitDetail && databaseAvailable && rowsReady && !rowsReadFailed && !busy && fabVisible && editor == null && viewedClientId == null && !searchFocused
                 ObjectsClientsCreateFab(
                     visible = showFab,
                     actionLabel = if (selectedTab == ObjectsClientsTab.PROJECTS)
@@ -544,11 +593,13 @@ fun ObjectsClientsScreen(
                     .pointerInput(fabScrollEvents) {
                         // A tap on unused list space dismisses the keyboard;
                         // children with their own clickable actions do likewise.
-                        detectTapGestures(onTap = { if (registryOwnsInput()) dismissSearchFocus() })
+                        detectTapGestures(onTap = { if (registryBrowseOwnsInput()) dismissSearchFocus() })
                     },
                 state = listState,
                 contentPadding = listPadding,
-                verticalArrangement = Arrangement.spacedBy(7.dp)
+                verticalArrangement = Arrangement.spacedBy(
+                    if (LocalWorkspaceSpacing.current == WorkspaceSpacing.COMPACT) 4.dp else 7.dp,
+                )
             ) {
             if (rowsReadFailed || !databaseAvailable) {
                 item(key = "rows-unavailable") {
@@ -564,19 +615,19 @@ fun ObjectsClientsScreen(
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 item {
                                     CompactObjectsChip(stringResource(Res.string.p6c_all), selectedWork == null) {
-                                        if (registryOwnsInput()) { dismissSearchFocus(); selectedWork = null; openSwipe = null }
+                                        if (registryBrowseOwnsInput()) { dismissSearchFocus(); selectedWork = null; openSwipe = null }
                                     }
                                 }
                                 items(ProjectWorkStage.entries, key = { it.wireId }) { stage ->
                                     CompactObjectsChip(localizedWorkStage(stage.wireId), selectedWork == stage.wireId) {
-                                        if (registryOwnsInput()) { dismissSearchFocus(); selectedWork = stage.wireId.takeIf { selectedWork != it }; openSwipe = null }
+                                        if (registryBrowseOwnsInput()) { dismissSearchFocus(); selectedWork = stage.wireId.takeIf { selectedWork != it }; openSwipe = null }
                                     }
                                 }
                             }
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 items(ProjectPaymentStatus.entries, key = { it.wireId }) { payment ->
                                     CompactObjectsChip(localizedPayment(payment.wireId), selectedPayment == payment.wireId) {
-                                        if (registryOwnsInput()) { dismissSearchFocus(); selectedPayment = payment.wireId.takeIf { selectedPayment != it }; openSwipe = null }
+                                        if (registryBrowseOwnsInput()) { dismissSearchFocus(); selectedPayment = payment.wireId.takeIf { selectedPayment != it }; openSwipe = null }
                                     }
                                 }
                             }
@@ -589,7 +640,15 @@ fun ObjectsClientsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     } else items(projects, key = { "p-${it.id}" }) { row ->
-                        ProjectCard(row,
+                        if (splitDetail) ProjectSelectionCard(
+                            item = row, selected = row.id == detailsProjectId,
+                            enabled = registryBrowseOwnsInput(),
+                            onOpen = {
+                                if (registryBrowseOwnsInput()) {
+                                    dismissSearchFocus(); openSwipe = null; onOpenProject(row.id)
+                                }
+                            },
+                        ) else ProjectCard(row,
                             onOpen = { if (registryOwnsInput()) { dismissSearchFocus(); openSwipe = null; onOpenProject(row.id) } },
                             onDelete = { if (registryOwnsInput()) { dismissSearchFocus(); openSwipe = null; deleting = DeletionTarget.Project(row) } },
                             onExternalAction = { action, value ->
@@ -673,10 +732,25 @@ fun ObjectsClientsScreen(
         )
     }
 
-    Box(modifier.fillMaxSize().then(if (swipeState == null) Modifier.dismissCardSwipeOnInteraction(cardSwipes) else Modifier)) {
+    Box(Modifier.fillMaxSize().then(if (swipeState == null) Modifier.dismissCardSwipeOnInteraction(cardSwipes) else Modifier)) {
     if (navigationHost != null) {
-        androidx.compose.runtime.key(detailsStore, measurementCreateNavigationGuard) {
-        Nav3ObjectsScene(
+        Row(
+            Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(
+                if (paneWidth != null) AdaptiveLayoutPolicy.PANE_DIVIDER_DP.dp else 0.dp,
+            ),
+        ) {
+            if (paneWidth != null) {
+                Box(Modifier.width(paneWidth.dp).fillMaxHeight().clipToBounds()) {
+                    registryContent()
+                }
+            }
+            // Keep the existing decorated Nav3 display in the same keyed slot
+            // when the pane appears/disappears. Its route remains authoritative.
+            key("objects-scene") {
+            Box(Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
+            androidx.compose.runtime.key(detailsStore, measurementCreateNavigationGuard) {
+            Nav3ObjectsScene(
             state = navigationHost.state,
             store = checkNotNull(detailsStore),
             guard = checkNotNull(measurementCreateNavigationGuard),
@@ -685,13 +759,25 @@ fun ObjectsClientsScreen(
             onGuardedBack = navigationHost.onGuardedBack,
             host = navigationHost,
             registryContent = { role ->
-                Box(Modifier.fillMaxSize()) { registryContent() }
-                if (role == Nav3ObjectsRole.FOREGROUND) {
-                    navigationHost.parentChrome.value?.invoke(false, 0f, true, ::registryOwnsInput)
+                if (paneWidth != null) {
+                    // Registry already has exactly one visual slot in the start
+                    // pane. Its Nav3 entry remains the canonical Back target.
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(stringResource(Res.string.adaptive_select_project),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else {
+                    Box(Modifier.fillMaxSize()) { registryContent() }
+                    if (role == Nav3ObjectsRole.FOREGROUND) {
+                        navigationHost.parentChrome.value?.invoke(false, 0f, true, ::registryOwnsInput)
+                    }
                 }
             },
             projectContent = { id, role -> projectContent(id, role == Nav3ObjectsRole.FOREGROUND, navigationHost) },
         )
+            }
+            }
+            }
         }
     } else {
     // Shared rendering for non-scene routes and other platforms.
@@ -871,6 +957,7 @@ fun ObjectsClientsScreen(
                 }
             }
         )
+    }
     }
 }
 
@@ -1258,6 +1345,43 @@ internal fun ClientExperienceMark(count: Int) {
 @Composable
 private fun displayProjectAddress(item: ProjectListEntry): String =
     item.address.ifBlank { item.title.ifBlank { stringResource(Res.string.oc_address_missing) } }
+
+/** Selection-only representation of the existing registry row. No swipe, dialog
+ * or write actions are mounted beside a different authoritative Project entry. */
+@Composable
+private fun ProjectSelectionCard(
+    item: ProjectListEntry,
+    selected: Boolean,
+    enabled: Boolean,
+    onOpen: () -> Unit,
+) {
+    Card(
+        onClick = onOpen, enabled = enabled,
+        modifier = Modifier.fillMaxWidth().semantics { this.selected = selected },
+        shape = ProjectCardShape,
+        colors = CardDefaults.cardColors(containerColor = if (selected)
+            MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WorkStatusMark(item.workStatus)
+                Text(displayProjectAddress(item), Modifier.weight(1f),
+                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text(item.clientName, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                PaymentStateTag(item.paymentStatus)
+            }
+        }
+    }
+}
 
 @Composable
 private fun ProjectCard(
