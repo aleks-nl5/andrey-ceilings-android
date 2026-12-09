@@ -1,5 +1,7 @@
 # Libellaro — Adaptive UI: owner-approved product decisions
 
+**Current 09.12.2026:** owner authorized implementation #216 / Draft PR #217, then specified work without Codex. ChatGPT implements directly and performs a separate review pass; owner accepts Android and merges. Only executor changed; all 19 decisions and other guards remain binding. Historical planning-only statements below are superseded by this authorization.
+
 Date: 06.12.2026. **19/19 decisions agreed. Planning only; no runtime implementation authorized yet.**
 Dependency: N1 integration, N2 route parity, N3 verification/cleanup; proposed separate Startup & Performance stage requires explicit scope approval. Adaptive UI remains an independent later product phase, not a reason to expand N2 or delay accepted N1. This document supersedes older tentative Adaptive UI descriptions where inconsistent.
 
