@@ -230,11 +230,39 @@ internal class StartupPerfCapture(private val activity: MainActivity) {
         running = false
     }
     fun close() = stop("activity_destroy")
+    // On-demand evidence, only when opening/copying the report, never on a measured frame.
+    private fun profileEvidence(): String {
+        val packaged = runCatching {
+            activity.assets.open("dexopt/baseline.prof").use { stream ->
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                val buffer = ByteArray(8192)
+                var size = 0L
+                while (true) {
+                    val count = stream.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                    size += count
+                }
+                "bytes=$size sha256=" + digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            }
+        }.getOrDefault("unavailable")
+        val compilation = runCatching {
+            androidx.profileinstaller.ProfileVerifier.getCompilationStatusAsync().let {
+                if (it.isDone) it.get().let { status ->
+                    "code=" + status.getProfileInstallResultCode() +
+                        " compiled=" + status.isCompiledWithProfile() +
+                        " queued=" + status.hasProfileEnqueuedForCompilation()
+                } else "pending"
+            }
+        }.getOrDefault("unavailable")
+        return "packaged_profile: $packaged\nprofile_compilation: $compilation\n"
+    }
     private fun report(): String = synchronized(lock) {
         val startup = marks.entries.joinToString(" ") { (k,v) -> "$k=$v" }
         val db = phases.entries.joinToString(" ") { (k,v) -> "$k=$v" }
         val roots = routeFrames.joinToString(",") { (k,v) -> "$k:$v" }
-        "Libellaro Startup PERF v4\nsource=${BuildConfig.PERF_SOURCE_SHA} package=${BuildConfig.APPLICATION_ID} version=${BuildConfig.VERSION_NAME}\n" +
+        "Libellaro Startup PERF v5\nsource=${BuildConfig.PERF_SOURCE_SHA} package=${BuildConfig.APPLICATION_ID} version=${BuildConfig.VERSION_NAME}\n" +
+            profileEvidence() +
             "device=${android.os.Build.MODEL} api=${android.os.Build.VERSION.SDK_INT}\n" +
             "activity_relative_ms: $startup\nphase_ms: $db\ndb_access: $databaseAccess\nroot_to_frame_proxy_ms: $roots\n" +
             "audit_phase_observations: ${auditPhaseCounts.entries.joinToString(" ") { (k,v) -> "$k=$v" }}\n" +

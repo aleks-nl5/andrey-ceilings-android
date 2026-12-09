@@ -3,25 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [feat/startup-performance]
-    paths:
-      - '.github/workflows/startup-performance-apk.yml'
-      - 'app/src/main/java/com/andreyceilings/app/StartupPerfCapture.kt'
-      - 'app/src/main/java/com/andreyceilings/app/ui/settings/AndroidDatabaseDiagnostics.kt'
-      - 'app/src/main/java/com/andreyceilings/app/ui/settings/AndroidSettings.kt'
-      - 'app/src/main/java/com/andreyceilings/app/ui/settings/AndroidSettingsOperations.kt'
-      - 'app/src/main/java/com/andreyceilings/app/data/db/CeilingsDatabase.kt'
-      - 'shared/src/androidMain/kotlin/com/andreyceilings/shared/db/EncryptedPrototypeDriver.android.kt'
-      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/objects/ObjectsClientsStore.kt'
-      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/objects/ProjectDetailsScreen.kt'
-      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/calendar/ProjectCalendarWorks.kt'
-      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/calendar/CalendarStore.kt'
-      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/calendar/WorkCalendarScreen.kt'
-      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/measurement/MeasurementDrawing.kt'
-      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/measurement/MeasurementEditScreen.kt'
-      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/input/ImeMotionInsets.kt'
-      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/measurement/WorkspaceQuotes.kt'
-      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/registry/RegistryScreen.kt'
-      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/dashboard/RegistrySearchDialog.kt'
+    paths: ['.github/workflows/startup-performance-apk.yml']
 permissions:
   contents: read
 concurrency:
@@ -50,45 +32,55 @@ jobs:
         with:
           gradle-version: '9.7.0'
           cache-read-only: true
-      - name: Build isolated release APK
-        run: gradle --no-daemon -PstartupDiagnostics=true :app:assembleRelease --stacktrace --warning-mode all
-      - name: Verify sandbox identity and test signature
+      - name: Build and sign paired release APKs (same source and signing key)
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/perf-apk"
           artifact="$RUNNER_TEMP/perf-apk"
-          apk="$artifact/libellaro-perf.apk"
+          mkdir -p "$artifact"
           tools="$ANDROID_HOME/build-tools/36.0.0"
-          # Explicitly sign with a disposable runner-local key; never use production signing.
           key="$RUNNER_TEMP/perf-test-signing.p12"
+          trap 'rm -f "$key"' EXIT
           keytool -genkeypair -keystore "$key" -storetype PKCS12 \
             -storepass android -keypass android -alias perf-test \
             -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Libellaro PERF test" -noprompt
-          "$tools/apksigner" sign --ks "$key" --ks-key-alias perf-test \
-            --ks-pass pass:android --key-pass pass:android \
-            --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
-            --v4-signing-enabled false --out "$apk" app/build/outputs/apk/release/app-release.apk
-          rm -f "$key"
-          "$tools/aapt" dump badging "$apk" > "$artifact/badging.txt"
-          grep -F "package: name='com.andreyceilings.app.perf'" "$artifact/badging.txt"
-          grep -F "application-label:'Libellaro PERF'" "$artifact/badging.txt"
-          if grep -q '^application-debuggable' "$artifact/badging.txt"; then
-            echo "::error::PERF APK is debuggable"
-            exit 1
-          fi
-          "$tools/apksigner" verify --verbose --print-certs "$apk" 2>&1 | tee "$artifact/signature.txt"
-          grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' "$artifact/signature.txt"
-          config="$(find app/build/generated -path '*/release/*' -name BuildConfig.java -print -quit)"
-          if [[ -z "$config" ]]; then
-            echo "::error::Release BuildConfig.java not found"
-            exit 1
-          fi
-          echo "Verifying generated config: $config"
-          grep -Eq 'boolean STARTUP_DIAGNOSTICS = true;' "$config"
-          grep -F "$GITHUB_SHA" "$config"
-          (cd "$artifact"; sha256sum libellaro-perf.apk > SHA256SUMS)
-          printf 'Source: %s\nRun: %s\nPackage: com.andreyceilings.app.perf\nNon-debuggable release; ephemeral test signature; not production or FULL\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$artifact/receipt.txt"
+          profiles=app/src/main/baselineProfiles
+          test -s "$profiles/baseline-prof.txt"
+          test -s "$profiles/startup-prof.txt"
+          sha256sum "$profiles/"{baseline-prof,startup-prof}.txt > "$artifact/source-profile-sha256.txt"
+          for mode in profiled control; do
+            if [[ "$mode" == control ]]; then
+              # Isolated runner only: retain library profiles, remove only our two source files.
+              mv "$profiles" "$RUNNER_TEMP/app-owned-profiles"
+              git diff --name-only > "$artifact/control-source-diff.txt"
+              printf '%s\n' app/src/main/baselineProfiles/baseline-prof.txt app/src/main/baselineProfiles/startup-prof.txt | diff - "$artifact/control-source-diff.txt"
+            fi
+            gradle --no-daemon -PstartupDiagnostics=true :app:assembleRelease --stacktrace --warning-mode all
+            apk="$artifact/libellaro-perf-$mode.apk"
+            "$tools/apksigner" sign --ks "$key" --ks-key-alias perf-test \
+              --ks-pass pass:android --key-pass pass:android \
+              --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
+              --v4-signing-enabled false --out "$apk" app/build/outputs/apk/release/app-release.apk
+            "$tools/aapt" dump badging "$apk" > "$artifact/$mode-badging.txt"
+            grep -F "package: name='com.andreyceilings.app.perf'" "$artifact/$mode-badging.txt"
+            grep -F "application-label:'Libellaro PERF'" "$artifact/$mode-badging.txt"
+            ! grep -q '^application-debuggable' "$artifact/$mode-badging.txt"
+            "$tools/apksigner" verify --verbose --print-certs "$apk" 2>&1 | tee "$artifact/$mode-signature.txt"
+            grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' "$artifact/$mode-signature.txt"
+            config="$(find app/build/generated -path '*/release/*' -name BuildConfig.java -print -quit)"
+            test -n "$config"
+            grep -Eq 'boolean STARTUP_DIAGNOSTICS = true;' "$config"
+            grep -F "$GITHUB_SHA" "$config"
+            python3 ci/performance/check_profile_apk.py "$apk" > "$artifact/$mode-profile.json"
+          done
+          mv "$RUNNER_TEMP/app-owned-profiles" "$profiles"
+          git diff --exit-code
+          diff "$artifact/profiled-badging.txt" "$artifact/control-badging.txt"
+          diff "$artifact/profiled-signature.txt" "$artifact/control-signature.txt"
+          python3 ci/performance/check_profile_apk.py "$artifact/libellaro-perf-profiled.apk" --control-receipt "$artifact/control-profile.json" > "$artifact/profiled-profile.json"
+          python3 ci/performance/compare_perf_pair.py "$artifact"
+          (cd "$artifact"; sha256sum libellaro-perf-*.apk > SHA256SUMS)
+          printf 'Source: %s\nRun: %s\nPackage: com.andreyceilings.app.perf\nSame non-debuggable code, package, version and ephemeral signature; control retains library profiles; fresh uninstall/reinstall required between arms. Not production or FULL.\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$artifact/receipt.txt"
           cat "$artifact/receipt.txt" "$artifact/SHA256SUMS" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
