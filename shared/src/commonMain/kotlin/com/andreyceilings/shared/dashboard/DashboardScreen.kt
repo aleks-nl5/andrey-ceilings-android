@@ -9,6 +9,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalDensity
 import com.andreyceilings.shared.adaptive.LocalWorkspaceSpacing
 import com.andreyceilings.shared.adaptive.WorkspaceSpacing
@@ -107,29 +109,58 @@ fun DashboardScreen(
     val area = stats?.let { dashboardAreaLabel(it.area, region, areaUnit) }
     val spacing = LocalWorkspaceSpacing.current
     val fontScale = LocalDensity.current.fontScale
-    // Keep observers and time/rates ownership above the presentation layout.
-    // Only the card grid is remeasured; work/rates use stable composition keys.
+    val ratesAvailable = currencyRates != null && formatCurrencyDate != null
+    val workContent: @Composable (Modifier) -> Unit = { cardModifier ->
+        UpcomingEventsCard(
+            if (calendar == null) upcomingEvents else scheduled,
+            if (calendar == null) todayLabel else dashboardWorkDate(today), calendarMillis,
+            store != null && (calendar == null || workRead !is CalendarRead.Unavailable), onCalendar, onOpenProject,
+            modifier = cardModifier,
+            onOpenWork = onCalendarEdit?.let { open -> { open(CalendarEditorRoute.Open(it)) } },
+            onAddWork = onCalendarEdit?.takeIf { calendar != null }?.let { open -> { open(CalendarEditorRoute.Create()) } },
+            loading = databaseOpening || workRead is CalendarRead.Loading,
+        )
+    }
+    val ratesContent: @Composable (Modifier) -> Unit = { cardModifier ->
+        if (currencyRates != null && formatCurrencyDate != null) {
+            CurrencyRatesCard(state = currencyRates, onRefresh = onCurrencyRefresh,
+                onMonobank = onMonobank, onMessageTimeout = onCurrencyMessageDismiss,
+                formatDate = formatCurrencyDate, modifier = cardModifier)
+        }
+    }
+    val currentWork by rememberUpdatedState(workContent)
+    val currentRates by rememberUpdatedState(ratesContent)
+    // Keep card-local effects (e.g. transient currency message timeout) alive
+    // when an existing card moves between rows on a resize.
+    val workCard = remember { movableContentOf<Modifier> { currentWork(it) } }
+    val ratesCard = remember { movableContentOf<Modifier> { currentRates(it) } }
+    // Data observers and clock/rates ownership remain above presentation layout.
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         val contentWidth = minOf(maxWidth, 1120.dp)
         Column(
             Modifier.widthIn(max = 1120.dp).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(if (spacing == WorkspaceSpacing.COMPACT) 8.dp else 10.dp),
         ) {
-        preferences.rows(contentWidth.value.toInt(), fontScale).forEach { blocks ->
-            key(blocks.first()) {
-            when (blocks.singleOrNull()) {
-                DashboardBlock.WORK -> UpcomingEventsCard(if (calendar == null) upcomingEvents else scheduled,
-                    if (calendar == null) todayLabel else dashboardWorkDate(today), calendarMillis,
-                    store != null && (calendar == null || workRead !is CalendarRead.Unavailable), onCalendar, onOpenProject,
-                    onOpenWork = onCalendarEdit?.let { open -> { open(CalendarEditorRoute.Open(it)) } },
-                    onAddWork = onCalendarEdit?.takeIf { calendar != null }?.let { open -> { open(CalendarEditorRoute.Create()) } },
-                    loading = databaseOpening || workRead is CalendarRead.Loading)
-                DashboardBlock.RATES -> if (currencyRates != null && formatCurrencyDate != null) {
-                    CurrencyRatesCard(state = currencyRates, onRefresh = onCurrencyRefresh,
-                        onMonobank = onMonobank, onMessageTimeout = onCurrencyMessageDismiss, formatDate = formatCurrencyDate)
-                }
-                else -> Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    blocks.forEach { block ->
+            preferences.rows(contentWidth.value.toInt(), fontScale, ratesAvailable).forEach { blocks ->
+                key(blocks.first()) {
+                    if (blocks.first().columns == 0) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            blocks.forEach { block ->
+                                val weight = if (block == DashboardBlock.WORK) 3f else 2f
+                                val cardModifier = Modifier.weight(weight)
+                                if (block == DashboardBlock.WORK) workCard(cardModifier)
+                                else ratesCard(cardModifier)
+                            }
+                        }
+                    } else Row(
+                        Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        blocks.forEach { block ->
                         val value = when (block) {
                             DashboardBlock.FINANCE -> (finance as? RegistryRead.Ready)?.data?.let { com.andreyceilings.shared.money.approvedMoney(it) }
                                 ?: if (store == null || finance is RegistryRead.Loading) "" else stringResource(Res.string.p6a_finance_unavailable)
@@ -154,11 +185,10 @@ fun DashboardScreen(
                             DashboardTile(block, value, Modifier.weight(1f).fillMaxHeight(),
                                 action.takeUnless { databaseOpening })
                         }
+                        }
                     }
                 }
             }
-            }
-        }
         }
     }
 }

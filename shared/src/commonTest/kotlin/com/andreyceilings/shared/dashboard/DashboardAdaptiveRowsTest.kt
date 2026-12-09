@@ -20,16 +20,36 @@ class DashboardAdaptiveRowsTest {
     }
 
     @Test
-    fun wideLayoutUsesUsefulCardWidthsWithoutReordering() {
+    fun defaultWideLayoutPairsWorkAndRatesWithoutChangingStoredOrder() {
         val preferences = DashboardPreferences.default
+        val stored = preferences.encode()
         val rows = preferences.rows(1000)
-        assertEquals(4, rows.size)
-        assertEquals(listOf(DashboardBlock.WORK), rows.first())
+        assertEquals(3, rows.size)
+        assertEquals(listOf(DashboardBlock.WORK, DashboardBlock.RATES), rows.first())
         assertEquals(listOf(DashboardBlock.FINANCE, DashboardBlock.AREA), rows[1])
         assertEquals(listOf(DashboardBlock.CEILINGS, DashboardBlock.QUOTES, DashboardBlock.OBJECTS, DashboardBlock.CLIENTS), rows[2])
-        assertEquals(listOf(DashboardBlock.RATES), rows.last())
-        assertEquals(preferences.order, rows.flatten())
+        assertEquals(stored, preferences.encode())
+        assertEquals(listOf(DashboardBlock.WORK), preferences.rows(899).first())
+        assertEquals(listOf(DashboardBlock.WORK, DashboardBlock.RATES), preferences.rows(900).first())
+        assertEquals(listOf(DashboardBlock.WORK), preferences.rows(1000, 1.2f).first())
         assertEquals(3, preferences.rows(700).maxOf { it.size })
+    }
+
+    @Test
+    fun absentRatesDoNotReserveAnEmptyCard() {
+        val rows = DashboardPreferences.default.rows(1000, ratesAvailable = false)
+        assertEquals(listOf(DashboardBlock.WORK), rows.first())
+        assertTrue(DashboardBlock.RATES !in rows.flatten())
+    }
+
+    @Test
+    fun customizedAdjacentCardsCanPairWithoutChangingOrder() {
+        val preferences = DashboardPreferences.default.move(DashboardBlock.RATES, -6)
+        assertEquals(listOf(DashboardBlock.WORK, DashboardBlock.RATES), preferences.rows(900).first())
+        assertEquals(preferences.order, preferences.rows(900).flatten())
+        val reversed = preferences.move(DashboardBlock.RATES, -1)
+        assertEquals(listOf(DashboardBlock.RATES, DashboardBlock.WORK), reversed.rows(900).first())
+        assertEquals(reversed.order, reversed.rows(900).flatten())
     }
 
     @Test
@@ -51,9 +71,9 @@ class DashboardAdaptiveRowsTest {
         for (width in listOf(280, 400, 660, 900, 1120)) {
             val rows = preferences.rows(width)
             assertEquals(visible, rows.flatten())
-            assertTrue(rows.all { it.size == 1 || it.none { block ->
-                block == DashboardBlock.WORK || block == DashboardBlock.RATES
-            } })
+            assertTrue(rows.all { row -> row.size == 1 ||
+                row.all { it.columns == row.first().columns } })
+            assertTrue(rows.all { row -> row.first().columns != 0 || row.size <= 2 })
         }
     }
 }

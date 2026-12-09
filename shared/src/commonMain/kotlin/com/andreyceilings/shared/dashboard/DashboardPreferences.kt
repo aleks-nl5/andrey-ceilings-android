@@ -27,8 +27,11 @@ data class DashboardPreferences private constructor(val order: List<DashboardBlo
     internal fun rows(
         contentWidthDp: Int = 400,
         fontScale: Float = 1f,
+        ratesAvailable: Boolean = true,
     ): List<List<DashboardBlock>> {
-        // Preserve customization order and keep work/rates as their own rows.
+        // Pair only where both cards have useful widths. Default order gets a
+        // wide-only leading pair; an explicitly reordered dashboard stays ordered.
+        val pairWorkAndRates = ratesAvailable && contentWidthDp >= 900 && fontScale <= 1.15f
         // Statistics have a smaller useful minimum width than financial tiles.
         val registryColumns = when {
             contentWidthDp < 320 || fontScale >= 1.5f -> 1
@@ -37,19 +40,24 @@ data class DashboardPreferences private constructor(val order: List<DashboardBlo
             else -> 2
         }
         val financeColumns = if (contentWidthDp < 320 || fontScale >= 1.5f) 1 else 2
-        val visible = order.filter(::isVisible)
+        val visible = order.filter { isVisible(it) && (it != DashboardBlock.RATES || ratesAvailable) }
+        val displayOrder = if (pairWorkAndRates && order == default.order) {
+            listOf(DashboardBlock.WORK, DashboardBlock.RATES) +
+                visible.filterNot { it == DashboardBlock.WORK || it == DashboardBlock.RATES }
+        } else visible
         return buildList {
             var index = 0
-            while (index < visible.size) {
-                val block = visible[index++]
+            while (index < displayOrder.size) {
+                val block = displayOrder[index++]
                 val limit = when (block.columns) {
+                    0 -> if (pairWorkAndRates) 2 else 1
                     1 -> financeColumns
                     2 -> registryColumns
                     else -> 1
                 }
                 val row = mutableListOf(block)
-                while (row.size < limit && visible.getOrNull(index)?.columns == block.columns) {
-                    row.add(visible[index++])
+                while (row.size < limit && displayOrder.getOrNull(index)?.columns == block.columns) {
+                    row.add(displayOrder[index++])
                 }
                 add(row.toList())
             }
