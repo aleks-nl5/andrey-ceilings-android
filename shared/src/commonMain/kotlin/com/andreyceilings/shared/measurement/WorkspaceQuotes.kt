@@ -25,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
@@ -129,7 +128,11 @@ internal fun WorkspaceQuotes(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            if (ownsList()) error = true
+            if (ownsList()) {
+                rows = null
+                session.opened = null
+                error = true
+            }
         }
     }
     val changeLinkedStatus = if (surfaceActive) linkedQuoteStatusChange(::ownsList) else null
@@ -351,13 +354,26 @@ internal fun ColumnScope.WorkspaceQuoteComposer(
             WorkspaceExpand(session)
         }
     } else {
+        val problem = state.unavailable?.let { workspacePricingProblem(it) }
+            ?: state.preview?.fatalProblems?.takeIf { it.isNotEmpty() }?.map { workspacePricingProblem(it.code) }?.joinToString("\n")
+        val amountHelp = problem ?: if (!canSubmit && !state.loading) {
+            when {
+                state.preview?.canFinalizeFull == true && state.edits.values.none { !it.confirmed } ->
+                    stringResource(Res.string.p5d_discount_invalid)
+                else -> stringResource(Res.string.p5d_amount_unavailable)
+            }
+        } else null
         WorkspaceFinancialSummary {
             Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(Res.string.p5d_to_pay), style = MaterialTheme.typography.labelSmall)
-                        Text(state.amounts?.let { displayMoney(it.finalCents, state.currency) } ?: stringResource(Res.string.p5d_unknown),
-                            style = MaterialTheme.typography.titleLarge)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(state.amounts?.let { displayMoney(it.finalCents, state.currency) } ?: stringResource(Res.string.p5d_unknown),
+                                modifier = Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge)
+                            amountHelp?.let { WorkspaceCostHelp(it, compact = true,
+                                kind = if (problem != null) ContextFeedbackKind.ERROR else ContextFeedbackKind.WARNING) }
+                        }
                     }
                     WorkspaceExpand(session)
                     QuoteDiscountModeButton(state.discountMode, enabled) { mode ->
@@ -383,17 +399,6 @@ internal fun ColumnScope.WorkspaceQuoteComposer(
             }
         }
         if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        val problem = state.unavailable?.let { workspacePricingProblem(it) }
-            ?: state.preview?.fatalProblems?.takeIf { it.isNotEmpty() }?.map { workspacePricingProblem(it.code) }?.joinToString("\n")
-        if (problem != null) WorkspaceCostHelp(problem, kind = ContextFeedbackKind.ERROR)
-        else if (!canSubmit && !state.loading) {
-            val help = when {
-                state.preview?.canFinalizeFull == true && state.edits.values.none { !it.confirmed } ->
-                    stringResource(Res.string.p5d_discount_invalid)
-                else -> stringResource(Res.string.p5d_amount_unavailable)
-            }
-            WorkspaceCostHelp(help, kind = ContextFeedbackKind.WARNING)
-        }
         val priorRevision = presenter.revisionCarrySource
         if (priorRevision != null && state.source != null && priorRevision.frozen.currency != state.currency) {
             val prior = priorRevision.frozen
@@ -428,7 +433,12 @@ internal fun ColumnScope.WorkspaceQuoteComposer(
         }
         if (carryError) WorkspaceCostHelp(stringResource(Res.string.p5d_carry_failed), kind = ContextFeedbackKind.WARNING)
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
-            val unavailableEditIds = state.edits.keys.filter { id -> state.lines.none { it.elementUuid == id } }
+            val unavailableEditIds = state.edits.keys.filter { id ->
+                val source = state.source
+                val element = source?.elements?.firstOrNull { it.uuid == id }
+                state.lines.none { it.elementUuid == id } || source == null || element == null ||
+                    !BillableOverrideRules.eligible(source, element)
+            }
             items(unavailableEditIds, key = { "override:$it" }) { id ->
                 Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(Res.string.p5d_carry_failed), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
@@ -452,33 +462,27 @@ internal fun ColumnScope.WorkspaceQuoteComposer(
                         modifier = Modifier.semantics { contentDescription = inclusionLabel })
                     Column(Modifier.weight(1f)) { WorkspaceFinancialRow(line, currency = state.currency) }
                     if (selected && eligible && id != null) IconButton(enabled = enabled, onClick = {
+                        // Opening the field is presentation only, not a quantity edit.
                         quantityEditor = id
-                        if (state.edits[id] == null) presenter.editQuantity(id, formatElementMilli(line.effectiveBillableQuantityMilli))
                     }) { Icon(Icons.Default.Edit, stringResource(Res.string.p5d_edit_quantity)) }
                 }
-                if (quantity != null && quantity.confirmed) {
-                    Text(displayElementMilli(line.sourceQuantityMilli), Modifier.padding(start = 52.dp),
-                        textDecoration = TextDecoration.LineThrough, style = MaterialTheme.typography.labelSmall)
-                }
-                if (id != null && quantity != null && quantityEditor == id && selected && eligible) {
+                if (id != null && quantityEditor == id && selected && eligible) {
+                    val quantityText = quantity?.text ?: formatElementMilli(line.effectiveBillableQuantityMilli)
+                    val validQuantity = TransientQuotePresenter.quantity(quantityText, line.unit) != null
                     Row(Modifier.fillMaxWidth().padding(start = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
-                            DecimalInputField(quantity.text, { presenter.editQuantity(id, it) },
+                            DecimalInputField(quantityText, { presenter.editQuantity(id, it) },
                                 stringResource(Res.string.p5d_edit_quantity), enabled = enabled,
-                                isError = TransientQuotePresenter.quantity(quantity.text, line.unit) == null,
+                                isError = !validQuantity,
                                 allowDecimalSeparator = line.unit !in setOf("шт.", "компл."))
                         }
-                        IconButton(enabled = enabled && TransientQuotePresenter.quantity(quantity.text, line.unit) != null,
-                            onClick = { presenter.confirmQuantity(id); quantityEditor = null }) {
+                        IconButton(enabled = enabled && validQuantity,
+                            onClick = { if (quantity?.confirmed == false) presenter.confirmQuantity(id); quantityEditor = null }) {
                             Icon(Icons.Default.Check, stringResource(Res.string.p5d_apply_quantity))
                         }
                         IconButton(onClick = { presenter.resetQuantity(id); quantityEditor = null }, enabled = enabled) {
                             Icon(Icons.Default.Refresh, stringResource(Res.string.p5d_reset_quantity))
                         }
-                    }
-                } else if (id != null && quantity != null && selected) {
-                    IconButton(onClick = { presenter.resetQuantity(id) }, enabled = enabled) {
-                        Icon(Icons.Default.Refresh, stringResource(Res.string.p5d_reset_quantity))
                     }
                 }
                 }
@@ -576,17 +580,18 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
         failed = false
         scope.launch {
             try {
-                val document = checkNotNull(store.estimateDocument(quote.seriesUuid, quote.revisionUuid))
+                val (snapshot, document) = checkNotNull(store.individualDocumentSnapshot(quote.seriesUuid, quote.revisionUuid))
                 val options = DocumentPresentationOptions(EstimateDocumentSection.entries.filter {
                     it != EstimateDocumentSection.ISSUER && it != EstimateDocumentSection.PHOTOS
                 }, pdf = pdfDefaults, moneyFormat = moneyFormat, language = language).withDefaultTerms()
                 val presentation = PdfStrings(language).presentation(options)
                 val pages = withContext(Dispatchers.Default) { layoutEstimateDocument(document, presentation, textMeasurer) }
+                val verified = store.verifyIndividualExport(snapshot, document.currentAddress)
                 exporter.exportWithShareConfirmation(pages, action, onComplete = {
                     failed = it != null
                     exporting = false
                 }, onShareDispatched = {
-                    if (action == EstimateDocumentAction.SHARE) store.markQuoteShareDispatched(quote)
+                    if (action == EstimateDocumentAction.SHARE) store.markQuoteShareDispatched(verified)
                 })
             } catch (e: CancellationException) {
                 throw e
@@ -631,9 +636,6 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
         itemsIndexed(frozen.rows, key = { _, it -> it.uuid }) { index, row ->
             WorkspaceListRow(index) {
                 WorkspaceFinancialRow(row.line, currency = frozen.currency)
-                if (row.line.quantityOrigin == QuantityOrigin.EXPLICIT_BILLABLE_OVERRIDE)
-                    Text(displayElementMilli(row.line.sourceQuantityMilli), Modifier.padding(start = 8.dp),
-                        textDecoration = TextDecoration.LineThrough, style = MaterialTheme.typography.labelSmall)
             }
         }
         if (frozen.omissions.isNotEmpty()) item {

@@ -11,7 +11,8 @@ internal class EstimateNumberAllocator(private val database: PrototypeDatabase) 
     private val queries = database.estimateIssuanceQueries
 
     fun policy(): EstimateIssuancePolicy = queries.selectIssuancePolicy().executeAsOneOrNull()
-        ?.let { frozenEstimateJson.decodeFromString<EstimateIssuancePolicy>(it) } ?: EstimateIssuancePolicy()
+        ?.let { validateFrozenValue { frozenEstimateJson.decodeFromString<EstimateIssuancePolicy>(it) } }
+        ?: EstimateIssuancePolicy()
 
     fun configure(policy: EstimateIssuancePolicy, expected: EstimateIssuancePolicy?): Boolean {
         require(EstimateNumbering.validate(policy).isEmpty())

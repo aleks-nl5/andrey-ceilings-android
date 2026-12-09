@@ -1,6 +1,8 @@
 package com.andreyceilings.shared.estimate
 
 import com.andreyceilings.shared.db.PrototypeDatabase
+import com.andreyceilings.shared.db.requireIntegrityAdmission
+import com.andreyceilings.shared.db.observeIntegrityRead
 import com.andreyceilings.shared.db.newRecordUuid
 import kotlin.math.abs
 import kotlinx.datetime.LocalDate
@@ -68,52 +70,98 @@ class ImmutableEstimateRepository(private val database: PrototypeDatabase) {
 
     fun frozenIndividuals() = database.frozenRevisionQueries.selectExactList().executeAsList()
 
-    internal fun projectQuoteMetadata(projectId: Long?) =
-        database.frozenRevisionQueries.selectProjectQuoteMetadata(projectId)
+    internal fun projectQuoteMetadata(projectId: Long?, approvedOnly: Boolean = false) =
+        database.frozenRevisionQueries.selectProjectQuoteMetadata(projectId, if (approvedOnly) 1L else 0L)
 
     fun exactIndividual(seriesUuid: String, revisionUuid: String): SavedIndividualQuote? =
-        readIndividual(seriesUuid, revisionUuid, includeDeleted = false)
+        database.observeIntegrityRead { readIndividual(seriesUuid, revisionUuid, includeDeleted = false) }
 
     internal fun historicalIndividual(seriesUuid: String, revisionUuid: String): SavedIndividualQuote? =
-        readIndividual(seriesUuid, revisionUuid, includeDeleted = true)
+        database.observeIntegrityRead { readIndividual(seriesUuid, revisionUuid, includeDeleted = true) }
 
-    private fun readIndividual(seriesUuid: String, revisionUuid: String, includeDeleted: Boolean): SavedIndividualQuote? =
-        database.frozenRevisionQueries.selectHistoricalExactRevision(seriesUuid, revisionUuid).executeAsOneOrNull()?.let {
-            if (!includeDeleted && it.isActive != 1L) return null
-            val f = decodeFrozenIndividualEstimate(it.payload)
-            verifyFrozenStoredIdentity(f, it.projectId, it.measurementUuid, it.publicNumber,
-                it.subtotalCents, it.discountBasisPoints, it.discountCents, it.totalCents)
-            val number = database.estimateIssuanceQueries.selectReservation(it.seriesUuid).executeAsOne()
-            require(number.estimateType == EstimateType.INDIVIDUAL.name && number.publicNumber == f.publicNumber &&
-                frozenEstimateJson.decodeFromString<EstimateNumberPolicy>(number.policy) == f.numberPolicy)
-            verifyFrozenRevisionIdentity(f, it.seriesUuid, it.revisionUuid, it.versionNumber, it.parentRevisionUuid)
-            val revision = checkNotNull(revision(it.revisionUuid))
-            require(revision.detailsJson == it.payload && revision.sourceMeasurementJson == f.source.drawingJson &&
-                revision.currency == f.currency)
-            com.andreyceilings.shared.profile.IssuerProfileRepository(database)
-                .verifyRevision(revisionUuid, f.issuerDigest, consolidated = false)
-            if (it.versionNumber > 1) {
-                val parent = checkNotNull(revision(checkNotNull(it.parentRevisionUuid)))
-                require(parent.seriesUuid == seriesUuid && parent.versionNumber == it.versionNumber - 1)
-                require(database.frozenRevisionQueries.selectHistoricalExactRevision(seriesUuid, parent.revisionUuid).executeAsOneOrNull() != null)
-            }
-            if (it.versionNumber == 1L) {
-                val receipt = checkNotNull(database.frozenEstimateQueries.selectV1ReceiptByRevision(it.revisionUuid).executeAsOneOrNull())
-                require(receipt.seriesUuid == it.seriesUuid)
-                verifyFrozenSaveReceipt(receipt.operationUuid, receipt.command, f)
-            } else {
-                val receipt = checkNotNull(database.frozenRevisionQueries.selectRevisionReceiptByRevision(it.revisionUuid).executeAsOneOrNull())
-                require(receipt.seriesUuid == it.seriesUuid)
-                verifyFrozenRevisionReceipt(receipt.operationUuid, receipt.command, f)
-            }
-            SavedIndividualQuote(it.seriesUuid, it.createdAt, f, it.status?.let(EstimateWorkflowStatus::valueOf), it.statusVersion,
-                it.revisionUuid, it.versionNumber, it.parentRevisionUuid, it.projectId, it.selectedRevisionUuid, it.choiceVersion)
-        }
+    internal fun individualForAudit(seriesUuid: String, revisionUuid: String, includeDeleted: Boolean): SavedIndividualQuote? =
+        database.transactionWithResult { readIndividual(seriesUuid, revisionUuid, includeDeleted, audit = true) }
 
-    fun individualHistory(seriesUuid: String): List<SavedIndividualQuote> =
-        database.frozenRevisionQueries.selectExactHistory(seriesUuid).executeAsList().map {
-            checkNotNull(exactIndividual(seriesUuid, it.revisionUuid))
+    private fun readIndividual(seriesUuid: String, revisionUuid: String, includeDeleted: Boolean, audit: Boolean = false): SavedIndividualQuote? {
+        if (!audit) database.requireIntegrityAdmission()
+        val frozen = database.frozenRevisionQueries
+        val rows = frozen.selectHistoricalExactRevision(seriesUuid, revisionUuid).executeAsList()
+        if (rows.isEmpty()) {
+            if (!includeDeleted && (series(seriesUuid)?.deletedAt != null ||
+                    frozen.individualTombstone(revisionUuid).executeAsOneOrNull() != null)) return null
+            checkFrozen(!frozen.isIndividualRevision(revisionUuid = revisionUuid, seriesUuid = seriesUuid).executeAsOne())
+            return null
         }
+        val row = requireFrozen(rows.singleOrNull())
+        if (!includeDeleted && row.isActive != 1L) return null
+        val revision = requireFrozen(revision(revisionUuid))
+        val root = requireFrozen(series(seriesUuid))
+        val number = requireFrozen(database.estimateIssuanceQueries.selectReservation(seriesUuid).executeAsOneOrNull())
+        val numberPolicy = validateFrozenValue {
+            verifyFrozenReservation(number.seriesUuid, number.issueDate, number.issueYear,
+                number.policy, number.sequence, number.publicNumber)
+        }
+        checkFrozen(number.estimateType == EstimateType.INDIVIDUAL.name && number.operationUuid == null &&
+            root.localSequence == number.sequence && root.publicNumber == number.publicNumber &&
+            root.documentNumber == EstimateNumbering.canonical(number.publicNumber, seriesUuid))
+        val status = row.status?.let { validateFrozenValue { EstimateWorkflowStatus.valueOf(it) } }
+        val choice = requireFrozen(database.revisionWorkflowQueries.selectRevisionChoice(seriesUuid).executeAsOneOrNull())
+        checkFrozen(row.versionNumber > 0 && row.createdAt > 0 && row.statusVersion > 0 &&
+            (status == null && row.statusUpdatedAt == null || status != null && (row.statusUpdatedAt ?: 0) > 0) &&
+            choice.version > 0 && (choice.selectedRevisionUuid == null && choice.updatedAt == null ||
+                choice.selectedRevisionUuid != null && (choice.updatedAt ?: 0) > 0))
+        choice.selectedRevisionUuid?.let {
+            checkFrozen(frozen.hasExactIndividualPayload(revisionUuid = it, seriesUuid = seriesUuid).executeAsOne())
+        }
+        val f = decodeExactFrozenIndividual(row.payload)
+        validateFrozenValue {
+            verifyFrozenStoredIdentity(f, row.projectId, row.measurementUuid, row.publicNumber,
+                row.subtotalCents, row.discountBasisPoints, row.discountCents, row.totalCents)
+            verifyFrozenRevisionIdentity(f, seriesUuid, revisionUuid, row.versionNumber, row.parentRevisionUuid)
+        }
+        checkFrozen(numberPolicy == f.numberPolicy && revision.detailsJson == row.payload &&
+            revision.sourceMeasurementJson == f.source.drawingJson && revision.currency == f.currency)
+        val project = requireFrozen(database.consolidatedQuotesQueries.projectIdentity(row.projectId).executeAsOneOrNull())
+        val room = requireFrozen(database.businessSchemaQueries.selectMeasurementByUuid(f.source.measurementUuid).executeAsOneOrNull())
+        checkFrozen(project.uuid == f.source.projectUuid && room.projectId == row.projectId)
+        if (row.isActive != 1L) frozen.individualTombstone(revisionUuid).executeAsOneOrNull()?.let {
+            checkFrozen(it > 0 && status != null && status != EstimateWorkflowStatus.APPROVED)
+        }
+        com.andreyceilings.shared.profile.IssuerProfileRepository(database)
+            .verifyRevision(revisionUuid, f.issuerDigest, consolidated = false)
+        if (row.versionNumber > 1) {
+            val parent = requireFrozen(revision(requireFrozen(row.parentRevisionUuid)))
+            checkFrozen(parent.seriesUuid == seriesUuid && parent.versionNumber == row.versionNumber - 1 &&
+                frozen.hasExactIndividualPayload(revisionUuid = parent.revisionUuid, seriesUuid = seriesUuid).executeAsOne())
+        }
+        if (row.versionNumber == 1L) {
+            val receipt = requireFrozen(database.frozenEstimateQueries.selectV1ReceiptByRevision(revisionUuid).executeAsOneOrNull())
+            checkFrozen(receipt.seriesUuid == seriesUuid &&
+                frozen.documentOperationUses(receipt.operationUuid).executeAsOne() == 1L)
+            validateFrozenValue { verifyFrozenSaveReceipt(receipt.operationUuid, receipt.command, f) }
+        } else {
+            val receipt = requireFrozen(frozen.selectRevisionReceiptByRevision(revisionUuid).executeAsOneOrNull())
+            checkFrozen(receipt.seriesUuid == seriesUuid &&
+                frozen.documentOperationUses(receipt.operationUuid).executeAsOne() == 1L)
+            validateFrozenValue { verifyFrozenRevisionReceipt(receipt.operationUuid, receipt.command, f) }
+        }
+        return SavedIndividualQuote(seriesUuid, row.createdAt, f, status, row.statusVersion,
+            revisionUuid, row.versionNumber, row.parentRevisionUuid, row.projectId, choice.selectedRevisionUuid, choice.version)
+    }
+
+    internal fun latestIndividual(seriesUuid: String): SavedIndividualQuote? = database.observeIntegrityRead {
+        database.frozenRevisionQueries.activeIndividualHead(seriesUuid).executeAsOneOrNull()
+            ?.let { requireFrozen(readIndividual(seriesUuid, it, includeDeleted = false)) }
+    }
+
+    fun individualHistory(seriesUuid: String): List<SavedIndividualQuote> = activeIndividuals(seriesUuid = seriesUuid)
+
+    internal fun activeIndividuals(seriesUuid: String? = null, projectId: Long? = null,
+        measurementUuid: String? = null): List<SavedIndividualQuote> = database.observeIntegrityRead {
+        database.frozenRevisionQueries.activeIndividualReferences(seriesUuid, projectId, measurementUuid).executeAsList().map {
+            requireFrozen(readIndividual(it.seriesUuid, it.revisionUuid, includeDeleted = false))
+        }
+    }
 
     /**
      * The caller can replace approvals only after confirming the exact set shown to the user.
@@ -131,13 +179,22 @@ class ImmutableEstimateRepository(private val database: PrototypeDatabase) {
         return try {
             database.transactionWithResult {
                 database.priceGroupsQueries.claimCatalogWrite()
+                database.requireIntegrityAdmission()
                 val workflow = database.revisionWorkflowQueries
-                val target = workflow.selectActiveQuoteWorkflow(revisionUuid).executeAsOneOrNull()
-                    ?: return@transactionWithResult false
+                val revision = revision(revisionUuid) ?: return@transactionWithResult false
+                val exact = exactIndividual(revision.seriesUuid, revisionUuid) ?: return@transactionWithResult false
+                val target = requireFrozen(workflow.selectActiveQuoteWorkflow(revisionUuid).executeAsOneOrNull())
                 if (target.version != expectedVersion) return@transactionWithResult false
                 if (status != EstimateWorkflowStatus.APPROVED && expectedApprovals.isNotEmpty()) {
                     return@transactionWithResult false
                 }
+                checkFrozen(exact.status?.name == target.status && exact.statusVersion == target.version)
+                if (status == EstimateWorkflowStatus.APPROVED || target.status == EstimateWorkflowStatus.APPROVED.name) {
+                    val measurementUuid = requireFrozen(target.measurementUuid)
+                    requireKnownApprovalScope(target.projectId, measurementUuid)
+                    ConsolidatedEstimateRepository(database).requireKnownApprovalScope(target.projectId)
+                }
+                var previousApprovals = emptyMap<String, Long>()
                 if (status == EstimateWorkflowStatus.APPROVED) {
                     val measurementUuid = target.measurementUuid ?: return@transactionWithResult false
                     // The same SQLite writer transaction also serializes ceiling deletion.
@@ -153,11 +210,10 @@ class ImmutableEstimateRepository(private val database: PrototypeDatabase) {
                     if (target.status == status.name && approved == mapOf(revisionUuid to expectedVersion) &&
                         expectedApprovals.isEmpty()
                     ) return@transactionWithResult true
-                    if (approved != expectedApprovals || approved.size > 1) return@transactionWithResult false
-                    for ((previousUuid, version) in approved - revisionUuid) {
-                        workflow.updateRevisionWorkflow(EstimateWorkflowStatus.SENT.name, now, previousUuid, version)
-                            .executeAsOneOrNull() ?: throw WorkflowConflict()
-                    }
+                    checkFrozen(approved.size <= 1)
+                    if (approved != expectedApprovals) return@transactionWithResult false
+                    previousApprovals = approved - revisionUuid
+                    previousApprovals.keys.forEach { requireActiveWorkflowRevision(it) }
                 }
                 val priorIndividual = if (status == EstimateWorkflowStatus.APPROVED) {
                     expectedApprovals.keys.singleOrNull()
@@ -166,10 +222,13 @@ class ImmutableEstimateRepository(private val database: PrototypeDatabase) {
                         status == EstimateWorkflowStatus.APPROVED
                     }) {
                     val measurement = checkNotNull(target.measurementUuid)
-                    database.consolidatedQuotesQueries.coveredApproval(target.projectId, measurement, priorIndividual)
-                        .executeAsOneOrNull()?.let { it.revisionUuid to it.version }
+                    ConsolidatedEstimateRepository(database).linkedApproval(target.projectId, measurement, priorIndividual)
                 } else null
                 if (linked != expectedConsolidatedApproval) throw WorkflowConflict()
+                for ((previousUuid, version) in previousApprovals) {
+                    workflow.updateRevisionWorkflow(EstimateWorkflowStatus.SENT.name, now, previousUuid, version)
+                        .executeAsOneOrNull() ?: throw WorkflowConflict()
+                }
                 if (linked != null) {
                     database.consolidatedQuotesQueries.updateWorkflow(EstimateWorkflowStatus.SENT.name, now,
                         linked.first, linked.second).executeAsOneOrNull() ?: throw WorkflowConflict()
@@ -183,6 +242,17 @@ class ImmutableEstimateRepository(private val database: PrototypeDatabase) {
         } catch (_: WorkflowConflict) {
             false
         }
+    }
+
+    internal fun requireKnownApprovalScope(projectId: Long, measurementUuid: String) {
+        database.observeIntegrityRead {
+            checkFrozen(!database.frozenRevisionQueries.hasInvalidActiveIndividualWorkflow(projectId, measurementUuid).executeAsOne())
+        }
+    }
+
+    internal fun requireActiveWorkflowRevision(revisionUuid: String): SavedIndividualQuote {
+        val row = requireFrozen(revision(revisionUuid))
+        return requireFrozen(exactIndividual(row.seriesUuid, revisionUuid))
     }
 
     private class WorkflowConflict : IllegalStateException()
@@ -264,6 +334,7 @@ class ImmutableEstimateRepository(private val database: PrototypeDatabase) {
         val issuance = database.estimateIssuanceQueries
         return database.transactionWithResult {
             database.priceGroupsQueries.claimCatalogWrite()
+            database.requireIntegrityAdmission()
             fun conflict(): Nothing = throw IndividualEstimateSaveFailure(IndividualEstimateSaveFailure.Reason.OPERATION_CONFLICT)
             if (database.consolidatedQuotesQueries.receipt(operationUuid).executeAsOneOrNull() != null ||
                 database.frozenEstimateQueries.selectEstimateSaveReceipt(operationUuid).executeAsOneOrNull() != null ||
@@ -321,6 +392,7 @@ class ImmutableEstimateRepository(private val database: PrototypeDatabase) {
         require(deletedAt > 0)
         database.transaction {
             database.priceGroupsQueries.claimCatalogWrite()
+            database.requireIntegrityAdmission()
             if (database.frozenRevisionQueries.countFrozenSeries(seriesUuid).executeAsOne() == 0L) {
                 queries.softDeleteEstimateSeries(deletedAt, seriesUuid).executeAsOneOrNull()
             }
@@ -331,12 +403,13 @@ class ImmutableEstimateRepository(private val database: PrototypeDatabase) {
         require(now > 0 && expectedStatusVersion > 0)
         return database.transactionWithResult {
             database.priceGroupsQueries.claimCatalogWrite()
-            val workflow = database.revisionWorkflowQueries
+            database.requireIntegrityAdmission()
+            if (exactIndividual(seriesUuid, revisionUuid) == null) return@transactionWithResult false
             database.frozenRevisionQueries.insertRevisionTombstone(
                 deletedAt = now, revisionUuid = revisionUuid, seriesUuid = seriesUuid,
                 expectedStatusVersion = expectedStatusVersion
             ).executeAsOneOrNull() ?: return@transactionWithResult false
-            if (workflow.selectActiveSeriesWorkflow(seriesUuid).executeAsList().isEmpty()) {
+            if (database.frozenRevisionQueries.activeIndividualReferences(seriesUuid, null, null).executeAsList().isEmpty()) {
                 checkNotNull(queries.softDeleteEstimateSeries(now, seriesUuid).executeAsOneOrNull())
             }
             true
@@ -347,9 +420,10 @@ class ImmutableEstimateRepository(private val database: PrototypeDatabase) {
         require(now > 0)
         return database.transactionWithResult {
             database.priceGroupsQueries.claimCatalogWrite()
-            val active = database.revisionWorkflowQueries.selectActiveSeriesWorkflow(seriesUuid).executeAsList()
-            if (active.isEmpty() || active.any { it.status == null || it.status == EstimateWorkflowStatus.APPROVED.name } ||
-                active.associate { it.revisionUuid to it.version } != expectedActiveVersions
+            database.requireIntegrityAdmission()
+            val active = individualHistory(seriesUuid)
+            if (active.isEmpty() || active.any { it.status == null || it.status == EstimateWorkflowStatus.APPROVED } ||
+                active.associate { it.revisionUuid to it.statusVersion } != expectedActiveVersions
             ) return@transactionWithResult false
             queries.softDeleteEstimateSeries(now, seriesUuid).executeAsOneOrNull() != null
         }

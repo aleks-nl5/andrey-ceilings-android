@@ -56,7 +56,7 @@ internal class NumberingEditorRepository(private val database: PrototypeDatabase
 
     fun load(): NumberingEditorState = NumberingEditorState(numbering.policy(),
         queries.selectNumberingEditor().executeAsOneOrNull()?.let {
-            frozenEstimateJson.decodeFromString<NumberingEditorOptions>(it).also(NumberingEditorOptions::validate)
+            validateFrozenValue { frozenEstimateJson.decodeFromString<NumberingEditorOptions>(it).also(NumberingEditorOptions::validate) }
         } ?: NumberingEditorOptions())
 
     fun minimumNext(state: NumberingEditorState, date: LocalDate): Map<EstimateType, Long>? =
@@ -102,6 +102,6 @@ internal class NumberingEditorRepository(private val database: PrototypeDatabase
 
     fun verify() {
         val state = load()
-        check(state.options.resolve(state.policy, profiles.currentFields()) == state.policy)
+        checkFrozen(state.options.resolve(state.policy, profiles.currentFields()) == state.policy)
     }
 }

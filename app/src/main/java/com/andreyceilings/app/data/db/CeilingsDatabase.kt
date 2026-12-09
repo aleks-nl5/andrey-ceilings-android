@@ -1,6 +1,7 @@
 package com.andreyceilings.app.data.db
 
 import android.content.Context
+import com.andreyceilings.app.StartupPerfCapture
 import com.andreyceilings.app.calendar.AndroidSystemCalendar
 import com.andreyceilings.app.calendar.CalendarDeviceState
 import com.andreyceilings.app.calendar.CalendarReminderRuntime
@@ -19,6 +20,9 @@ import com.andreyceilings.shared.db.EstimateRepository
 import com.andreyceilings.shared.estimate.ImmutableEstimateRepository
 import com.andreyceilings.shared.db.PrototypeDatabase
 import com.andreyceilings.shared.db.createEncryptedPrototypeDriver
+import com.andreyceilings.shared.db.createEncryptedPrototypeDriverObserved
+import com.andreyceilings.shared.db.FrozenEstimateOpenMode
+import com.andreyceilings.shared.db.DeferredAuditPhase
 import java.io.Closeable
 import java.io.File
 
@@ -38,6 +42,8 @@ internal class CeilingsDatabase private constructor(
     internal val documentSettings = com.andreyceilings.shared.settings.DocumentSettingsStore(database)
     // Unlocked-session lifetime: retain in-flight shared edits across Activity recreation.
     internal val objectsClientsStore = com.andreyceilings.shared.objects.ObjectsClientsStore(database, System::currentTimeMillis, ProductionDatabaseGate::read)
+    // One coordinator/runner per actual encrypted session, including a cold worker.
+    internal val deferredAudit by lazy { objectsClientsStore.createDeferredAudit(driver) }
     private val clientDao = ClientDao(ClientRepository(database))
     private val projectDao = ProjectDao(ProjectRepository(database))
     private val measurementDao = RoomMeasurementDao(MeasurementRepository(database))
@@ -57,6 +63,8 @@ internal class CeilingsDatabase private constructor(
     fun estimateNumberSettings() = numberingSettingsDao
 
     val changeTracker = SqlDelightChangeTracker(database)
+    // Written/read only under the singleton monitor; null for ordinary builds.
+    private var startupBuildSnapshot: StartupPerfCapture.DbBuildSnapshot? = null
 
     private fun watchCalendarIntegrations(context: Context) {
         // This subscription follows the encrypted session, including background writers.
@@ -90,7 +98,11 @@ internal class CeilingsDatabase private constructor(
         }
     }
 
+    @Volatile private var retired = false
+
     override fun close() {
+        retired = true
+        AndroidDeferredAudit.retired(this, INSTANCE === this)
         quickCalculator.retire()
         priceCsv.retire()
         // The production restore gate has drained every outer pricing transaction before this call.
@@ -210,11 +222,71 @@ internal class CeilingsDatabase private constructor(
         // singleton monitor while crash recovery already owns its own monitor.
         internal fun hasOpenSession(): Boolean = INSTANCE != null
 
-        fun get(context: Context): CeilingsDatabase = ProductionDatabaseGate.read {
+        /** Identity only: callers performing effects must also hold the production gate. */
+        internal fun isCurrentSession(database: CeilingsDatabase): Boolean =
+            INSTANCE === database && !database.retired
+
+        fun get(context: Context): CeilingsDatabase = get(context, requireExisting = false, purpose = StartupDatabaseOpenPurpose.VERIFIED)
+
+        internal fun getForStartup(context: Context): CeilingsDatabase =
+            get(context, requireExisting = false, purpose = StartupDatabaseOpenPurpose.FOREGROUND)
+
+        /** Native calendar/backup effects also open the ordinary live database.
+         * They may win the process-start race; only the same current canonical
+         * schema can defer history. Their existing exceptional open/recovery
+         * behavior remains FULL, and backup still verifies its private image.
+         * Keep reminder delivery while the device is locked (user storage must
+         * be unlocked as before); the audit worker has its own stricter gate.
+         */
+        internal fun getForNativeEffect(context: Context, purpose: StartupDatabaseOpenPurpose): CeilingsDatabase =
+            ProductionDatabaseGate.read {
+                require(purpose.nativeEffect)
+                val database = get(context, requireExisting = false, purpose = purpose)
+                check(isCurrentSession(database)) { "Native effect database session changed" }
+                // A background component may be the only owner in this process.
+                // Register its deferred audit before returning even without an Activity.
+                if (AndroidDeferredAudit.auditFor(database) == null)
+                    checkNotNull(AndroidDeferredAudit.admitted(context.applicationContext, database))
+                database
+            }
+
+        /** Reuse the normal verified open path, but never create/rename a missing DB
+         * or key from a restarted audit worker. Future app-lock admission belongs here.
+         */
+        internal fun openExistingForAudit(context: Context): CeilingsDatabase? = ProductionDatabaseGate.read {
+            if (!AndroidDeferredAudit.allowsColdOpen()) return@read null
             synchronized(this) {
-                INSTANCE ?: build(context.applicationContext).also {
-                    INSTANCE = it
-                    it.watchCalendarIntegrations(context.applicationContext)
+                if (!AndroidDeferredAudit.deviceAllowsColdAudit(context) ||
+                    com.andreyceilings.app.data.security.SqlCipherRestoreManager.installing ||
+                    com.andreyceilings.app.data.security.SqlCipherRestoreManager.hasPendingRecovery(context)) return@synchronized null
+                INSTANCE?.let { return@synchronized it }
+                if (DatabaseFilenameTransition.activeName(context) != DATABASE_NAME ||
+                    !context.getDatabasePath(DATABASE_NAME).let { it.isFile && it.length() > 16L } ||
+                    !DatabaseKeyManager.existingKeyAvailableForAudit(context)) return@synchronized null
+                get(context, requireExisting = true, purpose = StartupDatabaseOpenPurpose.COLD_AUDIT)
+            }
+        }
+
+        private fun get(context: Context, requireExisting: Boolean, purpose: StartupDatabaseOpenPurpose): CeilingsDatabase {
+            val gateStarted = StartupPerfCapture.dbClock()
+            return ProductionDatabaseGate.read {
+                StartupPerfCapture.dbDuration("db_gate_wait", gateStarted)
+                val monitorStarted = StartupPerfCapture.dbClock()
+                synchronized(this) {
+                    StartupPerfCapture.dbDuration("db_singleton_wait", monitorStarted)
+                    val existing = INSTANCE
+                    val result = existing ?: run {
+                        val timing = StartupPerfCapture.newDbBuildTiming(purpose)
+                        build(context.applicationContext, timing, requireExisting, purpose).also {
+                            INSTANCE = it
+                            val watchStarted = timing?.clock()
+                            it.watchCalendarIntegrations(context.applicationContext)
+                            timing?.duration("db_calendar_watch_setup", watchStarted)
+                            it.startupBuildSnapshot = timing?.finish()
+                        }
+                    }
+                    StartupPerfCapture.dbAccess(existing != null, result.startupBuildSnapshot)
+                    result
                 }
             }
         }
@@ -247,15 +319,26 @@ internal class CeilingsDatabase private constructor(
             }
         }
 
-        private fun build(context: Context): CeilingsDatabase {
+        private fun build(context: Context, timing: StartupPerfCapture.DbBuildTiming?, requireExisting: Boolean,
+            purpose: StartupDatabaseOpenPurpose): CeilingsDatabase {
+            val recoveryStarted = timing?.clock()
+            val exceptionalRecovery = com.andreyceilings.app.data.security.SqlCipherRestoreManager.installing ||
+                com.andreyceilings.app.data.security.SqlCipherRestoreManager.hasPendingRecovery(context)
             // On an interrupted restore, never open or create an empty live DB.
             if (!com.andreyceilings.app.data.security.SqlCipherRestoreManager.installing) {
                 try { com.andreyceilings.app.data.security.SqlCipherRestoreManager.recoverIfNeeded(context) }
                 catch (failure: Throwable) { throw DatabaseStartupFailure(DatabaseStartupFailure.Stage.RECOVERY,failure) }
             }
+            timing?.duration("db_recovery", recoveryStarted)
+            // Evaluate before prepare() can pin/rename/create the canonical filename.
+            val routineCandidate = purpose.ordinaryLive && !exceptionalRecovery &&
+                DatabaseFilenameTransition.isCanonicalExisting(context)
+            val keyStarted = timing?.clock()
             val key = try { DatabaseKeyManager.getOrCreatePassphrase(context) }
                 catch (failure: Throwable) { throw DatabaseStartupFailure(DatabaseStartupFailure.Stage.KEY,failure) }
             try {
+                timing?.duration("db_key", keyStarted)
+                val filenameStarted = timing?.clock()
                 val name = try {
                     if (com.andreyceilings.app.data.security.SqlCipherRestoreManager.installing)
                         DatabaseFilenameTransition.activeName(context)
@@ -263,7 +346,9 @@ internal class CeilingsDatabase private constructor(
                 } catch (failure: Throwable) {
                     throw DatabaseStartupFailure(DatabaseStartupFailure.Stage.RECOVERY, failure)
                 }
+                timing?.duration("db_filename", filenameStarted)
                 val live = context.getDatabasePath(name)
+                if (requireExisting) check(live.isFile && live.length() > 16L) { "Existing audit database required" }
                 // PR #29: switch only the Android production SQLCipher
                 // opening boundary from DELETE to WAL; the helper configures
                 // WAL-aware connections and verifies journal_mode=wal before
@@ -271,14 +356,19 @@ internal class CeilingsDatabase private constructor(
                 // place without copying, rekeying or changing SQLDelight schema.
                 // The 'ForTesting' option name is historical; the same verified
                 // helper now powers WAL in this production entry point.
+                val driverStarted = timing?.clock()
                 val driver = ProductionDatabaseGate.wrap(
-                    createEncryptedPrototypeDriver(
+                    createEncryptedPrototypeDriverObserved(
                         context, key, name, enableWalForTesting = true, initializePriceCatalog = true,
-                        requireExistingSchema = live.exists(),
-                        minimumExistingVersion = com.andreyceilings.shared.db.PriceCatalogSchema.minimumInstalledVersion
+                        requireExistingSchema = requireExisting || live.exists(),
+                        minimumExistingVersion = com.andreyceilings.shared.db.PriceCatalogSchema.minimumInstalledVersion,
+                        phaseObserver = timing?.let { capture -> capture::record },
+                        frozenEstimateOpenMode = startupFrozenEstimateOpenMode(purpose, routineCandidate, exceptionalRecovery)
                     )
                 )
                 return try {
+                    timing?.duration("db_driver_open_schema_wal", driverStarted)
+                    val sessionStarted = timing?.clock()
                     val result = CeilingsDatabase(driver, live.absolutePath)
                     // Never silently fall back to DELETE after a restore or
                     // cold start. The shared open helper performs the same
@@ -287,6 +377,15 @@ internal class CeilingsDatabase private constructor(
                         "Робоча SQLCipher БД не перейшла у WAL."
                     }
                     check((result.queryLong("SELECT count(*) FROM sqlite_master") ?: 0L) > 0L)
+                    timing?.duration("db_session_verify", sessionStarted)
+                    val admissionStarted = timing?.clock()
+                    // Before INSTANCE or calendar watchers are published, prove the
+                    // durable restriction/evidence status is readable. A confirmed
+                    // restriction permits maintenance only; an unreadable status
+                    // fails open admission entirely (no business handle).
+                    val admission = result.deferredAudit.readStatusForAdmission()
+                    check(admission.phase != DeferredAuditPhase.UNAVAILABLE) { "Database integrity admission unavailable" }
+                    timing?.duration("db_integrity_admission", admissionStarted)
                     result
                 } catch (failure: Throwable) {
                     try {driver.close()}catch(closeFailure:Throwable){failure.addSuppressed(closeFailure)}

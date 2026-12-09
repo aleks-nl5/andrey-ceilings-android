@@ -14,6 +14,16 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class RegistryTest {
+    @Test fun onlyQueryChangesCanRetainPreviousSearchProjection() {
+        val filter = RegistryFilter(query = "a", sort = RegistrySort.CREATED)
+        assertTrue(filter.canRetainSearchProjection(filter.copy(query = "ab")))
+        assertTrue(filter.canRetainSearchProjection(filter.copy(query = "")))
+        assertFalse(filter.canRetainSearchProjection(filter.copy(query = "ab", statuses = setOf("APPROVED"))))
+        assertFalse(filter.canRetainSearchProjection(filter.copy(sort = RegistrySort.NAME)))
+        assertFalse(filter.canRetainSearchProjection(filter.copy(projectId = 2L)))
+        assertFalse(filter.canRetainSearchProjection(filter.copy(consolidated = true)))
+    }
+
     @Test fun globalSearchMatchesAcrossRegistriesAndOpensOnlyMatchingQuoteVersions() {
         val objects = com.andreyceilings.shared.objects.ObjectsClientsRows(
             listOf(com.andreyceilings.shared.domain.ProjectListEntry(1L, "Room", "Street", 2L,
@@ -76,6 +86,17 @@ class RegistryTest {
         val rows = listOf(tiedOlder, hiddenHead, newer)
         assertEquals(listOf("2", "3", "1"), filterQuoteRegistry(rows, filter).map { it.id })
         assertEquals(listOf("1", "2", "3"), filterQuoteRegistry(rows, filter.copy(ascending = true)).map { it.id })
+    }
+
+    @Test fun geometryOnlyFiltersDoNotDependOnFinance() {
+        val plain = RegistryFilter(sort = RegistrySort.CREATED)
+        assertFalse(plain.needsCeilingFinance)
+        assertFalse(plain.copy(sort = RegistrySort.AREA, projectId = 8L).needsCeilingFinance)
+        assertTrue(plain.copy(query = "Q-1").needsCeilingFinance)
+        assertTrue(plain.copy(statuses = setOf("NONE")).needsCeilingFinance)
+        assertTrue(plain.copy(sort = RegistrySort.COST).needsCeilingFinance)
+        val rows = listOf(ActiveCeilings(1L, "a", 8L, "Ceiling", 1.0, 2.0, 1L, 1L, "Project", "", null, null))
+        assertEquals(filterCeilingRegistry(rows, emptyMap(), plain), filterCeilingRegistry(rows, null, plain))
     }
 
     @Test fun missingCostSortsLastAndQuoteCategoriesStayDistinct() {

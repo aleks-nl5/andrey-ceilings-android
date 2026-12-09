@@ -6,6 +6,8 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.andreyceilings.shared.calendar.*
 import com.andreyceilings.shared.objects.ObjectsClientsStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
@@ -436,6 +438,28 @@ class CalendarRepositoryTest {
         val nearer = saved(calendar.save(CalendarSave(draft().copy(date = today.shift(1)))))
         assertEquals(nearer, calendar.upcoming(today, null, 1).single().key)
         assertEquals(listOf(nearer, multiday), calendar.upcoming(today, null, 2).map { it.key })
+    }
+
+    @Test fun obsoleteCalendarPrefetchIsCancelledBeforeReadingNeighbours() = fixture { db, _ ->
+        runBlocking {
+            val store = CalendarStore(db, clock)
+            val previous = WorkDateRange(today.shift(-7), today.shift(-1))
+            val next = WorkDateRange(today.shift(1), today.shift(7))
+            try {
+                val obsolete = async(start = CoroutineStart.UNDISPATCHED) {
+                    store.prefetchAdjacent(previous, next, zone)
+                }
+                obsolete.cancelAndJoin()
+                assertNull(store.cached(previous, zone))
+                assertNull(store.cached(next, zone))
+                val current = WorkDateRange(today.shift(8), today.shift(14))
+                withTimeout(5_000) { store.prefetchAdjacent(next, current, zone) }
+                assertNull(store.cached(previous, zone))
+                assertNotNull(store.cached(next, zone))
+                assertNotNull(store.cached(current, zone))
+            } finally { store.closeAndAwait() }
+            assertNull(store.cached(next, zone))
+        }
     }
 
     @Test fun sessionCacheClearsWhenClosedAndFindsDistantWork() = fixture { db, calendar ->

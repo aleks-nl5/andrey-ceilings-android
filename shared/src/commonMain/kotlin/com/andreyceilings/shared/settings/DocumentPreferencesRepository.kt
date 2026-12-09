@@ -4,6 +4,7 @@ import com.andreyceilings.shared.localization.AppLanguage
 import kotlinx.serialization.SerialName
 import com.andreyceilings.shared.db.PrototypeDatabase
 import com.andreyceilings.shared.estimate.frozenEstimateJson
+import com.andreyceilings.shared.estimate.validateFrozenValue
 import com.andreyceilings.shared.estimate.EstimateDocumentSection
 import com.andreyceilings.shared.money.EstimateCurrency
 import com.andreyceilings.shared.money.EstimateMoneyFormat
@@ -105,8 +106,10 @@ internal class DocumentPreferencesRepository(private val database: PrototypeData
     private val queries = database.documentSettingsQueries
 
     fun load(): DocumentPreferences = queries.selectDocumentPreferences().executeAsOneOrNull()?.let {
-        DocumentPreferences(it.currency, it.currencyVersion, frozenEstimateJson.decodeFromString(it.moneyFormat),
-            frozenEstimateJson.decodeFromString(it.pdfDefaults)).also(DocumentPreferences::validate)
+        validateFrozenValue {
+            DocumentPreferences(it.currency, it.currencyVersion, frozenEstimateJson.decodeFromString(it.moneyFormat),
+                frozenEstimateJson.decodeFromString(it.pdfDefaults)).also(DocumentPreferences::validate)
+        }
     } ?: DocumentPreferences()
 
     fun currencyBasis(): Pair<String, Long> = queries.selectCurrencyBasis().executeAsOneOrNull()

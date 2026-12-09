@@ -1,6 +1,9 @@
 package com.andreyceilings.shared.profile
 
 import com.andreyceilings.shared.db.PrototypeDatabase
+import com.andreyceilings.shared.estimate.checkFrozen
+import com.andreyceilings.shared.estimate.requireFrozen
+import com.andreyceilings.shared.estimate.validateFrozenValue
 import com.andreyceilings.shared.estimate.frozenEstimateJson
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -11,7 +14,8 @@ internal class IssuerProfileRepository(private val database: PrototypeDatabase) 
     fun currentDigest(): String? = queries.selectProfileDigest().executeAsOneOrNull()
 
     fun currentFields(): IssuerFields = currentDigest()?.let {
-        frozenEstimateJson.decodeFromString<IssuerFields>(queries.selectSnapshot(it).executeAsOne().fields)
+        val fields = requireFrozen(queries.selectSnapshot(it).executeAsOneOrNull()).fields
+        validateFrozenValue { frozenEstimateJson.decodeFromString<IssuerFields>(fields) }
     } ?: IssuerFields()
 
     fun current(): IssuerProfile = database.transactionWithResult {
@@ -38,14 +42,17 @@ internal class IssuerProfileRepository(private val database: PrototypeDatabase) 
     }
 
     fun snapshot(digest: String): IssuerProfile {
-        val row = queries.selectSnapshot(digest).executeAsOne()
-        val fields = frozenEstimateJson.decodeFromString<IssuerFields>(row.fields)
-        fields.validate()
-        check(frozenEstimateJson.encodeToString(fields) == row.fields)
-        check(snapshotDigest(fields, row.logoDigest, row.signatureDigest) == digest)
+        val row = requireFrozen(queries.selectSnapshot(digest).executeAsOneOrNull())
+        val fields = validateFrozenValue {
+            frozenEstimateJson.decodeFromString<IssuerFields>(row.fields).also {
+                it.validate()
+                check(frozenEstimateJson.encodeToString(it) == row.fields)
+                check(snapshotDigest(it, row.logoDigest, row.signatureDigest) == digest)
+            }
+        }
         return IssuerProfile(fields,
-            row.logoDigest?.let { loadAsset(it).also { image -> image.requireValidFor(IssuerImageKind.LOGO) } },
-            row.signatureDigest?.let { loadAsset(it).also { image -> image.requireValidFor(IssuerImageKind.SIGNATURE) } },
+            row.logoDigest?.let { loadAsset(it).also { image -> validateFrozenValue { image.requireValidFor(IssuerImageKind.LOGO) } } },
+            row.signatureDigest?.let { loadAsset(it).also { image -> validateFrozenValue { image.requireValidFor(IssuerImageKind.SIGNATURE) } } },
         )
     }
 
@@ -58,7 +65,7 @@ internal class IssuerProfileRepository(private val database: PrototypeDatabase) 
     fun verifyRevision(revisionUuid: String, expected: String?, consolidated: Boolean) {
         val query = if (consolidated) queries.selectConsolidatedIssuer(revisionUuid)
         else queries.selectIndividualIssuer(revisionUuid)
-        check(query.executeAsOneOrNull() == expected)
+        checkFrozen(query.executeAsOneOrNull() == expected)
     }
 
     fun verifyContents() {
@@ -66,10 +73,12 @@ internal class IssuerProfileRepository(private val database: PrototypeDatabase) 
         queries.allSnapshotDigests().executeAsList().forEach(::snapshot)
     }
 
-    private fun loadAsset(digest: String): IssuerImage {
-        val row = queries.selectAsset(digest).executeAsOne()
-        return IssuerImage.checked(row.mimeType, row.width.toInt(), row.height.toInt(), row.content)
-            .also { check(it.digest == digest) }
+    internal fun loadAsset(digest: String): IssuerImage {
+        val row = requireFrozen(queries.selectAsset(digest).executeAsOneOrNull())
+        return validateFrozenValue {
+            IssuerImage.checked(row.mimeType, row.width.toInt(), row.height.toInt(), row.content)
+                .also { check(it.digest == digest) }
+        }
     }
 
     private fun persist(image: IssuerImage, kind: IssuerImageKind): String {

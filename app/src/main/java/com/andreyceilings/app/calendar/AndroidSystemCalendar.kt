@@ -5,6 +5,7 @@ import android.content.ContentProviderOperation
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import com.andreyceilings.app.data.db.StartupDatabaseOpenPurpose
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.net.Uri
@@ -94,7 +95,7 @@ internal class AndroidSystemCalendar(
 
     suspend fun selectBusy(calendars: Set<String>) = operations.withLock {
         withContext(Dispatchers.IO) {
-            withCalendarEffects(context, isolatedStore) {
+            withCalendarEffects(context, StartupDatabaseOpenPurpose.SYSTEM_CALENDAR, isolatedStore) {
                 check(calendars.isEmpty() || calendars.all { selection -> calendars().any { it.identity == selection } })
                 state.save("busy_calendars", calendars)
                 saveSettings(snapshot().settings.copy(busyRequested = calendars.isNotEmpty()))
@@ -105,7 +106,7 @@ internal class AndroidSystemCalendar(
 
     suspend fun selectDestination(identity: String, move: Boolean) = operations.withLock {
         withContext(Dispatchers.IO) {
-            withCalendarEffects(context, isolatedStore) {
+            withCalendarEffects(context, StartupDatabaseOpenPurpose.SYSTEM_CALENDAR, isolatedStore) {
                 requireDestination(identity)
                 check(!move || !state.paused && state.previousDestination == null)
                 if (move) recoverPendingInserts()
@@ -217,7 +218,7 @@ internal class AndroidSystemCalendar(
 
     suspend fun confirmRestore() = operations.withLock {
         withContext(Dispatchers.IO) {
-            withCalendarEffects(context, isolatedStore) {
+            withCalendarEffects(context, StartupDatabaseOpenPurpose.SYSTEM_CALENDAR, isolatedStore) {
                 finishPendingSyncTransition()
                 val legacy = snapshot()
                 adoptSyncRuleIntents(state.legacySuspendedRules(legacy))
@@ -264,7 +265,7 @@ internal class AndroidSystemCalendar(
         withContext(Dispatchers.IO) {
             var changed = false
             try {
-                withCalendarEffects(context, isolatedStore) {
+                withCalendarEffects(context, StartupDatabaseOpenPurpose.SYSTEM_CALENDAR, isolatedStore) {
                     check(!state.paused)
                     finishPendingSyncTransition()
                     val destination = requireDestination(state.destination)
@@ -332,7 +333,7 @@ internal class AndroidSystemCalendar(
 
     suspend fun disableSync(remove: Boolean) = operations.withLock {
         withContext(Dispatchers.IO) {
-            withCalendarEffects(context, isolatedStore) {
+            withCalendarEffects(context, StartupDatabaseOpenPurpose.SYSTEM_CALENDAR, isolatedStore) {
                 val current = snapshot()
                 val managed = mappings().filter { it.mode == "managed" && it.encoded !in state.leaving }
                 // Record the choice for mapped rows and interrupted inserts even if provider access is currently revoked.
@@ -347,7 +348,7 @@ internal class AndroidSystemCalendar(
 
     suspend fun enableSync() = operations.withLock {
         withContext(Dispatchers.IO) {
-            withCalendarEffects(context, isolatedStore) {
+            withCalendarEffects(context, StartupDatabaseOpenPurpose.SYSTEM_CALENDAR, isolatedStore) {
                 check(!state.paused)
                 requireDestination(state.destination)
                 state.beginSyncEnable()
@@ -368,7 +369,7 @@ internal class AndroidSystemCalendar(
      * No ownership assumptions or provider deletes, even for an interrupted insert. */
     suspend fun detachSync() = operations.withLock {
         withContext(Dispatchers.IO) {
-            withCalendarEffects(context, isolatedStore) {
+            withCalendarEffects(context, StartupDatabaseOpenPurpose.SYSTEM_CALENDAR, isolatedStore) {
                 val current = snapshot()
                 state.beginDetachCalendarSync(current.enabledSyncRules().mapTo(mutableSetOf()) { it.deviceToken() })
                 finishPendingSyncTransition()
@@ -389,7 +390,7 @@ internal class AndroidSystemCalendar(
             val previousCleanup = state.hasPendingSyncCleanup
             var reason: CalendarSyncFailure? = null
             try {
-            withCalendarEffects(context, isolatedStore) {
+            withCalendarEffects(context, StartupDatabaseOpenPurpose.SYSTEM_CALENDAR, isolatedStore) {
                 if (state.paused || state.generation != generation) return@withCalendarEffects false
                 finishPendingSyncTransition()
                 val legacy = snapshot()

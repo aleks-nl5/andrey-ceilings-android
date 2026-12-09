@@ -11,6 +11,8 @@ import com.andreyceilings.shared.objects.CompactObjectsSearchField
 import com.andreyceilings.shared.objects.localizedProjectSearchLabels
 import com.andreyceilings.shared.domain.ObjectsClientsSearch
 import androidx.compose.foundation.layout.*
+import com.andreyceilings.shared.input.imeMotionInsets
+import com.andreyceilings.shared.input.imeLerp
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -136,7 +138,8 @@ private fun MeasurementProjectPicker(
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
-    val keyboardVisible = WindowInsets.ime.asPaddingValues().calculateBottomPadding() > 0.dp
+    val ime = imeMotionInsets().sample(androidx.compose.ui.platform.LocalDensity.current)
+    val keyboardVisible = ime.engaged
     fun dismissKeyboard() { focusManager.clearFocus(); keyboard?.hide() }
     // Keep the unfiltered anchor across search; stable project keys also let
     // LazyColumn retain a visible matching row during incremental filtering.
@@ -186,8 +189,8 @@ private fun MeasurementProjectPicker(
         contentPadding = PaddingValues(
             start = padding.calculateStartPadding(direction),
             end = padding.calculateEndPadding(direction),
-            bottom = if (keyboardVisible) 8.dp else maxOf(padding.calculateBottomPadding(),
-                CeilingsCreateFabBottomInset + CeilingsFabProfile.CREATE.drawSize + 8.dp)
+            bottom = imeLerp(maxOf(padding.calculateBottomPadding(),
+                CeilingsCreateFabBottomInset + CeilingsFabProfile.CREATE.drawSize + 8.dp), 8.dp, ime.openFraction)
         ),
         bottomGradient = false,
         // Only actions are pinned. The title remains the first scrolling list item.

@@ -5,6 +5,8 @@ import android.database.sqlite.SQLiteDatabase
 import com.andreyceilings.app.R
 import com.andreyceilings.app.data.db.CeilingsDatabase
 import com.andreyceilings.app.data.security.PortableBackupManager
+import com.andreyceilings.shared.db.DeferredAuditPhase
+import com.andreyceilings.shared.db.DeferredAuditStatus
 import java.io.File
 
 internal suspend fun inspectDatabase(db: CeilingsDatabase, lastCheckpoint: SettingsMessage?): SettingsMessage {
@@ -97,4 +99,26 @@ internal fun createDatabaseDump(context: Context, db: CeilingsDatabase): File {
         snapshot.delete()
         throw failure
     }
+}
+
+// Engine slices are not user-facing operation boundaries. Do not flicker
+// between pending/running, and never conceal a real failure or restriction.
+internal fun deferredAuditPhaseLabel(status: DeferredAuditStatus, manualRunning: Boolean): Int =
+    when (status.phase) {
+        DeferredAuditPhase.PENDING, DeferredAuditPhase.RUNNING ->
+            if (manualRunning) R.string.deferred_audit_running else R.string.deferred_audit_incomplete
+        DeferredAuditPhase.PAUSED -> R.string.deferred_audit_paused
+        DeferredAuditPhase.COMPLETE ->
+            if (manualRunning && !status.restricted) R.string.deferred_audit_running else R.string.deferred_audit_complete
+        DeferredAuditPhase.DAMAGED -> R.string.deferred_audit_damaged
+        DeferredAuditPhase.UNRESOLVED -> R.string.deferred_audit_unresolved
+        DeferredAuditPhase.UNAVAILABLE -> R.string.deferred_audit_unavailable
+    }
+
+internal fun deferredAuditMessage(context: Context, status: DeferredAuditStatus, manualRunning: Boolean = false): String {
+    val phase = deferredAuditPhaseLabel(status, manualRunning)
+    val last = status.lastSuccess?.let {
+        context.getString(R.string.deferred_audit_last, android.text.format.DateFormat.getDateFormat(context).format(java.util.Date(it)))
+    } ?: context.getString(R.string.deferred_audit_never)
+    return listOf(context.getString(phase), last, context.getString(R.string.deferred_audit_cadence)).joinToString("\n")
 }

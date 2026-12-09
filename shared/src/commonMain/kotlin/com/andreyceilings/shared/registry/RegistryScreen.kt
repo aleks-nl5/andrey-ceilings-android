@@ -75,8 +75,9 @@ import org.jetbrains.compose.resources.stringResource
 
 
 @Composable
-internal fun <T : Any> registryRead(flow: Flow<T?>?, retry: Int = 0): RegistryRead<T> =
-    key(flow) { produceState<RegistryRead<T>>((flow as? CachedRegistryFlow<T>)?.initial ?: RegistryRead.Loading, retry) {
+internal fun <T : Any> registryRead(flow: Flow<T?>?, retry: Int = 0, active: Boolean = true): RegistryRead<T> =
+    key(flow) { produceState<RegistryRead<T>>((flow as? CachedRegistryFlow<T>)?.initial ?: RegistryRead.Loading, retry, active) {
+        if (!active) return@produceState
         if (flow == null) {
             value = RegistryRead.Unavailable
         } else try {
@@ -104,21 +105,33 @@ fun CeilingRegistryScreen(
     var retry by remember { mutableIntStateOf(0) }
     val baseFlow = remember(store) { store?.uiRegistryCeilings() }
     val financeFlow = remember(store) { store?.uiRegistryCeilingFinance() }
-    val base = registryRead(baseFlow, retry)
-    val finance = registryRead(financeFlow, retry)
+    val base = registryRead(baseFlow, retry, foreground)
+    val finance = registryRead(financeFlow, retry, foreground)
     val rows = (base as? RegistryRead.Ready)?.data
     val finances = (finance as? RegistryRead.Ready)?.data
     val filter = controls.filter
-    val cached = store?.filteredCeilingCache?.value?.takeIf { it.first == filter }
-    val filtered by produceState(cached, rows, finances, filter) {
-        val result = rows?.let { withContext(Dispatchers.Default) { filter to filterCeilingRegistry(it, finances, filter) } }
-        if (result != null) store?.filteredCeilingCache?.record(result)
-        value = result
+    // Finance refreshes must not rebuild a geometry-only list. Keep the last
+    // completed projection for the same filter while the next one is prepared.
+    val filterFinance = finances.takeIf { filter.needsCeilingFinance }
+    val waitingForFinance = finance is RegistryRead.Loading && filter.needsCeilingFinance
+    val filtered by key(store) {
+        val cached = store?.filteredCeilingCache?.value?.takeIf { it.first == filter }
+        produceState(cached, rows, filterFinance, filter, waitingForFinance, foreground) {
+            if (!foreground) return@produceState
+            if (rows == null) {
+                value = null
+                store?.filteredCeilingCache?.record(null)
+            } else if (!waitingForFinance) {
+                val next = withContext(Dispatchers.Default) {
+                    filter to filterCeilingRegistry(rows, filterFinance, filter)
+                }
+                store?.filteredCeilingCache?.record(next)
+                value = next
+            }
+        }
     }
-    val waitingForFinance = finance is RegistryRead.Loading &&
-        (controls.filter.query.isNotBlank() || controls.filter.statuses.isNotEmpty() ||
-            controls.filter.sort == RegistrySort.COST)
-    val visible = filtered?.second.takeIf { rows != null && !waitingForFinance }
+    val projectionCurrent by rememberUpdatedState(filtered?.first == filter && rows != null && !waitingForFinance)
+    val visible = filtered?.takeIf { rows != null && it.first.canRetainSearchProjection(filter) }?.second
     val keys = remember(visible) { visible?.map { row -> row.uuid } }
     val list = rememberRegistryScroll(keys, resetKey = filtered?.first?.query)
     val swipeState = remember(store) { CardSwipeState() }
@@ -141,8 +154,8 @@ fun CeilingRegistryScreen(
     }
     // Keep already-rendered thumbnails while the next visible batch is read.
     var contours by remember(store) { mutableStateOf<Map<String, MeasurementDrawingContour?>>(store?.cachedContours().orEmpty()) }
-    LaunchedEffect(store, contourKeys, retry) {
-        if (store != null && contourKeys.isNotEmpty()) {
+    LaunchedEffect(store, contourKeys, retry, foreground) {
+        if (foreground && store != null && contourKeys.isNotEmpty()) {
             try {
                 store.observeVisibleCeilingContours(contourKeys).collect { next ->
                     if (next != null) {
@@ -164,7 +177,7 @@ fun CeilingRegistryScreen(
         when {
             base is RegistryRead.Unavailable -> item { ReadUnavailable { retry++ } }
             visible == null -> item { CeilingsLoadingBar() }
-            visible.orEmpty().isEmpty() -> item { Text(stringResource(Res.string.p6c_no_matches)) }
+            visible.orEmpty().isEmpty() && projectionCurrent -> item { Text(stringResource(Res.string.p6c_no_matches)) }
         }
         items(visible.orEmpty(), key = { it.uuid }) { row ->
             val amount = finances?.get(row.id)
@@ -172,7 +185,7 @@ fun CeilingRegistryScreen(
             val rowWasOpen = openSwipe?.id == swipeId
             val deleteLabel = stringResource(Res.string.p6a_delete_swipe)
             val requestDelete = {
-                if (foreground && ownsEntry()) {
+                if (projectionCurrent && foreground && ownsEntry()) {
                     swipeState.dismiss()
                     deleteError = null
                     deleting = row
@@ -180,20 +193,22 @@ fun CeilingRegistryScreen(
             }
             SwipeActionsSurface(
                 id = swipeId, actions = emptyList(), openSwipe = openSwipe,
-                onSwipeOpen = { openSwipe = it }, onSwipeClose = { swipeState.dismiss() },
+                onSwipeOpen = { if (projectionCurrent) openSwipe = it }, onSwipeClose = { swipeState.dismiss() },
                 onDelete = requestDelete, onAction = {},
                 modifier = Modifier.clipToBounds().semantics {
-                    customActions = listOf(CustomAccessibilityAction(deleteLabel) { requestDelete(); true })
+                    customActions = listOf(CustomAccessibilityAction(deleteLabel) {
+                        if (!projectionCurrent) false else { requestDelete(); true }
+                    })
                 }, deleteTrayHeight = 70.dp
             ) {
                 CompactCeilingCard(ProjectMeasurement(row.id, row.uuid, row.name, row.areaSquareMeters, row.perimeterMeters),
                     contours[row.uuid], amount?.quote,
                     quoteUnavailable = finance is RegistryRead.Unavailable || amount?.kind == CeilingQuoteKind.UNAVAILABLE,
-                    quoteLoading = finance is RegistryRead.Loading,
+                    // No animated per-card progress during registry finance refresh.
                     address = row.address.ifBlank { row.projectTitle },
                     onOpen = {
                         swipeState.dismiss()
-                        if (foreground && ownsEntry() && !rowWasOpen) onOpen(row.projectId, row.id)
+                        if (projectionCurrent && foreground && ownsEntry() && !rowWasOpen) onOpen(row.projectId, row.id)
                     })
             }
         }
@@ -272,16 +287,20 @@ fun QuoteRegistryScreen(store: ObjectsClientsStore?, contentPadding: PaddingValu
     val controls = rememberRegistryControls(RegistrySort.LATEST, initialSearch, searchRequest, foreground, ownsEntry)
     var retry by remember { mutableIntStateOf(0) }
     val flow = remember(store) { store?.uiRegistryQuotes() }
-    val result = registryRead(flow, retry)
+    val result = registryRead(flow, retry, foreground)
     val series = (result as? RegistryRead.Ready)?.data
     val filter = controls.filter
-    val cached = store?.filteredQuoteCache?.value?.takeIf { it.first == filter }
-    val filtered by produceState(cached, series, filter) {
-        val result = series?.let { withContext(Dispatchers.Default) { filter to filterQuoteRegistry(it, filter) } }
-        if (result != null) store?.filteredQuoteCache?.record(result)
-        value = result
+    val filtered by key(store) {
+        val cached = store?.filteredQuoteCache?.value?.takeIf { it.first == filter }
+        produceState(cached, series, filter, foreground) {
+            if (!foreground) return@produceState
+            val next = series?.let { withContext(Dispatchers.Default) { filter to filterQuoteRegistry(it, filter) } }
+            store?.filteredQuoteCache?.record(next)
+            value = next
+        }
     }
-    val visible = filtered?.second.takeIf { series != null }
+    val projectionCurrent by rememberUpdatedState(filtered?.first == filter && series != null)
+    val visible = filtered?.takeIf { series != null && it.first.canRetainSearchProjection(filter) }?.second
     var document by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     LaunchedEffect(requestedQuote, store) {
         if (foreground && ownsEntry() && requestedQuote != null && store != null) {
@@ -308,11 +327,11 @@ fun QuoteRegistryScreen(store: ObjectsClientsStore?, contentPadding: PaddingValu
         when {
             result is RegistryRead.Unavailable -> item { ReadUnavailable { retry++ } }
             visible == null -> item { CeilingsLoadingBar() }
-            visible.orEmpty().isEmpty() -> item { Text(stringResource(Res.string.p6c_no_matches)) }
+            visible.orEmpty().isEmpty() && projectionCurrent -> item { Text(stringResource(Res.string.p6c_no_matches)) }
         }
         items(visible.orEmpty(), key = { it.id }) { row ->
             QuoteSeriesCard(row) { version ->
-                if (foreground && ownsEntry()) {
+                if (projectionCurrent && foreground && ownsEntry()) {
                     if (row.consolidated && onRevision != null) onRevision(QuoteRevision(row.projectId, row.id, version.id))
                     else document = arrayListOf(version.id, row.id, row.projectId.toString(),
                         if (row.consolidated) "consolidated" else "individual")

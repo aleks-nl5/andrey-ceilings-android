@@ -8,6 +8,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
@@ -44,6 +47,7 @@ class CalendarStore(
     private val database: PrototypeDatabase,
     private val clock: Clock = Clock.System,
     private val physicalLease: ((() -> Unit) -> Unit)? = null,
+    private val onCalendarSettingsSaved: () -> Unit = {},
 ) {
     internal val editorDrafts = com.andreyceilings.shared.settings.SettingsDraftMemory()
     private val editorRouteBacking = androidx.compose.runtime.mutableStateOf<CalendarEditorRoute?>(null)
@@ -177,32 +181,56 @@ class CalendarStore(
         fill(PeriodKey(range, zone), changes.value)
     }
 
-    /** Warm the dashboard projection and saved calendar mode without persisting UI state. */
-    fun warmCurrentPeriod(mode: CalendarDisplayMode, systemFirstDay: DayOfWeek = DayOfWeek.MONDAY) {
-        scope.launch {
-            try {
-                access {
-                    val settings = repository.settings()
-                    val today = clock.now().toLocalDateTime(settings.zone).date
-                    fillUpcoming(UpcomingKey(today, null, 12, null, includeOngoing = true))
-                    fill(PeriodKey(periodOf(today, mode, settings.firstWeekday ?: systemFirstDay), settings.zone), changes.value)
-                }
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { /* The foreground flow reports actual errors. */ }
+    /** The caller owns speculative work. A destination change cancels waiting
+     * work; a synchronous SQLite read already in flight may finish, but an
+     * obsolete period is not published and no additional read is started.
+     * Release calendar admission between the two independent projections.
+     */
+    suspend fun warmCurrentPeriod(mode: CalendarDisplayMode, systemFirstDay: DayOfWeek = DayOfWeek.MONDAY) {
+        delay(400)
+        val caller = currentCoroutineContext()
+        try {
+            val key = access {
+                caller.ensureActive()
+                val settings = repository.settings()
+                val today = clock.now().toLocalDateTime(settings.zone).date
+                fillUpcoming(UpcomingKey(today, null, 12, null, includeOngoing = true))
+                PeriodKey(periodOf(today, mode, settings.firstWeekday ?: systemFirstDay), settings.zone)
+            }
+            yield()
+            prefetchPeriod(key)
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { /* The foreground flow reports actual errors. */ }
+    }
+
+    /** At most one adjacent pair per caller, after the visible period settles.
+     * The UI effect cancels this delay/queue when its inputs change.
+     */
+    internal suspend fun prefetchAdjacent(previous: WorkDateRange, next: WorkDateRange, zone: TimeZone) {
+        delay(300)
+        try {
+            prefetchPeriod(PeriodKey(previous, zone))
+            yield()
+            prefetchPeriod(PeriodKey(next, zone))
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { /* Foreground read exposes failures independently. */ }
+    }
+
+    private suspend fun prefetchPeriod(key: PeriodKey) {
+        val caller = currentCoroutineContext()
+        access {
+            caller.ensureActive()
+            fill(key, changes.value) {
+                caller.ensureActive()
+                check(!closed.value)
+            }
         }
     }
 
-    fun prefetch(range: WorkDateRange, zone: TimeZone) {
-        scope.launch {
-            try { access { fill(PeriodKey(range, zone), changes.value) } }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { /* Foreground read exposes failures independently. */ }
-        }
-    }
-
-    private fun fill(key: PeriodKey, revision: Long): List<CalendarWork> {
+    private fun fill(key: PeriodKey, revision: Long, beforePublish: () -> Unit = {}): List<CalendarWork> {
         periods.value[key]?.takeIf { it.revision == revision }?.let { return it.works }
         val result = repository.period(key.range, key.zone)
+        beforePublish()
         periods.update { current ->
             (current.toList().filter { it.first != key }.takeLast(7) + (key to CachedPeriod(revision, result))).toMap()
         }
@@ -343,7 +371,10 @@ class CalendarStore(
     suspend fun delete(key: WorkOccurrenceKey, version: Long, scope: CalendarEditScope) =
         access { repository.delete(key, version, scope) }
     suspend fun cancelFollowing(key: WorkOccurrenceKey, version: Long) = access { repository.cancelFollowing(key, version) }
-    suspend fun saveSettings(settings: CalendarSettings) = access { repository.saveSettings(settings) }
+    suspend fun saveSettings(settings: CalendarSettings) = access {
+        repository.saveSettings(settings)
+        onCalendarSettingsSaved()
+    }
     suspend fun saveType(type: CalendarWorkType) = access { repository.saveType(type) }
     suspend fun deleteType(code: String) = access { repository.deleteType(code) }
 

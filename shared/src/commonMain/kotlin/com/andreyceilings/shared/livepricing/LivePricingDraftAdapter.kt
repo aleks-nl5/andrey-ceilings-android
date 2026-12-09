@@ -14,6 +14,41 @@ internal sealed interface DraftPricingResult {
     data class Unavailable(val reason: PricingProblemCode) : DraftPricingResult
 }
 
+/** One editor-local projection, ignoring only transient gesture previews and handle selection.
+ * The committed draft/placement edits and all readiness flags remain exact cache inputs.
+ * UI-thread only; never used as proof for a persisted quote command.
+ */
+internal class DraftPricingProjectionCache(private val model: MeasurementEditModel) {
+    private data class Entry(
+        val key: MeasurementEditState, val basis: DraftPricingBasis,
+        val result: DraftPricingResult.Loaded
+    )
+
+    private var entry: Entry? = null
+
+    fun project(before: MeasurementEditState, basis: DraftPricingBasis?): DraftPricingResult? {
+        if (basis == null) {
+            entry = null
+            return null
+        }
+        if (before !== model.state.value) {
+            entry = null
+            return DraftPricingResult.Unavailable(PricingProblemCode.STALE_SOURCE)
+        }
+        // displayPoints/Lines/Areas use staged edits, not these live drag previews.
+        val key = before.copy(drag = null, lineDrag = null, lineMoveTarget = 0,
+            area = before.area.copy(drag = null, moveVertex = null))
+        val cached = entry?.takeIf { it.basis === basis && it.key == key }
+        val result = cached?.result ?: projectDraftPricing(model, before, basis)
+        if (before !== model.state.value) {
+            entry = null
+            return DraftPricingResult.Unavailable(PricingProblemCode.STALE_SOURCE)
+        }
+        entry = if (result is DraftPricingResult.Loaded) cached ?: Entry(key, basis, result) else null
+        return result
+    }
+}
+
 /** Only a persisted read can supply a quote command. This projection never carries receipt proof. */
 internal fun projectDraftPricing(
     model: MeasurementEditModel, before: MeasurementEditState, basis: DraftPricingBasis

@@ -15,10 +15,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
 import com.andreyceilings.app.data.db.CeilingsDatabase
-import com.andreyceilings.shared.db.PriceRepository
 import com.andreyceilings.shared.prices.PriceCatalogRead
 import com.andreyceilings.shared.prices.PriceCatalogScreen
-import com.andreyceilings.shared.prices.PriceCatalogStore
 import com.andreyceilings.shared.prices.PriceCatalogTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
@@ -34,15 +32,11 @@ import kotlinx.coroutines.withContext
 internal fun PriceListScreen(database: CeilingsDatabase?, darkTheme: Boolean, onBack: () -> Unit,
     databaseOpening: Boolean = false, ownsEntry: () -> Boolean = { true },
     onBusy: (Boolean) -> Unit = {}) {
-    val store = remember(database) {
-        database?.let {
-            PriceCatalogStore(PriceRepository(it.database), nowMillis = System::currentTimeMillis)
-        }
-    }
+    val store = remember(database) { database?.objectsClientsStore?.priceCatalog }
     val csvFiles = key(database) { rememberAndroidPriceCsvFiles(database?.priceCsv) }
     var retry by remember(store) { mutableIntStateOf(0) }
     val readFlow = remember(store, retry) { store?.observeRead() ?: flowOf<PriceCatalogRead>(PriceCatalogRead.Failed) }
-    val read by key(store, retry) { readFlow.collectAsState(initial = PriceCatalogRead.Loading) }
+    val read by key(store, retry) { readFlow.collectAsState(initial = store?.cachedRead ?: PriceCatalogRead.Failed) }
     val ready = read as? PriceCatalogRead.Ready
 
     PriceCatalogTheme(darkTheme) {

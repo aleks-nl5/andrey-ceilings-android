@@ -6,6 +6,28 @@ import com.andreyceilings.shared.prices.*
 import kotlin.test.*
 
 class TransientQuoteTest {
+    @Test fun confirmingSourceQuantityDoesNotPersistAnOverride() {
+        val p = TransientQuoteFixture.presenter()
+        val initial = p.state.value
+        p.confirmQuantity("c")
+        p.resetQuantity("c")
+        assertEquals(initial, p.state.value)
+        assertFalse(p.hasUserChanges)
+        p.editQuantity("c", "12.000")
+        p.confirmQuantity("c")
+        assertTrue(p.state.value.edits.isEmpty())
+        assertEquals(initial.amounts, p.state.value.amounts)
+        assertEquals(initial.lines, p.state.value.lines)
+        p.editQuantity("c", "13")
+        p.confirmQuantity("c")
+        assertTrue(p.state.value.edits.getValue("c").confirmed)
+        assertEquals(13000L, p.state.value.lines.single { it.elementUuid == "c" }.effectiveBillableQuantityMilli)
+        p.editQuantity("c", "12")
+        p.confirmQuantity("c")
+        assertTrue(p.state.value.edits.isEmpty())
+        assertEquals(initial.amounts, p.state.value.amounts)
+    }
+
     @Test fun explicitSaveIntentSurvivesSurfaceRecreationAndRetry() {
         val loaded = TransientQuoteFixture.loaded()
         val p = TransientQuoteFixture.presenter(loaded)

@@ -48,6 +48,13 @@ class PriceCsvPersistenceTest {
         assertEquals(listOf<PriceCatalogRead>(PriceCatalogRead.Loading), observed)
     }
 
+    @Test fun priceCatalogReadStartsWithCachedSnapshotAndSurfacesFailure() = runBlocking {
+        val cached = PriceCatalogRead.Ready(emptyList(), emptyList())
+        val broken = flow<PriceCatalogRead> { throw IllegalStateException("Injected read failure") }
+        assertEquals(listOf(cached, PriceCatalogRead.Failed), priceCatalogReadStates(broken) { cached }.toList())
+        assertEquals(listOf(cached, cached), priceCatalogReadStates(flowOf(cached)) { cached }.toList())
+    }
+
     @Test fun roundTripRollsBackAndKeepsFrozenContentAndSelections() = runBlocking {
         withCatalogs { first, second -> PriceCsvPersistenceProof.run(first, second) }
     }

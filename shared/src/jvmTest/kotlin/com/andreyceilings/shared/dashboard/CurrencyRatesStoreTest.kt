@@ -29,6 +29,18 @@ class CurrencyRatesStoreTest {
     }
 
     @Test
+    fun displaySlotsStayStableForEmptyPartialAndRefreshedSnapshots() {
+        val empty = currencyRateSlots(null)
+        val snapshot = assertNotNull(parseMonobankRates(goodReply, null, 1000L))
+        val partial = currencyRateSlots(snapshot)
+        assertEquals(listOf("USD", "EUR", "EUR/USD"), empty.map { it.first })
+        assertEquals(empty.map { it.first }, partial.map { it.first })
+        assertTrue(empty.all { it.second == null })
+        assertEquals(snapshot.rows.first(), partial.first().second)
+        assertEquals(null, partial.last().second)
+    }
+
+    @Test
     fun loadsBankDataOnceThrottlesRequestsAndPreservesOfflineCache() = runBlocking {
         var current = 10_000L
         val fake = FakeGateway(goodReply)

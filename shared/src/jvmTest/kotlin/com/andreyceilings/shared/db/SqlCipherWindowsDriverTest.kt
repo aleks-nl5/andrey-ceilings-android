@@ -53,6 +53,51 @@ class SqlCipherWindowsDriverTest {
     }
 
     @Test
+    fun nativeBooleanCursorAndDeferredAuditPredicatesPreserveNullAndRestriction() {
+        if (!System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) return
+        val directory = Files.createTempDirectory("andrey-windows-boolean-").toFile()
+        val key = ByteArray(32) { 54 }
+        try {
+            SqlCipherWindowsDriverFactory.open(File(directory, "boolean.db"), key).use { driver ->
+                PriceCatalogSchema.create(driver)
+                val database = PrototypeDatabase(driver)
+                fun assertBooleanRead() {
+                    val flags = driver.executeQuery(null, "SELECT 0, 1, NULL, -1, 2", { cursor ->
+                        assertTrue(cursor.next().value)
+                        QueryResult.Value((0..4).map { cursor.getBoolean(it) })
+                    }, 0).value
+                    assertEquals(listOf<Boolean?>(false, true, null, true, true), flags)
+                }
+                assertBooleanRead()
+                val queries = database.deferredAuditQueries
+                val stamp = AuditGenerations(database).global()
+                assertFalse(queries.isRestricted().executeAsOne())
+                assertFalse(queries.hasPendingEvidence().executeAsOne())
+                assertFalse(queries.isFinanceBlocked().executeAsOne())
+                database.transaction {
+                    assertBooleanRead()
+                    queries.writeEvidence(stamp.databaseIdentity, stamp.replacementEpoch, 1)
+                    assertTrue(queries.hasPendingEvidence().executeAsOne())
+                    assertTrue(queries.isFinanceBlocked().executeAsOne())
+                    assertFalse(queries.isRestricted().executeAsOne())
+                }
+                assertTrue(queries.isFinanceBlocked().executeAsOne())
+                queries.clearEvidence()
+                assertFalse(queries.isFinanceBlocked().executeAsOne())
+                // A persisted current-epoch restriction must read true, independently
+                // of pending evidence. This fixture exercises the predicate only.
+                queries.writeRun(stamp.databaseIdentity, stamp.replacementEpoch, 2L,
+                    stamp.auditGeneration, 0L, "", null, 1L, "predicate-fixture")
+                assertTrue(queries.isRestricted().executeAsOne())
+                assertTrue(queries.isFinanceBlocked().executeAsOne())
+            }
+        } finally {
+            key.fill(0)
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
     fun everyConnectionEnforcesForeignKeysAndTransactionsCommitOrRollback() {
         if (!System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) return
         val directory = Files.createTempDirectory("andrey-windows-transactions-").toFile()

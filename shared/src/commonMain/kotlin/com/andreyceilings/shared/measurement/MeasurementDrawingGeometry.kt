@@ -15,11 +15,27 @@ sealed interface MeasurementGeometryView {
     data object Unavailable : MeasurementGeometryView
 }
 
+/** Equivalent to removing whitespace and comparing with the empty object, without copying JSON. */
+internal fun isHistoricalRectangleDrawing(shape: String, drawingJson: String): Boolean {
+    if (shape != "rectangle") return false
+    var tokens = 0
+    for (character in drawingJson) {
+        if (character.isWhitespace()) continue
+        when (tokens) {
+            0 -> if (character != '{') return false
+            1 -> if (character != '}') return false
+            else -> return false
+        }
+        tokens++
+    }
+    return tokens == 2
+}
+
 fun measurementGeometryForViewing(
     shape: String, drawingJson: String, lengthMeters: Double, widthMeters: Double
 ): MeasurementGeometryView {
     // Only the actual historical empty-object format is a legacy fallback.
-    if (shape == "rectangle" && drawingJson.filterNot { it.isWhitespace() } == "{}") {
+    if (isHistoricalRectangleDrawing(shape, drawingJson)) {
         val legacy = MeasurementGeometryView.HistoricalRectangle(lengthMeters, widthMeters)
         return if (measurementDrawingContour(legacy) != null) legacy else MeasurementGeometryView.Unavailable
     }

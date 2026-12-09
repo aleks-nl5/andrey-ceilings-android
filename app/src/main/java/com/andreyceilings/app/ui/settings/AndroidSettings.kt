@@ -23,7 +23,8 @@ internal fun androidSettingsPlatform(
     page: SettingsPage?,
     database: CeilingsDatabase?,
     databaseStatus: String,
-    onDatabaseReplaced: (CeilingsDatabase) -> Unit,
+    onDatabaseReplaced: (CeilingsDatabase?) -> Unit,
+    auditStatus: com.andreyceilings.shared.db.DeferredAuditStatus? = null,
 ): SettingsPlatform {
     val strings = localizedAndroidContext()
     val context = LocalContext.current.applicationContext
@@ -52,8 +53,8 @@ internal fun androidSettingsPlatform(
             databaseDump.launch("andrey_ceilings_sqldelight_test.db")
         }
     }
-    LaunchedEffect(operations.reopenedDatabase) {
-        operations.takeReopenedDatabase()?.let(onReplaced)
+    LaunchedEffect(operations.reopenCompleted) {
+        if (operations.reopenCompleted) onReplaced(operations.takeReopenedDatabase())
     }
 
     val showVersion = page == SettingsPage.ABOUT || page == SettingsPage.ROOT
@@ -66,6 +67,7 @@ internal fun androidSettingsPlatform(
             info.versionName?.let { AppVersion(it, build) }
         }.getOrNull()
     }
+    val manualAuditRunning = operations.manualAuditRunning(database)
     return SettingsPlatform(
         backup = PortableBackupUi(
             busy = operations.portableBusy, status = operations.portableStatus?.text(strings),
@@ -115,6 +117,9 @@ internal fun androidSettingsPlatform(
             },
             inspect = { database?.let(operations::inspectDatabase) },
             checkpoint = { database?.let(operations::checkpoint) },
+            auditStatus = auditStatus?.let { deferredAuditMessage(strings, it, manualAuditRunning) },
+            runAudit = database?.takeIf { auditStatus != null && !manualAuditRunning }
+                ?.let { db -> { operations.runDeferredAudit(db) } },
         ),
         diagnostics = DiagnosticsUi(
             exportStatus = operations.databaseDumpStatus?.text(strings),

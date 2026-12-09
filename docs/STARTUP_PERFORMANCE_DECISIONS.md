@@ -41,3 +41,21 @@
 5. Present before/after evidence and risk-based comparative APK checklist on the three Android devices, independent code review and owner acceptance. No release claims from compile or emulator evidence alone. If a change has no demonstrable benefit or unacceptable tradeoff, omit/revert it. No broad repeat of N0 diagnostics unless a concrete finding warrants it.
 
 This implementation plan elaborates the approved decisions; exact measurement workload, profiling tool versions and any necessary deviations remain for review on the post-N3 baseline. No runtime edits, manual CI dispatch, Ready, merge, or authorization to begin future phases from this documentation checkpoint.
+
+
+## 07.12.2026 — owner-agreed audit lifecycle direction
+
+Physical PERF v2 shows frozen estimate audit dominates startup. Owner agreed to move full routine audit off startup into adaptive small batches, including minimized/background execution. [Design constraints and unresolved details](STARTUP_PERFORMANCE_DEFERRED_AUDIT.md). Preserve safety guarantees and full import/migration/recovery validation. Implementation pending.
+
+Owner approved fixed 7-day full audit cadence measured from last successful completion, resumable valid progress, no catch-up runs after absence, no overlapping backup and a manual check in DB diagnostics. Exact safety design pending; see canonical deferred audit document.
+
+Additional owner approvals: C change-aware resumable progress; C dynamic time budget (initial 50–100 ms, measured adjustment); C scope-aware integrity restrictions; recovery via independently verified previous revisions/measurement and existing validated backup/restore, no automatic repair, protect known-good backups. See canonical deferred audit document for constraints and remaining design.
+
+## 08.12.2026 — owner-approved remaining grouping
+
+A/B database/startup accepted at bounded physical performance/UI and QUICK scope. C: CPU, structured background work, visible priority and useful prefetch, subscriptions. D: RAM/cache/resource lifecycle. E: Compose/list/editor frame performance. F: Android Baseline/Startup Profiles, standard tooling, manual Performance CI, combined comparative review and owner-authorized FULL. One existing draft PR, no new functional scope, retain evidence-led acceptance and safety constraints. See package C inventory/implementation record.
+
+## 09.12.2026 — implementation accepted
+
+The 15 decisions were implemented in #215 A–F at the bounded scope described in [final closure](STARTUP_PERFORMANCE_CLOSURE.md). All owner physical checks accepted, Android FULL #1443, CMP FULL #1181 and QUICK #649 successful on recorded platform-applicable source SHAs. Owner merge preparation; no merged state claimed. Preserve manual tooling, known profile limitations and separate #193 control. No new product decision or G authorization.
+

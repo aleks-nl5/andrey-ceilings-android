@@ -31,12 +31,19 @@ internal data class RegistryFilter(
     val sort: RegistrySort,
     val ascending: Boolean = false
 ) {
+    val needsCeilingFinance: Boolean get() = query.isNotBlank() || statuses.isNotEmpty() || sort == RegistrySort.COST
+
     fun acceptsDate(epoch: Long, zone: TimeZone): Boolean {
         if (from == null && through == null) return true
         val date = dateOf(epoch, zone)
         return (from == null || date >= from) && (through == null || date <= through)
     }
 }
+
+/** A previous query result may remain visible, never authoritative, until replacement.
+ * Changes to any non-query filter still require a matching projection. */
+internal fun RegistryFilter.canRetainSearchProjection(requested: RegistryFilter): Boolean =
+    copy(query = requested.query) == requested
 
 internal enum class RegistryPeriod { ALL, TODAY, LAST_7_DAYS, MONTH, YEAR }
 

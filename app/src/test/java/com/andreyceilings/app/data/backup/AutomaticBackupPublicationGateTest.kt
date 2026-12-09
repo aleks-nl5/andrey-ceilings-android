@@ -9,6 +9,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AutomaticBackupPublicationGateTest {
+    @Test fun restrictionsOrReplacementPreventFinalPublicationAndRotation() {
+        val gate = AutomaticBackupPublicationGate()
+        val prepared = gate.capture()
+        var eligible = true
+        assertTrue(gate.canPublish(prepared) { eligible })
+        eligible = false
+        assertFalse(gate.canPublish(prepared) { eligible })
+        gate.invalidate()
+        eligible = true
+        assertFalse(gate.canPublish(prepared) { eligible })
+    }
+
     @Test fun oldProducerCannotBecomeCurrentAfterInvalidation() {
         val gate = AutomaticBackupPublicationGate()
         val old = gate.capture()

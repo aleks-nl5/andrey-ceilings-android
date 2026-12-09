@@ -6,6 +6,7 @@ import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlPreparedStatement
+import com.andreyceilings.shared.db.RawCommitNotifications
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantReadWriteLock
 
@@ -56,12 +57,16 @@ internal object ProductionDatabaseGate {
         }
     }
 
+    /** Final publication/rotation and a durable integrity incident cannot
+     * cross each other's admission boundary. Never suspend under this gate. */
+    fun <R> backupPublication(block: () -> R): R = calendarEffects(block)
+
     /**
      * A statement holds a read lease until its mapper finishes. A SQLDelight
      * transaction holds the same lease until AFTER its commit/rollback;
      * otherwise a restore could close the driver in the middle of a write.
      */
-    fun wrap(driver: SqlDriver): SqlDriver = RestorableSqlDriver(driver, access)
+    fun wrap(driver: SqlDriver): SqlDriver = RestorableSqlDriver(RawCommitNotifications(driver), access)
 }
 
 private class RestorableSqlDriver(

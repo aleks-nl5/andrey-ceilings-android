@@ -13,6 +13,26 @@ class CalendarIntegrationPolicyTest {
     private val date = LocalDate(2026, 11, 27)
     private val key = WorkOccurrenceKey("work", date)
 
+    @Test fun displayDateGroupingPreservesOrderOvernightAndZoneProjection() {
+        val first = sample(WorkTimeMode.DATE_ONLY)
+        val overnight = sample(WorkTimeMode.TIMED).let {
+            it.copy(key = it.key.copy(rootUuid = "overnight"), draft = it.draft.copy(
+                schedule = WorkSchedule(WorkTimeMode.TIMED, TimeZone.UTC,
+                    listOf(WorkDay(0, LocalTime(23, 0), LocalTime(1, 0))))))
+        }
+        val works = listOf(first, overnight)
+        for (zone in listOf(TimeZone.UTC, TimeZone.of("Europe/Stockholm"), TimeZone.of("America/New_York"))) {
+            val expected = works.flatMap { work -> work.displayDates(zone).map { it to work } }
+                .groupBy({ it.first }, { it.second })
+            val actual = calendarWorksByDisplayDate(works, zone)
+            assertEquals(expected, actual)
+            assertEquals(expected.keys.toList(), actual.keys.toList())
+        }
+        assertEquals(works, calendarWorksByDisplayDate(works, TimeZone.UTC)[date])
+        assertEquals(listOf(overnight), calendarWorksByDisplayDate(works, TimeZone.UTC)[date.shift(1)])
+        assertTrue(calendarWorksByDisplayDate(emptyList(), TimeZone.UTC).isEmpty())
+    }
+
     @Test fun externalAvailabilityIsSuppressedInProjectCalendarAndSearchEvenWithCachedData() {
         val cached = CalendarAvailability.Available(emptySet())
         var reads = 0

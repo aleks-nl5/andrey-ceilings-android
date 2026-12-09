@@ -3,9 +3,10 @@ package com.andreyceilings.app.data.security
 import android.content.Context
 import com.andreyceilings.app.data.db.CeilingsDatabase
 import com.andreyceilings.app.data.db.DatabaseFilenameTransition
+import com.andreyceilings.shared.db.rotateRestoredAuditEpoch
+import com.andreyceilings.shared.settings.BackupPhase
 import java.io.File
 import java.io.FileOutputStream
-import com.andreyceilings.shared.settings.BackupPhase
 
 /**
  * Staged SQLCipher restore with a durable encrypted rollback snapshot.
@@ -21,6 +22,10 @@ internal object SqlCipherRestoreManager {
 
     private fun rollbackFile(context: Context) =
         File(context.getDatabasePath(CeilingsDatabase.DATABASE_NAME).parentFile, ROLLBACK_NAME)
+
+    /** Inspect before recovery removes the marker, so this open cannot become routine. */
+    fun hasPendingRecovery(context: Context): Boolean =
+        DatabaseKeyManager.hasPendingRestore(context) || rollbackFile(context).exists()
 
     /** Fail closed rather than create an empty DB if crash recovery fails. */
     @Synchronized
@@ -93,6 +98,21 @@ internal object SqlCipherRestoreManager {
             }
         }
 
+    /** Called only after the existing backup verification and explicit restore confirmation. */
+    internal fun restoreConfirmed(context: Context, session: CeilingsDatabase, contents: PortableBackupPayload.Contents,
+        onPhase: (BackupPhase) -> Unit): CeilingsDatabase = CeilingsDatabase.withExclusiveRestoreLock {
+        check(CeilingsDatabase.isCurrentSession(session)) { "Restore session changed" }
+        val status = session.deferredAudit.readStatusForAdmission()
+        if (requiresRawRestore(status)) {
+            // Validate the incoming image before retiring even a restricted live session.
+            // Explicit confirmation and byte-exact rollback remain mandatory.
+            synchronized(this) {
+                restoreLocked(context.applicationContext, contents, null, rawRecovery = true,
+                    onPhase = onPhase, restrictedSession = session)
+            }
+        } else restoreWithProgress(context, contents, onPhase)
+    }
+
     /** Explicit UI confirmation is required; there must be no live session/driver. */
     fun restoreUnavailable(context: Context, contents: PortableBackupPayload.Contents, confirmed: Boolean,
         onCheckpoint: ((RestoreCheckpoint) -> Unit)? = null): CeilingsDatabase =
@@ -133,8 +153,10 @@ internal object SqlCipherRestoreManager {
         onCheckpoint: ((RestoreCheckpoint) -> Unit)?,
         stageOutput: (File) -> FileOutputStream = { FileOutputStream(it) },
         rawRecovery: Boolean = false,
-        onPhase: (BackupPhase) -> Unit = {}
+        onPhase: (BackupPhase) -> Unit = {},
+        restrictedSession: CeilingsDatabase? = null,
     ): CeilingsDatabase {
+        com.andreyceilings.app.data.backup.automaticBackupPublication.invalidate()
         onPhase(BackupPhase.PREPARING_RESTORE)
         recoverIfNeeded(context)
         // Normal restore has a verified session; resolve its actual path only after startup migration.
@@ -172,6 +194,10 @@ internal object SqlCipherRestoreManager {
             onPhase(BackupPhase.ROLLBACK)
             com.andreyceilings.app.calendar.CalendarReminderRuntime.pauseForRestore(context)
             if(rawRecovery) {
+                restrictedSession?.let {
+                    check(CeilingsDatabase.isCurrentSession(it)) { "Restore session changed" }
+                    CeilingsDatabase.closeAndReset()
+                }
                 check(!CeilingsDatabase.hasOpenSession())
                 val bundle=RawDatabaseRecovery.capture(RawDatabaseRecovery.root(context),live,
                     DatabaseKeyManager.currentWrappedForRecovery(context)) {
@@ -210,6 +236,10 @@ internal object SqlCipherRestoreManager {
             val restored = CeilingsDatabase.get(context)
             check(restored.checkIntegrity()) { "Імпортована БД не пройшла integrity_check." }
             onPhase(BackupPhase.FINALIZING)
+            rotateRestoredAuditEpoch(restored.driver)
+            // Make the replacement epoch durable before clearing the rollback marker.
+            val checkpoint = restored.checkpoint(CeilingsDatabase.WalMode.FULL)
+            check(checkpoint.complete && checkpoint.frames >= 0) { "Restored audit epoch checkpoint failed" }
             DatabaseKeyManager.finishPendingRestore(context)
             pending = false
             if(!rawRecovery) rollback.delete()
@@ -267,3 +297,6 @@ internal object SqlCipherRestoreManager {
             }
     }
 }
+
+/** Only the explicitly confirmed restricted-session path may use raw rollback. */
+internal fun requiresRawRestore(status: com.andreyceilings.shared.db.DeferredAuditStatus): Boolean = status.restricted

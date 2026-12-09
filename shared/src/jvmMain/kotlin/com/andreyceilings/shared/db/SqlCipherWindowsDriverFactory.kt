@@ -211,7 +211,7 @@ private class ConfiguredSqlCipherJdbcDriver(
                     if (rows.metaData.columnCount == 0) {
                         throw SQLException("SQLCipher executeQuery requires result columns; use execute for non-returning DML")
                     }
-                    mapper(JdbcCursor(rows))
+                    mapper(WindowsSqlCipherCursor(JdbcCursor(rows)))
                 }
             }
         } finally {
@@ -270,6 +270,14 @@ private class ConfiguredSqlCipherJdbcDriver(
         }
         toNotify.forEach(Query.Listener::queryResultsChanged)
     }
+}
+
+// Core 0.2.13 implements ResultSet.getLong/wasNull, but not getBoolean.
+// SQLite predicates (including EXISTS and OR) are integer 0/1. Keep SQLDelight's
+// nullable cursor contract and let read failures propagate; never turn an
+// unreadable audit flag into an unrestricted database. All other reads delegate.
+private class WindowsSqlCipherCursor(private val cursor: JdbcCursor) : SqlCursor by cursor {
+    override fun getBoolean(index: Int): Boolean? = cursor.getLong(index)?.let { it != 0L }
 }
 
 // Core 0.2.13 dispatches rowsets by the leading SQL keyword, not SQLite column

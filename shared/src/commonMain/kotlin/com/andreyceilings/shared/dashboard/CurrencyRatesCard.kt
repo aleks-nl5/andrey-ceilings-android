@@ -132,24 +132,20 @@ fun CurrencyRatesCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (snapshot?.rows.isNullOrEmpty()) {
-                Text(
-                    if (state.loading) stringResource(Res.string.rate_loading) else stringResource(Res.string.rate_unavailable),
-                    style = MaterialTheme.typography.bodySmall
-                )
-            } else {
-                snapshot!!.rows.forEach { rate ->
-                    val symbol = when (rate.title) {
+            // Always reserve the same three rows, including a genuinely empty cache.
+            // Network refresh keeps the last snapshot; missing pairs display a dash.
+            currencyRateSlots(snapshot).forEach { (title, rate) ->
+                    val symbol = when (title) {
                         "USD" -> "$"
                         "EUR" -> "€"
                         else -> "€/$"
                     }
-                    val hue = when (rate.title) {
+                    val hue = when (title) {
                         "USD" -> Color(0xFF16834A)
                         "EUR" -> Color(0xFF2878D0)
                         else -> Color(0xFF4F46E5)
                     }
-                    val symbolColor = when (rate.title) {
+                    val symbolColor = when (title) {
                         "USD" -> if (isDark) Color(0xFF75D9A1) else Color(0xFF0D693A)
                         "EUR" -> if (isDark) Color(0xFF8CC4FF) else Color(0xFF155FA8)
                         else -> if (isDark) Color(0xFFB8B0FF) else Color(0xFF3D36A8)
@@ -173,55 +169,61 @@ fun CurrencyRatesCard(
                         }
                         Spacer(Modifier.width(7.dp))
                         Text(
-                            rate.title, Modifier.weight(1.35f),
+                            title, Modifier.weight(1.35f),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            formatCurrencyRate(rate.buy, rate.title == "EUR/USD", region),
+                            rate?.let { formatCurrencyRate(it.buy, title == "EUR/USD", region) } ?: "—",
                             Modifier.weight(1f), textAlign = TextAlign.End,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold, fontSize = 13.sp
                         )
                         Text(
-                            formatCurrencyRate(rate.sell, rate.title == "EUR/USD", region),
+                            rate?.let { formatCurrencyRate(it.sell, title == "EUR/USD", region) } ?: "—",
                             Modifier.weight(1f), textAlign = TextAlign.End,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold, fontSize = 13.sp
                         )
                     }
-                }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val latestRateDate = snapshot?.rows?.maxOfOrNull { it.setAtSeconds }
-                Text(
-                    stringResource(Res.string.rate_set_at, if (latestRateDate != null && latestRateDate > 0L)
-                        formatDate(latestRateDate * 1000L) else "—"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    stringResource(Res.string.rate_updated_at, if (snapshot != null) formatDate(snapshot.fetchedAtMillis) else "—"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.End
-                )
+            // Dates and transient feedback share one two-line footer instead of
+            // inserting/removing a message row and moving the rest of the dashboard.
+            val message = state.message
+            val status = when {
+                message == CurrencyRatesMessage.FETCH_FAILED && snapshot == null ->
+                    stringResource(Res.string.rate_unavailable)
+                message != null -> stringResource(when (message) {
+                    CurrencyRatesMessage.FETCH_FAILED -> Res.string.rate_message_fetch_failed
+                    CurrencyRatesMessage.CACHE_FAILED -> Res.string.rate_message_cache_failed
+                    CurrencyRatesMessage.UPDATED -> Res.string.rate_message_updated
+                    CurrencyRatesMessage.UNCHANGED -> Res.string.rate_message_unchanged
+                })
+                snapshot == null && state.loading -> stringResource(Res.string.rate_loading)
+                snapshot == null -> stringResource(Res.string.rate_unavailable)
+                else -> null
             }
-            state.message?.let {
-                Text(
-                    stringResource(when (it) {
-                        CurrencyRatesMessage.FETCH_FAILED -> Res.string.rate_message_fetch_failed
-                        CurrencyRatesMessage.CACHE_FAILED -> Res.string.rate_message_cache_failed
-                        CurrencyRatesMessage.UPDATED -> Res.string.rate_message_updated
-                        CurrencyRatesMessage.UNCHANGED -> Res.string.rate_message_unchanged
-                    }), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
+            if (status != null) {
+                Text(status, Modifier.fillMaxWidth(), minLines = 2,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (message != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    val latestRateDate = snapshot?.rows?.maxOfOrNull { it.setAtSeconds }
+                    Text(
+                        stringResource(Res.string.rate_set_at, if (latestRateDate != null && latestRateDate > 0L)
+                            formatDate(latestRateDate * 1000L) else "—"),
+                        Modifier.weight(1f), minLines = 2, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        stringResource(Res.string.rate_updated_at, if (snapshot != null) formatDate(snapshot.fetchedAtMillis) else "—"),
+                        Modifier.weight(1f), minLines = 2, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End
+                    )
+                }
             }
         }
     }

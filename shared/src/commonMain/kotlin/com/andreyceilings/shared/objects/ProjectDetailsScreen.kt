@@ -176,6 +176,12 @@ private sealed interface DetailsState {
     data class Loaded(val data: ProjectDetailsData) : DetailsState
 }
 
+private data class ProjectCalendarUiRead(
+    val snapshot: ProjectCalendarPresentation? = null,
+    val resolved: Boolean = false,
+    val fresh: Boolean = false,
+)
+
 private sealed interface ProjectFinanceState {
     data object Loading : ProjectFinanceState
     data object Unavailable : ProjectFinanceState
@@ -213,7 +219,7 @@ internal fun ProjectDetailsScreen(
     val interactive = !nav3Scene || active
     // A callback retains its original ownership, never the latest incarnation.
     fun ownsInteraction() = interactive && nav3Ownership?.invoke() != false
-    val state = key(store, projectId) {
+    val rawState = key(store, projectId) {
         val cached = store?.cachedProjectDetails(projectId)
         val initial = when {
             store == null -> DetailsState.Unavailable
@@ -229,6 +235,23 @@ internal fun ProjectDetailsScreen(
             }
         }.value
     }
+    var financeRetry by remember(store, projectId) { mutableIntStateOf(0) }
+    val calendarEnabled = store != null && onCalendarEdit != null && onProjectCalendar != null
+    val hasProject = (rawState as? DetailsState.Loaded)?.data?.project != null
+    val calendarRead = if (!calendarEnabled || !hasProject) ProjectCalendarUiRead(resolved = true)
+    else key(store, projectId, interactive, active, financeRetry) {
+        val cached = store?.cachedProjectCalendarPresentation(projectId)
+        produceState(ProjectCalendarUiRead(cached, resolved = cached != null)) {
+            if (interactive && active && ownsInteraction()) {
+                store?.observeProjectCalendarPresentation(projectId)?.collect { snapshot ->
+                    if (ownsInteraction()) value = ProjectCalendarUiRead(snapshot, resolved = true, fresh = snapshot != null)
+                }
+            }
+        }.value
+    }
+    // Only the first uncached opening waits. Subsequent reactive results replace
+    // the complete presentation without dropping back to a loading layout.
+    val state = if (hasProject && calendarEnabled && !calendarRead.resolved) DetailsState.Loading else rawState
     val uriHandler = LocalUriHandler.current
     val visibleProject = (state as? DetailsState.Loaded)?.data?.project
     val elements = store?.measurementDetails?.elements
@@ -275,14 +298,14 @@ internal fun ProjectDetailsScreen(
             if (scrolling && ownsInteraction()) openCeilingSwipe = null
         }
     }
-    var financeRetry by remember(store, projectId) { mutableIntStateOf(0) }
-    val financeOwner = if (nav3Scene) true else active
-    val finance = if (visibleProject == null) ProjectFinanceState.Loading else key(store, projectId, financeOwner, financeRetry) {
-        val cached = store?.cachedProjectFinance(projectId)
-        val initial = if (cached == null) ProjectFinanceState.Loading
-            else cached.second?.let { ProjectFinanceState.Loaded(it) } ?: ProjectFinanceState.Unavailable
-        produceState<ProjectFinanceState>(initial, interactive) {
-            if (!interactive) return@produceState
+    var scheduleActionBusy by remember(store, projectId) { mutableStateOf(false) }
+    val finance = if (visibleProject == null) ProjectFinanceState.Loading
+    else if (calendarEnabled) calendarRead.snapshot?.summary?.let { ProjectFinanceState.Loaded(it) }
+        ?: ProjectFinanceState.Unavailable
+    else key(store, projectId) {
+        val cached = store?.cachedProjectFinance(projectId)?.let { ProjectFinanceState.Loaded(it) }
+        produceState<ProjectFinanceState>(cached ?: ProjectFinanceState.Loading, interactive, active, financeRetry) {
+            if (!interactive || !active) return@produceState
             val financeFlow = store?.observeProjectQuoteSummary(projectId)
                 ?.map<ProjectQuoteSummary?, ProjectFinanceState> {
                     if (it == null) ProjectFinanceState.Unavailable else ProjectFinanceState.Loaded(it)
@@ -647,16 +670,37 @@ internal fun ProjectDetailsScreen(
                             }
                         }
                         if (store != null && onCalendarEdit != null && onProjectCalendar != null) item(key = "calendar-works") {
-                            val cached = if (nav3Scene) store.cachedProjectCalendarUuid(projectId) else null
-                            val uuid by produceState(cached, store, projectId, interactive) {
-                                if (ownsInteraction()) value = store.calendarProjectUuid(projectId, retainForPreview = nav3Scene)
-                            }
-                            uuid?.let { projectUuid ->
+                            val presentation = calendarRead.snapshot
+                            if (presentation == null) {
+                                Text(stringResource(Res.string.work_unavailable), style = MaterialTheme.typography.bodySmall)
+                                if (interactive) TextButton(onClick = { if (canStartProjectAction()) financeRetry++ }) {
+                                    Text(stringResource(Res.string.p5d_retry))
+                                }
+                            } else {
+                                val projectUuid = presentation.projectUuid
                                 ProjectCalendarWorks(store.calendar, projectUuid,
-                                    (finance as? ProjectFinanceState.Loaded)?.summary?.hasApprovedQuote == true,
-                                    { if (canStartProjectAction()) onCalendarEdit(it) },
-                                    { if (canStartProjectAction()) onProjectCalendar(it) }, swipeState, interactive,
-                                    if (nav3Scene) ::canStartProjectAction else null)
+                                    presentation.showSchedule,
+                                    scheduleEnabled = calendarRead.fresh && !scheduleActionBusy && canStartProjectAction(),
+                                    onSchedule = {
+                                        if (calendarRead.fresh && !scheduleActionBusy && canStartProjectAction()) {
+                                            scheduleActionBusy = true
+                                            scope.launch {
+                                                try {
+                                                    val allowed = store.canScheduleProjectInstallation(projectId, projectUuid)
+                                                    if (canStartProjectAction()) {
+                                                        if (allowed) onCalendarEdit(CalendarEditorRoute.Create(projectUuid = projectUuid, installation = true))
+                                                        else financeRetry++
+                                                    }
+                                                } finally {
+                                                    scheduleActionBusy = false
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onEdit = { if (canStartProjectAction()) onCalendarEdit(it) },
+                                    onOpen = { if (canStartProjectAction()) onProjectCalendar(it) },
+                                    swipeState = swipeState, interactive = interactive,
+                                    nav3Ownership = if (nav3Scene) ::canStartProjectAction else null)
                             }
                         }
                         item(key = "measurements-heading") {
@@ -707,8 +751,7 @@ internal fun ProjectDetailsScreen(
                                 CompactCeilingCard(
                                     measurement, contours[measurement.uuid], quotes?.ceilings?.get(measurement.id),
                                     quoteUnavailable = finance == ProjectFinanceState.Unavailable ||
-                                        measurement.id in quotes?.unavailableCeilings.orEmpty(),
-                                    quoteLoading = finance == ProjectFinanceState.Loading
+                                        measurement.id in quotes?.unavailableCeilings.orEmpty()
                                 ) {
                                     if (!canStartProjectAction()) return@CompactCeilingCard
                                     if (rowWasOpen) {
@@ -1083,9 +1126,8 @@ private fun ProjectDetailsSummary(ceilings: List<ProjectMeasurement>, finance: P
     val summaryIconSize = 18.dp
     CompactMetricsRow(metrics?.first, metrics?.second, textStyle = summaryStyle, iconSize = summaryIconSize) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (finance == ProjectFinanceState.Loading) {
-                CeilingsLoadingBar(Modifier.width(64.dp), verticalPadding = 0.dp)
-            } else CompactMetric(Icons.Default.Payments, amount, label, summaryStyle, summaryIconSize)
+            // Keep the summary row present during the first read without an animated bar.
+            CompactMetric(Icons.Default.Payments, amount, label, summaryStyle, summaryIconSize)
             if (finance == ProjectFinanceState.Unavailable) {
                 IconButton(onClick = onRetry) {
                     Icon(Icons.Default.Refresh, stringResource(Res.string.p5d_retry), Modifier.size(16.dp))

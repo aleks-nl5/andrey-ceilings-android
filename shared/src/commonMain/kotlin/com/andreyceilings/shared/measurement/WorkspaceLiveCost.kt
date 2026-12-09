@@ -14,8 +14,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.andreyceilings.shared.livepricing.*
@@ -169,8 +173,22 @@ internal fun WorkspaceFinancialRow(line: LiveEstimateLine, showRate: Boolean = f
                 displayUnitLabel(line.unit), displayMoney(line.unitPriceCents, currency)), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             else if (line.quantityOrigin == QuantityOrigin.EXPLICIT_BILLABLE_OVERRIDE) {
-                Text(stringResource(Res.string.p5d_override_quantity, displayElementMilli(line.effectiveBillableQuantityMilli), displayUnitLabel(line.unit)),
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // Use a single text layout for both quantities, including saved quotes.
+                val original = displayElementMilli(line.sourceQuantityMilli)
+                val adjusted = displayElementMilli(line.effectiveBillableQuantityMilli)
+                val quantities = "$original → $adjusted"
+                val label = stringResource(Res.string.p5d_override_quantity, quantities, displayUnitLabel(line.unit))
+                val originalStart = label.indexOf(quantities)
+                val annotated = buildAnnotatedString {
+                    append(label)
+                    if (originalStart >= 0) addStyle(
+                        SpanStyle(textDecoration = TextDecoration.LineThrough),
+                        originalStart, originalStart + original.length
+                    )
+                }
+                Text(annotated, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Text(displayMoney(line.totalCents, currency), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)

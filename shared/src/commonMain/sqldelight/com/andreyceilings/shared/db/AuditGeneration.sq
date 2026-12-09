@@ -1,0 +1,920 @@
+CREATE TABLE audit_v32_generation (
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK (singleton = 1),
+    databaseIdentity TEXT NOT NULL CHECK (typeof(databaseIdentity) = 'text' AND length(databaseIdentity) = 32 AND databaseIdentity NOT GLOB '*[^0-9a-f]*'),
+    replacementEpoch TEXT NOT NULL CHECK (typeof(replacementEpoch) = 'text' AND length(replacementEpoch) = 32 AND replacementEpoch NOT GLOB '*[^0-9a-f]*'),
+    auditGeneration INTEGER NOT NULL CHECK (typeof(auditGeneration) = 'integer' AND auditGeneration >= 0),
+    financeGeneration INTEGER NOT NULL CHECK (typeof(financeGeneration) = 'integer' AND financeGeneration BETWEEN 0 AND auditGeneration)
+);
+
+CREATE TABLE audit_v32_project (
+    projectId INTEGER NOT NULL PRIMARY KEY REFERENCES projects(id) ON UPDATE CASCADE ON DELETE CASCADE CHECK (projectId > 0),
+    generation INTEGER NOT NULL CHECK (typeof(generation) = 'integer' AND generation >= 0)
+);
+
+CREATE TABLE audit_v33_finance_summary (
+    projectId INTEGER NOT NULL PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE ON UPDATE CASCADE,
+    projectUuid TEXT NOT NULL,
+    databaseIdentity TEXT NOT NULL,
+    replacementEpoch TEXT NOT NULL,
+    financeGeneration INTEGER NOT NULL,
+    projectGeneration INTEGER NOT NULL,
+    policyVersion INTEGER NOT NULL,
+    amounts TEXT NOT NULL,
+    proof TEXT NOT NULL
+);
+
+CREATE INDEX audit_v33_consolidated_workflow_project ON consolidated_workflow(projectId);
+CREATE INDEX audit_v33_consolidated_revisions_project ON consolidated_revisions(projectId);
+
+CREATE TABLE audit_v32_change (
+    oldOwner INTEGER,
+    newOwner INTEGER,
+    broadFinance INTEGER NOT NULL CHECK (broadFinance IN (0, 1))
+);
+
+CREATE INDEX audit_v32_series_measurement ON estimate_series(measurementUuid);
+CREATE INDEX audit_v32_member_measurement ON consolidated_members(measurementUuid);
+
+CREATE TRIGGER audit_v32_record AFTER INSERT ON audit_v32_change
+BEGIN
+    SELECT RAISE(ABORT, 'Invalid audit generation')
+        WHERE NOT EXISTS (SELECT 1 FROM audit_v32_generation WHERE singleton = 1
+            AND typeof(databaseIdentity) = 'text' AND length(databaseIdentity) = 32 AND databaseIdentity NOT GLOB '*[^0-9a-f]*'
+            AND typeof(replacementEpoch) = 'text' AND length(replacementEpoch) = 32 AND replacementEpoch NOT GLOB '*[^0-9a-f]*'
+            AND typeof(auditGeneration) = 'integer' AND auditGeneration BETWEEN 0 AND 9223372036854775806
+            AND typeof(financeGeneration) = 'integer' AND financeGeneration BETWEEN 0 AND auditGeneration);
+    SELECT RAISE(ABORT, 'Invalid project audit generation')
+        WHERE EXISTS (SELECT 1 FROM projects p LEFT JOIN audit_v32_project stamp ON stamp.projectId = p.id
+            WHERE p.id IN (new.oldOwner, new.newOwner)
+                AND (stamp.projectId IS NULL OR typeof(stamp.generation) != 'integer'
+                    OR stamp.generation NOT BETWEEN 0 AND (SELECT auditGeneration FROM audit_v32_generation WHERE singleton = 1)));
+    UPDATE audit_v32_generation
+        SET auditGeneration = auditGeneration + 1,
+            financeGeneration = CASE WHEN new.broadFinance = 1 OR new.oldOwner IS NULL OR new.newOwner IS NULL
+                OR (new.oldOwner != 0 AND NOT EXISTS (SELECT 1 FROM projects WHERE id = new.oldOwner))
+                OR (new.newOwner != 0 AND NOT EXISTS (SELECT 1 FROM projects WHERE id = new.newOwner))
+                THEN auditGeneration + 1 ELSE financeGeneration END
+        WHERE singleton = 1;
+    UPDATE audit_v32_project SET generation = (SELECT auditGeneration FROM audit_v32_generation WHERE singleton = 1)
+        WHERE projectId IN (new.oldOwner, new.newOwner);
+    DELETE FROM audit_v32_change WHERE rowid = new.rowid;
+END;
+
+CREATE TRIGGER audit_v32_projects_insert AFTER INSERT ON projects
+BEGIN
+    SELECT RAISE(ABORT, 'Invalid project audit identity') WHERE new.id <= 0;
+    INSERT INTO audit_v32_project(projectId, generation)
+        SELECT new.id, 0 WHERE NOT EXISTS (SELECT 1 FROM audit_v32_project WHERE projectId = new.id);
+    INSERT INTO audit_v32_change VALUES (0, new.id, 0);
+END;
+
+CREATE TRIGGER audit_v32_projects_update AFTER UPDATE ON projects
+WHEN old.id IS NOT new.id OR old.uuid IS NOT new.uuid OR old.deletedAt IS NOT new.deletedAt
+BEGIN
+    SELECT RAISE(ABORT, 'Invalid project audit identity') WHERE new.id <= 0;
+    UPDATE audit_v32_project SET projectId = new.id WHERE projectId = old.id AND old.id != new.id;
+    DELETE FROM audit_v33_finance_summary WHERE projectId = new.id AND new.deletedAt IS NOT NULL;
+    INSERT INTO audit_v32_change VALUES (0, new.id, old.id IS NOT new.id OR old.uuid IS NOT new.uuid);
+END;
+
+CREATE TRIGGER audit_v32_projects_delete AFTER DELETE ON projects
+BEGIN
+    DELETE FROM audit_v32_project WHERE projectId = old.id;
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_projects_collision_insert BEFORE INSERT ON projects
+WHEN EXISTS (SELECT 1 FROM projects current WHERE ((current.id = new.id AND new.id != -1) OR (current.uuid = new.uuid) OR (current.rowid = new.rowid)))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_projects_collision_update BEFORE UPDATE ON projects
+WHEN EXISTS (SELECT 1 FROM projects current WHERE ((current.id = new.id AND new.id != -1) OR (current.uuid = new.uuid) OR (current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_room_measurements_insert AFTER INSERT ON room_measurements
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        NULLIF(new.projectId, 0), (EXISTS (SELECT 1 FROM estimate_series WHERE measurementUuid = new.uuid) OR EXISTS (SELECT 1 FROM consolidated_members WHERE measurementUuid = new.uuid)));
+END;
+
+CREATE TRIGGER audit_v32_room_measurements_update AFTER UPDATE ON room_measurements
+WHEN old.id IS NOT new.id OR old.projectId IS NOT new.projectId OR old.uuid IS NOT new.uuid OR old.deletedAt IS NOT new.deletedAt
+BEGIN
+    INSERT INTO audit_v32_change VALUES (NULLIF(old.projectId, 0),
+        NULLIF(new.projectId, 0), old.id IS NOT new.id OR old.projectId IS NOT new.projectId OR old.uuid IS NOT new.uuid
+        OR EXISTS (SELECT 1 FROM estimate_series WHERE measurementUuid = new.uuid AND projectId IS NOT new.projectId));
+END;
+
+CREATE TRIGGER audit_v32_room_measurements_delete AFTER DELETE ON room_measurements
+BEGIN
+    INSERT INTO audit_v32_change VALUES (NULLIF(old.projectId, 0),
+        0, 1);
+END;
+
+CREATE TRIGGER audit_v32_room_measurements_collision_insert BEFORE INSERT ON room_measurements
+WHEN EXISTS (SELECT 1 FROM room_measurements current WHERE ((current.id = new.id AND new.id != -1) OR (current.uuid = new.uuid) OR (current.rowid = new.rowid)))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_room_measurements_collision_update BEFORE UPDATE ON room_measurements
+WHEN EXISTS (SELECT 1 FROM room_measurements current WHERE ((current.id = new.id AND new.id != -1) OR (current.uuid = new.uuid) OR (current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_series_insert AFTER INSERT ON estimate_series
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        NULLIF(new.projectId, 0), (new.measurementUuid IS NOT NULL AND (SELECT NULLIF(projectId, 0) FROM room_measurements WHERE uuid = new.measurementUuid) IS NOT new.projectId));
+END;
+
+CREATE TRIGGER audit_v32_estimate_series_update AFTER UPDATE OF seriesUuid, documentNumber, projectId, measurementUuid, policyTemplate, policyPrefix, policySequenceWidth, localSequence, createdAt, deletedAt, publicNumber ON estimate_series
+WHEN old.seriesUuid IS NOT new.seriesUuid OR old.documentNumber IS NOT new.documentNumber OR old.projectId IS NOT new.projectId OR old.measurementUuid IS NOT new.measurementUuid OR old.policyTemplate IS NOT new.policyTemplate OR old.policyPrefix IS NOT new.policyPrefix OR old.policySequenceWidth IS NOT new.policySequenceWidth OR old.localSequence IS NOT new.localSequence OR old.createdAt IS NOT new.createdAt OR old.deletedAt IS NOT new.deletedAt OR old.publicNumber IS NOT new.publicNumber
+BEGIN
+    INSERT INTO audit_v32_change VALUES (NULLIF(old.projectId, 0),
+        NULLIF(new.projectId, 0), (old.measurementUuid IS NOT NULL AND (SELECT NULLIF(projectId, 0) FROM room_measurements WHERE uuid = old.measurementUuid) IS NOT old.projectId) OR (new.measurementUuid IS NOT NULL AND (SELECT NULLIF(projectId, 0) FROM room_measurements WHERE uuid = new.measurementUuid) IS NOT new.projectId));
+END;
+
+CREATE TRIGGER audit_v32_estimate_series_delete AFTER DELETE ON estimate_series
+BEGIN
+    INSERT INTO audit_v32_change VALUES (NULLIF(old.projectId, 0),
+        0, (old.measurementUuid IS NOT NULL AND (SELECT NULLIF(projectId, 0) FROM room_measurements WHERE uuid = old.measurementUuid) IS NOT old.projectId));
+END;
+
+CREATE TRIGGER audit_v32_estimate_series_collision_insert BEFORE INSERT ON estimate_series
+WHEN EXISTS (SELECT 1 FROM estimate_series current WHERE ((current.seriesUuid = new.seriesUuid) OR (current.documentNumber = new.documentNumber) OR (current.publicNumber = new.publicNumber) OR (current.rowid = new.rowid)))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_series_collision_update BEFORE UPDATE ON estimate_series
+WHEN EXISTS (SELECT 1 FROM estimate_series current WHERE ((current.seriesUuid = new.seriesUuid) OR (current.documentNumber = new.documentNumber) OR (current.publicNumber = new.publicNumber) OR (current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revisions_insert AFTER INSERT ON estimate_revisions
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = new.seriesUuid), (EXISTS (SELECT 1 FROM consolidated_revisions WHERE revisionUuid = new.revisionUuid) OR (new.parentRevisionUuid IS NOT NULL AND (SELECT seriesUuid FROM estimate_revisions WHERE revisionUuid = new.parentRevisionUuid) IS NOT new.seriesUuid)));
+END;
+
+CREATE TRIGGER audit_v32_estimate_revisions_update AFTER UPDATE OF revisionUuid, seriesUuid, parentRevisionUuid, versionNumber, createdAt, sourceMeasurementJson, detailsJson, measurementPrecisionMeters, calculationRuleVersion, currency, moneyRoundingPolicy, totalCost ON estimate_revisions
+WHEN old.revisionUuid IS NOT new.revisionUuid OR old.seriesUuid IS NOT new.seriesUuid OR old.parentRevisionUuid IS NOT new.parentRevisionUuid OR old.versionNumber IS NOT new.versionNumber OR old.createdAt IS NOT new.createdAt OR old.sourceMeasurementJson IS NOT new.sourceMeasurementJson OR old.detailsJson IS NOT new.detailsJson OR old.measurementPrecisionMeters IS NOT new.measurementPrecisionMeters OR old.calculationRuleVersion IS NOT new.calculationRuleVersion OR old.currency IS NOT new.currency OR old.moneyRoundingPolicy IS NOT new.moneyRoundingPolicy OR old.totalCost IS NOT new.totalCost
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = old.seriesUuid),
+        (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = new.seriesUuid), (EXISTS (SELECT 1 FROM consolidated_revisions WHERE revisionUuid = old.revisionUuid) OR (old.parentRevisionUuid IS NOT NULL AND (SELECT seriesUuid FROM estimate_revisions WHERE revisionUuid = old.parentRevisionUuid) IS NOT old.seriesUuid)) OR (EXISTS (SELECT 1 FROM consolidated_revisions WHERE revisionUuid = new.revisionUuid) OR (new.parentRevisionUuid IS NOT NULL AND (SELECT seriesUuid FROM estimate_revisions WHERE revisionUuid = new.parentRevisionUuid) IS NOT new.seriesUuid)));
+END;
+
+CREATE TRIGGER audit_v32_estimate_revisions_delete AFTER DELETE ON estimate_revisions
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = old.seriesUuid),
+        0, (EXISTS (SELECT 1 FROM consolidated_revisions WHERE revisionUuid = old.revisionUuid) OR (old.parentRevisionUuid IS NOT NULL AND (SELECT seriesUuid FROM estimate_revisions WHERE revisionUuid = old.parentRevisionUuid) IS NOT old.seriesUuid)));
+END;
+
+CREATE TRIGGER audit_v32_estimate_revisions_collision_insert BEFORE INSERT ON estimate_revisions
+WHEN EXISTS (SELECT 1 FROM estimate_revisions current WHERE ((current.revisionUuid = new.revisionUuid) OR (current.seriesUuid = new.seriesUuid AND current.versionNumber = new.versionNumber) OR (current.rowid = new.rowid)))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revisions_collision_update BEFORE UPDATE ON estimate_revisions
+WHEN EXISTS (SELECT 1 FROM estimate_revisions current WHERE ((current.revisionUuid = new.revisionUuid) OR (current.seriesUuid = new.seriesUuid AND current.versionNumber = new.versionNumber) OR (current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_lines_insert AFTER INSERT ON estimate_revision_lines
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        (SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = new.revisionUuid), 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_lines_update AFTER UPDATE OF revisionUuid, sortIndex, stableCode, priceItemUuid, titleSnapshot, unitSnapshot, quantitySnapshot, unitPriceSnapshot, lineTotalSnapshot ON estimate_revision_lines
+WHEN old.revisionUuid IS NOT new.revisionUuid OR old.sortIndex IS NOT new.sortIndex OR old.stableCode IS NOT new.stableCode OR old.priceItemUuid IS NOT new.priceItemUuid OR old.titleSnapshot IS NOT new.titleSnapshot OR old.unitSnapshot IS NOT new.unitSnapshot OR old.quantitySnapshot IS NOT new.quantitySnapshot OR old.unitPriceSnapshot IS NOT new.unitPriceSnapshot OR old.lineTotalSnapshot IS NOT new.lineTotalSnapshot
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = old.revisionUuid),
+        (SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = new.revisionUuid), 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_lines_delete AFTER DELETE ON estimate_revision_lines
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = old.revisionUuid),
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_v1_frozen_insert AFTER INSERT ON estimate_v1_frozen
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        (SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = new.revisionUuid), 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_v1_frozen_update AFTER UPDATE OF revisionUuid, payload, subtotalCents, discountBasisPoints, discountCents, totalCents ON estimate_v1_frozen
+WHEN old.revisionUuid IS NOT new.revisionUuid OR old.payload IS NOT new.payload OR old.subtotalCents IS NOT new.subtotalCents OR old.discountBasisPoints IS NOT new.discountBasisPoints OR old.discountCents IS NOT new.discountCents OR old.totalCents IS NOT new.totalCents
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = old.revisionUuid),
+        (SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = new.revisionUuid), 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_v1_frozen_delete AFTER DELETE ON estimate_v1_frozen
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = old.revisionUuid),
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_frozen_insert AFTER INSERT ON estimate_revision_frozen
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        (SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = new.revisionUuid), 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_frozen_update AFTER UPDATE OF revisionUuid, payload, subtotalCents, discountBasisPoints, discountCents, totalCents ON estimate_revision_frozen
+WHEN old.revisionUuid IS NOT new.revisionUuid OR old.payload IS NOT new.payload OR old.subtotalCents IS NOT new.subtotalCents OR old.discountBasisPoints IS NOT new.discountBasisPoints OR old.discountCents IS NOT new.discountCents OR old.totalCents IS NOT new.totalCents
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = old.revisionUuid),
+        (SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = new.revisionUuid), 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_frozen_delete AFTER DELETE ON estimate_revision_frozen
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = old.revisionUuid),
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_tombstones_insert AFTER INSERT ON estimate_revision_tombstones
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        (SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = new.revisionUuid), 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_tombstones_update AFTER UPDATE OF revisionUuid, deletedAt ON estimate_revision_tombstones
+WHEN old.revisionUuid IS NOT new.revisionUuid OR old.deletedAt IS NOT new.deletedAt
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = old.revisionUuid),
+        (SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = new.revisionUuid), 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_tombstones_delete AFTER DELETE ON estimate_revision_tombstones
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = old.revisionUuid),
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_workflow_insert AFTER INSERT ON estimate_revision_workflow
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        (SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = new.revisionUuid), 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_workflow_update AFTER UPDATE OF revisionUuid, status, version, updatedAt ON estimate_revision_workflow
+WHEN old.revisionUuid IS NOT new.revisionUuid OR old.status IS NOT new.status OR old.version IS NOT new.version OR old.updatedAt IS NOT new.updatedAt
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = old.revisionUuid),
+        (SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = new.revisionUuid), 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_workflow_delete AFTER DELETE ON estimate_revision_workflow
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = old.revisionUuid),
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_issuer_individual_revisions_insert AFTER INSERT ON issuer_individual_revisions
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        (SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = new.revisionUuid), 0);
+END;
+
+CREATE TRIGGER audit_v32_issuer_individual_revisions_update AFTER UPDATE OF revisionUuid, snapshotDigest ON issuer_individual_revisions
+WHEN old.revisionUuid IS NOT new.revisionUuid OR old.snapshotDigest IS NOT new.snapshotDigest
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = old.revisionUuid),
+        (SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = new.revisionUuid), 0);
+END;
+
+CREATE TRIGGER audit_v32_issuer_individual_revisions_delete AFTER DELETE ON issuer_individual_revisions
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = old.revisionUuid),
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_workflow_insert AFTER INSERT ON estimate_workflow
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = new.seriesUuid), 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_workflow_update AFTER UPDATE OF seriesUuid, status, version, updatedAt ON estimate_workflow
+WHEN old.seriesUuid IS NOT new.seriesUuid OR old.status IS NOT new.status OR old.version IS NOT new.version OR old.updatedAt IS NOT new.updatedAt
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = old.seriesUuid),
+        (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = new.seriesUuid), 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_workflow_delete AFTER DELETE ON estimate_workflow
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = old.seriesUuid),
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_choice_insert AFTER INSERT ON estimate_revision_choice
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = new.seriesUuid), (new.selectedRevisionUuid IS NOT NULL AND (SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = new.selectedRevisionUuid) IS NOT (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = new.seriesUuid)));
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_choice_update AFTER UPDATE OF seriesUuid, selectedRevisionUuid, version, updatedAt ON estimate_revision_choice
+WHEN old.seriesUuid IS NOT new.seriesUuid OR old.selectedRevisionUuid IS NOT new.selectedRevisionUuid OR old.version IS NOT new.version OR old.updatedAt IS NOT new.updatedAt
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = old.seriesUuid),
+        (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = new.seriesUuid), (old.selectedRevisionUuid IS NOT NULL AND (SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = old.selectedRevisionUuid) IS NOT (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = old.seriesUuid)) OR (new.selectedRevisionUuid IS NOT NULL AND (SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = new.selectedRevisionUuid) IS NOT (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = new.seriesUuid)));
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_choice_delete AFTER DELETE ON estimate_revision_choice
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = old.seriesUuid),
+        0, (old.selectedRevisionUuid IS NOT NULL AND (SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = old.selectedRevisionUuid) IS NOT (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = old.seriesUuid)));
+END;
+
+CREATE TRIGGER audit_v32_estimate_save_receipts_insert AFTER INSERT ON estimate_save_receipts
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = new.seriesUuid), ((SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = new.revisionUuid) IS NOT (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = new.seriesUuid) OR EXISTS (SELECT 1 FROM estimate_revision_receipts WHERE operationUuid = new.operationUuid) OR EXISTS (SELECT 1 FROM estimate_number_reservations WHERE operationUuid = new.operationUuid) OR EXISTS (SELECT 1 FROM consolidated_revisions WHERE operationUuid = new.operationUuid)));
+END;
+
+CREATE TRIGGER audit_v32_estimate_save_receipts_update AFTER UPDATE OF operationUuid, command, seriesUuid, revisionUuid ON estimate_save_receipts
+WHEN old.operationUuid IS NOT new.operationUuid OR old.command IS NOT new.command OR old.seriesUuid IS NOT new.seriesUuid OR old.revisionUuid IS NOT new.revisionUuid
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = old.seriesUuid),
+        (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = new.seriesUuid), ((SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = old.revisionUuid) IS NOT (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = old.seriesUuid) OR EXISTS (SELECT 1 FROM estimate_revision_receipts WHERE operationUuid = old.operationUuid) OR EXISTS (SELECT 1 FROM estimate_number_reservations WHERE operationUuid = old.operationUuid) OR EXISTS (SELECT 1 FROM consolidated_revisions WHERE operationUuid = old.operationUuid)) OR ((SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = new.revisionUuid) IS NOT (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = new.seriesUuid) OR EXISTS (SELECT 1 FROM estimate_revision_receipts WHERE operationUuid = new.operationUuid) OR EXISTS (SELECT 1 FROM estimate_number_reservations WHERE operationUuid = new.operationUuid) OR EXISTS (SELECT 1 FROM consolidated_revisions WHERE operationUuid = new.operationUuid)));
+END;
+
+CREATE TRIGGER audit_v32_estimate_save_receipts_delete AFTER DELETE ON estimate_save_receipts
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = old.seriesUuid),
+        0, ((SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = old.revisionUuid) IS NOT (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = old.seriesUuid) OR EXISTS (SELECT 1 FROM estimate_revision_receipts WHERE operationUuid = old.operationUuid) OR EXISTS (SELECT 1 FROM estimate_number_reservations WHERE operationUuid = old.operationUuid) OR EXISTS (SELECT 1 FROM consolidated_revisions WHERE operationUuid = old.operationUuid)));
+END;
+
+CREATE TRIGGER audit_v32_estimate_save_receipts_collision_insert BEFORE INSERT ON estimate_save_receipts
+WHEN EXISTS (SELECT 1 FROM estimate_save_receipts current WHERE ((current.operationUuid = new.operationUuid) OR (current.revisionUuid = new.revisionUuid) OR (current.seriesUuid = new.seriesUuid) OR (current.rowid = new.rowid)))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_save_receipts_collision_update BEFORE UPDATE ON estimate_save_receipts
+WHEN EXISTS (SELECT 1 FROM estimate_save_receipts current WHERE ((current.operationUuid = new.operationUuid) OR (current.revisionUuid = new.revisionUuid) OR (current.seriesUuid = new.seriesUuid) OR (current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_receipts_insert AFTER INSERT ON estimate_revision_receipts
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = new.seriesUuid), ((SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = new.revisionUuid) IS NOT (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = new.seriesUuid) OR EXISTS (SELECT 1 FROM estimate_save_receipts WHERE operationUuid = new.operationUuid) OR EXISTS (SELECT 1 FROM estimate_number_reservations WHERE operationUuid = new.operationUuid) OR EXISTS (SELECT 1 FROM consolidated_revisions WHERE operationUuid = new.operationUuid)));
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_receipts_update AFTER UPDATE OF operationUuid, command, seriesUuid, revisionUuid ON estimate_revision_receipts
+WHEN old.operationUuid IS NOT new.operationUuid OR old.command IS NOT new.command OR old.seriesUuid IS NOT new.seriesUuid OR old.revisionUuid IS NOT new.revisionUuid
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = old.seriesUuid),
+        (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = new.seriesUuid), ((SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = old.revisionUuid) IS NOT (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = old.seriesUuid) OR EXISTS (SELECT 1 FROM estimate_save_receipts WHERE operationUuid = old.operationUuid) OR EXISTS (SELECT 1 FROM estimate_number_reservations WHERE operationUuid = old.operationUuid) OR EXISTS (SELECT 1 FROM consolidated_revisions WHERE operationUuid = old.operationUuid)) OR ((SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = new.revisionUuid) IS NOT (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = new.seriesUuid) OR EXISTS (SELECT 1 FROM estimate_save_receipts WHERE operationUuid = new.operationUuid) OR EXISTS (SELECT 1 FROM estimate_number_reservations WHERE operationUuid = new.operationUuid) OR EXISTS (SELECT 1 FROM consolidated_revisions WHERE operationUuid = new.operationUuid)));
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_receipts_delete AFTER DELETE ON estimate_revision_receipts
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = old.seriesUuid),
+        0, ((SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = old.revisionUuid) IS NOT (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = old.seriesUuid) OR EXISTS (SELECT 1 FROM estimate_save_receipts WHERE operationUuid = old.operationUuid) OR EXISTS (SELECT 1 FROM estimate_number_reservations WHERE operationUuid = old.operationUuid) OR EXISTS (SELECT 1 FROM consolidated_revisions WHERE operationUuid = old.operationUuid)));
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_receipts_collision_insert BEFORE INSERT ON estimate_revision_receipts
+WHEN EXISTS (SELECT 1 FROM estimate_revision_receipts current WHERE ((current.operationUuid = new.operationUuid) OR (current.revisionUuid = new.revisionUuid) OR (current.rowid = new.rowid)))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_receipts_collision_update BEFORE UPDATE ON estimate_revision_receipts
+WHEN EXISTS (SELECT 1 FROM estimate_revision_receipts current WHERE ((current.operationUuid = new.operationUuid) OR (current.revisionUuid = new.revisionUuid) OR (current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_consolidated_series_insert AFTER INSERT ON consolidated_series
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        NULLIF(new.projectId, 0), 0);
+END;
+
+CREATE TRIGGER audit_v32_consolidated_series_update AFTER UPDATE OF seriesUuid, projectId ON consolidated_series
+WHEN old.seriesUuid IS NOT new.seriesUuid OR old.projectId IS NOT new.projectId
+BEGIN
+    INSERT INTO audit_v32_change VALUES (NULLIF(old.projectId, 0),
+        NULLIF(new.projectId, 0), 0);
+END;
+
+CREATE TRIGGER audit_v32_consolidated_series_delete AFTER DELETE ON consolidated_series
+BEGIN
+    INSERT INTO audit_v32_change VALUES (NULLIF(old.projectId, 0),
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_consolidated_series_collision_insert BEFORE INSERT ON consolidated_series
+WHEN EXISTS (SELECT 1 FROM consolidated_series current WHERE ((current.seriesUuid = new.seriesUuid) OR (current.projectId = new.projectId) OR (current.rowid = new.rowid)))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_consolidated_series_collision_update BEFORE UPDATE ON consolidated_series
+WHEN EXISTS (SELECT 1 FROM consolidated_series current WHERE ((current.seriesUuid = new.seriesUuid) OR (current.projectId = new.projectId) OR (current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_consolidated_revisions_insert AFTER INSERT ON consolidated_revisions
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        NULLIF(new.projectId, 0), (new.projectId IS NOT (SELECT projectId FROM consolidated_series WHERE seriesUuid = new.seriesUuid) OR EXISTS (SELECT 1 FROM estimate_revisions WHERE revisionUuid = new.revisionUuid) OR EXISTS (SELECT 1 FROM estimate_save_receipts WHERE operationUuid = new.operationUuid) OR EXISTS (SELECT 1 FROM estimate_revision_receipts WHERE operationUuid = new.operationUuid) OR EXISTS (SELECT 1 FROM estimate_number_reservations WHERE operationUuid = new.operationUuid)));
+END;
+
+CREATE TRIGGER audit_v32_consolidated_revisions_update AFTER UPDATE OF revisionUuid, seriesUuid, projectId, versionNumber, parentRevisionUuid, createdAt, title, finalCents, discountMode, discountValue, payload, proof, draftProof, operationUuid, command, currency ON consolidated_revisions
+WHEN old.revisionUuid IS NOT new.revisionUuid OR old.seriesUuid IS NOT new.seriesUuid OR old.projectId IS NOT new.projectId OR old.versionNumber IS NOT new.versionNumber OR old.parentRevisionUuid IS NOT new.parentRevisionUuid OR old.createdAt IS NOT new.createdAt OR old.title IS NOT new.title OR old.finalCents IS NOT new.finalCents OR old.discountMode IS NOT new.discountMode OR old.discountValue IS NOT new.discountValue OR old.payload IS NOT new.payload OR old.proof IS NOT new.proof OR old.draftProof IS NOT new.draftProof OR old.operationUuid IS NOT new.operationUuid OR old.command IS NOT new.command OR old.currency IS NOT new.currency
+BEGIN
+    INSERT INTO audit_v32_change VALUES (NULLIF(old.projectId, 0),
+        NULLIF(new.projectId, 0), (old.projectId IS NOT (SELECT projectId FROM consolidated_series WHERE seriesUuid = old.seriesUuid) OR EXISTS (SELECT 1 FROM estimate_revisions WHERE revisionUuid = old.revisionUuid) OR EXISTS (SELECT 1 FROM estimate_save_receipts WHERE operationUuid = old.operationUuid) OR EXISTS (SELECT 1 FROM estimate_revision_receipts WHERE operationUuid = old.operationUuid) OR EXISTS (SELECT 1 FROM estimate_number_reservations WHERE operationUuid = old.operationUuid)) OR (new.projectId IS NOT (SELECT projectId FROM consolidated_series WHERE seriesUuid = new.seriesUuid) OR EXISTS (SELECT 1 FROM estimate_revisions WHERE revisionUuid = new.revisionUuid) OR EXISTS (SELECT 1 FROM estimate_save_receipts WHERE operationUuid = new.operationUuid) OR EXISTS (SELECT 1 FROM estimate_revision_receipts WHERE operationUuid = new.operationUuid) OR EXISTS (SELECT 1 FROM estimate_number_reservations WHERE operationUuid = new.operationUuid)));
+END;
+
+CREATE TRIGGER audit_v32_consolidated_revisions_delete AFTER DELETE ON consolidated_revisions
+BEGIN
+    INSERT INTO audit_v32_change VALUES (NULLIF(old.projectId, 0),
+        0, (old.projectId IS NOT (SELECT projectId FROM consolidated_series WHERE seriesUuid = old.seriesUuid) OR EXISTS (SELECT 1 FROM estimate_revisions WHERE revisionUuid = old.revisionUuid) OR EXISTS (SELECT 1 FROM estimate_save_receipts WHERE operationUuid = old.operationUuid) OR EXISTS (SELECT 1 FROM estimate_revision_receipts WHERE operationUuid = old.operationUuid) OR EXISTS (SELECT 1 FROM estimate_number_reservations WHERE operationUuid = old.operationUuid)));
+END;
+
+CREATE TRIGGER audit_v32_consolidated_revisions_collision_insert BEFORE INSERT ON consolidated_revisions
+WHEN EXISTS (SELECT 1 FROM consolidated_revisions current WHERE ((current.revisionUuid = new.revisionUuid) OR (current.operationUuid = new.operationUuid) OR (current.seriesUuid = new.seriesUuid AND current.versionNumber = new.versionNumber) OR (current.seriesUuid = new.seriesUuid AND current.draftProof = new.draftProof) OR (current.rowid = new.rowid)))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_consolidated_revisions_collision_update BEFORE UPDATE ON consolidated_revisions
+WHEN EXISTS (SELECT 1 FROM consolidated_revisions current WHERE ((current.revisionUuid = new.revisionUuid) OR (current.operationUuid = new.operationUuid) OR (current.seriesUuid = new.seriesUuid AND current.versionNumber = new.versionNumber) OR (current.seriesUuid = new.seriesUuid AND current.draftProof = new.draftProof) OR (current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_consolidated_members_insert AFTER INSERT ON consolidated_members
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        (SELECT NULLIF(projectId, 0) FROM consolidated_revisions WHERE revisionUuid = new.consolidatedRevisionUuid), ((SELECT NULLIF(projectId, 0) FROM room_measurements WHERE uuid = new.measurementUuid) IS NOT (SELECT NULLIF(projectId, 0) FROM consolidated_revisions WHERE revisionUuid = new.consolidatedRevisionUuid) OR (SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = new.individualRevisionUuid) IS NOT (SELECT NULLIF(projectId, 0) FROM consolidated_revisions WHERE revisionUuid = new.consolidatedRevisionUuid)));
+END;
+
+CREATE TRIGGER audit_v32_consolidated_members_update AFTER UPDATE OF consolidatedRevisionUuid, position, measurementUuid, individualRevisionUuid ON consolidated_members
+WHEN old.consolidatedRevisionUuid IS NOT new.consolidatedRevisionUuid OR old.position IS NOT new.position OR old.measurementUuid IS NOT new.measurementUuid OR old.individualRevisionUuid IS NOT new.individualRevisionUuid
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(projectId, 0) FROM consolidated_revisions WHERE revisionUuid = old.consolidatedRevisionUuid),
+        (SELECT NULLIF(projectId, 0) FROM consolidated_revisions WHERE revisionUuid = new.consolidatedRevisionUuid), ((SELECT NULLIF(projectId, 0) FROM room_measurements WHERE uuid = old.measurementUuid) IS NOT (SELECT NULLIF(projectId, 0) FROM consolidated_revisions WHERE revisionUuid = old.consolidatedRevisionUuid) OR (SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = old.individualRevisionUuid) IS NOT (SELECT NULLIF(projectId, 0) FROM consolidated_revisions WHERE revisionUuid = old.consolidatedRevisionUuid)) OR ((SELECT NULLIF(projectId, 0) FROM room_measurements WHERE uuid = new.measurementUuid) IS NOT (SELECT NULLIF(projectId, 0) FROM consolidated_revisions WHERE revisionUuid = new.consolidatedRevisionUuid) OR (SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = new.individualRevisionUuid) IS NOT (SELECT NULLIF(projectId, 0) FROM consolidated_revisions WHERE revisionUuid = new.consolidatedRevisionUuid)));
+END;
+
+CREATE TRIGGER audit_v32_consolidated_members_delete AFTER DELETE ON consolidated_members
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(projectId, 0) FROM consolidated_revisions WHERE revisionUuid = old.consolidatedRevisionUuid),
+        0, ((SELECT NULLIF(projectId, 0) FROM room_measurements WHERE uuid = old.measurementUuid) IS NOT (SELECT NULLIF(projectId, 0) FROM consolidated_revisions WHERE revisionUuid = old.consolidatedRevisionUuid) OR (SELECT NULLIF(s.projectId, 0) FROM estimate_revisions r JOIN estimate_series s ON s.seriesUuid = r.seriesUuid WHERE r.revisionUuid = old.individualRevisionUuid) IS NOT (SELECT NULLIF(projectId, 0) FROM consolidated_revisions WHERE revisionUuid = old.consolidatedRevisionUuid)));
+END;
+
+CREATE TRIGGER audit_v32_consolidated_workflow_insert AFTER INSERT ON consolidated_workflow
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        NULLIF(new.projectId, 0), ((SELECT NULLIF(projectId, 0) FROM consolidated_revisions WHERE revisionUuid = new.revisionUuid) IS NOT new.projectId));
+END;
+
+CREATE TRIGGER audit_v32_consolidated_workflow_update AFTER UPDATE OF revisionUuid, projectId, status, version, updatedAt, deletedAt ON consolidated_workflow
+WHEN old.revisionUuid IS NOT new.revisionUuid OR old.projectId IS NOT new.projectId OR old.status IS NOT new.status OR old.version IS NOT new.version OR old.updatedAt IS NOT new.updatedAt OR old.deletedAt IS NOT new.deletedAt
+BEGIN
+    INSERT INTO audit_v32_change VALUES (NULLIF(old.projectId, 0),
+        NULLIF(new.projectId, 0), ((SELECT NULLIF(projectId, 0) FROM consolidated_revisions WHERE revisionUuid = old.revisionUuid) IS NOT old.projectId) OR ((SELECT NULLIF(projectId, 0) FROM consolidated_revisions WHERE revisionUuid = new.revisionUuid) IS NOT new.projectId));
+END;
+
+CREATE TRIGGER audit_v32_consolidated_workflow_delete AFTER DELETE ON consolidated_workflow
+BEGIN
+    INSERT INTO audit_v32_change VALUES (NULLIF(old.projectId, 0),
+        0, ((SELECT NULLIF(projectId, 0) FROM consolidated_revisions WHERE revisionUuid = old.revisionUuid) IS NOT old.projectId));
+END;
+
+CREATE TRIGGER audit_v32_consolidated_workflow_collision_insert BEFORE INSERT ON consolidated_workflow
+WHEN EXISTS (SELECT 1 FROM consolidated_workflow current WHERE ((current.revisionUuid = new.revisionUuid) OR (current.projectId = new.projectId AND current.status = 'APPROVED' AND new.status = 'APPROVED') OR (current.rowid = new.rowid)))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_consolidated_workflow_collision_update BEFORE UPDATE ON consolidated_workflow
+WHEN EXISTS (SELECT 1 FROM consolidated_workflow current WHERE ((current.revisionUuid = new.revisionUuid) OR (current.projectId = new.projectId AND current.status = 'APPROVED' AND new.status = 'APPROVED') OR (current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_issuer_consolidated_revisions_insert AFTER INSERT ON issuer_consolidated_revisions
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        (SELECT NULLIF(projectId, 0) FROM consolidated_revisions WHERE revisionUuid = new.revisionUuid), 0);
+END;
+
+CREATE TRIGGER audit_v32_issuer_consolidated_revisions_update AFTER UPDATE OF revisionUuid, snapshotDigest ON issuer_consolidated_revisions
+WHEN old.revisionUuid IS NOT new.revisionUuid OR old.snapshotDigest IS NOT new.snapshotDigest
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(projectId, 0) FROM consolidated_revisions WHERE revisionUuid = old.revisionUuid),
+        (SELECT NULLIF(projectId, 0) FROM consolidated_revisions WHERE revisionUuid = new.revisionUuid), 0);
+END;
+
+CREATE TRIGGER audit_v32_issuer_consolidated_revisions_delete AFTER DELETE ON issuer_consolidated_revisions
+BEGIN
+    INSERT INTO audit_v32_change VALUES ((SELECT NULLIF(projectId, 0) FROM consolidated_revisions WHERE revisionUuid = old.revisionUuid),
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_number_reservations_insert AFTER INSERT ON estimate_number_reservations
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, (new.operationUuid IS NOT NULL OR (SELECT NULLIF(projectId, 0) FROM estimate_series WHERE seriesUuid = new.seriesUuid) IS NOT NULL OR (SELECT projectId FROM consolidated_series WHERE seriesUuid = new.seriesUuid) IS NOT NULL));
+END;
+
+CREATE TRIGGER audit_v32_estimate_number_reservations_update AFTER UPDATE OF seriesUuid, publicNumber, estimateType, issueDate, issueYear, sequence, policy, counterMode, operationUuid, command ON estimate_number_reservations
+WHEN old.seriesUuid IS NOT new.seriesUuid OR old.publicNumber IS NOT new.publicNumber OR old.estimateType IS NOT new.estimateType OR old.issueDate IS NOT new.issueDate OR old.issueYear IS NOT new.issueYear OR old.sequence IS NOT new.sequence OR old.policy IS NOT new.policy OR old.counterMode IS NOT new.counterMode OR old.operationUuid IS NOT new.operationUuid OR old.command IS NOT new.command
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_number_reservations_delete AFTER DELETE ON estimate_number_reservations
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_number_reservations_collision_insert BEFORE INSERT ON estimate_number_reservations
+WHEN EXISTS (SELECT 1 FROM estimate_number_reservations current WHERE ((current.seriesUuid = new.seriesUuid) OR (current.publicNumber = new.publicNumber) OR (current.issueYear = new.issueYear AND current.estimateType = new.estimateType AND current.sequence = new.sequence) OR (current.operationUuid = new.operationUuid) OR (current.rowid = new.rowid)))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_number_reservations_collision_update BEFORE UPDATE ON estimate_number_reservations
+WHEN EXISTS (SELECT 1 FROM estimate_number_reservations current WHERE ((current.seriesUuid = new.seriesUuid) OR (current.publicNumber = new.publicNumber) OR (current.issueYear = new.issueYear AND current.estimateType = new.estimateType AND current.sequence = new.sequence) OR (current.operationUuid = new.operationUuid) OR (current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_issuer_assets_insert AFTER INSERT ON issuer_assets
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 1);
+END;
+
+CREATE TRIGGER audit_v32_issuer_assets_update AFTER UPDATE OF digest, mimeType, width, height, content ON issuer_assets
+WHEN old.digest IS NOT new.digest OR old.mimeType IS NOT new.mimeType OR old.width IS NOT new.width OR old.height IS NOT new.height OR old.content IS NOT new.content
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 1);
+END;
+
+CREATE TRIGGER audit_v32_issuer_assets_delete AFTER DELETE ON issuer_assets
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 1);
+END;
+
+CREATE TRIGGER audit_v32_issuer_snapshots_insert AFTER INSERT ON issuer_snapshots
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 1);
+END;
+
+CREATE TRIGGER audit_v32_issuer_snapshots_update AFTER UPDATE OF digest, fields, logoDigest, signatureDigest ON issuer_snapshots
+WHEN old.digest IS NOT new.digest OR old.fields IS NOT new.fields OR old.logoDigest IS NOT new.logoDigest OR old.signatureDigest IS NOT new.signatureDigest
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 1);
+END;
+
+CREATE TRIGGER audit_v32_issuer_snapshots_delete AFTER DELETE ON issuer_snapshots
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_issuance_policy_insert AFTER INSERT ON estimate_issuance_policy
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_issuance_policy_update AFTER UPDATE OF id, policy ON estimate_issuance_policy
+WHEN old.id IS NOT new.id OR old.policy IS NOT new.policy
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_issuance_policy_delete AFTER DELETE ON estimate_issuance_policy
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_number_settings_insert AFTER INSERT ON estimate_number_settings
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_number_settings_update AFTER UPDATE OF id, template, prefix, sequenceWidth, nextSequence, suffixLabel ON estimate_number_settings
+WHEN old.id IS NOT new.id OR old.template IS NOT new.template OR old.prefix IS NOT new.prefix OR old.sequenceWidth IS NOT new.sequenceWidth OR old.nextSequence IS NOT new.nextSequence OR old.suffixLabel IS NOT new.suffixLabel
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_estimate_number_settings_delete AFTER DELETE ON estimate_number_settings
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_document_preferences_insert AFTER INSERT ON document_preferences
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_document_preferences_update AFTER UPDATE OF singleton, currency, currencyVersion, moneyFormat, pdfDefaults ON document_preferences
+WHEN old.singleton IS NOT new.singleton OR old.currency IS NOT new.currency OR old.currencyVersion IS NOT new.currencyVersion OR old.moneyFormat IS NOT new.moneyFormat OR old.pdfDefaults IS NOT new.pdfDefaults
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_document_preferences_delete AFTER DELETE ON document_preferences
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_document_numbering_editor_insert AFTER INSERT ON document_numbering_editor
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_document_numbering_editor_update AFTER UPDATE OF singleton, settings ON document_numbering_editor
+WHEN old.singleton IS NOT new.singleton OR old.settings IS NOT new.settings
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_document_numbering_editor_delete AFTER DELETE ON document_numbering_editor
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_document_sequence_floors_insert AFTER INSERT ON document_sequence_floors
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_document_sequence_floors_update AFTER UPDATE OF issueYear, estimateType, minimumNext ON document_sequence_floors
+WHEN old.issueYear IS NOT new.issueYear OR old.estimateType IS NOT new.estimateType OR old.minimumNext IS NOT new.minimumNext
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_document_sequence_floors_delete AFTER DELETE ON document_sequence_floors
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_issuer_profile_insert AFTER INSERT ON issuer_profile
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_issuer_profile_update AFTER UPDATE OF singleton, snapshotDigest ON issuer_profile
+WHEN old.singleton IS NOT new.singleton OR old.snapshotDigest IS NOT new.snapshotDigest
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_issuer_profile_delete AFTER DELETE ON issuer_profile
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0,
+        0, 0);
+END;
+
+CREATE TRIGGER audit_v32_consolidated_members_collision_insert BEFORE INSERT ON consolidated_members
+WHEN EXISTS (SELECT 1 FROM consolidated_members current WHERE ((current.rowid = new.rowid)))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_consolidated_members_collision_update BEFORE UPDATE ON consolidated_members
+WHEN EXISTS (SELECT 1 FROM consolidated_members current WHERE ((current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_choice_collision_insert BEFORE INSERT ON estimate_revision_choice
+WHEN EXISTS (SELECT 1 FROM estimate_revision_choice current WHERE ((current.rowid = new.rowid)))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_choice_collision_update BEFORE UPDATE ON estimate_revision_choice
+WHEN EXISTS (SELECT 1 FROM estimate_revision_choice current WHERE ((current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_frozen_collision_insert BEFORE INSERT ON estimate_revision_frozen
+WHEN EXISTS (SELECT 1 FROM estimate_revision_frozen current WHERE ((current.rowid = new.rowid)))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_frozen_collision_update BEFORE UPDATE ON estimate_revision_frozen
+WHEN EXISTS (SELECT 1 FROM estimate_revision_frozen current WHERE ((current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_lines_collision_insert BEFORE INSERT ON estimate_revision_lines
+WHEN EXISTS (SELECT 1 FROM estimate_revision_lines current WHERE ((current.rowid = new.rowid)))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_lines_collision_update BEFORE UPDATE ON estimate_revision_lines
+WHEN EXISTS (SELECT 1 FROM estimate_revision_lines current WHERE ((current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_tombstones_collision_insert BEFORE INSERT ON estimate_revision_tombstones
+WHEN EXISTS (SELECT 1 FROM estimate_revision_tombstones current WHERE ((current.rowid = new.rowid)))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_tombstones_collision_update BEFORE UPDATE ON estimate_revision_tombstones
+WHEN EXISTS (SELECT 1 FROM estimate_revision_tombstones current WHERE ((current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_workflow_collision_insert BEFORE INSERT ON estimate_revision_workflow
+WHEN EXISTS (SELECT 1 FROM estimate_revision_workflow current WHERE ((current.rowid = new.rowid)))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_revision_workflow_collision_update BEFORE UPDATE ON estimate_revision_workflow
+WHEN EXISTS (SELECT 1 FROM estimate_revision_workflow current WHERE ((current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_v1_frozen_collision_insert BEFORE INSERT ON estimate_v1_frozen
+WHEN EXISTS (SELECT 1 FROM estimate_v1_frozen current WHERE ((current.rowid = new.rowid)))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_v1_frozen_collision_update BEFORE UPDATE ON estimate_v1_frozen
+WHEN EXISTS (SELECT 1 FROM estimate_v1_frozen current WHERE ((current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_workflow_collision_insert BEFORE INSERT ON estimate_workflow
+WHEN EXISTS (SELECT 1 FROM estimate_workflow current WHERE ((current.rowid = new.rowid)))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_estimate_workflow_collision_update BEFORE UPDATE ON estimate_workflow
+WHEN EXISTS (SELECT 1 FROM estimate_workflow current WHERE ((current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_issuer_assets_collision_insert BEFORE INSERT ON issuer_assets
+WHEN EXISTS (SELECT 1 FROM issuer_assets current WHERE ((current.rowid = new.rowid)))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_issuer_assets_collision_update BEFORE UPDATE ON issuer_assets
+WHEN EXISTS (SELECT 1 FROM issuer_assets current WHERE ((current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_issuer_consolidated_revisions_collision_insert BEFORE INSERT ON issuer_consolidated_revisions
+WHEN EXISTS (SELECT 1 FROM issuer_consolidated_revisions current WHERE ((current.rowid = new.rowid)))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_issuer_consolidated_revisions_collision_update BEFORE UPDATE ON issuer_consolidated_revisions
+WHEN EXISTS (SELECT 1 FROM issuer_consolidated_revisions current WHERE ((current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_issuer_individual_revisions_collision_insert BEFORE INSERT ON issuer_individual_revisions
+WHEN EXISTS (SELECT 1 FROM issuer_individual_revisions current WHERE ((current.rowid = new.rowid)))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_issuer_individual_revisions_collision_update BEFORE UPDATE ON issuer_individual_revisions
+WHEN EXISTS (SELECT 1 FROM issuer_individual_revisions current WHERE ((current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_issuer_snapshots_collision_insert BEFORE INSERT ON issuer_snapshots
+WHEN EXISTS (SELECT 1 FROM issuer_snapshots current WHERE ((current.rowid = new.rowid)))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+CREATE TRIGGER audit_v32_issuer_snapshots_collision_update BEFORE UPDATE ON issuer_snapshots
+WHEN EXISTS (SELECT 1 FROM issuer_snapshots current WHERE ((current.rowid = new.rowid)) AND (current.rowid IS NOT old.rowid))
+BEGIN
+    INSERT INTO audit_v32_change VALUES (0, 0, 1);
+END;
+
+INSERT INTO audit_v32_generation VALUES (1, lower(hex(randomblob(16))), lower(hex(randomblob(16))), 0, 0);
+
+readGlobal:
+SELECT * FROM audit_v32_generation WHERE singleton = 1
+AND typeof(databaseIdentity) = 'text' AND typeof(replacementEpoch) = 'text'
+AND typeof(auditGeneration) = 'integer' AND typeof(financeGeneration) = 'integer';
+
+readProject:
+SELECT p.uuid, s.generation
+FROM projects p
+LEFT JOIN audit_v32_project s ON s.projectId = p.id AND typeof(s.generation) = 'integer'
+WHERE p.id = :projectId AND p.deletedAt IS NULL;
+
+claimPublication:
+UPDATE audit_v32_generation SET singleton = singleton WHERE singleton = 1;
+
+rotateReplacementEpoch:
+UPDATE audit_v32_generation SET replacementEpoch = lower(hex(randomblob(16))) WHERE singleton = 1;
+
+readActiveProjectGenerations:
+SELECT p.id, p.uuid, s.generation
+FROM projects p
+LEFT JOIN audit_v32_project s ON s.projectId = p.id AND typeof(s.generation) = 'integer'
+WHERE p.deletedAt IS NULL ORDER BY p.id;
+
+readFinanceSummary:
+SELECT amounts, proof FROM audit_v33_finance_summary
+WHERE projectId = :projectId AND projectUuid = :projectUuid AND databaseIdentity = :databaseIdentity
+AND replacementEpoch = :replacementEpoch AND financeGeneration = :financeGeneration
+AND projectGeneration = :projectGeneration AND policyVersion = :policyVersion
+AND typeof(projectUuid) = 'text' AND typeof(databaseIdentity) = 'text' AND typeof(replacementEpoch) = 'text'
+AND typeof(financeGeneration) = 'integer' AND typeof(projectGeneration) = 'integer' AND typeof(policyVersion) = 'integer'
+AND typeof(amounts) = 'text' AND length(CAST(amounts AS BLOB)) <= 4096
+AND typeof(proof) = 'text' AND length(CAST(proof AS BLOB)) = 64;
+
+saveFinanceSummary:
+INSERT INTO audit_v33_finance_summary
+    (projectId, projectUuid, databaseIdentity, replacementEpoch, financeGeneration, projectGeneration, policyVersion, amounts, proof)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(projectId) DO UPDATE SET
+    projectUuid = excluded.projectUuid, databaseIdentity = excluded.databaseIdentity,
+    replacementEpoch = excluded.replacementEpoch, financeGeneration = excluded.financeGeneration,
+    projectGeneration = excluded.projectGeneration, policyVersion = excluded.policyVersion,
+    amounts = excluded.amounts, proof = excluded.proof;
+
+deleteFinanceSummary:
+DELETE FROM audit_v33_finance_summary WHERE projectId = ?;
+
+rawFinanceChanges:
+SELECT oldOwner FROM audit_v32_change WHERE 0;
+
+clearFinanceSummaries:
+DELETE FROM audit_v33_finance_summary;
+
+-- The trigger advances both audit and finance generations atomically.
+invalidateIntegrityEvidence:
+INSERT INTO audit_v32_change VALUES (0, 0, 1);

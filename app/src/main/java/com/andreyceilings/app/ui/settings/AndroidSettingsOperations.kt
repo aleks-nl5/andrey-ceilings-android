@@ -63,7 +63,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     var restoreBusy by mutableStateOf(false)
         private set
     private var replacingDatabase by mutableStateOf(false)
-    val blocksNavigation: Boolean get() = replacingDatabase || reopenedDatabase != null
+    val blocksNavigation: Boolean get() = replacingDatabase || reopenCompleted
     var restorePhase by mutableStateOf<BackupPhase?>(null)
         private set
     var restoreStatus by mutableStateOf<SettingsMessage?>(null)
@@ -79,6 +79,8 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
     val restoreConfirming get() = pendingRestore != null
     val clearsPreV22Estimates get() = pendingRestore?.clearsPreV22Estimates == true
     var reopenedDatabase by mutableStateOf<CeilingsDatabase?>(null)
+        private set
+    var reopenCompleted by mutableStateOf(false)
         private set
 
     var periodic by mutableStateOf(false)
@@ -174,6 +176,23 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         }
     }
 
+    // A logical manual check spans many RUNNING/PENDING engine slices.
+    // Keep ownership in the Activity ViewModel, not the current settings visit.
+    private var manualAuditDatabase by mutableStateOf<CeilingsDatabase?>(null)
+    fun manualAuditRunning(db: CeilingsDatabase?): Boolean = db != null && manualAuditDatabase === db
+
+    fun runDeferredAudit(db: CeilingsDatabase) {
+        if (manualAuditRunning(db)) return
+        manualAuditDatabase = db
+        viewModelScope.launch {
+            try {
+                com.andreyceilings.app.data.db.AndroidDeferredAudit.manual(context, db)
+            } finally {
+                if (manualAuditDatabase === db) manualAuditDatabase = null
+            }
+        }
+    }
+
     fun createPortable(db: CeilingsDatabase, value: String) {
         if (page != SettingsPage.BACKUP || portableBusy || value.length < 10) return
         portableBusy = true
@@ -186,7 +205,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
             try {
                 withContext(Dispatchers.IO) {
                     timedBackup("create", { phase -> publishPortablePhase(visit, phase) }) { phase ->
-                        bytes = PortableBackupManager.create(context, db, secret, phase)
+                        bytes = db.objectsClientsStore.withBackgroundDatabaseLease { PortableBackupManager.create(context, db, secret, phase) }
                     }
                 }
                 if (!isVisit(SettingsPage.BACKUP, visit)) return@launch
@@ -356,18 +375,27 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                     withContext(Dispatchers.IO) {
                         timedBackup("restore", { phase -> viewModelScope.launch { if (replacingDatabase) restorePhase = phase } }) { phase ->
                             if (currentDatabase == null) SqlCipherRestoreManager.restoreUnavailableWithProgress(context, contents, confirmed = true, onPhase = phase)
-                            else SqlCipherRestoreManager.restoreWithProgress(context, contents, phase)
+                            else currentDatabase.objectsClientsStore.withBackgroundDatabaseLease {
+                                SqlCipherRestoreManager.restoreConfirmed(context, currentDatabase, contents, phase)
+                            }
                         }
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    reopenedDatabase = withContext(Dispatchers.IO) { runCatching { CeilingsDatabase.get(context) }.getOrNull() }
+                    reopenedDatabase = withContext(Dispatchers.IO) {
+                        try { CeilingsDatabase.get(context) }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { null }
+                    }
+                    // Null is a real result, not "no result yet": drop the closed handle.
+                    reopenCompleted = true
                     val diagnostic = DatabaseStartupDiagnostics.report(failure)
                     restoreStatus = SettingsMessage(R.string.p8a_native_restore_failed, diagnostic.code)
                     return@launch
                 }
                 reopenedDatabase = restored
+                reopenCompleted = true
                 restoreStatus = SettingsMessage(R.string.p8a_native_restore_ok)
                 restoreStatus = withContext(Dispatchers.IO) {
                     runCatching {
@@ -392,7 +420,10 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         }
     }
 
-    fun takeReopenedDatabase(): CeilingsDatabase? = reopenedDatabase.also { reopenedDatabase = null }
+    fun takeReopenedDatabase(): CeilingsDatabase? = reopenedDatabase.also {
+        reopenedDatabase = null
+        reopenCompleted = false
+    }
 
     fun chooseFolder(launch: () -> Unit) {
         if (page != SettingsPage.BACKUP || folderPickerOpen || automaticBusy) return
@@ -562,8 +593,8 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
 
     // Only technical phase names and elapsed milliseconds; never paths, keys,
     // passwords or business data. Diagnostics remain opt-in DEBUG-only.
-    private fun <T> timedBackup(operation: String, publish: (BackupPhase) -> Unit,
-        work: ((BackupPhase) -> Unit) -> T): T {
+    private suspend fun <T> timedBackup(operation: String, publish: (BackupPhase) -> Unit,
+        work: suspend ((BackupPhase) -> Unit) -> T): T {
         var current: BackupPhase? = null
         var started = SystemClock.elapsedRealtime()
         fun record() {

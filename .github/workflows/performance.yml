@@ -1,0 +1,116 @@
+name: Performance (manual)
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "Compile tooling, collect candidate profiles, or verify packaged profiles on emulator"
+        type: choice
+        options: [compile, package, generate, compare]
+        default: compile
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: performance-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  performance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      OPERATION: ${{ inputs.operation }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.7.0'
+          cache-read-only: true
+      - name: Verify checked-in profile packaging in unsigned normal release
+        if: env.OPERATION == 'package'
+        run: |
+          set -euo pipefail
+          mkdir -p performance-receipt
+          printf 'source=%s\noperation=package\n' "$GITHUB_SHA" > performance-receipt/source.txt
+          test -s app/src/main/baselineProfiles/baseline-prof.txt
+          test -s app/src/main/baselineProfiles/startup-prof.txt
+          sha256sum app/src/main/baselineProfiles/{baseline-prof,startup-prof}.txt > performance-receipt/source-profiles-sha256.txt
+          gradle --no-daemon -PquickUnsignedRelease=true :app:assembleRelease --stacktrace
+          apk="$(find app/build/outputs/apk/release -name '*.apk' -print -quit)"
+          test -n "$apk"
+          python3 ci/performance/check_profile_apk.py "$apk" > performance-receipt/release-profile.json
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > performance-receipt/release-badging.txt
+          grep -q "^package: name='com.andreyceilings.app'" performance-receipt/release-badging.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml > performance-receipt/release-manifest.txt
+          grep -Fq androidx.profileinstaller.ProfileInstallReceiver performance-receipt/release-manifest.txt
+          ! grep -Fq BenchmarkFixtureActivity performance-receipt/release-manifest.txt
+      - name: Compile isolated APK and test APK
+        if: env.OPERATION != 'package'
+        run: gradle --no-daemon -PperformanceTooling=true :app:assembleBenchmark :performance:assembleBenchmark --stacktrace
+      - name: Record candidate identity
+        if: env.OPERATION != 'package'
+        run: |
+          set -euo pipefail
+          mkdir -p performance-receipt
+          apk="$(find app/build/outputs/apk/benchmark -name '*.apk' -print -quit)"
+          test -n "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > performance-receipt/apk-badging.txt
+          grep -q "^package: name='com.andreyceilings.app.benchmark'" performance-receipt/apk-badging.txt
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          sha256sum "$apk" > performance-receipt/apk-sha256.txt
+          printf 'source=%s\noperation=%s\nfixture=benchmark-rectangle-v1\n' "$GITHUB_SHA" "$OPERATION" > performance-receipt/source.txt
+          unzip -Z1 "$apk" > performance-receipt/apk-entries.txt
+          if [[ "$OPERATION" == compare ]]; then
+            test -s app/src/main/baselineProfiles/baseline-prof.txt
+            test -s app/src/main/baselineProfiles/startup-prof.txt
+            python3 ci/performance/check_profile_apk.py "$apk" > performance-receipt/benchmark-profile.json
+          fi
+      - name: Enable KVM
+        if: env.OPERATION == 'generate' || env.OPERATION == 'compare'
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+      - name: Generate candidate profiles on fresh API 35 emulator
+        if: env.OPERATION == 'generate'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: false
+          emulator-options: -no-snapshot -no-window -gpu swiftshader -noaudio -no-boot-anim
+          script: gradle --no-daemon -PperformanceTooling=true :performance:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andreyceilings.performance.GenerateProfiles --stacktrace
+      - name: Verify and prepare generated profile evidence
+        if: env.OPERATION == 'generate'
+        run: python3 ci/performance/prepare_profiles.py --root . --source "$GITHUB_SHA" --out performance-receipt
+      - name: Compare compilation modes (emulator smoke only)
+        if: env.OPERATION == 'compare'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: false
+          emulator-options: -no-snapshot -no-window -gpu swiftshader -noaudio -no-boot-anim
+          script: gradle --no-daemon -PperformanceTooling=true :performance:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andreyceilings.performance.StartupBenchmarks -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR --stacktrace
+      - name: Preserve exact-source evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: performance-${{ github.sha }}-${{ env.OPERATION }}
+          path: |
+            performance-receipt/
+            performance/build/outputs/connected_android_test_additional_output/
+            performance/build/outputs/androidTest-results/
+            performance/build/reports/androidTests/
+          if-no-files-found: warn
+          retention-days: 7

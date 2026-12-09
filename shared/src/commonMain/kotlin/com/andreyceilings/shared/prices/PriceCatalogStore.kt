@@ -7,6 +7,16 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import com.andreyceilings.shared.registry.RegistryRead
+import com.andreyceilings.shared.registry.SessionReadCache
 import kotlinx.coroutines.CancellationException
 import com.andreyceilings.shared.db.Price_catalog_items
 
@@ -19,9 +29,13 @@ sealed interface PriceCatalogRead {
 
 internal fun observePriceCatalogRead(items: Flow<List<PriceCatalogItem>>,
     groups: Flow<List<PriceCatalogGroup>>): Flow<PriceCatalogRead> =
-    combine<List<PriceCatalogItem>, List<PriceCatalogGroup>, PriceCatalogRead>(items, groups) { rows, categories ->
+    priceCatalogReadStates(combine<List<PriceCatalogItem>, List<PriceCatalogGroup>, PriceCatalogRead>(items, groups) { rows, categories ->
         PriceCatalogRead.Ready(rows, categories)
-    }.onStart { emit(PriceCatalogRead.Loading) }.catch { failure ->
+    })
+
+internal fun priceCatalogReadStates(source: Flow<PriceCatalogRead>,
+    initial: () -> PriceCatalogRead = { PriceCatalogRead.Loading }): Flow<PriceCatalogRead> =
+    source.onStart { emit(initial()) }.catch { failure ->
         if (failure is CancellationException) throw failure
         if (failure !is Exception) throw failure
         emit(PriceCatalogRead.Failed)
@@ -45,12 +59,35 @@ class PriceCatalogStore(
             QuantityMode.entries.single { it.value == group.defaultQuantityMode },
             PlacementKind.entries.single { it.value == group.defaultPlacementKind }) }
     }
-    val items: Flow<List<PriceCatalogItem>> = combine(repository.observeAll(), groups) { rows, activeGroups ->
+    private val catalog = combine(repository.observeAll(), groups) { rows, activeGroups ->
         val names = activeGroups.associate { it.uuid to it.name }
-        rows.mapNotNull { row -> names[row.groupUuid]?.let { row.toCatalogItem(it) } }
+        PriceCatalogRead.Ready(rows.mapNotNull { row -> names[row.groupUuid]?.let { row.toCatalogItem(it) } }, activeGroups)
+    }.flowOn(Dispatchers.Default)
+    val items: Flow<List<PriceCatalogItem>> = catalog.map { it.items }
+    private val closed = MutableStateFlow(false)
+    private val readCache = SessionReadCache<PriceCatalogRead.Ready>()
+    val cachedRead: PriceCatalogRead get() = when (val cached = readCache.read) {
+        is RegistryRead.Ready -> cached.data
+        RegistryRead.Loading -> PriceCatalogRead.Loading
+        RegistryRead.Unavailable -> PriceCatalogRead.Failed
     }
 
-    fun observeRead(): Flow<PriceCatalogRead> = observePriceCatalogRead(items, groups)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeRead(): Flow<PriceCatalogRead> = closed.flatMapLatest { retired ->
+        if (retired) flowOf(PriceCatalogRead.Failed)
+        else priceCatalogReadStates(catalog) { cachedRead }.onEach {
+            when (it) {
+                is PriceCatalogRead.Ready -> readCache.record(it)
+                PriceCatalogRead.Failed -> readCache.record(null)
+                PriceCatalogRead.Loading -> Unit
+            }
+        }
+    }.distinctUntilChanged()
+
+    internal fun closeReads() {
+        readCache.close()
+        closed.value = true
+    }
 
     private fun Price_catalog_items.toCatalogItem(categoryName: String = category) = PriceCatalogItem(
         id, code, title, categoryName, unit, price, updatedAt, groupUuid, uuid,

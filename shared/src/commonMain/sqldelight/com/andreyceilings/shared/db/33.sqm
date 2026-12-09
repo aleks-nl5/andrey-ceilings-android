@@ -1,0 +1,21 @@
+CREATE TABLE audit_v34_run (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    databaseIdentity TEXT NOT NULL,
+    replacementEpoch TEXT NOT NULL,
+    policy INTEGER NOT NULL,
+    generation INTEGER NOT NULL,
+    phase INTEGER NOT NULL,
+    cursor TEXT NOT NULL,
+    lastSuccess INTEGER,
+    restricted INTEGER NOT NULL CHECK (restricted IN (0, 1, 2)),
+    proof TEXT NOT NULL
+);
+
+CREATE TABLE audit_v34_project (
+    projectId INTEGER NOT NULL PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    phase INTEGER NOT NULL,
+    cursor TEXT NOT NULL,
+    proof TEXT NOT NULL
+);
+
+CREATE INDEX audit_v34_consolidated_cursor ON consolidated_revisions(projectId, revisionUuid);

@@ -40,7 +40,8 @@ LEFT JOIN estimate_revision_choice ch ON ch.seriesUuid = s.seriesUuid
 LEFT JOIN estimate_v1_frozen f ON f.revisionUuid = r.revisionUuid
 LEFT JOIN estimate_revision_frozen n ON n.revisionUuid = r.revisionUuid
 WHERE s.deletedAt IS NULL
-    AND (f.revisionUuid IS NOT NULL OR n.revisionUuid IS NOT NULL OR w.revisionUuid IS NOT NULL)
+    AND (f.revisionUuid IS NOT NULL OR n.revisionUuid IS NOT NULL OR w.revisionUuid IS NOT NULL
+        OR r.calculationRuleVersion GLOB 'individual-quote-v*')
     AND NOT EXISTS (SELECT 1 FROM estimate_revision_tombstones d WHERE d.revisionUuid = r.revisionUuid);
 
 consolidatedVersions:
@@ -87,20 +88,22 @@ SELECT
       WHERE r.seriesUuid = s.seriesUuid AND r.projectId = p.id AND w.deletedAt IS NULL)) AS consolidatedCount;
 
 ceilingQuotePresence:
-SELECT m.id AS ceilingId, s.publicNumber,
-    max(CASE WHEN w.status = 'REJECTED' AND s.publicNumber IS NOT NULL
-        AND length(r.currency) = 3 AND r.currency NOT GLOB '*[^A-Z]*' AND typeof(w.version) = 'integer' AND w.version > 0
-        AND ((r.versionNumber = 1 AND f.revisionUuid IS NOT NULL AND n.revisionUuid IS NULL)
-          OR (r.versionNumber > 1 AND n.revisionUuid IS NOT NULL AND f.revisionUuid IS NULL))
-        THEN 0 ELSE 1 END) AS hasOther
-FROM estimate_series s
-JOIN projects p ON p.id = s.projectId AND p.deletedAt IS NULL
-JOIN room_measurements m ON m.uuid = s.measurementUuid AND m.projectId = p.id AND m.deletedAt IS NULL
-JOIN estimate_revisions r ON r.seriesUuid = s.seriesUuid
-LEFT JOIN estimate_revision_workflow w ON w.revisionUuid = r.revisionUuid
-LEFT JOIN estimate_v1_frozen f ON f.revisionUuid = r.revisionUuid
-LEFT JOIN estimate_revision_frozen n ON n.revisionUuid = r.revisionUuid
-WHERE s.deletedAt IS NULL
-AND (w.revisionUuid IS NOT NULL OR f.revisionUuid IS NOT NULL OR n.revisionUuid IS NOT NULL)
-AND NOT EXISTS (SELECT 1 FROM estimate_revision_tombstones d WHERE d.revisionUuid = r.revisionUuid)
-GROUP BY m.id, s.publicNumber;
+WITH candidates AS (
+    SELECT m.id AS ceilingId, s.seriesUuid, s.publicNumber, r.revisionUuid,
+        max(CASE WHEN w.status = 'REJECTED' THEN 0 ELSE 1 END)
+            OVER (PARTITION BY s.seriesUuid) AS hasOther,
+        row_number() OVER (PARTITION BY s.seriesUuid ORDER BY r.versionNumber DESC) AS displayRank
+    FROM estimate_series s
+    JOIN projects p ON p.id = s.projectId AND p.deletedAt IS NULL
+    JOIN room_measurements m ON m.uuid = s.measurementUuid AND m.projectId = p.id AND m.deletedAt IS NULL
+    JOIN estimate_revisions r ON r.seriesUuid = s.seriesUuid
+    LEFT JOIN estimate_revision_workflow w ON w.revisionUuid = r.revisionUuid
+    LEFT JOIN estimate_v1_frozen f ON f.revisionUuid = r.revisionUuid
+    LEFT JOIN estimate_revision_frozen n ON n.revisionUuid = r.revisionUuid
+    WHERE s.deletedAt IS NULL
+    AND (w.revisionUuid IS NOT NULL OR f.revisionUuid IS NOT NULL OR n.revisionUuid IS NOT NULL
+        OR r.calculationRuleVersion GLOB 'individual-quote-v*')
+    AND NOT EXISTS (SELECT 1 FROM estimate_revision_tombstones d WHERE d.revisionUuid = r.revisionUuid)
+)
+SELECT ceilingId, seriesUuid, publicNumber, revisionUuid, CAST(hasOther AS INTEGER) AS hasOther
+FROM candidates WHERE displayRank = 1;

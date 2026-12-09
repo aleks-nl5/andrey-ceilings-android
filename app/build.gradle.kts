@@ -12,12 +12,25 @@ android {
     val productionReleaseSmoke = providers.gradleProperty("productionReleaseSmoke").orNull == "true"
     // FAST PR builds must not receive the persistent production signing key.
     val quickUnsignedRelease = providers.gradleProperty("quickUnsignedRelease").orNull == "true"
+    val startupDiagnostics = providers.gradleProperty("startupDiagnostics").orNull == "true"
+    require(!startupDiagnostics || (!productionReleaseSmoke && !quickUnsignedRelease &&
+        System.getenv("ANDROID_KEYSTORE_FILE").isNullOrBlank())) {
+        "Startup diagnostics must use an isolated test package without production signing"
+    }
+    val performanceTooling = providers.gradleProperty("performanceTooling").orNull == "true"
+    require(!performanceTooling || (!startupDiagnostics && !productionReleaseSmoke && !quickUnsignedRelease &&
+        System.getenv("ANDROID_KEYSTORE_FILE").isNullOrBlank())) {
+        "Performance tooling must be isolated from production signing and other release modes"
+    }
     testBuildType = if(productionReleaseSmoke) "release" else "debug"
     namespace = "com.andreyceilings.app"
     compileSdk = 37
 
     defaultConfig {
         applicationId = "com.andreyceilings.app"
+        buildConfigField("boolean", "STARTUP_DIAGNOSTICS", "false")
+        buildConfigField("boolean", "PERFORMANCE_TOOLING", "false")
+        buildConfigField("String", "PERF_SOURCE_SHA", "\"\"")
         minSdk = 30
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -32,7 +45,7 @@ android {
             candidate.toInt()
         }
         versionCode = ciVersionCode ?: (600000 + actionsRunNumber)
-        versionName = "0.6.7" + when {
+        versionName = "0.6.8" + when {
             ciVersionCode != null -> "-ci$ciVersionCode"
             actionsRunNumber > 0 -> "-$actionsRunNumber"
             else -> ""
@@ -56,7 +69,31 @@ android {
         getByName("release") {
             signingConfig = if (quickUnsignedRelease) null else signingConfigs.getByName("release")
             isMinifyEnabled = false
+            if (startupDiagnostics) {
+                buildConfigField("boolean", "STARTUP_DIAGNOSTICS", "true")
+                buildConfigField("String", "PERF_SOURCE_SHA", "\""+System.getenv("GITHUB_SHA").orEmpty()+"\"")
+                applicationIdSuffix = ".perf"
+                versionNameSuffix = "-perf"
+                signingConfig = signingConfigs.getByName("debug")
+                isDebuggable = false
+            }
         }
+    }
+
+    if (performanceTooling) {
+        buildTypes.create("benchmark") {
+            initWith(buildTypes.getByName("release"))
+            matchingFallbacks += listOf("release")
+            applicationIdSuffix = ".benchmark"
+            versionNameSuffix = "-benchmark"
+            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+            buildConfigField("boolean", "PERFORMANCE_TOOLING", "true")
+        }
+    }
+
+    if (startupDiagnostics) {
+        sourceSets.getByName("release").manifest.srcFile("src/startupDiagnostic/AndroidManifest.xml")
     }
 
     compileOptions {
@@ -108,6 +145,8 @@ dependencies {
     add(sharedInstrumentationFriends.name, project(":shared"))
     // Shared KMP calculator and encrypted SQLDelight repositories.
     implementation(project(":shared"))
+    // Explicit for independently sideloaded APKs, not just Google Play delivery.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("app.cash.sqldelight:runtime:2.4.1")
     implementation(platform("androidx.compose:compose-bom:2026.06.01"))
     implementation("androidx.activity:activity-compose:1.13.0")

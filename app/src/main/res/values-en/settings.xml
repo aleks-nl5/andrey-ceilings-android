@@ -65,4 +65,16 @@
     <string name="p8a_native_restore_schema">Database version %1$d is unsupported. Supported versions: %2$d–%3$d. The current database is intact.</string>
     <string name="p8a_native_disable_running">Turning off automatic backups and deleting their files…</string>
     <string name="p8b_native_schema_version">Database version: %1$s</string>
+    <string name="deferred_audit_pending">Audit pending</string>
+    <string name="deferred_audit_incomplete">Audit not yet complete</string>
+    <string name="deferred_audit_running">Audit running</string>
+    <string name="deferred_audit_paused">Audit paused</string>
+    <string name="deferred_audit_complete">Audit complete</string>
+    <string name="deferred_audit_damaged">Damage confirmed. Restore from a verified backup is available</string>
+    <string name="deferred_audit_unresolved">Integrity could not be confirmed</string>
+    <string name="deferred_audit_unavailable">Audit temporarily unavailable</string>
+    <string name="deferred_audit_cadence">Audit cadence is 7 days</string>
+    <string name="deferred_audit_last">Last successful audit — %1$s</string>
+    <string name="deferred_audit_never">No successful audit recorded</string>
+    <string name="deferred_audit_restricted">Database access is restricted by the audit result</string>
 </resources>

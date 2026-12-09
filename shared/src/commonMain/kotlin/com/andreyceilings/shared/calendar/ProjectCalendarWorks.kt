@@ -19,7 +19,9 @@ import org.jetbrains.compose.resources.stringResource
 internal fun ProjectCalendarWorks(
     store: CalendarStore,
     projectUuid: String,
-    approvedQuote: Boolean,
+    showSchedule: Boolean?,
+    scheduleEnabled: Boolean,
+    onSchedule: () -> Unit,
     onEdit: (CalendarEditorRoute) -> Unit,
     onOpen: (String) -> Unit,
     swipeState: com.andreyceilings.shared.objects.CardSwipeState,
@@ -32,8 +34,6 @@ internal fun ProjectCalendarWorks(
     val today = now.toLocalDateTime(zone).date
     val upcoming = if (interactive) upcomingCalendarState(store, today, projectUuid, 8, now)
         else store.cachedUpcoming(today, projectUuid, 8)?.let { CalendarRead.Ready(it) } ?: CalendarRead.Loading
-    val installation = if (interactive) upcomingCalendarState(store.takeIf { approvedQuote }, today, projectUuid, 1, now, "INSTALL")
-        else store.cachedUpcoming(today, projectUuid, 1, "INSTALL")?.let { CalendarRead.Ready(it) } ?: CalendarRead.Loading
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(Res.string.work_rows), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
@@ -46,8 +46,9 @@ internal fun ProjectCalendarWorks(
             CalendarWorkRow(work, options?.types?.firstOrNull { it.code == work.draft.typeCode }, zone, now, onEdit, swipeState = swipeState, interactive = interactive, nav3Ownership = nav3Ownership)
         }
         if (upcoming is CalendarRead.Unavailable) CalendarFeedback(Res.string.work_unavailable)
-        if (approvedQuote && installation is CalendarRead.Ready && installation.value.none { it.upcoming(now) }) {
-            OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = interactive, onClick = { onEdit(CalendarEditorRoute.Create(projectUuid = projectUuid, installation = true)) }) {
+        if (showSchedule == null && upcoming !is CalendarRead.Unavailable) CalendarFeedback(Res.string.work_unavailable)
+        if (showSchedule == true) {
+            OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = interactive && scheduleEnabled, onClick = onSchedule) {
                 Icon(Icons.Default.Add, null, Modifier.size(18.dp))
                 Text(stringResource(Res.string.work_schedule_install), Modifier.padding(start = 6.dp))
             }

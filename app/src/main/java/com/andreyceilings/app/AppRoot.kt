@@ -43,6 +43,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
@@ -139,9 +142,10 @@ internal val navigationStateSaver = Saver<AppNavigationState, ArrayList<String>>
     restore = { AppNavigationState.restore(it).restoreCeilingWorkspace() }
 )
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun CeilingsApp(
-    databaseStatus: String, database: CeilingsDatabase?, onDatabaseReplaced: (CeilingsDatabase) -> Unit,
+    databaseStatus: String, database: CeilingsDatabase?, onDatabaseReplaced: (CeilingsDatabase?) -> Unit,
     themeMode: ThemeMode, onThemeModeChange: (ThemeMode) -> Unit,
     initialNavigation: AppNavigationState = AppNavigationState(),
     notificationWork: WorkOccurrenceKey? = null,
@@ -151,6 +155,8 @@ internal fun CeilingsApp(
     navigationState: MutableState<AppNavigationState>? = null,
     databaseOpening: Boolean = false,
     appLanguage: AppLanguageState,
+    maintenanceDatabase: CeilingsDatabase? = database,
+    auditStatus: com.andreyceilings.shared.db.DeferredAuditStatus? = null,
 ) {
     val documentSettings = database?.documentSettings
     ProvideDocumentMoneySettings(documentSettings) {
@@ -158,7 +164,7 @@ internal fun CeilingsApp(
             CeilingsAppContent(
                 databaseStatus, database, onDatabaseReplaced, themeMode, onThemeModeChange,
                 initialNavigation, appLanguage, notificationWork, onNotificationOpened,
-                notificationCalendar, onNotificationCalendarOpened, documentSettings, navigationState, databaseOpening,
+                notificationCalendar, onNotificationCalendarOpened, documentSettings, navigationState, databaseOpening, maintenanceDatabase, auditStatus,
             )
         }
     }
@@ -169,7 +175,7 @@ internal fun CeilingsApp(
 private fun CeilingsAppContent(
     databaseStatus: String,
     database: CeilingsDatabase?,
-    onDatabaseReplaced: (CeilingsDatabase) -> Unit,
+    onDatabaseReplaced: (CeilingsDatabase?) -> Unit,
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
     initialNavigation: AppNavigationState,
@@ -181,6 +187,8 @@ private fun CeilingsAppContent(
     documentSettings: DocumentSettingsStore?,
     navigationState: MutableState<AppNavigationState>?,
     databaseOpening: Boolean,
+    maintenanceDatabase: CeilingsDatabase?,
+    auditStatus: com.andreyceilings.shared.db.DeferredAuditStatus?,
 ) {
     val routeState = navigationState ?: rememberSaveable(stateSaver = navigationStateSaver) {
         mutableStateOf(initialNavigation.restoreCeilingWorkspace())
@@ -194,18 +202,20 @@ private fun CeilingsAppContent(
     val measurementCreateNavigationGuard = editorSession.navigationGuard
     val projectOperations = editorSession.projectOperations
     SideEffect {
-        if (database != null) editorSession.nav3Database = database
+        editorSession.nav3Database = database
         measurementCreateNavigationGuard.quoteSession.navigate(navigation)
         measurementCreateNavigationGuard.bindQuotes(database?.objectsClientsStore?.measurementDetails?.elements)
     }
     val measurementFullscreen by measurementCreateNavigationGuard.fullscreen.collectAsState()
     val tab = navigation.current
     val settingsVisible = tab == AppTab.SETTINGS && !navigation.quickMeasurement
+    val businessReady = database != null && !databaseOpening
     val settingsPlatform = androidSettingsPlatform(
-        navigation.settingsPage.takeIf { settingsVisible }, database, databaseStatus, { replacement ->
-            editorSession.nav3Database = replacement
+        navigation.settingsPage.takeIf { settingsVisible && (businessReady || startupRouteMayRenderWithoutDatabase(navigation, databaseOpening)) },
+        maintenanceDatabase.takeUnless { databaseOpening }, databaseStatus, { replacement ->
+            editorSession.nav3Database = null
             onDatabaseReplaced(replacement)
-        },
+        }, auditStatus,
     )
     val registryState = rememberSaveableStateHolder()
     var sessionGeneration by remember { mutableIntStateOf(0) }
@@ -251,17 +261,15 @@ private fun CeilingsAppContent(
         calendarStorage.edit().putString("mode", mode.name).apply()
     }
     val firstWeekday = kotlinx.datetime.DayOfWeek.entries[(java.util.Calendar.getInstance().firstDayOfWeek + 5) % 7]
-    LaunchedEffect(calendarStore, calendarMode, firstWeekday) { calendarStore?.warmCurrentPeriod(calendarMode, firstWeekday) }
-    val fallbackCalendarEditor = remember { mutableStateOf<CalendarEditorRoute?>(null) }
-    var calendarEditor by (calendarStore?.editorRouteState ?: fallbackCalendarEditor)
-    LaunchedEffect(notificationWork, calendarStore, calendarEditor == null, settingsPlatform.restore.blocksNavigation, projectOperations.busy) {
-        if (!projectOperations.busy && !settingsPlatform.restore.blocksNavigation && notificationWork != null && calendarStore != null) {
-            if (calendarEditor == null) {
-                calendarEditor = CalendarEditorRoute.Open(notificationWork)
-                onNotificationOpened()
-            }
+    var calendarWarmCompleted by remember(calendarStore, calendarMode, firstWeekday) { mutableStateOf(false) }
+    LaunchedEffect(calendarStore, calendarMode, firstWeekday, tab) {
+        if (tab == AppTab.DASHBOARD && calendarStore != null && !calendarWarmCompleted) {
+            calendarStore.warmCurrentPeriod(calendarMode, firstWeekday)
+            calendarWarmCompleted = true
         }
     }
+    val fallbackCalendarEditor = remember { mutableStateOf<CalendarEditorRoute?>(null) }
+    var calendarEditor by (calendarStore?.editorRouteState ?: fallbackCalendarEditor)
     val fallbackProjectCalendar = remember { mutableStateOf<String?>(null) }
     var projectCalendar by (calendarStore?.projectCalendarRoute ?: fallbackProjectCalendar)
     val projectCalendarStates = key(database) { rememberSaveableStateHolder() }
@@ -367,6 +375,11 @@ private fun CeilingsAppContent(
     fun pickerBusy() = navigation.measurementProjectPicker &&
         database?.objectsClientsStore?.pickerProjectCreationPending() == true
     fun routeWriteBusy() = projectOperations.busy || priceBusy || pickerBusy() || registryDeleteBusy
+    SideEffect {
+        maintenanceDatabase?.objectsClientsStore?.prioritizeInteractiveDatabaseWork(
+            routeWriteBusy() || quoteBusy || documentEditsBusy || settingsPlatform.restore.blocksNavigation
+        )
+    }
     fun applyNavigation(next: AppNavigationState) {
         if (next != navigation && routeWriteBusy()) return
         if (navigation != next) {
@@ -386,7 +399,11 @@ private fun CeilingsAppContent(
         }
         if (next.quickMeasurement && !navigation.quickMeasurement) registryState.removeState("quick-measurement")
         measurementCreateNavigationGuard.quoteSession.navigate(next)
-        if (next.current != navigation.current) tabChangedAt = SystemClock.elapsedRealtime()
+        if (next.current != navigation.current) {
+            tabChangedAt = SystemClock.elapsedRealtime()
+            if (BuildConfig.STARTUP_DIAGNOSTICS)
+                (context.findActivity() as? MainActivity)?.startupPerf?.rootAccepted(next.current.name)
+        }
         val pending = calendarReturnOverlay
         if (pending != null && next != navigation && navigation.calendarLinkReturn != null && next.calendarLinkReturn == null &&
             next.snapshot() == pending.first && next == navigation.back()) {
@@ -402,8 +419,12 @@ private fun CeilingsAppContent(
         navigation = next
     }
     fun updateNavigation(proposed: AppNavigationState) {
-        if (databaseOpening || settingsPlatform.restore.blocksNavigation || documentEditsBusy || quoteBusy || routeWriteBusy()) return
-        if ((navigation.quoteRevision != null || navigation.projectQuote != null) && proposed != navigation) {
+        if (settingsPlatform.restore.blocksNavigation || documentEditsBusy || quoteBusy || routeWriteBusy()) return
+        if (!businessReady && !startupNavigationAllowedWithoutDatabase(navigation, proposed)) return
+        // A restored quote route may have no mounted editor yet. Only a live
+        // editor owns the exit dialog; preserve its existing guard when admitted.
+        if ((navigation.quoteRevision != null || navigation.projectQuote != null) && proposed != navigation &&
+            (businessReady || quoteExit != null)) {
             val origin = navigation
             val generation = editorSession.nav3RouteGeneration
             quoteExit?.request(if (proposed == origin.back()) null else {
@@ -430,7 +451,7 @@ private fun CeilingsAppContent(
 
     var initialSearch by remember { mutableStateOf("") }
     // Only the screens without their own search field need the global action.
-    val showGlobalSearch = !databaseOpening && !isMeasurementDetailsOpen && when {
+    val showGlobalSearch = businessReady && !isMeasurementDetailsOpen && when {
         navigation.measurementProjectPicker -> false
         tab == AppTab.OBJECTS -> isProjectDetailsOpen
         tab == AppTab.MEASUREMENTS || tab == AppTab.ESTIMATES || tab == AppTab.PRICES || tab == AppTab.SETTINGS -> false
@@ -442,7 +463,9 @@ private fun CeilingsAppContent(
     var repeatedSearchRoute by remember { mutableStateOf<AppTab?>(null) }
     val searchRequest = if (tab == repeatedSearchRoute) searchGeneration else 0
     fun navigateTo(target: AppTab, clients: Boolean = false, query: String = "") {
-        if (databaseOpening || settingsPlatform.restore.blocksNavigation || target == tab ||
+        if (BuildConfig.STARTUP_DIAGNOSTICS && target != tab)
+            (context.findActivity() as? MainActivity)?.startupPerf?.rootAttempt()
+        if (settingsPlatform.restore.blocksNavigation || target == tab ||
             routeWriteBusy() || quoteBusy || documentEditsBusy) return
         calendarReturnOverlay = null
         if (target == AppTab.OBJECTS) {
@@ -455,7 +478,7 @@ private fun CeilingsAppContent(
     }
 
     fun openNested(target: AppTab, query: String = "", clients: Boolean = false) {
-        if (databaseOpening || settingsPlatform.restore.blocksNavigation || target == tab ||
+        if (settingsPlatform.restore.blocksNavigation || target == tab ||
             routeWriteBusy() || quoteBusy || documentEditsBusy) return
         initialSearch = query
         if (target == AppTab.OBJECTS) {
@@ -466,8 +489,16 @@ private fun CeilingsAppContent(
         updateNavigation(navigation.navigate(target))
     }
 
-    val canOpenCalendarNotification = !routeWriteBusy() && !quoteBusy && !documentEditsBusy &&
+    val canOpenCalendarNotification = businessReady && !routeWriteBusy() && !quoteBusy && !documentEditsBusy &&
+        !documentEditsDirty && !openSearch && !navigation.quickMeasurement && navigation.measurementEdit == null &&
+        navigation.measurementCreate == null && navigation.quoteRevision == null && navigation.projectQuote == null &&
         !settingsPlatform.restore.blocksNavigation && calendarStore != null && calendarEditor == null && projectCalendar == null
+    LaunchedEffect(notificationWork, canOpenCalendarNotification) {
+        if (notificationWork != null && canOpenCalendarNotification) {
+            calendarEditor = CalendarEditorRoute.Open(notificationWork)
+            onNotificationOpened()
+        }
+    }
     LaunchedEffect(notificationCalendar, canOpenCalendarNotification, tab) {
         if (notificationCalendar && canOpenCalendarNotification) {
             openSearch = false
@@ -478,7 +509,7 @@ private fun CeilingsAppContent(
 
     var checkingProject by remember { mutableStateOf(false) }
     fun startQuickCreate(action: AppQuickCreate) {
-        if (routeWriteBusy() || quoteBusy || documentEditsBusy) return
+        if (!businessReady || routeWriteBusy() || quoteBusy || documentEditsBusy) return
         if (action == AppQuickCreate.OBJECT) {
             updateNavigation(navigation.requestQuickCreate(action))
             return
@@ -515,6 +546,8 @@ private fun CeilingsAppContent(
         contentScrolledPx.floatValue = 0f
         val requestedAt = tabChangedAt
         withFrameNanos { }
+        if (BuildConfig.STARTUP_DIAGNOSTICS)
+            (context.findActivity() as? MainActivity)?.startupPerf?.rootFrame(tab.name)
         PerformanceDiagnosticsLog.record(
             context,
             "screen_first_frame tab=${tab.name} elapsed_ms=${SystemClock.elapsedRealtime() - requestedAt}"
@@ -633,7 +666,7 @@ private fun CeilingsAppContent(
     val backOverlay = openSearch || calendarEditor != null || projectCalendar != null ||
         pendingSettingsNavigation != null || completionProject != null || detachedCalendarWorks > 0
     val latestBackOverlay by rememberUpdatedState(backOverlay)
-    val navigationBlocked by rememberUpdatedState(databaseOpening || settingsPlatform.restore.blocksNavigation || documentEditsBusy || quoteBusy)
+    val navigationBlocked by rememberUpdatedState(settingsPlatform.restore.blocksNavigation || documentEditsBusy || quoteBusy)
     val latestSubtab by rememberUpdatedState(backToObjectsList)
     val latestDirty by rememberUpdatedState(documentEditsDirty)
     val latestReturnOverlay by rememberUpdatedState(calendarReturnOverlay)
@@ -884,6 +917,11 @@ private fun CeilingsAppContent(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .then(if (BuildConfig.PERFORMANCE_TOOLING) {
+                val semantics = Modifier.semantics { testTagsAsResourceId = true }
+                if (!databaseOpening && database != null && auditStatus?.phase == com.andreyceilings.shared.db.DeferredAuditPhase.COMPLETE)
+                    semantics.testTag("benchmark-db-ready") else semantics
+            } else Modifier)
             .then(if (tab == AppTab.OBJECTS) Modifier.dismissCardSwipeOnInteraction(cardSwipes) else Modifier)
             .nestedScroll(if (settingsVisible || tab == AppTab.PRICES || isProjectDetailsOpen || isMeasurementDetailsOpen ||
                 navigation.measurementProjectPicker) passiveDetailsScroll
@@ -916,10 +954,16 @@ private fun CeilingsAppContent(
                 val background = if (entry.projectQuote != null) androidx.compose.ui.graphics.Color.Transparent
                     else MaterialTheme.colorScheme.background
                 Box(Modifier.fillMaxSize().background(background)) {
-                        if (databaseOpening && (navigation.quickMeasurement || tab !in setOf(AppTab.DASHBOARD, AppTab.PRICES))) {
-                            // Restored routes keep their identity, but must not mount a null-session editor.
-                            CeilingsLoadingBar(Modifier.padding(horizontal = 16.dp)
-                                .padding(top = topContentPadding))
+                        if (!businessReady && !startupRouteMayRenderWithoutDatabase(entry, databaseOpening)) {
+                            // Keep restored route identity without mounting a null-session
+                            // editor or enabling a data/restore action before admission.
+                            if (databaseOpening) {
+                                CeilingsLoadingBar(Modifier.padding(horizontal = 16.dp)
+                                    .padding(top = topContentPadding))
+                            } else {
+                                Text(databaseStatus, modifier = Modifier.padding(horizontal = 16.dp)
+                                    .padding(top = topContentPadding), color = MaterialTheme.colorScheme.onSurface)
+                            }
                         } else if (entry.projectQuote != null) {
                             val quote = checkNotNull(entry.projectQuote)
                             database?.objectsClientsStore?.measurementDetails?.elements?.let { editor ->
@@ -1157,7 +1201,7 @@ private fun CeilingsAppContent(
         }
 
         fun openCalendarRegistryTarget(hit: GlobalRegistryTarget) {
-            if (projectOperations.busy) return
+            if (!businessReady || projectOperations.busy) return
             if (hit is GlobalRegistryTarget.Ceiling && tab == AppTab.OBJECTS && navigation.projectDetails?.projectId == hit.projectId) {
                 updateNavigation(navigation.openLinkedCeiling(hit.projectId, hit.id))
                 return
@@ -1286,7 +1330,8 @@ private fun CeilingsAppContent(
                 })
         }
 
-        if (!nav3OwnsChrome && !isMeasurementEditOpen && !measurementFullscreen && !navigation.measurementProjectPicker) {
+        if (!nav3OwnsChrome && (!businessReady ||
+                !isMeasurementEditOpen && !measurementFullscreen && !navigation.measurementProjectPicker)) {
             RenderBottomBar()
         }
     }

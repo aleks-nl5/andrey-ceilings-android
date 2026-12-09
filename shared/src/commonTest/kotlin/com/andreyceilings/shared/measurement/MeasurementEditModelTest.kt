@@ -2,11 +2,107 @@ package com.andreyceilings.shared.measurement
 
 import com.andreyceilings.shared.calculation.*
 import com.andreyceilings.shared.navigation.*
+import com.andreyceilings.shared.livepricing.*
 import kotlin.test.*
 
 class MeasurementEditModelTest {
     private fun original() = MeasurementEditDocument(2, 100,
         MeasurementCreateFixtures.draft(1, "rectangle", MeasurementPrecision.ONE_MILLIMETER))
+
+    @Test fun draftPricingReusesOnlyTransientGestureStateAndRejectsStaleInputs() {
+        val model = MeasurementEditModel(null, MeasurementEditDocument(0L, 0L,
+            MeasurementCreateDraft(1, MeasurementPrecision.ONE_MILLIMETER, "Preview",
+                outline = MeasurementOutlineDraft.Template("rectangle", mapOf("length" to "4", "width" to "3")))))
+        val basis = DraftPricingBasis.Created("project", ActiveCatalogSnapshot(emptyList()))
+        val cache = DraftPricingProjectionCache(model)
+        val before = model.state.value
+        val first = assertIs<DraftPricingResult.Loaded>(cache.project(before, basis))
+        model.setLineMoveTarget(1)
+        model.setAreaMoveVertex(1)
+        val gesture = model.state.value
+        assertNotSame(before, gesture)
+        assertSame(first, cache.project(gesture, basis))
+        val direct = assertIs<DraftPricingResult.Loaded>(projectDraftPricing(model, gesture, basis))
+        assertEquals(direct.projection, first.projection)
+        assertEquals(direct.preview, first.preview)
+        assertEquals(DraftPricingResult.Unavailable(PricingProblemCode.STALE_SOURCE), cache.project(before, basis))
+        val restored = assertIs<DraftPricingResult.Loaded>(cache.project(gesture, basis))
+        assertNotSame(first, restored)
+        val nextBasis = basis.copy(catalog = basis.catalog.copy(versionToken = "next"))
+        assertNotSame(restored, cache.project(gesture, nextBasis))
+        model.accept(MeasurementCreateIntent.Dimension("length", "5"))
+        val changed = assertIs<DraftPricingResult.Loaded>(cache.project(model.state.value, nextBasis))
+        assertEquals(15.0, changed.projection.geometry.areaSquareMeters)
+        model.accept(MeasurementCreateIntent.Dimension("length", ""))
+        assertEquals(DraftPricingResult.Unavailable(PricingProblemCode.INVALID_GEOMETRY),
+            cache.project(model.state.value, nextBasis))
+        assertNull(cache.project(model.state.value, null))
+    }
+
+    @Test fun imeMotionFollowsSystemEndpointsWithoutAnotherClock() {
+        fun sample(current: Int, source: Int, target: Int) =
+            com.andreyceilings.shared.input.ImeMotionSample(current, source, target)
+        assertEquals(0f, sample(0, 0, 400).openFraction)
+        assertEquals(0.5f, sample(200, 0, 400).openFraction)
+        assertEquals(0.5f, sample(200, 400, 0).openFraction)
+        assertEquals(1f, sample(400, 0, 400).openFraction)
+        assertEquals(1f, sample(300, 400, 300).openFraction)
+        assertEquals(0f, sample(0, 0, 0).openFraction)
+        assertTrue(sample(0, 400, 0).engaged)
+        assertFalse(sample(0, 0, 0).engaged)
+        assertTrue(sample(400, 0, 400).settledOpen)
+        assertFalse(sample(200, 0, 400).settledOpen)
+        assertFalse(sample(0, 400, 0).settledOpen)
+        val density = androidx.compose.ui.unit.Density(1f)
+        fun dp(value: Float) = androidx.compose.ui.unit.Dp(value)
+        // 24px of system navigation inset is already consumed by the scaffold.
+        assertEquals(dp(800f) to dp(424f), sample(0, 0, 400).availableHeights(dp(800f), dp(24f), density))
+        assertEquals(dp(800f) to dp(424f), sample(212, 0, 400).availableHeights(dp(612f), dp(24f), density))
+        assertEquals(dp(800f) to dp(424f), sample(400, 0, 400).availableHeights(dp(424f), dp(24f), density))
+        assertEquals(0f, sample(24, 0, 400).layoutFraction(dp(24f), density))
+        assertEquals(0.5f, sample(212, 0, 400).layoutFraction(dp(24f), density))
+        assertEquals(0.5f, sample(212, 400, 0).layoutFraction(dp(24f), density))
+        assertEquals(1f, sample(400, 0, 400).layoutFraction(dp(24f), density))
+    }
+
+    @Test fun savedHistoryBudgetStopsEncodingOlderDiscardedEntries() {
+        val history = (0 until 100).toList()
+        val encoded = mutableListOf<Int>()
+        val kept = boundedEditorHistory(history) {
+            encoded += it
+            it.toString().padEnd(16_000, 'x')
+        }
+        assertEquals(listOf(99, 98, 97, 96, 95), encoded)
+        assertEquals((96..99).map { it.toString().padEnd(16_000, 'x') }, kept)
+        assertTrue(boundedEditorHistory(listOf(1, 2)) { "x".repeat(64_001) }.isEmpty())
+        assertEquals((10..109).map { it.toString() }, boundedEditorHistory((0..109).toList()) { it.toString() })
+
+        val model = MeasurementEditModel(null, original())
+        val notes = (1..12).map { it.toString().padEnd(10_000, 'x') }
+        notes.forEach { model.accept(MeasurementCreateIntent.Notes(it)) }
+        val restored = assertNotNull(MeasurementEditModel.restore(null, model.snapshot(), 1, 2))
+        assertEquals(model.state.value.draft, restored.state.value.draft)
+        restored.undo()
+        assertEquals(notes[10], restored.state.value.draft.notes)
+        restored.redo()
+        assertEquals(notes[11], restored.state.value.draft.notes)
+    }
+
+    @Test fun legacyRectangleIdentityMatchesPreviousWhitespaceRuleWithoutCopyingCapturedJson() {
+        val examples = listOf("", "{}", " { \t } \n", "{", "}{", "{{}}", "{}{}", "{x}",
+            """{"x":1}""", "\u2003{\u2003}\u2003", AndroidMeasurementFixtures.rectangleV2,
+            "{" + " ".repeat(262_142) + "}")
+        for (shape in listOf("rectangle", "polygon")) for (json in examples) {
+            val expected = shape == "rectangle" && json.filterNot { it.isWhitespace() } == "{}"
+            assertEquals(expected, isHistoricalRectangleDrawing(shape, json))
+            val source = com.andreyceilings.shared.objects.CeilingContourSource(shape, json, 5.0, 4.0)
+            assertEquals(if (expected) source.copy(drawingJson = "{}") else source.copy(lengthMeters = 0.0, widthMeters = 0.0),
+                source.identity())
+        }
+        assertIs<MeasurementGeometryView.HistoricalRectangle>(measurementGeometryForViewing("rectangle", " { } ", 5.0, 4.0))
+        assertIs<MeasurementGeometryView.Captured>(measurementGeometryForViewing("rectangle", AndroidMeasurementFixtures.rectangleV2, 0.0, 0.0))
+        assertEquals(MeasurementGeometryView.Unavailable, measurementGeometryForViewing("rectangle", "{bad}", 5.0, 4.0))
+    }
 
     @Test fun textInputIsOneUndoOperationAndBranchingClearsRedo() {
         val model = MeasurementEditModel(null, original())

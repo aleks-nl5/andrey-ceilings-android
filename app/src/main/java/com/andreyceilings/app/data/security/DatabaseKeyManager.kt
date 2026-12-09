@@ -43,6 +43,19 @@ internal object DatabaseKeyManager {
         return passphrase
     }
 
+    @Synchronized
+    fun hasPendingRestore(context: Context): Boolean = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).let {
+        it.contains(PREF_RESTORE_ORIGINAL_KEY) || it.contains(PREF_RESTORE_RAW_BUNDLE) || it.contains(PREF_RESTORE_RAW_MANIFEST)
+    }
+
+    /** No key creation or recovery from a cold audit worker. */
+    @Synchronized
+    fun existingKeyAvailableForAudit(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.contains(PREF_WRAPPED_KEY) && !prefs.contains(PREF_RESTORE_ORIGINAL_KEY) &&
+            KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.containsAlias(WRAPPING_KEY_ALIAS)
+    }
+
     /**
      * Installs a passphrase imported from a password-protected portable backup.
      * The imported passphrase is re-wrapped with this installation's Keystore key.

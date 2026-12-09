@@ -40,6 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -137,6 +139,7 @@ fun MeasurementDrawing(
     fillAvailableHeight: Boolean = fullscreen,
     showSideLegend: Boolean = !fullscreen,
     retainCameraOnResize: Boolean = false,
+    autoRefitUnadjustedOnResize: Boolean = false,
     autoFitOnFullscreenChange: Boolean = false,
     verticalViewControls: Boolean = false,
     cameraFitReady: Boolean = true,
@@ -159,6 +162,8 @@ fun MeasurementDrawing(
     workspaceOrientation: Boolean = false,
     inputEnabled: Boolean = interactive,
     ownsInput: (() -> Boolean)? = null,
+    viewControlsFraction: Float = 1f,
+    viewControlsEnabled: Boolean = true,
 ) {
     val latestOwnership by rememberUpdatedState(ownsInput)
     fun acceptsInput() = latestOwnership?.invoke() != false
@@ -174,8 +179,11 @@ fun MeasurementDrawing(
         return
     }
     var quarterTurns by rememberSaveable { mutableIntStateOf(0) }
-    val rotation by rememberUpdatedState(if (workspaceOrientation)
-        canonicalDrawingRotation(contour.points, quarterTurns) else MeasurementDrawingRotation.Identity)
+    val contourRotation = remember(contour.points, quarterTurns, workspaceOrientation) {
+        if (workspaceOrientation) canonicalDrawingRotation(contour.points, quarterTurns)
+        else MeasurementDrawingRotation.Identity
+    }
+    val rotation by rememberUpdatedState(contourRotation)
     var zoom by rememberSaveable { mutableStateOf(1f) }
     var panX by rememberSaveable { mutableStateOf(0f) }
     var panY by rememberSaveable { mutableStateOf(0f) }
@@ -268,14 +276,19 @@ fun MeasurementDrawing(
     val topOcclusion by rememberUpdatedState(fitTop.value * density)
     val bottomOcclusion by rememberUpdatedState(fitBottom.value * density)
     val showControls by rememberUpdatedState(verticalViewControls)
+    val controlsFraction by rememberUpdatedState(viewControlsFraction.coerceIn(0f, 1f))
 
     val labelStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurface)
     val measurer = rememberTextMeasurer()
     val region = LocalRegionalFormat.current
     val metre = stringResource(Res.string.unit_meter)
-    val labelText = contour.sideLabels.map { drawingLengthLabel(it, region, metre) }
+    val labelText = remember(contour.sideLabels, region, metre) {
+        contour.sideLabels.map { drawingLengthLabel(it, region, metre) }
+    }
+    val vertexNames = remember(contour.points.size) { contour.vertexNames }
+    // Leave text measurement to TextMeasurer so density/font resolution remains current.
     val textLayouts = labelText.map { measurer.measure(it, labelStyle) }
-    val vertexLayouts = contour.vertexNames.map { measurer.measure(it, labelStyle) }
+    val vertexLayouts = vertexNames.map { measurer.measure(it, labelStyle) }
     val labelMargin by rememberUpdatedState(if (workspaceOrientation) DrawingLabelSize(
         vertexLayouts.maxOf { it.size.width }.toFloat(),
         vertexLayouts.maxOf { it.size.height }.toFloat()
@@ -285,9 +298,9 @@ fun MeasurementDrawing(
         val horizontalControls = height < controlCount * 48f * density
         val railWidth = if (horizontalControls && workspaceOrientation) 0
             else if (horizontalControls) controlCount * 48 else 48
-        val rail = if (interactive && showControls) minOf(railWidth * density, width * 0.30f) else 0f
+        val rail = if (interactive && showControls) minOf(railWidth * density, width * 0.30f) * controlsFraction else 0f
         val controlHeight = if (interactive && showControls && horizontalControls && workspaceOrientation)
-            minOf(48f * density, height * 0.35f) else 0f
+            minOf(48f * density, height * 0.35f) * controlsFraction else 0f
         val top = minOf(topOcclusion, height * 0.28f)
         val bottom = maxOf(controlHeight, minOf(bottomOcclusion, height * 0.28f))
         return Rect(if (isRtl) rail else 0f, top, if (isRtl) width else width - rail, height - bottom)
@@ -307,14 +320,24 @@ fun MeasurementDrawing(
         return MeasurementDrawingCamera(projection.inverse(DrawingPoint(width / 2.0, height / 2.0)), projection.scale)
     }
 
-    LaunchedEffect(canvasSize, cameraFitReady, fitTop, fitBottom, topPx, bottomPx) {
-        if (retainCameraOnResize && cameraFitReady && !cameraAdjusted && fittedCamera == null) {
-            // A readiness change can remove the loading row in this same frame.
-            // Wait for its layout and let a subsequent size change restart the fit.
+    // Returning to the same settled viewport is not a new fit request.
+    var lastAutomaticFitInputs by remember { mutableStateOf<List<Any?>?>(null) }
+    val automaticGeometryKey = contour.points.takeIf { autoRefitUnadjustedOnResize }
+    LaunchedEffect(canvasSize, cameraFitReady, fitTop, fitBottom, topPx, bottomPx,
+        verticalViewControls, automaticGeometryKey, labelMargin, density, isRtl) {
+        if (retainCameraOnResize && cameraFitReady && !cameraAdjusted &&
+            (fittedCamera == null || autoRefitUnadjustedOnResize)) {
             withFrameNanos { }
             withFrameNanos { }
+            val inputs = listOf(canvasSize, fitTop, fitBottom, topPx, bottomPx,
+                verticalViewControls, controlsFraction, currentContour.points,
+                currentFitPoints, rotation, labelMargin, density, isRtl)
+            if (fittedCamera != null && inputs == lastAutomaticFitInputs) return@LaunchedEffect
             val camera = fitCamera(canvasSize)
-            if (!cameraAdjusted && camera != null) fittedCamera = camera
+            if (!cameraAdjusted && camera != null) {
+                fittedCamera = camera
+                lastAutomaticFitInputs = inputs
+            }
         }
     }
 
@@ -345,7 +368,10 @@ fun MeasurementDrawing(
     var fittedQuarterTurns by remember { mutableIntStateOf(quarterTurns) }
     LaunchedEffect(quarterTurns, contour.points, diagnosticContour != null) {
         val rotated = fittedQuarterTurns != quarterTurns
-        if (workspaceOrientation && (rotated || diagnosticContour != null || !cameraAdjusted && fittedCamera != null)) {
+        // In the live editor automatic geometry fitting uses the readiness
+        // gate above. Explicit rotation and other callers retain their policy.
+        if (workspaceOrientation && (rotated || !autoRefitUnadjustedOnResize &&
+                (diagnosticContour != null || !cameraAdjusted && fittedCamera != null))) {
             fit(userInitiated = rotated)
             fittedQuarterTurns = quarterTurns
         }
@@ -875,24 +901,27 @@ fun MeasurementDrawing(
                     drawText(textLayouts[label.sideIndex], topLeft = topLeft)
                 }
             }
-            if (interactive && verticalViewControls) {
+            if (interactive && verticalViewControls && viewControlsFraction > 0f) {
+                val controlsInteractive = inputEnabled && viewControlsEnabled && !markerGesture
                 val actions: @Composable () -> Unit = {
-                    MeasurementIconAction(fitActionLabel, Icons.Default.CenterFocusStrong, inputEnabled && !markerGesture, true, onClick = { if (acceptsInput()) fit() })
-                    MeasurementIconAction(stringResource(Res.string.measurement_zoom_in), Icons.Default.ZoomIn, inputEnabled && !markerGesture, true) {
+                    MeasurementIconAction(fitActionLabel, Icons.Default.CenterFocusStrong, controlsInteractive, true, onClick = { if (acceptsInput()) fit() })
+                    MeasurementIconAction(stringResource(Res.string.measurement_zoom_in), Icons.Default.ZoomIn, controlsInteractive, true) {
                         if (acceptsInput()) move(0f, 0f, 1.25f)
                     }
-                    MeasurementIconAction(stringResource(Res.string.measurement_zoom_out), Icons.Default.ZoomOut, inputEnabled && !markerGesture, true) {
+                    MeasurementIconAction(stringResource(Res.string.measurement_zoom_out), Icons.Default.ZoomOut, controlsInteractive, true) {
                         if (acceptsInput()) move(0f, 0f, 1 / 1.25f)
                     }
                     if (workspaceOrientation) MeasurementIconAction(
-                        rotateActionLabel, Icons.Default.RotateRight, inputEnabled && !markerGesture, true,
+                        rotateActionLabel, Icons.Default.RotateRight, controlsInteractive, true,
                         modifier = Modifier.testTag("measurement-edit-rotate")
                     ) { if (acceptsInput()) quarterTurns = (quarterTurns + 1) % 4 }
                 }
                 val rail = Modifier.testTag("measurement-edit-zoom-rail")
                 val railHeight = maxHeight - viewportPadding.calculateTopPadding() - viewportPadding.calculateBottomPadding()
                 val vertical = railHeight >= (48 * controlCount).dp
-                Box(Modifier.matchParentSize().padding(viewportPadding),
+                Box(Modifier.matchParentSize().padding(viewportPadding)
+                    .alpha(viewControlsFraction.coerceIn(0f, 1f))
+                    .then(if (viewControlsEnabled) Modifier else Modifier.clearAndSetSemantics {}),
                     contentAlignment = if (!vertical && workspaceOrientation) Alignment.BottomEnd else Alignment.CenterEnd) {
                     if (vertical) Column(rail.width(48.dp)) { actions() }
                     else Row(rail) { actions() }

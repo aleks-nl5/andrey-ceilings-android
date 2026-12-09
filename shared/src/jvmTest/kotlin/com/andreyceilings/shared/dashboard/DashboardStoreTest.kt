@@ -17,6 +17,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -95,6 +96,7 @@ class DashboardStoreTest {
             val quoteCount = session.uiDashboardQuoteCount()
             val finance = session.uiDashboardFinance()
             val quotes = session.uiRegistryQuotes()
+            val ceilingFinance = session.uiRegistryCeilingFinance()
             try {
                 assertEquals(1, withTimeout(5_000) { ceilings.first() }?.size)
                 assertEquals(1, withTimeout(5_000) { objects.first() }?.projects?.size)
@@ -102,6 +104,9 @@ class DashboardStoreTest {
                 assertEquals(0L, withTimeout(5_000) { quoteCount.first() })
                 assertEquals(emptyMap<String, Long>(), withTimeout(5_000) { finance.first() })
                 assertEquals(0, withTimeout(5_000) { quotes.first() }?.size)
+                assertEquals(0, withTimeout(5_000) { ceilingFinance.first() }?.size)
+                assertIs<RegistryRead.Ready<*>>(initial(quotes))
+                assertIs<RegistryRead.Ready<*>>(initial(ceilingFinance))
                 assertIs<RegistryRead.Ready<*>>(initial(ceilings))
                 assertIs<RegistryRead.Ready<*>>(initial(objects))
             } finally {
@@ -111,8 +116,9 @@ class DashboardStoreTest {
             assertEquals(RegistryRead.Unavailable, initial(objects))
             assertEquals(RegistryRead.Unavailable, initial(stats))
             assertEquals(RegistryRead.Unavailable, initial(quoteCount))
-            assertEquals(RegistryRead.Unavailable, initial(finance))
+            assertFalse(finance is CachedRegistryFlow<*>)
             assertEquals(RegistryRead.Unavailable, initial(quotes))
+            assertEquals(RegistryRead.Unavailable, initial(ceilingFinance))
             assertNull(session.cachedRows)
             assertNull(withTimeout(5_000) { objects.first() })
             assertEquals(0, withTimeout(5_000) { session.rows.first() }.projects.size)
@@ -122,12 +128,17 @@ class DashboardStoreTest {
             assertNull(withTimeout(5_000) { quoteCount.first() })
             assertNull(withTimeout(5_000) { finance.first() })
             assertNull(withTimeout(5_000) { quotes.first() })
+            assertNull(withTimeout(5_000) { ceilingFinance.first() })
+            assertEquals(RegistryRead.Unavailable, initial(quotes))
+            assertEquals(RegistryRead.Unavailable, initial(ceilingFinance))
             assertEquals(RegistryRead.Unavailable, initial(ceilings))
             assertEquals(RegistryRead.Unavailable, initial(objects))
             assertNull(session.cachedRows)
             val replacement = ObjectsClientsStore(db) { 200L }
             try {
                 assertEquals(RegistryRead.Loading, initial(replacement.uiRegistryCeilings()))
+                assertEquals(RegistryRead.Loading, initial(replacement.uiRegistryQuotes()))
+                assertEquals(RegistryRead.Loading, initial(replacement.uiRegistryCeilingFinance()))
                 assertEquals(RegistryRead.Loading, initial(replacement.uiDashboardSummary()))
             } finally { replacement.closeAndAwaitProjectReads() }
         }

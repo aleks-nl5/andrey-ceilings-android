@@ -66,4 +66,16 @@
     <string name="p8a_native_restore_schema">Версія БД %1$d не підтримується. Підтримувані версії: %2$d–%3$d. Поточну БД не змінено.</string>
     <string name="p8a_native_disable_running">Вимикаю автоматичне резервування та очищаю автоматичні копії…</string>
     <string name="p8b_native_schema_version">Версія БД: %1$s</string>
+    <string name="deferred_audit_pending">Очікує перевірки</string>
+    <string name="deferred_audit_incomplete">Перевірку не завершено</string>
+    <string name="deferred_audit_running">Триває перевірка</string>
+    <string name="deferred_audit_paused">Перевірку призупинено</string>
+    <string name="deferred_audit_complete">Перевірку завершено</string>
+    <string name="deferred_audit_damaged">Підтверджено пошкодження. Доступне відновлення з перевіреної копії</string>
+    <string name="deferred_audit_unresolved">Не вдалося підтвердити цілісність</string>
+    <string name="deferred_audit_unavailable">Перевірка тимчасово недоступна</string>
+    <string name="deferred_audit_cadence">Період перевірки — 7 днів</string>
+    <string name="deferred_audit_last">Остання успішна перевірка — %1$s</string>
+    <string name="deferred_audit_never">Успішної перевірки ще не зафіксовано</string>
+    <string name="deferred_audit_restricted">Доступ до даних обмежено через результат перевірки</string>
 </resources>

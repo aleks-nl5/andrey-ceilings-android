@@ -1,0 +1,35 @@
+CREATE TABLE audit_v33_finance_summary (
+    projectId INTEGER NOT NULL PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE ON UPDATE CASCADE,
+    projectUuid TEXT NOT NULL,
+    databaseIdentity TEXT NOT NULL,
+    replacementEpoch TEXT NOT NULL,
+    financeGeneration INTEGER NOT NULL,
+    projectGeneration INTEGER NOT NULL,
+    policyVersion INTEGER NOT NULL,
+    amounts TEXT NOT NULL,
+    proof TEXT NOT NULL
+);
+
+CREATE INDEX audit_v33_consolidated_workflow_project ON consolidated_workflow(projectId);
+CREATE INDEX audit_v33_consolidated_revisions_project ON consolidated_revisions(projectId);
+
+DROP TRIGGER audit_v32_projects_update;
+
+CREATE TRIGGER audit_v32_projects_update AFTER UPDATE ON projects
+WHEN old.id IS NOT new.id OR old.uuid IS NOT new.uuid OR old.deletedAt IS NOT new.deletedAt
+BEGIN
+    SELECT RAISE(ABORT, 'Invalid project audit identity') WHERE new.id <= 0;
+    UPDATE audit_v32_project SET projectId = new.id WHERE projectId = old.id AND old.id != new.id;
+    DELETE FROM audit_v33_finance_summary WHERE projectId = new.id AND new.deletedAt IS NOT NULL;
+    INSERT INTO audit_v32_change VALUES (0, new.id, old.id IS NOT new.id OR old.uuid IS NOT new.uuid);
+END;
+
+DROP TRIGGER audit_v32_room_measurements_update;
+
+CREATE TRIGGER audit_v32_room_measurements_update AFTER UPDATE ON room_measurements
+WHEN old.id IS NOT new.id OR old.projectId IS NOT new.projectId OR old.uuid IS NOT new.uuid OR old.deletedAt IS NOT new.deletedAt
+BEGIN
+    INSERT INTO audit_v32_change VALUES (NULLIF(old.projectId, 0),
+        NULLIF(new.projectId, 0), old.id IS NOT new.id OR old.projectId IS NOT new.projectId OR old.uuid IS NOT new.uuid
+        OR EXISTS (SELECT 1 FROM estimate_series WHERE measurementUuid = new.uuid AND projectId IS NOT new.projectId));
+END;

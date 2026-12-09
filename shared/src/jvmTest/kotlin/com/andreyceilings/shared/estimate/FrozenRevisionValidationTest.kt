@@ -5,6 +5,7 @@ import com.andreyceilings.shared.db.*
 import com.andreyceilings.shared.livepricing.*
 import com.andreyceilings.shared.measurement.*
 import kotlin.test.*
+import kotlinx.coroutines.runBlocking
 
 class FrozenRevisionValidationTest {
     @Test fun partialAppendRequiresCurrentAcknowledgementAndRejectsSubstitutedOwnership() {
@@ -33,6 +34,33 @@ class FrozenRevisionValidationTest {
             assertTrue(repo.exactIndividual(first.seriesUuid, next.initialRevisionUuid)!!.frozen.partial)
             assertEquals(2, nextIndividualSequence(db))
             verifyFrozenEstimateContents(driver)
+        }
+    }
+
+    @Test fun cachedPreviewCannotExportAfterReceiptDamageAndEarlierVersionRemainsReadable() = runBlocking {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            PriceCatalogSchema.create(driver)
+            val db = PrototypeDatabase(driver)
+            val fixture = MeasurementPricingFixture.seed(db)
+            val repo = ImmutableEstimateRepository(db)
+            val first = repo.saveIndividual(FrozenIndividualEstimateProof.command(db, fixture), 2026, 600)
+            val second = repo.appendIndividual(FrozenRevisionProof.request(db, fixture, first.seriesUuid), 601)
+            val store = MeasurementElementsStore(db, { 602 })
+            try {
+                val (selected, document) = assertNotNull(store.individualDocumentSnapshot(second.seriesUuid, second.initialRevisionUuid))
+                assertEquals(selected, store.verifyIndividualExport(selected, document.currentAddress))
+                driver.execute(null, "UPDATE estimate_revision_receipts SET command = '{}' WHERE revisionUuid = ?", 1) {
+                    bindString(0, second.initialRevisionUuid)
+                }
+                assertFailsWith<FrozenEstimateIntegrityViolation> { store.verifyIndividualExport(selected, document.currentAddress) }
+                assertFailsWith<FrozenEstimateIntegrityViolation> {
+                    repo.deleteIndividualRevision(second.seriesUuid, second.initialRevisionUuid, 1, 602)
+                }
+                val valid = assertNotNull(store.individualDocumentSnapshot(first.seriesUuid, first.initialRevisionUuid))
+                assertEquals(first.initialRevisionUuid, store.verifyIndividualExport(valid.first, valid.second.currentAddress).revisionUuid)
+            } finally {
+                store.close()
+            }
         }
     }
 
