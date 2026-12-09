@@ -24,17 +24,34 @@ data class DashboardPreferences private constructor(val order: List<DashboardBlo
         return copy(order = order.toMutableList().apply { add(target, removeAt(index)) })
     }
 
-    internal fun rows(): List<List<DashboardBlock>> {
+    internal fun rows(
+        contentWidthDp: Int = 400,
+        fontScale: Float = 1f,
+    ): List<List<DashboardBlock>> {
+        // Preserve customization order and keep work/rates as their own rows.
+        // Statistics have a smaller useful minimum width than financial tiles.
+        val registryColumns = when {
+            contentWidthDp < 320 || fontScale >= 1.5f -> 1
+            contentWidthDp >= 900 && fontScale <= 1.15f -> 4
+            contentWidthDp >= 660 && fontScale <= 1.3f -> 3
+            else -> 2
+        }
+        val financeColumns = if (contentWidthDp < 320 || fontScale >= 1.5f) 1 else 2
         val visible = order.filter(::isVisible)
         return buildList {
             var index = 0
             while (index < visible.size) {
                 val block = visible[index++]
-                val next = visible.getOrNull(index)
-                if (block.columns != 0 && next?.columns == block.columns) {
-                    add(listOf(block, next))
-                    index++
-                } else add(listOf(block))
+                val limit = when (block.columns) {
+                    1 -> financeColumns
+                    2 -> registryColumns
+                    else -> 1
+                }
+                val row = mutableListOf(block)
+                while (row.size < limit && visible.getOrNull(index)?.columns == block.columns) {
+                    row.add(visible[index++])
+                }
+                add(row.toList())
             }
         }
     }
