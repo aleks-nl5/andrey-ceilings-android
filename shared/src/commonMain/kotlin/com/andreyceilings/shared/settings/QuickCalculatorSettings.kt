@@ -21,9 +21,9 @@ private fun QuickCalculatorSettingsForm(
     initial: QuickCalculatorPreferences,
     onEdit: (Boolean, Boolean) -> Unit,
 ) {
-    var saved by store.drafts.state("calculator.saved") { initial }
-    var draft by store.drafts.state("calculator.draft") { initial }
-    var failed by store.drafts.state("calculator.failed") { false }
+    var saved by store.drafts.rememberState("calculator.saved") { initial }
+    var draft by store.drafts.rememberState("calculator.draft") { initial }
+    var failed by store.drafts.rememberState("calculator.failed") { false }
     var busy by remember { mutableStateOf(false) }
     val dirty = saved != draft
     val scope = rememberCoroutineScope()

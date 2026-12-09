@@ -16,12 +16,13 @@ internal sealed interface Nav3AppKey : NavKey {
     @Serializable data class Quote(val projectId: Long, val seriesId: String, val revisionId: String) : Nav3AppKey
 }
 
-internal fun nav3AppKey(state: AppNavigationState): Nav3AppKey {
+internal fun nav3AppKey(state: AppNavigationState, separateObjectsEditor: Boolean = false): Nav3AppKey {
     state.projectQuote?.takeUnless { state.quickMeasurement }?.let {
         return Nav3AppKey.ProjectDocument(it.projectId, it.revisionId)
     }
     if (state.current == AppRoute.OBJECTS && !state.quickMeasurement &&
-        state.measurementCreate == null && state.calendarLinkReturn?.measurementId == null
+        state.measurementCreate == null && state.calendarLinkReturn?.measurementId == null &&
+        (!separateObjectsEditor || state.measurementEdit == null)
     ) {
         state.calendarLinkReturn?.let { return Nav3AppKey.LinkedProject(it.projectId) }
         return Nav3AppKey.Section(AppRoute.OBJECTS)
@@ -38,18 +39,18 @@ internal fun nav3AppKey(state: AppNavigationState): Nav3AppKey {
 }
 
 /** Walk the real Back chain, retaining the nearest occurrence of each visual slot. */
-internal fun nav3AppEntries(state: AppNavigationState): Map<Nav3AppKey, AppNavigationState> {
+internal fun nav3AppEntries(state: AppNavigationState, separateObjectsEditor: Boolean = false): Map<Nav3AppKey, AppNavigationState> {
     val entries = linkedMapOf<Nav3AppKey, AppNavigationState>()
     var route = state
     val visited = mutableSetOf<AppNavigationState>()
     while (visited.add(route)) {
-        entries.getOrPut(nav3AppKey(route)) { route }
+        entries.getOrPut(nav3AppKey(route, separateObjectsEditor)) { route }
         route = route.back()
     }
     return entries.entries.reversed().associate { it.key to it.value }
 }
 
-internal fun nav3AppHasParent(state: AppNavigationState): Boolean {
-    val keys = nav3AppEntries(state).keys.toList()
-    return keys.getOrNull(keys.lastIndex - 1) == nav3AppKey(state.back())
+internal fun nav3AppHasParent(state: AppNavigationState, separateObjectsEditor: Boolean = false): Boolean {
+    val keys = nav3AppEntries(state, separateObjectsEditor).keys.toList()
+    return keys.getOrNull(keys.lastIndex - 1) == nav3AppKey(state.back(), separateObjectsEditor)
 }

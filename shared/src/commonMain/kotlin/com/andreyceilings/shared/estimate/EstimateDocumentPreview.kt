@@ -285,7 +285,8 @@ internal fun <T : Any> EstimateDocumentPreviewDialog(
                     BoxWithConstraints(Modifier.fillMaxSize()) {
                         val pageWidth = if (zoomed) maxOf(maxWidth, 595.dp) else minOf(maxWidth, 595.dp)
                         val viewport = Modifier.fillMaxSize()
-                        Box(if (zoomed) viewport.horizontalScroll(horizontalScroll) else viewport) {
+                        Box(if (zoomed) viewport.horizontalScroll(horizontalScroll) else viewport,
+                            contentAlignment = Alignment.TopCenter) {
                             LazyColumn(Modifier.width(pageWidth).fillMaxHeight(),
                                 contentPadding = PaddingValues(vertical = 10.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)) {

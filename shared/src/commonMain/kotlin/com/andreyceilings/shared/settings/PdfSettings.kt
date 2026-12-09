@@ -55,13 +55,13 @@ internal fun PdfSettings(store: DocumentSettingsStore?, onEdit: (Boolean, Boolea
 private fun PdfForm(store: DocumentSettingsStore, initial: PdfDefaults, issuer: DocumentIssuer,
     onEdit: (Boolean, Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
-    var saved by store.drafts.state("pdf.saved") { initial }
-    var draft by store.drafts.state("pdf.draft") { initial }
-    var accent by store.drafts.state("pdf.accent") { initial.accentHex() }
+    var saved by store.drafts.rememberState("pdf.saved") { initial }
+    var draft by store.drafts.rememberState("pdf.draft") { initial }
+    var accent by store.drafts.rememberState("pdf.accent") { initial.accentHex() }
     var busy by remember { mutableStateOf(false) }
-    var failed by store.drafts.state("pdf.failed") { false }
-    var consolidated by store.drafts.state("pdf.consolidated") { false }
-    var fullPreview by store.drafts.state("pdf.fullPreview") { false }
+    var failed by store.drafts.rememberState("pdf.failed") { false }
+    var consolidated by store.drafts.rememberState("pdf.consolidated") { false }
+    var fullPreview by store.drafts.rememberState("pdf.fullPreview") { false }
     val custom = draft.accentMode == PdfAccentMode.CUSTOM
     val dirty = saved != draft || (custom && accent != draft.accentHex())
     val validAccent = !custom || (accent.length == 6 && accent.toIntOrNull(16) == draft.accentRgb)

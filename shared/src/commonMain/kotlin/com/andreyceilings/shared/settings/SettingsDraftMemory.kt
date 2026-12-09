@@ -1,5 +1,7 @@
 package com.andreyceilings.shared.settings
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 
@@ -12,6 +14,12 @@ internal class SettingsDraftMemory {
     @Suppress("UNCHECKED_CAST")
     fun <T> state(key: Any, initial: () -> T): MutableState<T> =
         states.getOrPut(key) { mutableStateOf(initial()) } as MutableState<T>
+
+    // A retiring page keeps its own state references after clear(). It must not
+    // recreate entries in the next page's draft memory during the exit animation.
+    @Composable
+    fun <T> rememberState(key: Any, initial: () -> T): MutableState<T> =
+        remember(this, key) { state(key, initial) }
 
     fun clear() = states.clear()
 

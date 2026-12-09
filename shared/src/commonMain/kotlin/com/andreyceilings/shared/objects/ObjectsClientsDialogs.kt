@@ -46,7 +46,9 @@ internal fun ClientReadCard(
     onEdit: (() -> Unit)?,
     onDelete: (() -> Unit)?,
     onDial: (String) -> Unit,
-    onExternalAction: (ContactAction, String) -> Unit
+    onExternalAction: (ContactAction, String) -> Unit,
+    inlinePresentation: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
     var error by remember(item.id) { mutableStateOf<StringResource?>(null) }
     val callError = Res.string.p6a_call_unavailable
@@ -54,18 +56,15 @@ internal fun ClientReadCard(
     val messengerError = Res.string.oc_messenger_unavailable
     val internationalError = Res.string.oc_messenger_international_number
     val uri = LocalUriHandler.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        title = {
+    val titleContent: @Composable () -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SelectionContainer(Modifier.weight(1f)) { Text(item.name, style = MaterialTheme.typography.titleLarge) }
                 if (onEdit != null) IconButton(onClick = onEdit) {
                     Icon(Icons.Default.Edit, stringResource(Res.string.oc_edit_client))
                 }
             }
-        },
-        text = {
+        }
+    val detailsContent: @Composable () -> Unit = {
             Column(Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // A quiet count badge, then separate contact and notes sections.
@@ -145,8 +144,8 @@ internal fun ClientReadCard(
                 }
                 error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
             }
-        },
-        confirmButton = {
+        }
+    val footerContent: @Composable () -> Unit = {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (onDelete != null) IconButton(onClick = onDelete) {
                     Icon(Icons.Default.Delete, stringResource(Res.string.oc_delete_client),
@@ -156,7 +155,19 @@ internal fun ClientReadCard(
                 TextButton(onClick = onDismiss) { Text(stringResource(Res.string.oc_close)) }
             }
         }
-    )
+    if (inlinePresentation) {
+        Surface(modifier, color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.large) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(Res.string.oc_close)) }
+                    Box(Modifier.weight(1f)) { titleContent() }
+                }
+                Box(Modifier.weight(1f, fill = false)) { detailsContent() }
+                footerContent()
+            }
+        }
+    } else AlertDialog(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface,
+        title = titleContent, text = detailsContent, confirmButton = footerContent)
 }
 
 @Composable

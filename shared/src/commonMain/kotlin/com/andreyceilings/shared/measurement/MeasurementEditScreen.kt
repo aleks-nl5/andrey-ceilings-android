@@ -1150,7 +1150,7 @@ internal fun MeasurementEditContent(
                     ) { contextPanel(Modifier.fillMaxSize()) }
                     Column(Modifier.width(52.dp).padding(top = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        MeasurementEditContext.entries.forEach { mode ->
+                        listOf(MeasurementEditContext.CONTOUR, MeasurementEditContext.ELEMENTS).forEach { mode ->
                             val expanded = sheet != MeasurementSheet.CLOSED && context == mode
                             MeasurementEditorFab(label = mode.displayLabel(), icon = mode.tabIcon(),
                                 enabled = canLeaveSurface && !keyboardEngaged,

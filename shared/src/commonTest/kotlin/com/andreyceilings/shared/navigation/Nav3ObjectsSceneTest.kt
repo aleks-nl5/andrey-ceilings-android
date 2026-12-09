@@ -34,6 +34,14 @@ class Nav3ObjectsSceneTest {
         assertTrue(nav3ObjectsSupportsSplit(calendar.navigate(AppRoute.OBJECTS).openProject(7)))
     }
 
+    @Test fun separateEditorProjectionKeepsActualProjectViewportAsParent() {
+        val entries = nav3AppEntries(ceiling, separateObjectsEditor = true)
+        assertEquals(project, entries[Nav3AppKey.Section(AppRoute.OBJECTS)])
+        assertEquals(ceiling, entries[Nav3AppKey.Ceiling(AppRoute.OBJECTS, 7, 42, false)])
+        assertTrue(nav3AppHasParent(ceiling, separateObjectsEditor = true))
+        assertEquals(project, ceiling.back())
+    }
+
     @Test fun adaptiveRegistryGateCoversRootAndDetailWithoutChangingCompact() {
         assertTrue(adaptiveRegistryOwnsInput(true, true, false, true))
         assertEquals(false, adaptiveRegistryOwnsInput(true, true, false, false))

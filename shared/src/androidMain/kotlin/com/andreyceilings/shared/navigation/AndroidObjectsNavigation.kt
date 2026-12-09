@@ -24,16 +24,18 @@ class AndroidObjectsNavigation internal constructor(private val bridge: Nav3Obje
         return store?.cachedProjectDetails(projectId)?.project != null
     }
 
-    fun hasAppParent(state: AppNavigationState): Boolean = nav3AppHasParent(state)
+    fun hasAppParent(state: AppNavigationState, separateObjectsEditor: Boolean = false): Boolean =
+        nav3AppHasParent(state, separateObjectsEditor)
 
     /** The caller supplies effect-free content for entries without foreground authority. */
     @Composable
     fun AppScene(
         route: AppNavigationState,
         peerTransition: Boolean,
+        separateObjectsEditor: Boolean = false,
         content: @Composable (AppNavigationState, Boolean) -> Unit,
     ) {
-        val entries = remember(route) { nav3AppEntries(route) }
+        val entries = remember(route, separateObjectsEditor) { nav3AppEntries(route, separateObjectsEditor) }
         val keys = remember(entries) { entries.keys.toList() }
         val latestEntries = rememberUpdatedState(entries)
         val latestKeys = rememberUpdatedState(keys)

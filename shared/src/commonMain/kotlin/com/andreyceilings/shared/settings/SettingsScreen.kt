@@ -112,14 +112,14 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (page == SettingsPage.ROOT) {
-                        IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                        IconButton(onClick = onBack, enabled = foreground, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(Res.string.p8a_back))
                         }
                     } else {
                         val scrolled by remember(scroll) { derivedStateOf { scroll.value > 0 } }
                         CeilingsHeaderBackAction(
                             scrolled = scrolled,
-                            blocked = platform.restore.blocksNavigation,
+                            blocked = !foreground || platform.restore.blocksNavigation,
                             onBack = onBack,
                             actionModifier = Modifier.testTag(if (scrolled) "settings-back-fab" else "settings-back-arrow"),
                         )

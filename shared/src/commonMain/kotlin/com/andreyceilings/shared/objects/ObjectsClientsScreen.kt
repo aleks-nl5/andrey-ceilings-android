@@ -247,18 +247,11 @@ fun ObjectsClientsScreen(
     var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
     val paneSizing = rememberAdaptivePaneSizing(
         WorkspaceSection.OBJECTS, maxWidth.value.toInt(),
-        allowed = onPaneWidthChange != null && (selectedTab == ObjectsClientsTab.PROJECTS || detailsProjectId != null) &&
+        allowed = onPaneWidthChange != null &&
             navigationHost?.state?.let(::nav3ObjectsSupportsSplit) == true,
     )
     val paneWidth = paneSizing.widthDp
     val splitDetail = paneWidth != null && detailsProjectId != null
-    var lastSplitDetailWidth by remember { mutableStateOf<androidx.compose.ui.unit.Dp?>(null) }
-    if (foreground && splitDetail && paneWidth != null) {
-        val detailWidth = maxWidth - paneWidth.dp - AdaptiveLayoutPolicy.PANE_DIVIDER_DP.dp
-        androidx.compose.runtime.SideEffect { lastSplitDetailWidth = detailWidth }
-    } else if (foreground && measurementEdit == null && measurementCreate == null) {
-        androidx.compose.runtime.SideEffect { lastSplitDetailWidth = null }
-    }
     val latestSplitDetail by rememberUpdatedState(splitDetail)
     val latestPaneVisible by rememberUpdatedState(paneWidth != null)
     val registryInteractive = foreground && (navigationHost == null || detailsProjectId == null)
@@ -286,6 +279,7 @@ fun ObjectsClientsScreen(
     var selectedPayment by rememberSaveable { mutableStateOf<String?>(null) }
     var editor by remember(detailsStore) { mutableStateOf<EditorTarget?>(null) }
     var viewedClientId by remember(detailsStore, detailsProjectId) { mutableStateOf<Long?>(null) }
+    val inlineClient = paneWidth != null && selectedTab == ObjectsClientsTab.CLIENTS && detailsProjectId == null
     var deleting by remember { mutableStateOf<DeletionTarget?>(null) }
     var deletionError by remember { mutableStateOf<org.jetbrains.compose.resources.StringResource?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -293,7 +287,7 @@ fun ObjectsClientsScreen(
     // Both visible panes belong to the same route incarnation and write gate.
     // Modal editors are exclusive; a stale/inactive callback cannot start work.
     fun paneOwnsInput() = ownsOrigin() && allowPaneInput() && operations?.busy != true &&
-        !busy && editor == null && deleting == null && viewedClientId == null
+        !busy && editor == null && deleting == null && (viewedClientId == null || inlineClient)
     fun registryOwnsInput() = adaptiveRegistryOwnsInput(
         canonicalRegistry = canonicalRegistryOwnsInput(),
         splitVisible = latestPaneVisible,
@@ -333,6 +327,7 @@ fun ObjectsClientsScreen(
         if (selectedTab != next) {
             onListTabChanged(next)
             selectedTab = next
+            viewedClientId = null
             fabVisible = true
         }
         openSwipe = null
@@ -560,7 +555,7 @@ fun ObjectsClientsScreen(
                 // LazyColumn. It remains immediately below the field no matter how far
                 // the projects/clients list was scrolled. Keyboard resize limits height.
                 if (registryBrowseInteractive && databaseAvailable && searchFocused && search.isNotBlank() &&
-                    editor == null && deleting == null && viewedClientId == null) {
+                    editor == null && deleting == null && (viewedClientId == null || inlineClient)) {
                     ObjectsSearchSuggestions(
                         results = results,
                         activeTab = selectedTab,
@@ -588,7 +583,7 @@ fun ObjectsClientsScreen(
                             .zIndex(3f)
                     )
                 }
-                val showFab = registryBrowseInteractive && databaseAvailable && rowsReady && !rowsReadFailed && !busy && fabVisible && editor == null && deleting == null && viewedClientId == null && !searchFocused
+                val showFab = registryBrowseInteractive && databaseAvailable && rowsReady && !rowsReadFailed && !busy && fabVisible && editor == null && deleting == null && (viewedClientId == null || inlineClient) && !searchFocused
                 ObjectsClientsCreateFab(
                     visible = showFab,
                     actionLabel = if (selectedTab == ObjectsClientsTab.PROJECTS)
@@ -706,6 +701,7 @@ fun ObjectsClientsScreen(
     }
     }
 
+    val currentViewedClient = rows.clients.firstOrNull { it.id == viewedClientId }
     val projectContent: @Composable (Long, Boolean, Nav3ObjectsHost?) -> Unit = { projectId, active, scene ->
         val generation = scene?.generation
         val ownsInteraction: (() -> Boolean)? = scene?.let {
@@ -716,7 +712,7 @@ fun ObjectsClientsScreen(
         ProjectDetailsScreen(
             projectId = projectId, store = detailsStore, clients = rows.clients,
             contentPadding = PaddingValues(
-                start = if (splitDetail || !active && lastSplitDetailWidth != null) 4.dp else contentPadding.calculateStartPadding(layoutDirection),
+                start = if (splitDetail) 4.dp else contentPadding.calculateStartPadding(layoutDirection),
                 end = contentPadding.calculateEndPadding(layoutDirection),
                 top = (contentPadding.calculateTopPadding() - 24.dp).coerceAtLeast(0.dp),
                 bottom = contentPadding.calculateBottomPadding()
@@ -732,7 +728,7 @@ fun ObjectsClientsScreen(
             chrome = { titleProgress ->
                 // The project shares chrome with the registry. When a ceiling owns
                 // the route, only its own project scene may carry that chrome.
-                if (scene != null && (active || scene.state.measurementEdit?.projectId == projectId)) {
+                if (scene != null && (active || scene.state.projectDetails?.projectId == projectId)) {
                     scene.parentChrome.value?.invoke(true, titleProgress, active, ::projectOwnsInput)
                 }
             },
@@ -782,7 +778,18 @@ fun ObjectsClientsScreen(
                 if (paneWidth != null) {
                     // Registry already has exactly one visual slot in the start
                     // pane. Its Nav3 entry remains the canonical Back target.
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (selectedTab == ObjectsClientsTab.CLIENTS) {
+                        if (inlineClient && currentViewedClient != null) {
+                            ClientReadCard(item = currentViewedClient,
+                                onDismiss = { if (paneOwnsInput()) { viewedClientId = null; message = null } },
+                                onEdit = { if (paneOwnsInput()) { message = null; editor = EditorTarget.Client(currentViewedClient) } },
+                                onDelete = { if (paneOwnsInput()) deleting = DeletionTarget.Client(currentViewedClient) },
+                                onDial = { if (paneOwnsInput()) onProjectDial(it) },
+                                onExternalAction = { action, raw -> if (paneOwnsInput()) onExternalAction(action, raw) },
+                                inlinePresentation = true, modifier = Modifier.fillMaxSize().padding(top = headerSpace, end = 16.dp,
+                                    bottom = contentPadding.calculateBottomPadding()))
+                        } else Box(Modifier.fillMaxSize())
+                    } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(stringResource(Res.string.adaptive_select_project),
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -794,12 +801,7 @@ fun ObjectsClientsScreen(
                 }
             },
             projectContent = { id, role ->
-                val retainedWidth = lastSplitDetailWidth
-                if (role != Nav3ObjectsRole.FOREGROUND && measurementEdit != null && retainedWidth != null) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
-                        Box(Modifier.width(retainedWidth).fillMaxHeight().clipToBounds()) { projectContent(id, false, navigationHost) }
-                    }
-                } else projectContent(id, role == Nav3ObjectsRole.FOREGROUND, navigationHost)
+                projectContent(id, role == Nav3ObjectsRole.FOREGROUND, navigationHost)
             },
         )
             }
@@ -846,8 +848,7 @@ fun ObjectsClientsScreen(
             onClientRequestConsumed()
         }
     }
-    val currentViewedClient = rows.clients.firstOrNull { it.id == viewedClientId }
-    if (foreground && editor == null && deleting == null && currentViewedClient != null) {
+    if (foreground && !inlineClient && editor == null && deleting == null && currentViewedClient != null) {
         ClientReadCard(
             item = currentViewedClient,
             onDismiss = { viewedClientId = null; message = null },

@@ -701,11 +701,10 @@ private fun CeilingsAppContent(
         !measurementCreateNavigationGuard.blocksExit(navigation)
     // Do not unmount an editor merely because a dialog or IME opens.
     val nav3Mounted = database != null && !databaseOpening &&
-        objectsNavigation.supports(navigation) && requestedClientId == null
+        objectsNavigation.supports(navigation) && navigation.measurementEdit == null && requestedClientId == null
     val nav3OwnsChrome = nav3Mounted && isProjectDetailsOpen
     val sideNavigationVisible = navigationLayout != AdaptiveNavigation.BOTTOM &&
         (!businessReady || !isMeasurementEditOpen && !measurementFullscreen && !navigation.measurementProjectPicker)
-    val latestSideNavigationVisible by rememberUpdatedState(sideNavigationVisible)
     var backGestureActive by remember { mutableStateOf(false) }
     val latestNav3Mounted by rememberUpdatedState(nav3Mounted)
     val latestDb by rememberUpdatedState(database)
@@ -728,7 +727,7 @@ private fun CeilingsAppContent(
                 objectsNavigation.hasLoadedParent(navigation, database?.objectsClientsStore)
             else objectsNavigation.hasLoadedRegistry(database?.objectsClientsStore)
         }
-        if (!appNavigation.hasAppParent(navigation)) return false
+        if (!appNavigation.hasAppParent(navigation, separateObjectsEditor = true)) return false
         if (navigationPeerSection(navigation) != null && navigationPeerSection(destination) != null) return false
         if (destination.current == AppTab.OBJECTS) {
             val store = database?.objectsClientsStore
@@ -872,6 +871,7 @@ private fun CeilingsAppContent(
         showSearch: Boolean,
         interactive: Boolean = true,
         ownsInput: () -> Boolean = { true },
+        routeTab: AppTab = tab,
     ) {
         AppHeader(
             collapsedFraction = if (project || picker) 0f
@@ -879,10 +879,10 @@ private fun CeilingsAppContent(
             // The objects/clients sticky glass reaches the screen's top edge.
             // Keep the Android system-bar fade at the same 50% translucency,
             // rather than covering it with the 93% collapsed-header shade.
-            shadeOpacity = if (picker || tab == AppTab.OBJECTS && !project)
+            shadeOpacity = if (picker || routeTab == AppTab.OBJECTS && !project)
                 0.50f else headerShadeOpacity,
-            drawGradient = !picker && (tab != AppTab.OBJECTS || project) &&
-                !(tab == AppTab.CALCULATOR || tab == AppTab.ESTIMATES || tab == AppTab.MEASUREMENTS),
+            drawGradient = !picker && (routeTab != AppTab.OBJECTS || project) &&
+                !(routeTab == AppTab.CALCULATOR || routeTab == AppTab.ESTIMATES || routeTab == AppTab.MEASUREMENTS),
             statusBarHeight = statusBarInset,
             windowInsets = WindowInsets.statusBarsIgnoringVisibility,
             scrollBehavior = if (project || picker) null else topAppBarScrollBehavior,
@@ -916,9 +916,10 @@ private fun CeilingsAppContent(
         layout: AdaptiveNavigation,
         interactive: Boolean = true,
         ownsInput: () -> Boolean = { true },
+        routeTab: AppTab = tab,
     ) {
         FloatingNavigationBar(
-            selectedTab = tab,
+            selectedTab = routeTab,
             darkTheme = useDarkTheme,
             onSelect = { if (ownsInput()) navigateTo(it) },
             interactive = interactive,
@@ -990,7 +991,6 @@ private fun CeilingsAppContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(start = if (sideNavigationVisible) navigationWidth else 0.dp)
             .background(MaterialTheme.colorScheme.background)
             .then(if (BuildConfig.PERFORMANCE_TOOLING) {
                 val semantics = Modifier.semantics { testTagsAsResourceId = true }
@@ -1015,7 +1015,12 @@ private fun CeilingsAppContent(
             // A retiring Calculator root must remain drawable during ordinary
             // peer motion, but must never retain input or effect authority.
             val calculatorRoot = navigationPeerSection(entry) == AppTab.CALCULATOR
-            if (!active && !calculatorRoot && !canRenderInactiveRoute(entry) && entry.measurementEdit == null &&
+            var hasRendered by remember(entry) { mutableStateOf(false) }
+            if (active) SideEffect { hasRendered = true }
+            val retiringSettings = hasRendered && settingsVisible && entry.settingsPage in setOf(
+                SettingsPage.CALCULATOR, SettingsPage.PROFILE, SettingsPage.PRECISION, SettingsPage.ABOUT,
+                SettingsPage.CURRENCY, SettingsPage.NUMBERING, SettingsPage.PDF)
+            if (!active && !calculatorRoot && !retiringSettings && !canRenderInactiveRoute(entry) && entry.measurementEdit == null &&
                 entry.measurementCreate == null) return@render
             val routeSlot = when {
                 entry.quickMeasurement -> "quick-measurement"
@@ -1023,12 +1028,20 @@ private fun CeilingsAppContent(
                     entry.measurementDetails != null || entry.measurementProjectPicker) -> "ceiling-workspace"
                 else -> tab.name
             }
-            val outerEditor = appSceneMounted && (entry.measurementCreate != null ||
-                entry.measurementEdit != null && !objectsNavigation.supports(entry))
+            // An editor and its originating workspace must animate as separate full-window entries.
+            // Use this projection on every Android width so rotation cannot remount an editor.
+            val outerEditor = appSceneMounted && (entry.measurementCreate != null || entry.measurementEdit != null)
+            val routeSide = navigationLayout != AdaptiveNavigation.BOTTOM &&
+                entry.projectQuote == null && entry.quoteRevision == null &&
+                (!businessReady || !outerEditor && !entry.measurementProjectPicker && !entry.quickMeasurement)
+            val routeProject = !entry.quickMeasurement && tab == AppTab.OBJECTS && entry.projectDetails != null
+            val routeObjectsChrome = routeProject && objectsNavigation.supports(entry) && !outerEditor &&
+                database != null && !databaseOpening && requestedClientId == null
             val routeBody: @Composable () -> Unit = {
                 val background = if (entry.projectQuote != null || entry.quoteRevision != null) androidx.compose.ui.graphics.Color.Transparent
                     else MaterialTheme.colorScheme.background
                 Box(Modifier.fillMaxSize().background(background)) {
+                Box(Modifier.fillMaxSize().padding(start = if (routeSide) navigationWidth else 0.dp)) {
                         if (!businessReady && !startupRouteMayRenderWithoutDatabase(entry, databaseOpening)) {
                             // Keep restored route identity without mounting a null-session
                             // editor or enabling a data/restore action before admission.
@@ -1191,11 +1204,11 @@ private fun CeilingsAppContent(
                                         }, currentGeneration = { editorSession.nav3RouteGeneration }, projectOperations = projectOperations,
                                             foreground = active, onGuardedBack = { origin ->
                                             if (navigation == origin && canGoBack()) navigateEntry(origin.back())
-                                        }, parentChrome = if (active && nav3OwnsChrome) { project, titleProgress, interactive, ownsInput ->
+                                        }, parentChrome = if (routeObjectsChrome && (active || routeSide)) { project, titleProgress, interactive, ownsInput ->
                                             Box(Modifier.fillMaxSize()) {
                                                 if (!project || titleProgress < 0.95f) {
                                                     RenderHeader(project, titleProgress, picker = false, showSearch = project,
-                                                        interactive = interactive, ownsInput = ownsInput)
+                                                        interactive = interactive, ownsInput = ownsInput, routeTab = tab)
                                                 }
                                                 BottomFade()
                                                 RenderBottomBar(interactive, ownsInput)
@@ -1306,6 +1319,18 @@ private fun CeilingsAppContent(
                                 }
                             }
                         }
+                if (routeSide && !routeObjectsChrome && !settingsVisible && tab != AppTab.PRICES &&
+                    entry.measurementDetails == null && entry.measurementEdit == null && entry.measurementCreate == null) {
+                    RenderHeader(routeProject, if (active) projectTitleProgress else 0f, entry.measurementProjectPicker,
+                        showSearch = active && showGlobalSearch, interactive = active, ownsInput = ::ownsEntry, routeTab = tab)
+                }
+                if (routeSide && !routeObjectsChrome) BottomFade()
+                }
+                if (routeSide) {
+                    fun ownsRail() = ownsEntry() && !backGestureActive && !latestBackOverlay &&
+                        !navigationBlocked && !routeWriteBusy()
+                    RenderNavigation(navigationLayout, interactive = ownsRail(), ownsInput = ::ownsRail, routeTab = tab)
+                }
                 }
             }
             // Older section slots remain loadable. Child slots have independent
@@ -1328,7 +1353,7 @@ private fun CeilingsAppContent(
                 // The canonical quote route remains the sole command/exit owner.
                 val quoteDialog = navigation.projectQuote != null || navigation.quoteRevision != null
                 val visualRoute = if (quoteDialog) navigation.back() else navigation
-                appNavigation.AppScene(visualRoute, peerTransition) { entry, active ->
+                appNavigation.AppScene(visualRoute, peerTransition, separateObjectsEditor = true) { entry, active ->
                     renderRoute(entry, active && !quoteDialog)
                 }
                 if (quoteDialog) renderRoute(navigation, true)
@@ -1337,7 +1362,7 @@ private fun CeilingsAppContent(
 
         // As the original address moves into the top safe area, it takes the
         // place of СтеляПро. On a true return to the top, the chrome reappears.
-        if (!nav3OwnsChrome) {
+        if (compactNavigation && !nav3OwnsChrome) {
             if (!settingsVisible && tab != AppTab.PRICES && !isMeasurementDetailsOpen &&
                 (!isProjectDetailsOpen || projectTitleProgress < 0.95f) &&
                 (!navigation.measurementProjectPicker || pickerTitleProgress < 0.95f)
@@ -1418,7 +1443,7 @@ private fun CeilingsAppContent(
                 val generation = editorSession.nav3RouteGeneration
                 fun ownsCalendarEditor() = calendarEditor == route && navigation == origin &&
                     editorSession.nav3Database === database && editorSession.nav3RouteGeneration == generation
-                val eventPaneWidth = if (route is CalendarEditorRoute.Create &&
+                val eventPaneWidth = if ((route is CalendarEditorRoute.Create || tab == AppTab.CALENDAR) &&
                     adaptiveWindow.heightDp >= AdaptiveLayoutPolicy.MIN_SIDE_NAV_HEIGHT_DP) {
                     AdaptiveLayoutPolicy.paneWidth(WorkspaceSection.CALENDAR,
                         adaptiveWindow.widthDp - (if (sideNavigationVisible) navigationWidth.value.toInt() else 0) - 32,
@@ -1487,15 +1512,6 @@ private fun CeilingsAppContent(
             RenderBottomBar()
         }
     }
-        if (sideNavigationVisible) {
-            val origin = navigation
-            val generation = editorSession.nav3RouteGeneration
-            fun ownsSideInput() = latestSideNavigationVisible && routeState.value == origin &&
-                editorSession.nav3RouteGeneration == generation && !backGestureActive &&
-                !latestBackOverlay && !navigationBlocked && !routeWriteBusy() &&
-                (editorSession.nav3Database ?: lastDatabase) === database
-            RenderNavigation(navigationLayout, interactive = ownsSideInput(), ownsInput = ::ownsSideInput)
-        }
     }
     }
 }
@@ -1505,7 +1521,8 @@ private fun canRenderInactiveRoute(route: AppNavigationState): Boolean =
         route.measurementCreate == null && route.measurementDetails == null && !route.measurementProjectPicker &&
         when (route.current) {
             AppTab.SETTINGS -> route.settingsPage in setOf(SettingsPage.ROOT, SettingsPage.APPEARANCE,
-                SettingsPage.CALENDAR, SettingsPage.CALCULATIONS, SettingsPage.DATA, SettingsPage.SYSTEM)
+                SettingsPage.CALENDAR, SettingsPage.CALCULATIONS, SettingsPage.DATA, SettingsPage.SYSTEM,
+                SettingsPage.PRECISION, SettingsPage.ABOUT)
             AppTab.ESTIMATES -> route.quoteRevision == null
             AppTab.DASHBOARD, AppTab.OBJECTS, AppTab.MEASUREMENTS, AppTab.CALENDAR -> true
             else -> false

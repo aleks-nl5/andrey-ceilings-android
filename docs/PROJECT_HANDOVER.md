@@ -1,6 +1,8 @@
 # Libellaro — Project Handover
 
-## CURRENT — Adaptive UI F physical corrections; 0.6.9 candidate (09.12.2026)
+## CURRENT — Adaptive UI F follow-up physical corrections; 0.6.9 candidate (09.12.2026)
+
+QUICK #666 green on 635b5d9b; subsequent owner feedback on Settings, editor transitions/fullscreen, PDF centering, Clients and Calendar event view addressed in one integrated candidate. Four recorded videos show global-ceilings and project-detail editor origins in both orientations. See latest F entry in ADAPTIVE_UI_IMPLEMENTATION.md. New candidate CI and physical acceptance pending; test normal and predictive Back after full-window editor projection. Version remains 0.6.9.
 
 Draft PR #217, issue #216, feat/adaptive-ui. Owner reported 7/15 passed, 7 defects, 1 not verified on bd610079 / signed APK #842; QUICK #665 green. One integrated correction candidate authorized, no F subpackages. See [implementation](ADAPTIVE_UI_IMPLEMENTATION.md) and [decisions](ADAPTIVE_UI_DECISIONS.md) for physical feedback, corrected product direction and remaining limitations. Version 0.6.9 and UA/EN history; schema35/floor27 unchanged. New QUICK and focused physical reacceptance required. Owner authorizes FULL separately, performs Ready/merge. No new manual workflows or independent-agent review claimed. Earlier checkpoints below historical where superseded.
 
