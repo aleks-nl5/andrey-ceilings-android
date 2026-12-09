@@ -54,3 +54,13 @@ internal fun nav3AppHasParent(state: AppNavigationState, separateObjectsEditor: 
     val keys = nav3AppEntries(state, separateObjectsEditor).keys.toList()
     return keys.getOrNull(keys.lastIndex - 1) == nav3AppKey(state.back(), separateObjectsEditor)
 }
+
+/** One projection for the outer Android scene and its predictive Back admission.
+ * The nested Objects host keeps its independent family projection. */
+internal object AndroidAppSceneProjection {
+    fun entries(state: AppNavigationState) =
+        nav3AppEntries(state, separateObjectsEditor = true)
+
+    fun hasParent(state: AppNavigationState): Boolean =
+        nav3AppHasParent(state, separateObjectsEditor = true)
+}

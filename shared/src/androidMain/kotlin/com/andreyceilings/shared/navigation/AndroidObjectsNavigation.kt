@@ -24,18 +24,17 @@ class AndroidObjectsNavigation internal constructor(private val bridge: Nav3Obje
         return store?.cachedProjectDetails(projectId)?.project != null
     }
 
-    fun hasAppParent(state: AppNavigationState, separateObjectsEditor: Boolean = false): Boolean =
-        nav3AppHasParent(state, separateObjectsEditor)
+    fun hasAppParent(state: AppNavigationState): Boolean =
+        AndroidAppSceneProjection.hasParent(state)
 
     /** The caller supplies effect-free content for entries without foreground authority. */
     @Composable
     fun AppScene(
         route: AppNavigationState,
         peerTransition: Boolean,
-        separateObjectsEditor: Boolean = false,
         content: @Composable (AppNavigationState, Boolean) -> Unit,
     ) {
-        val entries = remember(route, separateObjectsEditor) { nav3AppEntries(route, separateObjectsEditor) }
+        val entries = remember(route) { AndroidAppSceneProjection.entries(route) }
         val keys = remember(entries) { entries.keys.toList() }
         val latestEntries = rememberUpdatedState(entries)
         val latestKeys = rememberUpdatedState(keys)
@@ -56,9 +55,8 @@ class AndroidObjectsNavigation internal constructor(private val bridge: Nav3Obje
         NavigationSceneDisplay(keys, route, bridge, provider, peerTransition)
     }
 
-    fun revalidate(state: AppNavigationState, session: Int, lifecycle: Int, generation: Long, allowed: Boolean) {
+    fun revalidate(state: AppNavigationState, session: Int, lifecycle: Int, generation: Long, allowed: Boolean): Boolean =
         bridge.revalidate(Nav3PreviewOrigin(state, session, lifecycle, generation), allowed)
-    }
 
     fun begin(state: AppNavigationState, session: Int, lifecycle: Int, generation: Long, allowed: Boolean) {
         bridge.begin(Nav3PreviewOrigin(state, session, lifecycle, generation), allowed)
@@ -120,6 +118,6 @@ fun rememberAndroidObjectsNavigation(): AndroidObjectsNavigation {
 
 @Composable
 fun rememberAndroidAppNavigation(): AndroidObjectsNavigation {
-    val bridge = rememberNav3ObjectsPreviewBridge(::nav3AppHasParent)
+    val bridge = rememberNav3ObjectsPreviewBridge(AndroidAppSceneProjection::hasParent)
     return remember(bridge) { AndroidObjectsNavigation(bridge) }
 }

@@ -35,10 +35,10 @@ class Nav3ObjectsSceneTest {
     }
 
     @Test fun separateEditorProjectionKeepsActualProjectViewportAsParent() {
-        val entries = nav3AppEntries(ceiling, separateObjectsEditor = true)
+        val entries = AndroidAppSceneProjection.entries(ceiling)
         assertEquals(project, entries[Nav3AppKey.Section(AppRoute.OBJECTS)])
         assertEquals(ceiling, entries[Nav3AppKey.Ceiling(AppRoute.OBJECTS, 7, 42, false)])
-        assertTrue(nav3AppHasParent(ceiling, separateObjectsEditor = true))
+        assertTrue(AndroidAppSceneProjection.hasParent(ceiling))
         assertEquals(project, ceiling.back())
     }
 

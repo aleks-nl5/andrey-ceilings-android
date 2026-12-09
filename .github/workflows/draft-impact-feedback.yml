@@ -122,6 +122,7 @@ jobs:
           --tests '*CardSwipeDirectionLockTest' --tests '*CardSwipeStateTest'
           --tests '*Nav3ObjectsSceneTest' --tests '*Nav3PreviewAttemptTest'
           --tests '*GuardedBackGestureTest' --tests '*NavigationSnapshotChainTest'
+          --tests '*AdaptiveLayoutPolicyTest' --tests '*DashboardAdaptiveRowsTest' --tests '*QuotePresentationTest'
           --stacktrace --warning-mode all
       - name: Verify unsigned release candidate for trusted signing
         shell: bash

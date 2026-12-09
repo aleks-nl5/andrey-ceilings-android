@@ -203,6 +203,12 @@ jobs:
             echo "Android instrumentation passed on the first AVD."
           elif [[ "$EMULATOR_LOST" == "true" && "$RETRY_OUTCOME" == "success" ]]; then
             echo "::notice::Full instrumentation passed on a fresh AVD after the initial emulator disconnected."
+          elif [[ "$FIRST_OUTCOME" == "skipped" || -z "$FIRST_OUTCOME" ]]; then
+            echo "::error::Android instrumentation NOT RUN: an earlier step did not complete successfully. See the first failing step; native verification is missing."
+            exit 1
+          elif [[ "$FIRST_OUTCOME" == "cancelled" || "$RETRY_OUTCOME" == "cancelled" ]]; then
+            echo "::error::Android instrumentation CANCELLED: native verification is incomplete."
+            exit 1
           else
             echo "::error::Android instrumentation did not pass. Real test failures are never ignored."
             exit 1

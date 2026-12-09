@@ -727,7 +727,7 @@ private fun CeilingsAppContent(
                 objectsNavigation.hasLoadedParent(navigation, database?.objectsClientsStore)
             else objectsNavigation.hasLoadedRegistry(database?.objectsClientsStore)
         }
-        if (!appNavigation.hasAppParent(navigation, separateObjectsEditor = true)) return false
+        if (!appNavigation.hasAppParent(navigation)) return false
         if (navigationPeerSection(navigation) != null && navigationPeerSection(destination) != null) return false
         if (destination.current == AppTab.OBJECTS) {
             val store = database?.objectsClientsStore
@@ -1353,7 +1353,7 @@ private fun CeilingsAppContent(
                 // The canonical quote route remains the sole command/exit owner.
                 val quoteDialog = navigation.projectQuote != null || navigation.quoteRevision != null
                 val visualRoute = if (quoteDialog) navigation.back() else navigation
-                appNavigation.AppScene(visualRoute, peerTransition, separateObjectsEditor = true) { entry, active ->
+                appNavigation.AppScene(visualRoute, peerTransition) { entry, active ->
                     renderRoute(entry, active && !quoteDialog)
                 }
                 if (quoteDialog) renderRoute(navigation, true)
