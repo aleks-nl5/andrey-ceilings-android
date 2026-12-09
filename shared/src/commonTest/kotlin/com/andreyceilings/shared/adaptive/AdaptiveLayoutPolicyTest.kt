@@ -66,6 +66,34 @@ class AdaptiveLayoutPolicyTest {
     }
 
     @Test
+    fun autoDensityPreservesTouchAndLargerTextSpacing() {
+        val auto = WorkspaceDensity.AUTO
+        assertEquals(WorkspaceSpacing.COMFORTABLE, AdaptiveLayoutPolicy.spacing(auto, 400, 1f, false))
+        assertEquals(WorkspaceSpacing.COMFORTABLE, AdaptiveLayoutPolicy.spacing(auto, 1200, 1f, false))
+        assertEquals(WorkspaceSpacing.COMFORTABLE, AdaptiveLayoutPolicy.spacing(auto, 839, 1f, true))
+        assertEquals(WorkspaceSpacing.COMFORTABLE, AdaptiveLayoutPolicy.spacing(auto, 1200, 1.3f, true))
+        assertEquals(WorkspaceSpacing.COMPACT, AdaptiveLayoutPolicy.spacing(auto, 840, 1f, true))
+        assertEquals(WorkspaceSpacing.COMPACT, AdaptiveLayoutPolicy.spacing(WorkspaceDensity.COMPACT, 400, 1.3f, false))
+        assertEquals(WorkspaceSpacing.COMFORTABLE, AdaptiveLayoutPolicy.spacing(WorkspaceDensity.COMFORTABLE, 1200, 1f, true))
+        assertEquals(48, AdaptiveLayoutPolicy.MIN_TOUCH_TARGET_DP)
+    }
+
+    @Test
+    fun resizeUsesPhysicalDirectionAndClampsBothPanes() {
+        val objects = WorkspaceSection.OBJECTS
+        val editor = WorkspaceSection.CEILING_EDITOR
+        fun resize(section: WorkspaceSection, delta: Int, rtl: Boolean, width: Int = 1000) =
+            AdaptiveLayoutPolicy.resizePane(section, width, 320, delta, rtl)
+        assertEquals(360, resize(objects, 40, false))
+        assertEquals(280, resize(objects, 40, true))
+        assertEquals(280, resize(editor, 40, false))
+        assertEquals(360, resize(editor, 40, true))
+        assertEquals(624, resize(objects, Int.MAX_VALUE, false))
+        assertEquals(280, resize(objects, Int.MIN_VALUE, false))
+        assertNull(resize(objects, 40, false, 600))
+    }
+
+    @Test
     fun invalidLocalPreferencesFallBackWithoutInventingState() {
         assertEquals(WorkspacePreferences.DEFAULT, WorkspacePreferences.decode(null))
         assertEquals(WorkspacePreferences.DEFAULT, WorkspacePreferences.decode("2;density=COMPACT"))

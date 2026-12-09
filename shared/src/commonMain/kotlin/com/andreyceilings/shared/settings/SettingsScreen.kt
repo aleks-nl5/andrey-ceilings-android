@@ -2,6 +2,9 @@ package com.andreyceilings.shared.settings
 
 import androidx.compose.foundation.layout.*
 import com.andreyceilings.shared.input.imeMotionInsets
+import com.andreyceilings.shared.adaptive.LocalWorkspacePreferences
+import com.andreyceilings.shared.adaptive.LocalWorkspaceSpacing
+import com.andreyceilings.shared.adaptive.WorkspaceDensity
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -69,7 +72,8 @@ fun SettingsScreen(
     issuerImagePicker: com.andreyceilings.shared.profile.IssuerImagePicker? = null,
     onDocumentEdit: (dirty: Boolean, busy: Boolean) -> Unit = { _, _ -> },
     foreground: Boolean = true,
-
+    onWorkspaceDensityChange: ((WorkspaceDensity) -> Unit)? = null,
+    onResetWorkspace: (() -> Unit)? = null,
 ) {
     val pages = rememberSaveableStateHolder()
     // Share a single page-owned scroll state between the content and the actual
@@ -134,7 +138,7 @@ fun SettingsScreen(
                     Modifier.fillMaxSize().padding(bottom = bottomInset).testTag("settings-scroll").verticalScroll(scroll)
                         .padding(itemPadding).padding(horizontal = 16.dp, vertical = 12.dp)
                         .padding(bottom = if (page == SettingsPage.ROOT && platform.version != null) 24.dp else 0.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(LocalWorkspaceSpacing.current.gapDp.dp),
                 ) {
                     when (page) {
                         SettingsPage.ROOT -> {
@@ -183,6 +187,26 @@ fun SettingsScreen(
                         SettingsPage.PDF -> PdfSettings(documentSettings, onDocumentEdit)
                         SettingsPage.APPEARANCE -> {
                             SettingsCard { AppRegionSetting(enabled = foreground) }
+                            if (onWorkspaceDensityChange != null && onResetWorkspace != null) {
+                                SettingsCard(Res.string.adaptive_workspace) {
+                                    SettingsChoiceField(
+                                        selected = LocalWorkspacePreferences.current.density,
+                                        options = WorkspaceDensity.entries,
+                                        title = Res.string.adaptive_density,
+                                        label = { density -> stringResource(when (density) {
+                                            WorkspaceDensity.AUTO -> Res.string.adaptive_density_auto
+                                            WorkspaceDensity.COMFORTABLE -> Res.string.adaptive_density_comfortable
+                                            WorkspaceDensity.COMPACT -> Res.string.adaptive_density_compact
+                                        }) },
+                                        enabled = foreground,
+                                        onChange = onWorkspaceDensityChange,
+                                    )
+                                    TextButton(onClick = onResetWorkspace, enabled = foreground,
+                                        modifier = Modifier.heightIn(min = 48.dp)) {
+                                        Text(stringResource(Res.string.adaptive_workspace_reset))
+                                    }
+                                }
+                            }
                             SettingsLink(SettingsPage.PALETTE, Res.string.p8a_palette_description, Icons.Default.Palette, onOpen)
                             SettingsLink(SettingsPage.DASHBOARD, Res.string.p8a_appearance_description, Icons.Default.Dashboard, onOpen)
                         }
@@ -282,7 +306,8 @@ private fun SettingsLink(title: StringResource, description: StringResource, ico
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Row(
-            Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.heightIn(min = 48.dp).padding(horizontal = LocalWorkspaceSpacing.current.cardPaddingDp.dp,
+                vertical = LocalWorkspaceSpacing.current.rowVerticalPaddingDp.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -309,7 +334,7 @@ internal fun SettingsCard(title: StringResource? = null, content: @Composable Co
         color = MaterialTheme.colorScheme.surfaceContainer,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(LocalWorkspaceSpacing.current.cardPaddingDp.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (title != null) Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
             content()
         }

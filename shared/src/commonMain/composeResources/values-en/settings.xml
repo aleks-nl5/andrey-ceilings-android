@@ -158,4 +158,14 @@
     <string name="p11a_release_067">Unified editor for new and existing measurements.\nUkrainian and English localization, independent regional formats and PDF language selection.\nImproved keyboard handling, forms, quick project selection and interface.</string>
     <string name="deferred_audit_title">Integrity audit</string>
     <string name="deferred_audit_check">Check integrity</string>
+    <string name="adaptive_workspace">Workspace</string>
+    <string name="adaptive_density">Interface density</string>
+    <string name="adaptive_density_auto">Auto</string>
+    <string name="adaptive_density_comfortable">Comfortable</string>
+    <string name="adaptive_density_compact">Compact</string>
+    <string name="adaptive_workspace_reset">Reset workspace layout</string>
+    <string name="adaptive_pane_width">Pane width: %1$d dp</string>
+    <string name="adaptive_pane_wider">Make pane wider</string>
+    <string name="adaptive_pane_narrower">Make pane narrower</string>
+    <string name="adaptive_pane_reset">Reset pane width</string>
 </resources>

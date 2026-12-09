@@ -159,4 +159,14 @@
     <string name="p11a_release_067">Єдиний редактор нових та наявних замірів.\nУкраїнська та англійська локалізація, незалежний регіональний формат і вибір мови PDF.\nПокращення клавіатури, форм, швидкого вибору об’єкта та інтерфейсу.</string>
     <string name="deferred_audit_title">Перевірка цілісності</string>
     <string name="deferred_audit_check">Перевірити цілісність</string>
+    <string name="adaptive_workspace">Робочий простір</string>
+    <string name="adaptive_density">Щільність інтерфейсу</string>
+    <string name="adaptive_density_auto">Автоматично</string>
+    <string name="adaptive_density_comfortable">Комфортна</string>
+    <string name="adaptive_density_compact">Компактна</string>
+    <string name="adaptive_workspace_reset">Скинути налаштування робочого простору</string>
+    <string name="adaptive_pane_width">Ширина панелі: %1$d dp</string>
+    <string name="adaptive_pane_wider">Розширити панель</string>
+    <string name="adaptive_pane_narrower">Звузити панель</string>
+    <string name="adaptive_pane_reset">Скинути ширину панелі</string>
 </resources>

@@ -85,6 +85,10 @@ import com.andreyceilings.shared.theme.CeilingsEdge
 import com.andreyceilings.shared.theme.CeilingsEdgeDefaults
 import com.andreyceilings.shared.theme.CeilingsEdgeGradient
 import com.andreyceilings.shared.adaptive.AdaptiveNavigation
+import com.andreyceilings.shared.adaptive.AdaptiveLayoutPolicy
+import com.andreyceilings.shared.adaptive.LocalWorkspacePreferences
+import com.andreyceilings.shared.adaptive.LocalWorkspaceSpacing
+import com.andreyceilings.shared.adaptive.WorkspacePreferences
 import com.andreyceilings.shared.navigation.AppHeader
 import com.andreyceilings.shared.navigation.AppNavigationState
 import com.andreyceilings.shared.settings.SettingsScreen
@@ -290,6 +294,11 @@ private fun CeilingsAppContent(
     val workspacePreferences = rememberAndroidWorkspacePreferences()
     val adaptiveWindow = rememberAdaptiveWindow(context.findActivity(), configuration, density)
     val navigationLayout = adaptiveWindow.navigation(workspacePreferences.value.expandedNavigation)
+    val workspaceSpacing = AdaptiveLayoutPolicy.spacing(
+        workspacePreferences.value.density, adaptiveWindow.widthDp, density.fontScale,
+        configuration.keyboard == android.content.res.Configuration.KEYBOARD_QWERTY &&
+            configuration.hardKeyboardHidden == android.content.res.Configuration.HARDKEYBOARDHIDDEN_NO,
+    )
     val stableStartInset = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
         .asPaddingValues().calculateStartPadding(layoutDirection)
     val language = localizedAndroidContext().resources.configuration.locales[0].toLanguageTag()
@@ -949,6 +958,10 @@ private fun CeilingsAppContent(
     // The persistent rail is outside NavDisplay. The scene and its keys stay in
     // the same composition slot when the viewport changes; compact chrome keeps
     // its original owners, including the guarded Objects parent preview.
+    CompositionLocalProvider(
+        LocalWorkspacePreferences provides workspacePreferences.value,
+        LocalWorkspaceSpacing provides workspaceSpacing,
+    ) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     Box(
         modifier = Modifier
@@ -1045,6 +1058,15 @@ private fun CeilingsAppContent(
                                     if (ownsEntry()) {
                                         documentEditsDirty = dirty
                                         documentEditsBusy = busy
+                                    }
+                                },
+                                onWorkspaceDensityChange = { selected ->
+                                    if (ownsEntry()) workspacePreferences.update { it.withDensity(selected) }
+                                },
+                                onResetWorkspace = {
+                                    if (ownsEntry()) {
+                                        workspacePreferences.update { WorkspacePreferences.DEFAULT }
+                                        setCalendarMode(CalendarDisplayMode.WEEK)
                                     }
                                 },
                                 bottomBarPadding = PaddingValues(bottom = if (WindowInsets.isImeVisible || !compactNavigation) 0.dp else 72.dp),
@@ -1385,6 +1407,7 @@ private fun CeilingsAppContent(
                 (editorSession.nav3Database ?: lastDatabase) === database
             RenderNavigation(navigationLayout, interactive = ownsSideInput(), ownsInput = ::ownsSideInput)
         }
+    }
     }
 }
 

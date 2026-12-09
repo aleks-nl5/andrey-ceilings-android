@@ -11,6 +11,12 @@ enum class AdaptiveNavigation(val widthDp: Int) {
 
 enum class WorkspaceDensity { AUTO, COMFORTABLE, COMPACT }
 
+/** Only spacing changes; typography and minimum touch areas remain unchanged. */
+enum class WorkspaceSpacing(val gapDp: Int, val cardPaddingDp: Int, val rowVerticalPaddingDp: Int) {
+    COMFORTABLE(12, 14, 10),
+    COMPACT(8, 10, 8),
+}
+
 enum class PaneSide { START, END }
 
 /** The controlled pane is the one the user can resize; the other pane fills the remainder. */
@@ -47,6 +53,33 @@ object AdaptiveLayoutPolicy {
         usableWidthDp >= EXPANDED_WIDTH_DP && expandedPreferred ->
             AdaptiveNavigation.EXPANDED
         else -> AdaptiveNavigation.RAIL
+    }
+
+    fun spacing(
+        preference: WorkspaceDensity,
+        usableWidthDp: Int,
+        fontScale: Float,
+        hardwareKeyboard: Boolean,
+    ): WorkspaceSpacing = when (preference) {
+        WorkspaceDensity.COMFORTABLE -> WorkspaceSpacing.COMFORTABLE
+        WorkspaceDensity.COMPACT -> WorkspaceSpacing.COMPACT
+        WorkspaceDensity.AUTO -> if (usableWidthDp >= EXPANDED_WIDTH_DP &&
+            hardwareKeyboard && fontScale in 1f..1.15f
+        ) WorkspaceSpacing.COMPACT else WorkspaceSpacing.COMFORTABLE
+    }
+
+    /** Physical rightward drag grows a start pane in LTR and an end pane in RTL. */
+    fun resizePane(
+        section: WorkspaceSection,
+        contentWidthDp: Int,
+        startWidthDp: Int,
+        physicalDeltaDp: Int,
+        rtl: Boolean,
+    ): Int? {
+        val sign = if ((section.controlledSide == PaneSide.START) != rtl) 1L else -1L
+        val desired = (startWidthDp.toLong() + sign * physicalDeltaDp)
+            .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+        return paneWidth(section, contentWidthDp, desired)
     }
 
     /** Null means sequential/single-pane presentation, never a new route or editor session. */
