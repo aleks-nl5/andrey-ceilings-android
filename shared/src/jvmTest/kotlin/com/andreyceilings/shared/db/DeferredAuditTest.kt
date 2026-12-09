@@ -10,6 +10,9 @@ import com.andreyceilings.shared.estimate.EstimateWorkflowStatus
 import com.andreyceilings.shared.estimate.FrozenEstimateIntegrityViolation
 import com.andreyceilings.shared.estimate.ImmutableEstimateRepository
 import com.andreyceilings.shared.objects.ObjectsClientsStore
+import java.nio.file.Files
+import java.sql.DriverManager
+import java.util.Properties
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -114,7 +117,7 @@ class DeferredAuditTest {
 
     @Test
     fun confirmedNontrackedForeignKeyDamageEvictsFinanceAndBlocksDocumentAccessUntilRevalidated() = runBlocking {
-        withDatabase { driver, db ->
+        withConcurrentDatabase { driver, db, url ->
             val fixture = MeasurementPricingFixture.seed(db)
             val repo = ImmutableEstimateRepository(db)
             val issued = repo.saveIndividual(FrozenIndividualEstimateProof.command(db, fixture), 2026, 600)
@@ -123,20 +126,27 @@ class DeferredAuditTest {
             val expected = try {
                 assertNotNull(withTimeout(5_000) { warmed.observeDashboardFinance().first() })
             } finally {
-                // In-memory JDBC shares one connection. Drain the eager finance observer
-                // before changing a connection-local PRAGMA (ignored inside a transaction).
+                // Drain the eager finance observer before injecting corruption into the fixture.
                 warmed.closeAndAwaitProjectReads()
             }
             assertEquals(1L, scalar(driver, "SELECT count(*) FROM audit_v33_finance_summary"))
             val stamp = AuditGenerations(db).global()
             // The live price catalog relation is outside frozen finance generation tracking.
             val price = assertNotNull(PriceRepository(db).find(fixture.priceId))
-            sql(driver, "PRAGMA foreign_keys = OFF")
-            try {
-                assertEquals(0L, scalar(driver, "PRAGMA foreign_keys"))
-                sql(driver, "UPDATE price_items SET groupUuid = 'missing' WHERE id = ${fixture.priceId}")
-            } finally {
-                sql(driver, "PRAGMA foreign_keys = ON")
+            // Corrupt only the disposable file through one private JDBC connection.
+            // Production-like driver connections always enforce foreign keys.
+            DriverManager.getConnection(url).use { connection ->
+                connection.createStatement().use { statement ->
+                    statement.execute("PRAGMA foreign_keys = OFF")
+                    statement.executeQuery("PRAGMA foreign_keys").use { rows ->
+                        assertTrue(rows.next())
+                        assertEquals(0, rows.getInt(1))
+                    }
+                    assertEquals(1, statement.executeUpdate(
+                        "UPDATE price_items SET groupUuid = 'missing' WHERE id = ${fixture.priceId}"
+                    ))
+                    statement.execute("PRAGMA foreign_keys = ON")
+                }
             }
             assertEquals(1L, scalar(driver, "PRAGMA foreign_keys"))
             assertEquals(stamp, AuditGenerations(db).global())
@@ -147,7 +157,8 @@ class DeferredAuditTest {
                 // and durable cache invalidation are still exercised in this session.
                 assertEquals(expected, withTimeout(5_000) { store.observeDashboardFinance().first() })
                 assertEquals(1L, scalar(driver, "SELECT count(*) FROM audit_v33_finance_summary"))
-                val engine = engine(driver, db)
+                // Use the real store-owned background lease between finance and audit.
+                val engine = store.createDeferredAudit(driver)
                 val failure = finish(engine)
                 assertEquals(DeferredAuditPhase.DAMAGED, failure.phase)
                 assertTrue(engine.isRestricted())
@@ -271,6 +282,27 @@ class DeferredAuditTest {
             sql(driver, "PRAGMA foreign_keys = ON")
             PriceCatalogSchema.create(driver)
             block(driver, PrototypeDatabase(driver))
+        }
+    }
+
+    private inline fun withConcurrentDatabase(block: (JdbcSqliteDriver, PrototypeDatabase, String) -> Unit) {
+        val directory = Files.createTempDirectory("deferred-audit-test")
+        val url = "jdbc:sqlite:${directory.resolve("fixture.db")}"
+        try {
+            JdbcSqliteDriver(url, Properties().apply {
+                setProperty("foreign_keys", "true")
+                setProperty("busy_timeout", "5000")
+            }).use { driver ->
+                driver.executeQuery(null, "PRAGMA journal_mode = WAL", { cursor ->
+                    check(cursor.next().value && cursor.getString(0)?.equals("wal", ignoreCase = true) == true)
+                    QueryResult.Value(Unit)
+                }, 0)
+                assertEquals(1L, scalar(driver, "PRAGMA foreign_keys"))
+                PriceCatalogSchema.create(driver)
+                block(driver, PrototypeDatabase(driver), url)
+            }
+        } finally {
+            directory.toFile().deleteRecursively()
         }
     }
 

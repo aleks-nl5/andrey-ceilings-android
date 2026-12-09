@@ -40,8 +40,7 @@ class DashboardFinanceCacheTest {
     @Test
     fun warmRamAndReopenedDurableCacheAvoidExactReadsAndBadRowsAreRebuilt() = runBlocking {
         val file = Files.createTempFile("dashboard-finance", ".db")
-        fun open() = ObservedDriver(RawCommitNotifications(JdbcSqliteDriver("jdbc:sqlite:$file",
-            Properties().apply { setProperty("foreign_keys", "true") })))
+        fun open() = fileDriver(file.toString())
         try {
             val totals = open().use { driver ->
                 PriceCatalogSchema.create(driver)
@@ -301,11 +300,31 @@ class DashboardFinanceCacheTest {
 
     private fun scalar(driver: SqlDriver, sql: String) = PriceNameUniquenessProof.scalar(driver, sql)
 
+    // SQLDelight 2.4.1 uses StaticConnectionManager for IN_MEMORY: one shared
+    // transaction object, not thread-confined. Finance runs on Default while
+    // the test performs independent writes. Use the actual threaded file driver.
+    private fun fileDriver(path: String) = ObservedDriver(RawCommitNotifications(
+        JdbcSqliteDriver("jdbc:sqlite:$path", Properties().apply {
+            setProperty("foreign_keys", "true")
+            setProperty("busy_timeout", "5000")
+        })
+    ))
+
     private inline fun withDatabase(block: (ObservedDriver, PrototypeDatabase) -> Unit) {
-        ObservedDriver(RawCommitNotifications(JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY))).use { driver ->
-            driver.execute(null, "PRAGMA foreign_keys = ON", 0)
-            PriceCatalogSchema.create(driver)
-            block(driver, PrototypeDatabase(driver))
+        val directory = Files.createTempDirectory("dashboard-finance-test")
+        try {
+            fileDriver(directory.resolve("fixture.db").toString()).use { driver ->
+                // Persistent file setting; keep per-connection foreign_keys in Properties.
+                driver.executeQuery(null, "PRAGMA journal_mode = WAL", { cursor ->
+                    check(cursor.next().value && cursor.getString(0)?.equals("wal", ignoreCase = true) == true)
+                    QueryResult.Value(Unit)
+                }, 0)
+                assertEquals(1L, scalar(driver, "PRAGMA foreign_keys"))
+                PriceCatalogSchema.create(driver)
+                block(driver, PrototypeDatabase(driver))
+            }
+        } finally {
+            directory.toFile().deleteRecursively()
         }
     }
 
