@@ -1,9 +1,6 @@
 name: Build isolated Startup Performance APK
 on:
   workflow_dispatch:
-  push:
-    branches: [feat/startup-performance]
-    paths: ['.github/workflows/startup-performance-apk.yml']
 permissions:
   contents: read
 concurrency:
@@ -11,8 +8,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    # Do not build the temporary diagnostic package from any other branch.
-    if: github.ref == 'refs/heads/feat/startup-performance'
+    # Explicit manual dispatch only; always use isolated PERF identity and disposable signing.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

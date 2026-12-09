@@ -8,12 +8,6 @@ on:
         options: [compile, package, generate, compare]
         default: compile
         required: true
-  # Temporary draft bootstrap: verify checked-in production profiles without emulator.
-  # Remove before integration; source-only pushes must not launch emulators.
-  push:
-    branches: [feat/startup-performance]
-    paths:
-      - '.github/workflows/performance.yml'
 permissions:
   contents: read
 concurrency:
@@ -24,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      OPERATION: ${{ github.event_name == 'workflow_dispatch' && inputs.operation || 'package' }}
+      OPERATION: ${{ inputs.operation }}
     steps:
       - uses: actions/checkout@v7
         with:
