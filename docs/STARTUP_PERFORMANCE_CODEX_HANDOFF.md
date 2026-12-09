@@ -55,3 +55,8 @@ D+E comparative physical evidence: PERF #19 source 58fcca49, QUICK #630 success,
 
 ## 09.12.2026 — owner confirms remaining E acceptance
 Owner confirms the previously requested editor live-pricing physical checks were already performed. Accept the remaining E physical check; supersedes prior unconfirmed notes. A–F bounded physical acceptance complete. No repeated APK checks requested; no new per-case timings or device attribution supplied. Final independent runtime review and owner-authorized FULL remain separate; no Ready/merge/close or G implementation. QUICK #642 in progress at inspection. Version 0.6.8/schema35/floor27 unchanged.
+
+## 09.12.2026 — terminal handoff for #215
+
+Supersedes earlier pending states: all A–F physically accepted; risk-oriented final review corrections complete, Android FULL #1443 at bf6272bc success, CMP FULL #1181 and QUICK #649 at 5a9bbadb success. Only Windows adapter/test changed between runtime SHAs. [Closure](STARTUP_PERFORMANCE_CLOSURE.md) is authoritative for exact receipts, final regression fixes and limitations. Owner requests prepare merge, owner Ready/merge; proceed after actual merge without waiting for post-merge FULL. No additional implementation in this task. Next separately authorized Adaptive UI (19 decisions and two UI fixes); do not reopen A–F or repeat physical acceptance absent concrete regression.
+

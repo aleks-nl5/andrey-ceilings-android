@@ -42,3 +42,8 @@ Owner accepted the targeted PERF #17 visual follow-ups at 4de456baa5952fc4c20301
 
 ## 09.12.2026 — owner confirms remaining E acceptance
 Owner confirms the previously requested editor live-pricing physical checks were already performed. Accept the remaining E physical check; supersedes prior unconfirmed notes. A–F bounded physical acceptance complete. No repeated APK checks requested; no new per-case timings or device attribution supplied. Final independent runtime review and owner-authorized FULL remain separate; no Ready/merge/close or G implementation. QUICK #642 in progress at inspection. Version 0.6.8/schema35/floor27 unchanged.
+
+
+## 09.12.2026 — accepted closure
+
+Package E accepted within the recorded physical and automated scope. All A–F physical checks accepted, including explicit owner confirmation of remaining live-pricing checks. [Final closure](STARTUP_PERFORMANCE_CLOSURE.md) supersedes pending acceptance/FULL statements in historical checkpoints: Android FULL #1443 at bf6272bc, CMP FULL #1181 and QUICK #649 at 5a9bbadb succeeded. Windows-only delta between the runtime SHAs; no claim that Android FULL ran on the latter SHA. No repeat APK suite; owner requests merge preparation and proceeding without waiting for post-merge FULL. No new runtime changes here. Quote/search/IME/UI fixes and live-pricing checks accepted; new discount display requests are explicitly deferred to Adaptive UI, not implemented in #215.

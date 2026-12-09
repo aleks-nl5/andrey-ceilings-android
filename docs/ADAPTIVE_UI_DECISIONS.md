@@ -48,3 +48,15 @@ Owner decisions use Ukrainian А/Б/В; C denotes В above. Decision 06 directio
 N1 #206 remains Draft at `82f1e22d8666b8fec0412ff233f52e96ee4651dc`. Owner physical acceptance 20/20 for 08d083fe on Xiaomi 12X and Redmi Pad 2 Pro; focused predictive refinement 21b132e8 accepted, QUICK #545/signature #671 verified. Android FULL #1430 on 818ab4d3 failed common metadata compile; two CancellationException calls corrected at 82f1e22d. Android FULL #1431 (47687154766) verified 3/3 SUCCESS, common metadata compiled, Android instrumentation passed on first AVD. CMP FULL #1168 (47687184031) latest observed pending; older #1167 is different source and cannot satisfy new gate. QUICK #547 cancelled, not PASS. No exact-head CMP success claimed; no N1 merge inferred.
 
 This planning checkpoint is intentionally on an isolated docs branch so N1 exact-source verification is not invalidated. Integrate the planning documentation with main after N1 merge, reconciling any newer checkpoints. No separate Adaptive UI implementation branch/PR yet.
+
+## 09.12.2026 — next-stage confirmed UI defects
+
+Startup & Performance A–F physically accepted, final CI evidence in [closure](STARTUP_PERFORMANCE_CLOSURE.md). Owner requests prepare #215 for merge and proceed after actual merge without waiting for post-merge FULL. Adaptive UI remains separate, 19 agreed decisions unchanged, no implementation authorization implied by closure.
+
+Additional owner-reported fixes to include in the next Adaptive UI package ([PR comment](https://github.com/aleks-nl5/andrey-ceilings-android/pull/215#issuecomment-7548531669)):
+- Individual estimate read-only UI: one localized percent symbol only (e.g. 6.6% %, corrected to 6.6%). Verify embedded workspace and saved/registry preview, fractional/zero discounts, supported UA/EN locales.
+- Consolidated estimate read-only preview: hide whole discount information row when the stored discount is zero, including zero amount and information icon. Preserve nonzero discount and final amount; editable mode must still permit setting a discount.
+- Check mid-word wrapping of Amount due caption in compact and wide layouts (assistant-observed polish check, not a separate owner decision).
+
+Presentation only; no changes to calculation, frozen history, persistence or PDF. Verify both themes, compact/wide and current/historical revisions as appropriate. Do not expand #215 runtime.
+
