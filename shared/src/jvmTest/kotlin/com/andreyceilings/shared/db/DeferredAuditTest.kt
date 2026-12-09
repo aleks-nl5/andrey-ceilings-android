@@ -119,18 +119,34 @@ class DeferredAuditTest {
             val repo = ImmutableEstimateRepository(db)
             val issued = repo.saveIndividual(FrozenIndividualEstimateProof.command(db, fixture), 2026, 600)
             assertTrue(repo.setWorkflowStatus(issued.initialRevisionUuid, 1, EstimateWorkflowStatus.APPROVED, 601))
+            val warmed = ObjectsClientsStore(db) { 900 }
+            val expected = try {
+                assertNotNull(withTimeout(5_000) { warmed.observeDashboardFinance().first() })
+            } finally {
+                // In-memory JDBC shares one connection. Drain the eager finance observer
+                // before changing a connection-local PRAGMA (ignored inside a transaction).
+                warmed.closeAndAwaitProjectReads()
+            }
+            assertEquals(1L, scalar(driver, "SELECT count(*) FROM audit_v33_finance_summary"))
+            val stamp = AuditGenerations(db).global()
+            // The live price catalog relation is outside frozen finance generation tracking.
+            val price = assertNotNull(PriceRepository(db).find(fixture.priceId))
+            sql(driver, "PRAGMA foreign_keys = OFF")
+            try {
+                assertEquals(0L, scalar(driver, "PRAGMA foreign_keys"))
+                sql(driver, "UPDATE price_items SET groupUuid = 'missing' WHERE id = ${fixture.priceId}")
+            } finally {
+                sql(driver, "PRAGMA foreign_keys = ON")
+            }
+            assertEquals(1L, scalar(driver, "PRAGMA foreign_keys"))
+            assertEquals(stamp, AuditGenerations(db).global())
+            assertFailsWith<FrozenEstimateIntegrityViolation> { verifyFrozenEstimateContents(driver) }
             val store = ObjectsClientsStore(db) { 900 }
             try {
-                assertNotNull(withTimeout(5_000) { store.observeDashboardFinance().first() })
+                // Re-admit the unchanged durable summary before auditing so both RAM
+                // and durable cache invalidation are still exercised in this session.
+                assertEquals(expected, withTimeout(5_000) { store.observeDashboardFinance().first() })
                 assertEquals(1L, scalar(driver, "SELECT count(*) FROM audit_v33_finance_summary"))
-                val stamp = AuditGenerations(db).global()
-                // The live price catalog relation is outside frozen finance generation tracking.
-                val price = assertNotNull(PriceRepository(db).find(fixture.priceId))
-                sql(driver, "PRAGMA foreign_keys = OFF")
-                sql(driver, "UPDATE price_items SET groupUuid = 'missing' WHERE id = ${fixture.priceId}")
-                sql(driver, "PRAGMA foreign_keys = ON")
-                assertEquals(stamp, AuditGenerations(db).global())
-                assertFailsWith<FrozenEstimateIntegrityViolation> { verifyFrozenEstimateContents(driver) }
                 val engine = engine(driver, db)
                 val failure = finish(engine)
                 assertEquals(DeferredAuditPhase.DAMAGED, failure.phase)
