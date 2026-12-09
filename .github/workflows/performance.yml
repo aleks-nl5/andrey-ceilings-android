@@ -8,7 +8,7 @@ on:
         options: [compile, generate, compare]
         default: compile
         required: true
-  # Temporary draft bootstrap: this workflow-file change requests generation.
+  # Temporary draft bootstrap: this workflow-file change validates already collected profiles.
   # Remove before integration; source-only pushes must not launch emulators.
   push:
     branches: [feat/startup-performance]
@@ -16,6 +16,7 @@ on:
       - '.github/workflows/performance.yml'
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: performance-${{ github.ref }}
   cancel-in-progress: false
@@ -24,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      OPERATION: ${{ github.event_name == 'workflow_dispatch' && inputs.operation || 'generate' }}
+      OPERATION: ${{ github.event_name == 'workflow_dispatch' && inputs.operation || 'recover' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -41,9 +42,20 @@ jobs:
         with:
           gradle-version: '9.7.0'
           cache-read-only: true
+      - name: Recover exact generation artifact without rerunning emulator
+        if: env.OPERATION == 'recover'
+        uses: actions/download-artifact@v7
+        with:
+          artifact-ids: '16230538977'
+          run-id: '48189752326'
+          github-token: ${{ github.token }}
+          path: recovered
+          merge-multiple: true
       - name: Compile isolated APK and test APK
+        if: env.OPERATION != 'recover'
         run: gradle --no-daemon -PperformanceTooling=true :app:assembleBenchmark :performance:assembleBenchmark --stacktrace
       - name: Record candidate identity
+        if: env.OPERATION != 'recover'
         run: |
           set -euo pipefail
           mkdir -p performance-receipt
@@ -61,7 +73,7 @@ jobs:
             grep -Fxq assets/dexopt/baseline.prof performance-receipt/apk-entries.txt
           fi
       - name: Enable KVM
-        if: env.OPERATION != 'compile'
+        if: env.OPERATION == 'generate' || env.OPERATION == 'compare'
         run: |
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
@@ -75,31 +87,15 @@ jobs:
           disable-animations: false
           emulator-options: -no-snapshot -no-window -gpu swiftshader -noaudio -no-boot-anim
           script: gradle --no-daemon -PperformanceTooling=true :performance:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andreyceilings.performance.GenerateProfiles --stacktrace
-      - name: Verify generated profile evidence
-        if: env.OPERATION == 'generate'
+      - name: Verify and prepare generated profile evidence
+        if: env.OPERATION == 'generate' || env.OPERATION == 'recover'
         run: |
-          python3 - <<'PY'
-          import hashlib
-          import json
-          from pathlib import Path
-          import re
-
-          output = Path("performance/build/outputs/connected_android_test_additional_output")
-          inventory = []
-          for path in sorted(output.rglob("*-prof.txt")):
-              data = path.read_bytes()
-              lines = [line for line in data.decode("utf-8").splitlines() if line.strip() and not line.startswith("#")]
-              owned = sum(bool(re.match(r"^[HSP]*Lcom/andreyceilings/", line)) for line in lines)
-              inventory.append({"file": str(path.relative_to(output)), "sha256": hashlib.sha256(data).hexdigest(),
-                                "rules": len(lines), "app_owned_rules": owned})
-          Path("performance-receipt/profile-inventory.json").write_text(json.dumps(inventory, indent=2) + "\n")
-          print(json.dumps(inventory, indent=2))
-          for method, suffix in (("startup", "-baseline-prof.txt"), ("startup", "-startup-prof.txt"),
-                                 ("rootNavigation", "-baseline-prof.txt")):
-              assert any(method + suffix in row["file"] and row["app_owned_rules"] > 0 for row in inventory), (
-                  f"Missing nonempty app-owned rules for {method}{suffix}"
-              )
-          PY
+          set -euo pipefail
+          if [[ "$OPERATION" == recover ]]; then
+            python3 ci/performance/prepare_profiles.py --root recovered --source 9015609447500b4b9bf012afd0943806768c2a44 --recover-run-5 --out performance-receipt
+          else
+            python3 ci/performance/prepare_profiles.py --root . --source "$GITHUB_SHA" --out performance-receipt
+          fi
       - name: Compare compilation modes (emulator smoke only)
         if: env.OPERATION == 'compare'
         uses: reactivecircus/android-emulator-runner@v2
