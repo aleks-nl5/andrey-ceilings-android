@@ -5,10 +5,10 @@ on:
       operation:
         description: "Compile tooling, collect candidate profiles, or verify packaged profiles on emulator"
         type: choice
-        options: [compile, generate, compare]
+        options: [compile, package, generate, compare]
         default: compile
         required: true
-  # Temporary draft bootstrap: this workflow-file change validates staged profile packaging and installation.
+  # Temporary draft bootstrap: verify checked-in production profiles without emulator.
   # Remove before integration; source-only pushes must not launch emulators.
   push:
     branches: [feat/startup-performance]
@@ -16,7 +16,6 @@ on:
       - '.github/workflows/performance.yml'
 permissions:
   contents: read
-  actions: read
 concurrency:
   group: performance-${{ github.ref }}
   cancel-in-progress: false
@@ -42,59 +41,29 @@ jobs:
         with:
           gradle-version: '9.7.0'
           cache-read-only: true
-      - name: Build unsigned release without app-owned profile (library-only control)
+      - name: Verify checked-in profile packaging in unsigned normal release
         if: env.OPERATION == 'package'
         run: |
           set -euo pipefail
-          test ! -f app/src/main/baseline-prof.txt
-          test ! -d app/src/main/baselineProfiles
-          gradle --no-daemon -PquickUnsignedRelease=true :app:assembleRelease --stacktrace
           mkdir -p performance-receipt
-          apk="$(find app/build/outputs/apk/release -name '*.apk' -print -quit)"
-          test -n "$apk"
-          python3 ci/performance/check_profile_apk.py "$apk" --control > performance-receipt/control-profile.json
-      - name: Download reviewed exact prepared rules
-        if: env.OPERATION == 'package'
-        uses: actions/download-artifact@v7
-        with:
-          artifact-ids: '16232665434'
-          run-id: '48192826550'
-          github-token: ${{ github.token }}
-          path: prepared
-          merge-multiple: true
-      - name: Stage verified candidate source files and build unsigned release
-        if: env.OPERATION == 'package'
-        run: |
-          set -euo pipefail
-          cd prepared/performance-receipt/candidate-profiles
-          printf '%s  %s\n' 47b64bb110ac0ffd15c00ec35783f4a60cbcc90f9a87472b10d39fbce32f333f baseline-prof.txt ddfe9d55c7830a0e5af64ef0902f0a7b637390cf9fed5a849ad2d35f33528ac0 startup-prof.txt | sha256sum -c -
-          cd "$GITHUB_WORKSPACE"
-          mkdir -p app/src/main/baselineProfiles
-          cp prepared/performance-receipt/candidate-profiles/{baseline-prof,startup-prof}.txt app/src/main/baselineProfiles/
-          cp prepared/performance-receipt/prepared-profile-inventory.json performance-receipt/
+          printf 'source=%s\noperation=package\n' "$GITHUB_SHA" > performance-receipt/source.txt
+          test -s app/src/main/baselineProfiles/baseline-prof.txt
+          test -s app/src/main/baselineProfiles/startup-prof.txt
+          sha256sum app/src/main/baselineProfiles/{baseline-prof,startup-prof}.txt > performance-receipt/source-profiles-sha256.txt
           gradle --no-daemon -PquickUnsignedRelease=true :app:assembleRelease --stacktrace
           apk="$(find app/build/outputs/apk/release -name '*.apk' -print -quit)"
           test -n "$apk"
-          python3 ci/performance/check_profile_apk.py "$apk" --control-receipt performance-receipt/control-profile.json > performance-receipt/release-profile.json
+          python3 ci/performance/check_profile_apk.py "$apk" > performance-receipt/release-profile.json
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > performance-receipt/release-badging.txt
           grep -q "^package: name='com.andreyceilings.app'" performance-receipt/release-badging.txt
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml > performance-receipt/release-manifest.txt
           grep -Fq androidx.profileinstaller.ProfileInstallReceiver performance-receipt/release-manifest.txt
           ! grep -Fq BenchmarkFixtureActivity performance-receipt/release-manifest.txt
-      - name: Recover exact generation artifact without rerunning emulator
-        if: env.OPERATION == 'recover'
-        uses: actions/download-artifact@v7
-        with:
-          artifact-ids: '16230538977'
-          run-id: '48189752326'
-          github-token: ${{ github.token }}
-          path: recovered
-          merge-multiple: true
       - name: Compile isolated APK and test APK
-        if: env.OPERATION != 'recover'
+        if: env.OPERATION != 'package'
         run: gradle --no-daemon -PperformanceTooling=true :app:assembleBenchmark :performance:assembleBenchmark --stacktrace
       - name: Record candidate identity
-        if: env.OPERATION != 'recover'
+        if: env.OPERATION != 'package'
         run: |
           set -euo pipefail
           mkdir -p performance-receipt
@@ -106,13 +75,13 @@ jobs:
           sha256sum "$apk" > performance-receipt/apk-sha256.txt
           printf 'source=%s\noperation=%s\nfixture=benchmark-rectangle-v1\n' "$GITHUB_SHA" "$OPERATION" > performance-receipt/source.txt
           unzip -Z1 "$apk" > performance-receipt/apk-entries.txt
-          if [[ "$OPERATION" == compare || "$OPERATION" == package ]]; then
+          if [[ "$OPERATION" == compare ]]; then
             test -s app/src/main/baselineProfiles/baseline-prof.txt
             test -s app/src/main/baselineProfiles/startup-prof.txt
             python3 ci/performance/check_profile_apk.py "$apk" > performance-receipt/benchmark-profile.json
           fi
       - name: Enable KVM
-        if: env.OPERATION == 'generate' || env.OPERATION == 'compare' || env.OPERATION == 'package'
+        if: env.OPERATION == 'generate' || env.OPERATION == 'compare'
         run: |
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
@@ -127,24 +96,8 @@ jobs:
           emulator-options: -no-snapshot -no-window -gpu swiftshader -noaudio -no-boot-anim
           script: gradle --no-daemon -PperformanceTooling=true :performance:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andreyceilings.performance.GenerateProfiles --stacktrace
       - name: Verify and prepare generated profile evidence
-        if: env.OPERATION == 'generate' || env.OPERATION == 'recover'
-        run: |
-          set -euo pipefail
-          if [[ "$OPERATION" == recover ]]; then
-            python3 ci/performance/prepare_profiles.py --root recovered --source 9015609447500b4b9bf012afd0943806768c2a44 --recover-run-5 --out performance-receipt
-          else
-            python3 ci/performance/prepare_profiles.py --root . --source "$GITHUB_SHA" --out performance-receipt
-          fi
-      - name: Prove required profile compilation and editor journey (one smoke iteration)
-        if: env.OPERATION == 'package'
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          arch: x86_64
-          target: google_apis
-          disable-animations: false
-          emulator-options: -no-snapshot -no-window -gpu swiftshader -noaudio -no-boot-anim
-          script: gradle --no-daemon -PperformanceTooling=true :performance:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andreyceilings.performance.ProfileInstallationSmoke -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR --stacktrace
+        if: env.OPERATION == 'generate'
+        run: python3 ci/performance/prepare_profiles.py --root . --source "$GITHUB_SHA" --out performance-receipt
       - name: Compare compilation modes (emulator smoke only)
         if: env.OPERATION == 'compare'
         uses: reactivecircus/android-emulator-runner@v2
