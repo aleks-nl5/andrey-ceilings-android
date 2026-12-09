@@ -84,7 +84,11 @@ class ProductionDatabaseStartupTest {
 
     /** Build the audited previous DDL, not a current database with a forged user_version. */
     private fun installExactSupportedPreviousSchema(driver: app.cash.sqldelight.db.SqlDriver, version: Long) {
-        require(version in 27L..33L)
+        // The portable matrix covers every supported version through current.
+        // This helper reconstructs previous schemas; current uses generated DDL.
+        require(version in PriceCatalogSchema.minimumPortableRestoreVersion until PriceCatalogSchema.version) {
+            "Unsupported previous-schema fixture: v$version (current v${PriceCatalogSchema.version})"
+        }
         PrototypeDatabase(driver).transaction {
             removeAuditGenerationSchema(driver)
             if (version >= 32L) PrototypeDatabase.Schema.migrate(driver, 31, version)
