@@ -32,7 +32,8 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun PriceListScreen(database: CeilingsDatabase?, darkTheme: Boolean, onBack: () -> Unit,
     databaseOpening: Boolean = false, ownsEntry: () -> Boolean = { true },
-    onBusy: (Boolean) -> Unit = {}, bottomChromeReserve: Dp = 84.dp) {
+    onBusy: (Boolean) -> Unit = {}, bottomChromeReserve: Dp = 84.dp,
+    onPaneWidthChange: ((Int?) -> Unit)? = null) {
     val store = remember(database) { database?.objectsClientsStore?.priceCatalog }
     val csvFiles = key(database) { rememberAndroidPriceCsvFiles(database?.priceCsv) }
     var retry by remember(store) { mutableIntStateOf(0) }
@@ -54,6 +55,7 @@ internal fun PriceListScreen(database: CeilingsDatabase?, darkTheme: Boolean, on
             onBack = onBack,
             ownsEntry = ownsEntry,
             onBusy = onBusy,
+            onPaneWidthChange = onPaneWidthChange,
             // The catalog owns its header and horizontal spacing, like Settings.
             contentPadding = PaddingValues(
                 start = 16.dp,

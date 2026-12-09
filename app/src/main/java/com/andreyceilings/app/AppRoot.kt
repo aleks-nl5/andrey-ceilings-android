@@ -88,6 +88,8 @@ import com.andreyceilings.shared.adaptive.AdaptiveNavigation
 import com.andreyceilings.shared.adaptive.AdaptiveLayoutPolicy
 import com.andreyceilings.shared.adaptive.LocalWorkspacePreferences
 import com.andreyceilings.shared.adaptive.LocalWorkspaceSpacing
+import com.andreyceilings.shared.adaptive.LocalWorkspaceSplitAllowed
+import com.andreyceilings.shared.adaptive.WorkspaceSection
 import com.andreyceilings.shared.adaptive.WorkspacePreferences
 import com.andreyceilings.shared.navigation.AppHeader
 import com.andreyceilings.shared.navigation.AppNavigationState
@@ -961,6 +963,7 @@ private fun CeilingsAppContent(
     CompositionLocalProvider(
         LocalWorkspacePreferences provides workspacePreferences.value,
         LocalWorkspaceSpacing provides workspaceSpacing,
+        LocalWorkspaceSplitAllowed provides (adaptiveWindow.heightDp >= AdaptiveLayoutPolicy.MIN_SIDE_NAV_HEIGHT_DP),
     ) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     Box(
@@ -1058,6 +1061,15 @@ private fun CeilingsAppContent(
                                     if (ownsEntry()) {
                                         documentEditsDirty = dirty
                                         documentEditsBusy = busy
+                                    }
+                                },
+                                onSelectCategory = { selected -> navigateEntry(navigation.selectSettingsCategory(selected)) },
+                                onPaneWidthChange = { width ->
+                                    if (ownsEntry() && !documentEditsBusy && !settingsPlatform.restore.blocksNavigation) {
+                                        workspacePreferences.update {
+                                            if (width == null) it.resetSection(WorkspaceSection.SETTINGS)
+                                            else it.withPaneWidth(WorkspaceSection.SETTINGS, width)
+                                        }
                                     }
                                 },
                                 onWorkspaceDensityChange = { selected ->
@@ -1173,7 +1185,13 @@ private fun CeilingsAppContent(
                                     AppTab.PRICES -> PriceListScreen(database, darkTheme = useDarkTheme,
                                         databaseOpening = databaseOpening, onBack = { navigateEntry(navigation.back()) },
                                         ownsEntry = ::ownsEntry, onBusy = { if (ownsEntry()) priceBusy = it },
-                                        bottomChromeReserve = registryBottomReserve)
+                                        bottomChromeReserve = registryBottomReserve,
+                                        onPaneWidthChange = { width ->
+                                            if (ownsEntry() && !priceBusy) workspacePreferences.update {
+                                                if (width == null) it.resetSection(WorkspaceSection.PRICE)
+                                                else it.withPaneWidth(WorkspaceSection.PRICE, width)
+                                            }
+                                        })
                                     AppTab.CALENDAR -> WorkCalendarScreen(calendarStore, calendarMode, { if (ownsEntry()) setCalendarMode(it) },
                                         onEdit = { if (ownsEntry()) calendarEditor = it }, contentPadding = PaddingValues(start = 16.dp, end = 16.dp,
                                             top = topContentPadding, bottom = bottomContentPadding),

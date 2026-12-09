@@ -168,4 +168,5 @@
     <string name="adaptive_pane_wider">Make pane wider</string>
     <string name="adaptive_pane_narrower">Make pane narrower</string>
     <string name="adaptive_pane_reset">Reset pane width</string>
+    <string name="adaptive_select_settings_category">Select a settings category</string>
 </resources>

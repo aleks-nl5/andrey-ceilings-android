@@ -5,6 +5,13 @@ import com.andreyceilings.shared.input.imeMotionInsets
 import com.andreyceilings.shared.adaptive.LocalWorkspacePreferences
 import com.andreyceilings.shared.adaptive.LocalWorkspaceSpacing
 import com.andreyceilings.shared.adaptive.WorkspaceDensity
+import com.andreyceilings.shared.adaptive.AdaptiveLayoutPolicy
+import com.andreyceilings.shared.adaptive.AdaptivePaneResizeHandle
+import com.andreyceilings.shared.adaptive.AdaptivePaneSizing
+import com.andreyceilings.shared.adaptive.WorkspaceSection
+import com.andreyceilings.shared.adaptive.rememberAdaptivePaneSizing
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -74,6 +81,8 @@ fun SettingsScreen(
     foreground: Boolean = true,
     onWorkspaceDensityChange: ((WorkspaceDensity) -> Unit)? = null,
     onResetWorkspace: (() -> Unit)? = null,
+    onSelectCategory: ((SettingsPage) -> Unit)? = null,
+    onPaneWidthChange: ((Int?) -> Unit)? = null,
 ) {
     val pages = rememberSaveableStateHolder()
     // Share a single page-owned scroll state between the content and the actual
@@ -134,22 +143,60 @@ fun SettingsScreen(
                 val itemPadding = PaddingValues(start = padding.calculateStartPadding(direction),
                     top = padding.calculateTopPadding(), end = padding.calculateEndPadding(direction),
                     bottom = padding.calculateBottomPadding() - bottomInset)
-                Column(
-                    Modifier.fillMaxSize().padding(bottom = bottomInset).testTag("settings-scroll").verticalScroll(scroll)
-                        .padding(itemPadding).padding(horizontal = 16.dp, vertical = 12.dp)
-                        .padding(bottom = if (page == SettingsPage.ROOT && platform.version != null) 24.dp else 0.dp),
-                    verticalArrangement = Arrangement.spacedBy(LocalWorkspaceSpacing.current.gapDp.dp),
-                ) {
+                BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = bottomInset)) {
+                    val startPadding = itemPadding.calculateStartPadding(direction) + 16.dp
+                    val endPadding = itemPadding.calculateEndPadding(direction) + 16.dp
+                    val available = (maxWidth - startPadding - endPadding).value.toInt()
+                    val sizing = rememberAdaptivePaneSizing(
+                        WorkspaceSection.SETTINGS, available,
+                        allowed = onSelectCategory != null && onPaneWidthChange != null,
+                    )
+                    val paneWidth = sizing.widthDp
+                    val split = paneWidth != null
+                    val bodyPadding = if (split) PaddingValues(
+                        top = itemPadding.calculateTopPadding() + 12.dp,
+                        bottom = itemPadding.calculateBottomPadding() + 12.dp,
+                    ) else itemPadding
+                    val enabled = foreground && !platform.restore.blocksNavigation
+                    Row(
+                        Modifier.fillMaxSize().then(if (split) Modifier.padding(
+                            start = startPadding, end = endPadding,
+                        ) else Modifier),
+                        horizontalArrangement = Arrangement.spacedBy(
+                            if (split) AdaptiveLayoutPolicy.PANE_DIVIDER_DP.dp else 0.dp,
+                        ),
+                    ) {
+                        if (paneWidth != null && page != SettingsPage.ROOT) {
+                            Column(
+                                Modifier.width(paneWidth.dp).fillMaxHeight()
+                                    .verticalScroll(rootScroll).padding(bodyPadding),
+                                verticalArrangement = Arrangement.spacedBy(LocalWorkspaceSpacing.current.gapDp.dp),
+                            ) {
+                                SettingsPaneHeader(sizing, enabled, checkNotNull(onPaneWidthChange))
+                                SettingsRootLinks(
+                                    onOpen = checkNotNull(onSelectCategory),
+                                    onPriceList = onPriceList,
+                                    enabled = enabled,
+                                    selectedPage = page.rootCategory(),
+                                )
+                            }
+                        }
+                        // One detail body, with the same saveable state and scroll
+                        // owner, irrespective of the presence of the category pane.
+                        key("settings-page-body") {
+                        Column(
+                            (if (paneWidth != null && page == SettingsPage.ROOT)
+                                Modifier.width(paneWidth.dp) else Modifier.weight(1f))
+                                .fillMaxHeight().testTag("settings-scroll").verticalScroll(scroll)
+                                .padding(bodyPadding)
+                                .then(if (!split) Modifier.padding(horizontal = 16.dp, vertical = 12.dp) else Modifier)
+                                .padding(bottom = if (page == SettingsPage.ROOT && platform.version != null) 24.dp else 0.dp),
+                            verticalArrangement = Arrangement.spacedBy(LocalWorkspaceSpacing.current.gapDp.dp),
+                        ) {
                     when (page) {
                         SettingsPage.ROOT -> {
-                            SettingsLink(Res.string.p8a_prices, Res.string.p8a_prices_description, Icons.Default.PriceChange, onPriceList)
-                            SettingsLink(SettingsPage.PROFILE, Res.string.p8b_profile_description, Icons.Default.Person, onOpen)
-                            SettingsLink(SettingsPage.CALENDAR, Res.string.p8a_calendar_description, Icons.Default.CalendarMonth, onOpen)
-                            SettingsLink(SettingsPage.CALCULATOR, Res.string.quick_settings_description, Icons.Default.Calculate, onOpen)
-                            SettingsLink(SettingsPage.CALCULATIONS, Res.string.p8a_calculations_description, Icons.Default.Calculate, onOpen)
-                            SettingsLink(SettingsPage.APPEARANCE, Res.string.p8a_appearance_description, Icons.Default.Palette, onOpen)
-                            SettingsLink(SettingsPage.DATA, Res.string.p8a_data_description, Icons.Default.Backup, onOpen)
-                            SettingsLink(SettingsPage.SYSTEM, Res.string.p8a_system_description, Icons.Default.Build, onOpen)
+                            if (split) SettingsPaneHeader(sizing, enabled, checkNotNull(onPaneWidthChange))
+                            SettingsRootLinks(onOpen, onPriceList, enabled, selectedPage = null)
                         }
                         SettingsPage.CALENDAR -> {
                             SettingsCard { WeekNumbersSetting(showWeekNumbers, onShowWeekNumbersChange) }
@@ -231,6 +278,16 @@ fun SettingsScreen(
                         SettingsPage.DIAGNOSTICS -> DiagnosticsSettings(platform.diagnostics, platform.database.available)
                         SettingsPage.ABOUT -> AboutSettings(platform.version)
                     }
+                        }
+                        }
+                        if (split && page == SettingsPage.ROOT) {
+                            Box(Modifier.weight(1f).fillMaxHeight().padding(bodyPadding),
+                                contentAlignment = Alignment.Center) {
+                                Text(stringResource(Res.string.adaptive_select_settings_category),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -251,6 +308,61 @@ fun SettingsScreen(
     }
 }
 
+
+private fun SettingsPage.rootCategory(): SettingsPage? {
+    if (this == SettingsPage.ROOT) return null
+    var category = this
+    while (category.parent != null && category.parent != SettingsPage.ROOT) {
+        category = checkNotNull(category.parent)
+    }
+    return category
+}
+
+@Composable
+private fun SettingsPaneHeader(
+    sizing: AdaptivePaneSizing,
+    enabled: Boolean,
+    onWidthChange: (Int?) -> Unit,
+) {
+    val width = sizing.widthDp ?: return
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(Res.string.settings_action), Modifier.weight(1f),
+            style = MaterialTheme.typography.titleMedium)
+        IconButton(onClick = { onWidthChange(null) }, enabled = enabled, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Default.Refresh, stringResource(Res.string.adaptive_pane_reset))
+        }
+        AdaptivePaneResizeHandle(
+            section = WorkspaceSection.SETTINGS, contentWidthDp = sizing.contentWidthDp,
+            widthDp = width, onPreviewWidth = sizing.preview, onCommitWidth = { onWidthChange(it) },
+            onReset = { onWidthChange(null) }, enabled = enabled,
+        )
+    }
+}
+
+@Composable
+private fun SettingsRootLinks(
+    onOpen: (SettingsPage) -> Unit,
+    onPriceList: () -> Unit,
+    enabled: Boolean,
+    selectedPage: SettingsPage?,
+) {
+    SettingsLink(Res.string.p8a_prices, Res.string.p8a_prices_description, Icons.Default.PriceChange,
+        warning = false, enabled = enabled, onClick = onPriceList)
+    SettingsLink(SettingsPage.PROFILE, Res.string.p8b_profile_description, Icons.Default.Person,
+        onOpen, enabled, selectedPage == SettingsPage.PROFILE)
+    SettingsLink(SettingsPage.CALENDAR, Res.string.p8a_calendar_description, Icons.Default.CalendarMonth,
+        onOpen, enabled, selectedPage == SettingsPage.CALENDAR)
+    SettingsLink(SettingsPage.CALCULATOR, Res.string.quick_settings_description, Icons.Default.Calculate,
+        onOpen, enabled, selectedPage == SettingsPage.CALCULATOR)
+    SettingsLink(SettingsPage.CALCULATIONS, Res.string.p8a_calculations_description, Icons.Default.Calculate,
+        onOpen, enabled, selectedPage == SettingsPage.CALCULATIONS)
+    SettingsLink(SettingsPage.APPEARANCE, Res.string.p8a_appearance_description, Icons.Default.Palette,
+        onOpen, enabled, selectedPage == SettingsPage.APPEARANCE)
+    SettingsLink(SettingsPage.DATA, Res.string.p8a_data_description, Icons.Default.Backup,
+        onOpen, enabled, selectedPage == SettingsPage.DATA)
+    SettingsLink(SettingsPage.SYSTEM, Res.string.p8a_system_description, Icons.Default.Build,
+        onOpen, enabled, selectedPage == SettingsPage.SYSTEM)
+}
 
 @Composable
 fun settingsPageTitle(page: SettingsPage): String = stringResource(page.title)
@@ -281,7 +393,10 @@ private val SettingsPage.title: StringResource get() = when (this) {
 }
 
 @Composable
-private fun SettingsLink(page: SettingsPage, description: StringResource, icon: ImageVector, onOpen: (SettingsPage) -> Unit) {
+private fun SettingsLink(
+    page: SettingsPage, description: StringResource, icon: ImageVector,
+    onOpen: (SettingsPage) -> Unit, enabled: Boolean = true, selected: Boolean = false,
+) {
     val warnings = LocalCalendarIntegrationWarnings.current
     val warning = when (page) {
         SettingsPage.CALENDAR -> warnings.any
@@ -289,7 +404,7 @@ private fun SettingsLink(page: SettingsPage, description: StringResource, icon: 
         SettingsPage.CALENDAR_REMINDERS -> warnings.reminders
         else -> false
     }
-    SettingsLink(page.title, description, icon, warning = warning) { onOpen(page) }
+    SettingsLink(page.title, description, icon, warning = warning, enabled = enabled, selected = selected) { onOpen(page) }
 }
 
 @Composable
@@ -297,13 +412,17 @@ private fun SettingsLink(title: StringResource, description: StringResource, ico
     SettingsLink(title, description, icon, warning = false, onClick = onClick)
 
 @Composable
-private fun SettingsLink(title: StringResource, description: StringResource, icon: ImageVector, warning: Boolean, onClick: () -> Unit) {
+private fun SettingsLink(
+    title: StringResource, description: StringResource, icon: ImageVector,
+    warning: Boolean, enabled: Boolean = true, selected: Boolean = false, onClick: () -> Unit,
+) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().then(if (selected) Modifier.semantics { this.selected = true } else Modifier),
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
     ) {
         Row(
             Modifier.heightIn(min = 48.dp).padding(horizontal = LocalWorkspaceSpacing.current.cardPaddingDp.dp,
