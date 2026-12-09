@@ -171,4 +171,9 @@
     <string name="adaptive_pane_reset">Скинути ширину панелі</string>
     <string name="adaptive_select_settings_category">Виберіть категорію налаштувань</string>
     <string name="adaptive_select_project">Виберіть об’єкт</string>
+    <string name="adaptive_unsaved_object_title">Незбережені зміни</string>
+    <string name="adaptive_unsaved_object_message">Зберегти зміни перед закриттям редактора?</string>
+    <string name="adaptive_unsaved_object_invalid">Заповніть обов’язкові поля, щоб зберегти зміни.</string>
+    <string name="adaptive_unsaved_object_discard">Відкинути зміни</string>
+    <string name="adaptive_unsaved_object_continue">Продовжити редагування</string>
 </resources>

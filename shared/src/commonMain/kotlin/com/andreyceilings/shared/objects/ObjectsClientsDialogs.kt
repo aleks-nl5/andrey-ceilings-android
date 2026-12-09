@@ -165,15 +165,31 @@ internal fun ClientEditor(
     busy: Boolean,
     error: String?,
     onDismiss: () -> Unit,
-    onSave: (ClientDraft) -> Unit
+    onSave: (ClientDraft) -> Unit,
+    protectDraft: Boolean = false,
 ) {
     var name by remember(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
     var phone by remember(initial?.id) { mutableStateOf(initial?.phone.orEmpty()) }
     var email by remember(initial?.id) { mutableStateOf(initial?.email.orEmpty()) }
     var notes by remember(initial?.id) { mutableStateOf(initial?.notes.orEmpty()) }
     val creating = initial == null
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
+    val draft = ClientDraft(name, phone, email, notes)
+    val original = remember(initial?.id) { ClientDraft(initial?.name.orEmpty(), initial?.phone.orEmpty(), initial?.email.orEmpty(), initial?.notes.orEmpty()) }
+    val canSave = !busy && name.isNotBlank() && (!creating || phone.any(Char::isDigit))
+    var confirmExit by remember(initial?.id) { mutableStateOf(false) }
+    fun requestClose() {
+        if (busy) return
+        if (protectDraft && draft != original) confirmExit = true else onDismiss()
+    }
+    if (confirmExit) {
+        UnsavedObjectsDraftDialog(
+            canSave = canSave, busy = busy,
+            onSave = { confirmExit = false; onSave(draft) },
+            onDiscard = { confirmExit = false; onDismiss() },
+            onContinue = { confirmExit = false },
+        )
+    } else AlertDialog(
+        onDismissRequest = ::requestClose,
         containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(stringResource(if (creating) Res.string.oc_new_client else Res.string.oc_edit_client)) },
         text = {
@@ -193,10 +209,10 @@ internal fun ClientEditor(
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy && name.isNotBlank() && (!creating || phone.any(Char::isDigit)),
-                onClick = { onSave(ClientDraft(name, phone, email, notes)) }) { Text(stringResource(Res.string.oc_save)) }
+            TextButton(enabled = canSave,
+                onClick = { onSave(draft) }) { Text(stringResource(Res.string.oc_save)) }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(Res.string.p5d_cancel)) } }
+        dismissButton = { TextButton(enabled = !busy, onClick = ::requestClose) { Text(stringResource(Res.string.p5d_cancel)) } }
     )
 }
 
@@ -208,7 +224,8 @@ internal fun ProjectEditor(
     error: String?,
     onDismiss: () -> Unit,
     onSave: (ProjectDraft) -> Unit,
-    onCreateClient: suspend (ClientDraft) -> Long
+    onCreateClient: suspend (ClientDraft) -> Long,
+    protectDraft: Boolean = false,
 ) {
     var address by remember(initial?.id) { mutableStateOf(initial?.address.orEmpty()) }
     var notes by remember(initial?.id) { mutableStateOf(initial?.notes.orEmpty()) }
@@ -224,11 +241,19 @@ internal fun ProjectEditor(
     var savingClient by remember { mutableStateOf(false) }
     var clientError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val original = remember(initial?.id) { ProjectDraft(address, clientId, work, payment, notes) }
+    val draft = ProjectDraft(address, clientId, work, payment, notes)
+    val canSave = !busy && !savingClient && address.isNotBlank() && ProjectStatusRules.isKnownWorkStage(work)
+    var confirmExit by remember(initial?.id) { mutableStateOf(false) }
+    fun requestClose() {
+        if (busy || savingClient) return
+        if (protectDraft && draft != original) confirmExit = true else onDismiss()
+    }
     val saveClientError = stringResource(Res.string.oc_client_save_failed)
     val availableClients = if (createdClient != null && clients.none { it.id == createdClient?.id })
         clients + checkNotNull(createdClient) else clients
     if (creatingClient) {
-        ClientEditor(null, savingClient, clientError, onDismiss = { if (!savingClient) creatingClient = false }, onSave = { draft ->
+        ClientEditor(null, savingClient, clientError, protectDraft = protectDraft, onDismiss = { if (!savingClient) creatingClient = false }, onSave = { draft ->
             if (!savingClient) {
                 savingClient = true
                 clientError = null
@@ -288,9 +313,16 @@ internal fun ProjectEditor(
             },
             confirmButton = { TextButton(onClick = { pickingClient = false }) { Text(stringResource(Res.string.p5d_cancel)) } }
         )
+    } else if (confirmExit) {
+        UnsavedObjectsDraftDialog(
+            canSave = canSave, busy = busy || savingClient,
+            onSave = { confirmExit = false; onSave(draft) },
+            onDiscard = { confirmExit = false; onDismiss() },
+            onContinue = { confirmExit = false },
+        )
     } else {
         AlertDialog(
-            onDismissRequest = { if (!busy) onDismiss() },
+            onDismissRequest = ::requestClose,
             containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(stringResource(if (initial == null) Res.string.oc_new_project else Res.string.oc_edit_project)) },
             text = {
@@ -322,12 +354,50 @@ internal fun ProjectEditor(
                 }
             },
             confirmButton = {
-                TextButton(enabled = !busy && address.isNotBlank() && ProjectStatusRules.isKnownWorkStage(work),
-                    onClick = { onSave(ProjectDraft(address, clientId, work, payment, notes)) }) { Text(stringResource(Res.string.oc_save)) }
+                TextButton(enabled = canSave,
+                    onClick = { onSave(draft) }) { Text(stringResource(Res.string.oc_save)) }
             },
-            dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(Res.string.p5d_cancel)) } }
+            dismissButton = { TextButton(enabled = !busy, onClick = ::requestClose) { Text(stringResource(Res.string.p5d_cancel)) } }
         )
     }
+}
+
+/** Modal forms retain their original draft until Save succeeds or the user explicitly discards it.
+ * Dismiss/back returns to the editor, never silently drops a dirty draft.
+ */
+@Composable
+private fun UnsavedObjectsDraftDialog(
+    canSave: Boolean,
+    busy: Boolean,
+    onSave: () -> Unit,
+    onDiscard: () -> Unit,
+    onContinue: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = { if (!busy) onContinue() },
+        title = { Text(stringResource(Res.string.adaptive_unsaved_object_title)) },
+        text = {
+            Column {
+                Text(stringResource(Res.string.adaptive_unsaved_object_message))
+                if (!canSave && !busy) Text(
+                    stringResource(Res.string.adaptive_unsaved_object_invalid),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = {
+            Column(horizontalAlignment = Alignment.End) {
+                TextButton(enabled = canSave, onClick = onSave) { Text(stringResource(Res.string.oc_save)) }
+                TextButton(enabled = !busy, onClick = onDiscard) {
+                    Text(stringResource(Res.string.adaptive_unsaved_object_discard), color = MaterialTheme.colorScheme.error)
+                }
+                TextButton(enabled = !busy, onClick = onContinue) {
+                    Text(stringResource(Res.string.adaptive_unsaved_object_continue))
+                }
+            }
+        },
+    )
 }
 
 /** Theme-aligned, compact selection row; no contact or delete side effects. */

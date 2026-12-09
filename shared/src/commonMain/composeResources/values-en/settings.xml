@@ -170,4 +170,9 @@
     <string name="adaptive_pane_reset">Reset pane width</string>
     <string name="adaptive_select_settings_category">Select a settings category</string>
     <string name="adaptive_select_project">Select a project</string>
+    <string name="adaptive_unsaved_object_title">Unsaved changes</string>
+    <string name="adaptive_unsaved_object_message">Save changes before closing the editor?</string>
+    <string name="adaptive_unsaved_object_invalid">Complete the required fields to save your changes.</string>
+    <string name="adaptive_unsaved_object_discard">Discard changes</string>
+    <string name="adaptive_unsaved_object_continue">Continue editing</string>
 </resources>

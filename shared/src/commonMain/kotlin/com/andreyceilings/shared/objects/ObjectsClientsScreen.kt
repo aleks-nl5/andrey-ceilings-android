@@ -242,7 +242,7 @@ fun ObjectsClientsScreen(
     var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
     val paneSizing = rememberAdaptivePaneSizing(
         WorkspaceSection.OBJECTS, maxWidth.value.toInt(),
-        allowed = onPaneWidthChange != null && selectedTab == ObjectsClientsTab.PROJECTS &&
+        allowed = onPaneWidthChange != null && (selectedTab == ObjectsClientsTab.PROJECTS || detailsProjectId != null) &&
             navigationHost?.state?.let(::nav3ObjectsSupportsSplit) == true,
     )
     val paneWidth = paneSizing.widthDp
@@ -255,7 +255,7 @@ fun ObjectsClientsScreen(
     fun ownsOrigin() = foreground &&
         (host == null || host.ownsRoute(checkNotNull(origin), checkNotNull(originGeneration)))
     val registryInputIncarnation = RegistryInputIncarnation(origin, originGeneration, navigationHost != null)
-    fun registryOwnsInput() = registryInteractive && if (navigationHost == null) ownsOrigin()
+    fun canonicalRegistryOwnsInput() = registryInteractive && if (navigationHost == null) ownsOrigin()
         else navigationHost.owns(Nav3ObjectsKey.Registry, checkNotNull(originGeneration))
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -277,16 +277,16 @@ fun ObjectsClientsScreen(
     var deletionError by remember { mutableStateOf<org.jetbrains.compose.resources.StringResource?>(null) }
     var busy by remember { mutableStateOf(false) }
     val operations = host?.projectOperations
-    // A visible list beside a selected project is a navigation-only projection.
-    // It does not own registry writes, modal editors, delete or client actions.
-    fun registryBrowseOwnsInput() = registryOwnsInput() ||
-        (latestSplitDetail && ownsOrigin() && allowPaneInput() && operations?.busy != true &&
-            !busy && editor == null && deleting == null && viewedClientId == null)
+    // Both visible panes belong to the same route incarnation and write gate.
+    // Modal editors are exclusive; a stale/inactive callback cannot start work.
     fun paneOwnsInput() = ownsOrigin() && allowPaneInput() && operations?.busy != true &&
         !busy && editor == null && deleting == null && viewedClientId == null
+    fun registryOwnsInput() = canonicalRegistryOwnsInput() ||
+        (latestSplitDetail && paneOwnsInput())
+    fun registryBrowseOwnsInput() = registryOwnsInput()
     // Claim the route and operation before launching. The token remains held
     // until the admitted call returns, even if its dialog is being disposed.
-    fun startModalWrite(write: suspend () -> Unit) {
+    fun startModalWrite(afterRelease: () -> Unit = {}, write: suspend () -> Unit) {
         if (busy || !ownsOrigin()) return
         val token = operations?.tryAcquireIf(::ownsOrigin)
         if (operations != null && token == null) return
@@ -298,6 +298,7 @@ fun ObjectsClientsScreen(
             } finally {
                 busy = false
             }
+            if (ownsOrigin()) afterRelease()
         }
     }
     var message by remember { mutableStateOf<org.jetbrains.compose.resources.StringResource?>(null) }
@@ -511,7 +512,7 @@ fun ObjectsClientsScreen(
                             )
                         }
                     }
-                    if (!splitDetail) Row(
+                    Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
@@ -540,7 +541,7 @@ fun ObjectsClientsScreen(
                 if (registryBrowseInteractive && databaseAvailable && searchFocused && search.isNotBlank() &&
                     editor == null && deleting == null && viewedClientId == null) {
                     ObjectsSearchSuggestions(
-                        results = if (splitDetail) results.copy(clients = emptyList()) else results,
+                        results = results,
                         activeTab = selectedTab,
                         maxPanelHeight = (viewportHeight - measuredPadding.calculateTopPadding())
                             .coerceAtLeast(0.dp).coerceAtMost(320.dp),
@@ -566,7 +567,7 @@ fun ObjectsClientsScreen(
                             .zIndex(3f)
                     )
                 }
-                val showFab = !splitDetail && databaseAvailable && rowsReady && !rowsReadFailed && !busy && fabVisible && editor == null && viewedClientId == null && !searchFocused
+                val showFab = registryBrowseInteractive && databaseAvailable && rowsReady && !rowsReadFailed && !busy && fabVisible && editor == null && deleting == null && viewedClientId == null && !searchFocused
                 ObjectsClientsCreateFab(
                     visible = showFab,
                     actionLabel = if (selectedTab == ObjectsClientsTab.PROJECTS)
@@ -640,15 +641,9 @@ fun ObjectsClientsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     } else items(projects, key = { "p-${it.id}" }) { row ->
-                        if (splitDetail) ProjectSelectionCard(
-                            item = row, selected = row.id == detailsProjectId,
-                            enabled = registryBrowseOwnsInput(),
-                            onOpen = {
-                                if (registryBrowseOwnsInput()) {
-                                    dismissSearchFocus(); openSwipe = null; onOpenProject(row.id)
-                                }
-                            },
-                        ) else ProjectCard(row,
+                        ProjectCard(row,
+                            selected = splitDetail && row.id == detailsProjectId,
+                            canInteract = ::registryOwnsInput,
                             onOpen = { if (registryOwnsInput()) { dismissSearchFocus(); openSwipe = null; onOpenProject(row.id) } },
                             onDelete = { if (registryOwnsInput()) { dismissSearchFocus(); openSwipe = null; deleting = DeletionTarget.Project(row) } },
                             onExternalAction = { action, value ->
@@ -668,6 +663,7 @@ fun ObjectsClientsScreen(
                         }
                     } else items(clients, key = { "c-${it.id}" }) { row ->
                         ClientCard(row,
+                            canInteract = ::registryOwnsInput,
                             onOpen = { if (registryOwnsInput()) { dismissSearchFocus(); openSwipe = null; message = null; viewedClientId = row.id } },
                             onDelete = { if (registryOwnsInput()) { dismissSearchFocus(); openSwipe = null; deleting = DeletionTarget.Client(row) } },
                             onDial = { phone -> if (registryOwnsInput()) { dismissSearchFocus(); onDial(phone) } },
@@ -836,6 +832,7 @@ fun ObjectsClientsScreen(
     if (foreground) when (val target = editor) {
         is EditorTarget.Client -> ClientEditor(
             initial = target.item, busy = busy,
+            protectDraft = true,
             onDismiss = { if (!busy) editor = null },
             onSave = { draft ->
                 if (editor === target) {
@@ -856,6 +853,7 @@ fun ObjectsClientsScreen(
         )
         is EditorTarget.Project -> ProjectEditor(
             initial = target.item, clients = rows.clients, busy = busy,
+            protectDraft = true,
             onCreateClient = { draft ->
                 if (editor !== target || !ownsOrigin()) throw CancellationException("Stale client creation callback")
                 val token = operations?.tryAcquireIf(::ownsOrigin)
@@ -918,7 +916,10 @@ fun ObjectsClientsScreen(
                     val deleteAction: @Composable () -> Unit = {
                         TextButton(enabled = !busy, onClick = {
                             if (deleting !== target) return@TextButton
-                            startModalWrite {
+                            var deletedSelectedProject = false
+                            startModalWrite(afterRelease = {
+                                if (deletedSelectedProject) onCloseProject()
+                            }) {
                                 try {
                                     when (target) {
                                         is DeletionTarget.Client -> {
@@ -939,6 +940,8 @@ fun ObjectsClientsScreen(
                                     message = null
                                     deletionError = null
                                     if (target is DeletionTarget.Client && viewedClientId == target.item.id) viewedClientId = null
+                                    deletedSelectedProject = target is DeletionTarget.Project &&
+                                        target.item.id == detailsProjectId
                                     deleting = null
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
@@ -1346,43 +1349,6 @@ internal fun ClientExperienceMark(count: Int) {
 private fun displayProjectAddress(item: ProjectListEntry): String =
     item.address.ifBlank { item.title.ifBlank { stringResource(Res.string.oc_address_missing) } }
 
-/** Selection-only representation of the existing registry row. No swipe, dialog
- * or write actions are mounted beside a different authoritative Project entry. */
-@Composable
-private fun ProjectSelectionCard(
-    item: ProjectListEntry,
-    selected: Boolean,
-    enabled: Boolean,
-    onOpen: () -> Unit,
-) {
-    Card(
-        onClick = onOpen, enabled = enabled,
-        modifier = Modifier.fillMaxWidth().semantics { this.selected = selected },
-        shape = ProjectCardShape,
-        colors = CardDefaults.cardColors(containerColor = if (selected)
-            MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface),
-    ) {
-        Column(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = 11.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                WorkStatusMark(item.workStatus)
-                Text(displayProjectAddress(item), Modifier.weight(1f),
-                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text(item.clientName, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                PaymentStateTag(item.paymentStatus)
-            }
-        }
-    }
-}
-
 @Composable
 private fun ProjectCard(
     item: ProjectListEntry,
@@ -1392,7 +1358,9 @@ private fun ProjectCard(
     openSwipe: OpenSwipe?,
     onSwipeOpen: (OpenSwipe) -> Unit,
     onSwipeClose: () -> Unit,
-    onAnyInteraction: () -> Unit
+    onAnyInteraction: () -> Unit,
+    selected: Boolean = false,
+    canInteract: () -> Boolean = { true },
 ) {
     val clipboard = LocalClipboardManager.current
     val id = "p-" + item.id
@@ -1406,11 +1374,15 @@ private fun ProjectCard(
         Card(
             modifier = Modifier.fillMaxWidth()
                 .clip(ProjectCardShape)
+                .then(if (selected) Modifier.semantics { this.selected = true } else Modifier)
                 .clickable {
-                    if (openSwipe?.id == id) onSwipeClose() else onOpen()
+                    if (canInteract()) {
+                        if (openSwipe?.id == id) onSwipeClose() else onOpen()
+                    }
                 },
             shape = ProjectCardShape,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            colors = CardDefaults.cardColors(containerColor = if (selected)
+                MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
         ) {
             Column(
                 Modifier.fillMaxWidth()
@@ -1435,7 +1407,8 @@ private fun ProjectCard(
                     )
                     OverflowActions(
                         onMenuOpened = onAnyInteraction,
-                        onCopy = { clipboard.setText(AnnotatedString(listOf(item.title, item.address, item.clientName, item.notes).filter { it.isNotBlank() }.distinct().joinToString("\n"))) },
+                        canInteract = canInteract,
+                        onCopy = { if (canInteract()) clipboard.setText(AnnotatedString(listOf(item.title, item.address, item.clientName, item.notes).filter { it.isNotBlank() }.distinct().joinToString("\n"))) },
                         onDelete = { onSwipeClose(); onDelete() },
                         actions = actions,
                         onAction = { action ->
@@ -1480,7 +1453,8 @@ private fun ClientCard(
     openSwipe: OpenSwipe?,
     onSwipeOpen: (OpenSwipe) -> Unit,
     onSwipeClose: () -> Unit,
-    onAnyInteraction: () -> Unit
+    onAnyInteraction: () -> Unit,
+    canInteract: () -> Boolean = { true },
 ) {
     val clipboard = LocalClipboardManager.current
     val id = "c-" + item.id
@@ -1518,7 +1492,8 @@ private fun ClientCard(
                         overflow = TextOverflow.Ellipsis)
                     OverflowActions(
                         onMenuOpened = onAnyInteraction,
-                        onCopy = { clipboard.setText(AnnotatedString(listOf(item.name, item.phone, item.email, item.notes).filter { it.isNotBlank() }.joinToString("\n"))) },
+                        canInteract = canInteract,
+                        onCopy = { if (canInteract()) clipboard.setText(AnnotatedString(listOf(item.name, item.phone, item.email, item.notes).filter { it.isNotBlank() }.joinToString("\n"))) },
                         onDelete = { onSwipeClose(); onDelete() },
                         actions = actions,
                         onAction = { action ->
@@ -1786,11 +1761,12 @@ private fun OverflowActions(
     actions: List<Pair<String, ContactAction>>,
     onAction: (ContactAction) -> Unit,
     onMenuOpened: () -> Unit = {},
-    onCopy: (() -> Unit)? = null
+    onCopy: (() -> Unit)? = null,
+    canInteract: () -> Boolean = { true },
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { onMenuOpened(); expanded = true }) {
+        IconButton(onClick = { if (canInteract()) { onMenuOpened(); expanded = true } }) {
             Icon(Icons.Default.MoreVert, contentDescription = stringResource(Res.string.oc_record_actions))
         }
         CeilingsPopupMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -1804,14 +1780,14 @@ private fun OverflowActions(
                             monochromeTint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     },
-                    onClick = { expanded = false; onAction(action) }
+                    onClick = { expanded = false; if (canInteract()) onAction(action) }
                 )
             }
             if (onCopy != null) DropdownMenuItem(text = { Text(stringResource(Res.string.work_copy_info)) },
-                leadingIcon = { Icon(Icons.Default.ContentCopy, null) }, onClick = { expanded = false; onCopy() })
+                leadingIcon = { Icon(Icons.Default.ContentCopy, null) }, onClick = { expanded = false; if (canInteract()) onCopy() })
             DropdownMenuItem(text = { Text(stringResource(Res.string.oc_delete)) }, leadingIcon = {
                 Icon(Icons.Default.Delete, null)
-            }, onClick = { expanded = false; onDelete() })
+            }, onClick = { expanded = false; if (canInteract()) onDelete() })
         }
     }
 }
