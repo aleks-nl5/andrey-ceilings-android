@@ -145,9 +145,8 @@ dependencies {
     add(sharedInstrumentationFriends.name, project(":shared"))
     // Shared KMP calculator and encrypted SQLDelight repositories.
     implementation(project(":shared"))
-    if (providers.gradleProperty("performanceTooling").orNull == "true") {
-        add("benchmarkImplementation", "androidx.profileinstaller:profileinstaller:1.4.1")
-    }
+    // Explicit for independently sideloaded APKs, not just Google Play delivery.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("app.cash.sqldelight:runtime:2.4.1")
     implementation(platform("androidx.compose:compose-bom:2026.06.01"))
     implementation("androidx.activity:activity-compose:1.13.0")
