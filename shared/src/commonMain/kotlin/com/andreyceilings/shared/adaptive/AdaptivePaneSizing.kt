@@ -19,8 +19,8 @@ internal fun rememberAdaptivePaneSizing(
     section: WorkspaceSection,
     contentWidthDp: Int,
     allowed: Boolean = true,
+    preferences: WorkspacePreferences = LocalWorkspacePreferences.current,
 ): AdaptivePaneSizing {
-    val preferences = LocalWorkspacePreferences.current
     val enabled = LocalWorkspaceSplitAllowed.current && allowed
     val stored = if (enabled) preferences.effectivePaneWidth(section, contentWidthDp) else null
     var preview by remember(section, contentWidthDp, stored, enabled) { mutableStateOf<Int?>(null) }

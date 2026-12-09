@@ -94,6 +94,28 @@ class AdaptiveLayoutPolicyTest {
     }
 
     @Test
+    fun editorSidePaneRespectsBoundsAndNeverReplacesFullscreenOrExpandedQuote() {
+        assertTrue(AdaptiveLayoutPolicy.editorSidePaneEligible(656, true, false, false))
+        assertEquals(false, AdaptiveLayoutPolicy.editorSidePaneEligible(655, true, false, false))
+        assertEquals(false, AdaptiveLayoutPolicy.editorSidePaneEligible(1200, false, false, false))
+        assertEquals(false, AdaptiveLayoutPolicy.editorSidePaneEligible(1200, true, true, false))
+        assertEquals(false, AdaptiveLayoutPolicy.editorSidePaneEligible(1200, true, false, true))
+    }
+
+    @Test
+    fun requiredEditorOverridesCollapsedPreferenceWithoutLosingWidth() {
+        val section = WorkspaceSection.CEILING_EDITOR
+        val prefs = WorkspacePreferences.DEFAULT.withPaneWidth(section, 380).withPaneCollapsed(section, true)
+        assertEquals(false, AdaptiveLayoutPolicy.editorSidePaneVisible(true, true, false))
+        assertTrue(AdaptiveLayoutPolicy.editorSidePaneVisible(true, true, true))
+        assertTrue(AdaptiveLayoutPolicy.editorSidePaneVisible(true, false, false))
+        assertEquals(false, AdaptiveLayoutPolicy.editorSidePaneVisible(false, true, true))
+        assertEquals(380, prefs.withPaneCollapsed(section, false).effectivePaneWidth(section, 1000))
+        assertNull(prefs.effectivePaneWidth(section, 1000))
+        assertTrue(section in prefs.collapsedPanes)
+    }
+
+    @Test
     fun invalidLocalPreferencesFallBackWithoutInventingState() {
         assertEquals(WorkspacePreferences.DEFAULT, WorkspacePreferences.decode(null))
         assertEquals(WorkspacePreferences.DEFAULT, WorkspacePreferences.decode("2;density=COMPACT"))

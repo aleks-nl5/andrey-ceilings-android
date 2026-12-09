@@ -82,6 +82,16 @@ object AdaptiveLayoutPolicy {
         return paneWidth(section, contentWidthDp, desired)
     }
 
+    /** Explicit fullscreen and expanded quote views keep their existing presentation. */
+    fun editorSidePaneEligible(contentWidthDp: Int, stableHeightAllowed: Boolean,
+        fullscreen: Boolean, expandedQuote: Boolean): Boolean =
+        stableHeightAllowed && !fullscreen && !expandedQuote &&
+            paneWidth(WorkspaceSection.CEILING_EDITOR, contentWidthDp) != null
+
+    /** A required editor temporarily overrides collapse without rewriting the preference. */
+    fun editorSidePaneVisible(eligible: Boolean, collapsed: Boolean, panelRequired: Boolean): Boolean =
+        eligible && (!collapsed || panelRequired)
+
     /** Null means sequential/single-pane presentation, never a new route or editor session. */
     fun paneWidth(
         section: WorkspaceSection,

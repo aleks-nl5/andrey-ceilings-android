@@ -164,8 +164,11 @@ fun MeasurementDrawing(
     ownsInput: (() -> Boolean)? = null,
     viewControlsFraction: Float = 1f,
     viewControlsEnabled: Boolean = true,
+    desktopShortcuts: Boolean = false,
+    onShortcut: ((DrawingShortcut) -> Boolean)? = null,
 ) {
     val latestOwnership by rememberUpdatedState(ownsInput)
+    val latestShortcut by rememberUpdatedState(onShortcut)
     fun acceptsInput() = latestOwnership?.invoke() != false
     val contour = remember(geometry, diagnosticContour) { diagnosticContour ?: measurementDrawingContour(geometry) }
     val rotateActionLabel = stringResource(Res.string.p5c_rotate_drawing)
@@ -443,10 +446,23 @@ fun MeasurementDrawing(
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val inputModifier = if (!inputEnabled) Modifier else Modifier
             .focusRequester(focusRequester).onKeyEvent { event ->
-                if (!acceptsInput() || event.type != KeyEventType.KeyDown) false else when (event.key) {
+                if (!acceptsInput() || event.type != KeyEventType.KeyDown) false
+                else if (desktopShortcuts && (event.isCtrlPressed || event.isMetaPressed)) {
+                    if (markerGesture) return@onKeyEvent true
+                    val shortcut = when (event.key) {
+                        Key.S -> DrawingShortcut.SAVE
+                        Key.Z -> if (event.isShiftPressed) DrawingShortcut.REDO else DrawingShortcut.UNDO
+                        Key.Y -> DrawingShortcut.REDO
+                        else -> null
+                    }
+                    shortcut?.let { latestShortcut?.invoke(it) } == true
+                } else when (event.key) {
                     Key.Equals, Key.Plus, Key.NumPadAdd -> { move(0f, 0f, 1.25f); true }
                     Key.Minus, Key.NumPadSubtract -> { move(0f, 0f, 1 / 1.25f); true }
                     Key.MoveHome -> { fit(); true }
+                    Key.R -> if (desktopShortcuts && workspaceOrientation && !markerGesture && !event.isAltPressed) {
+                        quarterTurns = (quarterTurns + 1) % 4; true
+                    } else false
                     Key.Enter, Key.NumPadEnter -> openSelected()
                     Key.DirectionLeft -> { move(-24f, 0f); true }
                     Key.DirectionRight -> { move(24f, 0f); true }
@@ -464,6 +480,28 @@ fun MeasurementDrawing(
                     lastTap = null
                     val width = canvasSize.width.toFloat(); val height = canvasSize.height.toFloat()
                     if (down.position.y < viewportTop || down.position.y >= height - viewportBottom) return@awaitEachGesture
+                    // A mouse middle-button gesture is a camera operation only,
+                    // never a placement, selection, or geometry mutation.
+                    if (down.type == PointerType.Mouse) {
+                        if (currentEvent.buttons.isTertiaryPressed) {
+                            down.consume()
+                            focusRequester.requestFocus()
+                            var previous = down.position
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.find { it.id == down.id } ?: break
+                                if (!acceptsInput() || !event.buttons.isTertiaryPressed || change.isConsumed) break
+                                val delta = change.position - previous
+                                previous = change.position
+                                move(delta.x, delta.y)
+                                change.consume()
+                            }
+                            return@awaitEachGesture
+                        }
+                        // A right click must not place a point or delete geometry.
+                        if (currentEvent.buttons.isSecondaryPressed && !currentEvent.buttons.isPrimaryPressed)
+                            return@awaitEachGesture
+                    }
                     val projection = projectDrawing(width, height) ?: return@awaitEachGesture
                     fun world(position: Offset) = projection.inverse(DrawingPoint(position.x.toDouble(), position.y.toDouble()))
                     fun hit(position: Offset): PointPlacement? = currentPoints.minByOrNull { marker ->
@@ -572,7 +610,7 @@ fun MeasurementDrawing(
                             val event = awaitPointerEvent()
                             val active = event.changes.count { it.pressed }
                             val change = event.changes.find { it.id == down.id }
-                            if (event.changes.any { it.isConsumed }) break
+                            if (!acceptsInput() || event.changes.any { it.isConsumed }) break
                             if (active > 1) {
                                 multi = true
                                 if (drawLine || ownsLine) rawLinePreview = null
@@ -701,6 +739,7 @@ fun MeasurementDrawing(
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
+                        if (!acceptsInput()) continue
                         val position = event.changes.firstOrNull()?.position ?: Offset.Zero
                         if (event.type == PointerEventType.Scroll &&
                             position.y >= viewportTop && position.y < canvasSize.height - viewportBottom
@@ -937,6 +976,8 @@ fun MeasurementDrawing(
         }
     }
 }
+
+enum class DrawingShortcut { SAVE, UNDO, REDO }
 
 private fun DrawScope.drawMeasurementGrid(projection: MeasurementDrawingProjection, ink: Color) {
     val minimumSpacing = 16.dp.toPx()

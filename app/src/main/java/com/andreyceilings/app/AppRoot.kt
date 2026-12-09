@@ -87,6 +87,8 @@ import com.andreyceilings.shared.theme.CeilingsEdgeGradient
 import com.andreyceilings.shared.adaptive.AdaptiveNavigation
 import com.andreyceilings.shared.adaptive.AdaptiveLayoutPolicy
 import com.andreyceilings.shared.adaptive.LocalWorkspacePreferences
+import com.andreyceilings.shared.adaptive.EditorPanePreferenceActions
+import com.andreyceilings.shared.adaptive.LocalEditorPanePreferenceActions
 import com.andreyceilings.shared.adaptive.LocalWorkspaceSpacing
 import com.andreyceilings.shared.adaptive.LocalWorkspaceSplitAllowed
 import com.andreyceilings.shared.adaptive.WorkspaceSection
@@ -964,6 +966,21 @@ private fun CeilingsAppContent(
         LocalWorkspacePreferences provides workspacePreferences.value,
         LocalWorkspaceSpacing provides workspaceSpacing,
         LocalWorkspaceSplitAllowed provides (adaptiveWindow.heightDp >= AdaptiveLayoutPolicy.MIN_SIDE_NAV_HEIGHT_DP),
+        LocalEditorPanePreferenceActions provides EditorPanePreferenceActions(
+            changeWidth = { width ->
+                if (!backGestureActive && !latestBackOverlay && !navigationBlocked && !routeWriteBusy()) {
+                    workspacePreferences.update {
+                        if (width == null) it.resetSection(WorkspaceSection.CEILING_EDITOR)
+                        else it.withPaneWidth(WorkspaceSection.CEILING_EDITOR, width)
+                    }
+                }
+            },
+            changeCollapsed = { collapsed ->
+                if (!backGestureActive && !latestBackOverlay && !navigationBlocked && !routeWriteBusy()) {
+                    workspacePreferences.update { it.withPaneCollapsed(WorkspaceSection.CEILING_EDITOR, collapsed) }
+                }
+            },
+        ),
     ) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     Box(
