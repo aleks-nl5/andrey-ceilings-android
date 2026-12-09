@@ -1,6 +1,11 @@
 package com.andreyceilings.shared.calculator
 
 import com.andreyceilings.shared.localization.displayUnitLabel
+import com.andreyceilings.shared.adaptive.AdaptiveLayoutPolicy
+import com.andreyceilings.shared.adaptive.AdaptivePaneResizeHandle
+import com.andreyceilings.shared.adaptive.LocalWorkspaceSpacing
+import com.andreyceilings.shared.adaptive.WorkspaceSection
+import com.andreyceilings.shared.adaptive.rememberAdaptivePaneSizing
 import com.andreyceilings.shared.input.MeasurementInputFocus
 import com.andreyceilings.shared.input.imeMotionInsets
 import com.andreyceilings.shared.input.imeLerp
@@ -106,6 +111,7 @@ fun QuickCalculatorScreen(
     session: QuickCalculatorSession? = null,
     foreground: Boolean = true,
     ownsEntry: () -> Boolean = { true },
+    onPaneWidthChange: ((Int?) -> Unit)? = null,
 ) {
     if (store == null) {
         Text(stringResource(Res.string.p5b_catalog_unavailable), Modifier.padding(padding))
@@ -272,8 +278,40 @@ fun QuickCalculatorScreen(
     )
     val atRestFadeHeight = systemTopInset + (56.dp + CeilingsEdgeDefaults.FadeHeight) * headerFraction
     val dock = if (scroll.value == 0) 0f else dockProgress
+    val inputs = listOf(draft.canvas, draft.profile) + draft.extras
+    val resultScroll = rememberScrollState()
+    val resultExtras: @Composable () -> Unit = {
+        if (complete != null && prefs == null) {
+            val label = if (preferencesState == QuickCalculatorPreferencesState.Unavailable)
+                Res.string.quick_export_settings_unavailable else Res.string.quick_export_settings_loading
+            Text(stringResource(label), style = MaterialTheme.typography.bodySmall,
+                color = if (preferencesState == QuickCalculatorPreferencesState.Unavailable)
+                    MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        // Drawing is presentation only and follows the financial summary.
+        if (prefs?.screenDrawing == true && geometry != null) {
+            MeasurementDrawing(MeasurementGeometryView.Captured(geometry),
+                modifier = Modifier.fillMaxWidth(), showSideLegend = false, workspaceOrientation = true)
+        }
+    }
+    BoxWithConstraints(modifier.fillMaxSize()) {
+    val sizing = rememberAdaptivePaneSizing(
+        WorkspaceSection.CALCULATOR,
+        (maxWidth - contentPadding.calculateStartPadding(direction) - contentPadding.calculateEndPadding(direction))
+            .value.toInt(),
+        allowed = onPaneWidthChange != null,
+    )
+    val paneWidth = sizing.widthDp
+    val split = paneWidth != null
+    val gap = LocalWorkspaceSpacing.current.gapDp.dp
+    LaunchedEffect(split) {
+        if (split) {
+            totalAnchorTop = null
+            totalAnchorHeight = 0f
+        }
+    }
     CeilingsScreenScaffold(
-        modifier = modifier,
+        modifier = Modifier.fillMaxSize(),
         contentPadding = contentPadding,
         windowInsets = WindowInsets(0, 0, 0, 0),
         topGradient = { measuredHeight ->
@@ -286,7 +324,8 @@ fun QuickCalculatorScreen(
         bottomGradient = false,
         header = { Spacer(Modifier.height(headerSpace)) },
         pinned = {
-            QuickLiveHeader(complete, geometry, headerShowsData, 1f - dock, scrolled, darkTheme,
+            QuickLiveHeader(complete, geometry, headerShowsData, if (split) 0f else 1f - dock, scrolled, darkTheme,
+                showTotal = !split,
                 modifier = Modifier.fillMaxWidth().padding(start = 16.dp + safeStart, end = 6.dp + safeEnd),
                 onReset = { if (ownsInput()) reset = true })
         },
@@ -314,9 +353,53 @@ fun QuickCalculatorScreen(
                 with(density) { navPadding.toPx() }
         }) {
         CompositionLocalProvider(LocalMeasurementInputFocus provides inputFocus) {
+        Row(
+            Modifier.fillMaxSize().then(if (split) Modifier.padding(
+                start = insets.calculateStartPadding(direction), end = insets.calculateEndPadding(direction),
+            ) else Modifier),
+            horizontalArrangement = Arrangement.spacedBy(if (split) AdaptiveLayoutPolicy.PANE_DIVIDER_DP.dp else 0.dp),
+        ) {
+            val bodyInsets = if (split) PaddingValues(
+                top = insets.calculateTopPadding(), bottom = insets.calculateBottomPadding(),
+            ) else insets
+            if (paneWidth != null) {
+                val changeWidth = checkNotNull(onPaneWidthChange)
+                val canResize = ownsInput() && !exporting && picker == null && removing == null && !reset && pdf == null
+                Column(
+                    Modifier.width(paneWidth.dp).fillMaxHeight().padding(bodyInsets),
+                    verticalArrangement = Arrangement.spacedBy(gap),
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(Res.string.quick_result), Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium)
+                        IconButton(onClick = { if (ownsInput()) changeWidth(null) },
+                            enabled = canResize, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Default.Refresh, stringResource(Res.string.adaptive_pane_reset))
+                        }
+                        AdaptivePaneResizeHandle(
+                            section = WorkspaceSection.CALCULATOR, contentWidthDp = sizing.contentWidthDp,
+                            widthDp = paneWidth, onPreviewWidth = sizing.preview,
+                            onCommitWidth = { if (ownsInput()) changeWidth(it) },
+                            onReset = { if (ownsInput()) changeWidth(null) }, enabled = canResize,
+                        )
+                    }
+                    // Summary stays above the independently scrollable details.
+                    QuickTotalsSummary(result, catalog?.prices?.currency, totalAlpha = 1f, totalAnchor = Modifier)
+                    Column(
+                        Modifier.weight(1f).fillMaxWidth().verticalScroll(resultScroll)
+                            .padding(bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(gap),
+                    ) {
+                        QuickTotalsDetails(result, inputs, catalog?.prices?.currency, details,
+                            toggle = { if (ownsInput()) details = !details })
+                        resultExtras()
+                    }
+                }
+            }
+            key("calculator-inputs") {
         Column(
-            Modifier.fillMaxSize().verticalScroll(scroll).padding(insets).padding(bottom = bottomReserve),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.weight(1f).fillMaxHeight().verticalScroll(scroll).padding(bodyInsets).padding(bottom = bottomReserve),
+            verticalArrangement = Arrangement.spacedBy(if (split) gap else 8.dp),
         ) {
             QuickOutline(draft.outline, precision, result?.contour ?: currentContour,
                 foreground = foreground, ownsInput = ::ownsInput) { intent ->
@@ -326,7 +409,6 @@ fun QuickCalculatorScreen(
             if (catalogState == QuickCatalogState.Unavailable)
                 Text(stringResource(Res.string.p5b_catalog_unavailable), color = MaterialTheme.colorScheme.error)
 
-            val inputs = listOf(draft.canvas, draft.profile) + draft.extras
             inputs.take(2).forEachIndexed { index, selection ->
                 QuickItemEditor(selection, result?.rows?.getOrNull(index)?.takeIf { catalog != null },
                     stringResource(if (index == 0) Res.string.quick_canvas else Res.string.quick_profile),
@@ -359,7 +441,8 @@ fun QuickCalculatorScreen(
                 }
             }
 
-            Text(stringResource(Res.string.quick_result), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(if (split) Res.string.p5d_discount else Res.string.quick_result),
+                style = MaterialTheme.typography.titleMedium)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 val currency = catalog?.prices?.currency ?: LocalBaseEstimateCurrency.current
@@ -376,28 +459,22 @@ fun QuickCalculatorScreen(
                 }
             }
             if (result?.discountInvalid == true) WorkspaceFieldError(stringResource(Res.string.p5d_discount_invalid))
-            QuickTotals(result, inputs, catalog?.prices?.currency, details,
-                totalAlpha = if (scroll.value == 0 && scroll.maxValue > 0) 0f else dockProgress,
-                totalAnchor = Modifier.onGloballyPositioned { coordinates ->
-                    totalAnchorTop = coordinates.positionInRoot().y
-                    totalAnchorHeight = coordinates.size.height.toFloat()
-                },
-                toggle = { if (ownsInput()) details = !details })
-            if (complete != null && prefs == null) {
-                val label = if (preferencesState == QuickCalculatorPreferencesState.Unavailable)
-                    Res.string.quick_export_settings_unavailable else Res.string.quick_export_settings_loading
-                Text(stringResource(label), style = MaterialTheme.typography.bodySmall,
-                    color = if (preferencesState == QuickCalculatorPreferencesState.Unavailable)
-                        MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!split) {
+                QuickTotals(result, inputs, catalog?.prices?.currency, details,
+                    totalAlpha = if (scroll.value == 0 && scroll.maxValue > 0) 0f else dockProgress,
+                    totalAnchor = Modifier.onGloballyPositioned { coordinates ->
+                        totalAnchorTop = coordinates.positionInRoot().y
+                        totalAnchorHeight = coordinates.size.height.toFloat()
+                    },
+                    toggle = { if (ownsInput()) details = !details })
+                resultExtras()
             }
-            // Drawing is presentation only and follows the financial summary.
-            if (prefs?.screenDrawing == true && geometry != null) {
-                MeasurementDrawing(MeasurementGeometryView.Captured(geometry),
-                    modifier = Modifier.fillMaxWidth(), showSideLegend = false, workspaceOrientation = true)
+        }
             }
         }
         }
         }
+    }
     }
 
     if (foreground) picker?.let { index ->
@@ -440,6 +517,7 @@ fun QuickCalculatorScreen(
         editDraft { QuickDraft() }
         scope.launch {
             scroll.scrollTo(0)
+            resultScroll.scrollTo(0)
             if (ownsInput()) onResetScroll()
         }
         reset = false
@@ -463,6 +541,7 @@ private fun QuickLiveHeader(
     darkTheme: Boolean,
     modifier: Modifier,
     onReset: () -> Unit,
+    showTotal: Boolean = true,
 ) {
     val money = regionalMoneyFormat()
     val resetLabel = stringResource(Res.string.quick_reset)
@@ -491,7 +570,11 @@ private fun QuickLiveHeader(
             ) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     // A previous monetary value is never drawn during recalculation.
-                    if (complete != null && alpha > 0f) QuickHeaderFittedText(
+                    if (!showTotal) QuickHeaderFittedText(
+                        stringResource(Res.string.quick_calculator_ceiling_title),
+                        MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                        1f, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    else if (complete != null && alpha > 0f) QuickHeaderFittedText(
                         money.format(complete.amounts.finalCents, complete.currency),
                         MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
                         alpha, singleLine = false, modifier = Modifier.fillMaxWidth())
@@ -791,12 +874,19 @@ private fun QuickTotals(
     totalAnchor: Modifier,
     toggle: () -> Unit,
 ) {
-    val snapshot = result?.complete
-    val labels = quickTextLabels()
+    QuickTotalsDetails(result, inputs, currency, expanded, toggle)
+    QuickTotalsSummary(result, currency, totalAlpha, totalAnchor)
+}
+
+@Composable
+private fun QuickTotalsDetails(
+    result: QuickResult?,
+    inputs: List<QuickLineInput?>,
+    currency: String?,
+    expanded: Boolean,
+    toggle: () -> Unit,
+) {
     val money = regionalMoneyFormat()
-    fun amount(cents: Long?): String =
-        if (cents != null && currency != null && EstimateCurrency.supports(currency)) money.format(cents, currency) else "—"
-    val subtotalLabel = if (result != null && snapshot == null) Res.string.quick_partial_label else Res.string.quick_subtotal_label
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
         containerColor = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface)) {
@@ -833,6 +923,21 @@ private fun QuickTotals(
             if (expanded) Spacer(Modifier.height(4.dp))
         }
     }
+}
+
+@Composable
+private fun QuickTotalsSummary(
+    result: QuickResult?,
+    currency: String?,
+    totalAlpha: Float,
+    totalAnchor: Modifier,
+) {
+    val snapshot = result?.complete
+    val labels = quickTextLabels()
+    val money = regionalMoneyFormat()
+    fun amount(cents: Long?): String =
+        if (cents != null && currency != null && EstimateCurrency.supports(currency)) money.format(cents, currency) else "—"
+    val subtotalLabel = if (result != null && snapshot == null) Res.string.quick_partial_label else Res.string.quick_subtotal_label
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
         containerColor = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface)) {

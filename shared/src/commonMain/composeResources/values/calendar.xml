@@ -139,4 +139,7 @@
     <string name="work_icon_wallet">Оплата</string>
     <string name="work_end_next_day">Кінець (+1 день)</string>
     <string name="work_time_next_day">%1$s⁺¹</string>
+    <string name="adaptive_calendar_day">День</string>
+    <string name="adaptive_show_day_pane">Розгорнути панель дня</string>
+    <string name="adaptive_hide_day_pane">Згорнути панель дня</string>
 </resources>

@@ -1211,7 +1211,18 @@ private fun CeilingsAppContent(
                                         onEdit = { if (ownsEntry()) calendarEditor = it }, contentPadding = PaddingValues(start = 16.dp, end = 16.dp,
                                             top = topContentPadding, bottom = bottomContentPadding),
                                         systemFirstDay = firstWeekday, showWeekNumbers = showWeekNumbers,
-                                        foreground = active, ownsEntry = ::ownsEntry)
+                                        foreground = active, ownsEntry = ::ownsEntry,
+                                        onPaneWidthChange = { width ->
+                                            if (ownsEntry() && !latestBackOverlay && !backGestureActive && !routeWriteBusy()) workspacePreferences.update {
+                                                if (width == null) it.resetSection(WorkspaceSection.CALENDAR)
+                                                else it.withPaneWidth(WorkspaceSection.CALENDAR, width)
+                                            }
+                                        },
+                                        onPaneCollapsedChange = { collapsed ->
+                                            if (ownsEntry() && !latestBackOverlay && !backGestureActive && !routeWriteBusy()) workspacePreferences.update {
+                                                it.withPaneCollapsed(WorkspaceSection.CALENDAR, collapsed)
+                                            }
+                                        })
                                     else -> Unit
                                 }
                             }
@@ -1221,6 +1232,12 @@ private fun CeilingsAppContent(
                                 useDarkTheme, Modifier.nestedScroll(screenScrollConnection),
                                 session = calculatorSession,
                                 foreground = active, ownsEntry = ::ownsEntry,
+                                onPaneWidthChange = { width ->
+                                    if (ownsEntry() && !latestBackOverlay && !backGestureActive && !routeWriteBusy()) workspacePreferences.update {
+                                        if (width == null) it.resetSection(WorkspaceSection.CALCULATOR)
+                                        else it.withPaneWidth(WorkspaceSection.CALCULATOR, width)
+                                    }
+                                },
                                 headerVisibleFraction = 1f - topAppBarScrollBehavior.state.collapsedFraction,
                                 onResetScroll = {
                                     if (ownsEntry()) {
