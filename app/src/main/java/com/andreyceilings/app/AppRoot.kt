@@ -1017,9 +1017,9 @@ private fun CeilingsAppContent(
             val calculatorRoot = navigationPeerSection(entry) == AppTab.CALCULATOR
             var hasRendered by remember(entry) { mutableStateOf(false) }
             if (active) SideEffect { hasRendered = true }
-            val retiringSettings = hasRendered && settingsVisible && entry.settingsPage in setOf(
-                SettingsPage.CALCULATOR, SettingsPage.PROFILE, SettingsPage.PRECISION, SettingsPage.ABOUT,
-                SettingsPage.CURRENCY, SettingsPage.NUMBERING, SettingsPage.PDF)
+            // Any mounted Settings page may finish its visual retirement. Do not
+            // admit an unmounted write-capable page merely for predictive preview.
+            val retiringSettings = hasRendered && settingsVisible
             if (!active && !calculatorRoot && !retiringSettings && !canRenderInactiveRoute(entry) && entry.measurementEdit == null &&
                 entry.measurementCreate == null) return@render
             val routeSlot = when {

@@ -151,9 +151,10 @@ private fun ProfileForm(store: DocumentSettingsStore, picker: IssuerImagePicker?
             }) { Text(stringResource(Res.string.oc_save)) }
         }
     }
-    if (clear) DocumentDestructiveConfirmation(Res.string.p8b_clear_profile_title, Res.string.p8b_clear_profile,
+    val pageActive = LocalSettingsPageActive.current
+    if (pageActive && clear) DocumentDestructiveConfirmation(Res.string.p8b_clear_profile_title, Res.string.p8b_clear_profile,
         { clear = false; save(IssuerProfile()) }, { clear = false })
-    if (warning) AlertDialog(onDismissRequest = { warning = false },
+    if (pageActive && warning) AlertDialog(onDismissRequest = { warning = false },
         title = { Text(stringResource(Res.string.p8b_contact_warning)) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             draft.trimmed().fields.formatWarnings().forEach { label -> Text(stringResource(label), color = MaterialTheme.colorScheme.error) }
@@ -162,7 +163,7 @@ private fun ProfileForm(store: DocumentSettingsStore, picker: IssuerImagePicker?
         confirmButton = {
             TextButton(onClick = { warning = false; save(draft.trimmed()) }) { Text(stringResource(Res.string.p8b_save_anyway)) }
         })
-    conflict?.let { value ->
+    if (pageActive) conflict?.let { value ->
         AlertDialog(onDismissRequest = { if (!busy) conflict = null },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -186,7 +187,7 @@ private fun ProfileForm(store: DocumentSettingsStore, picker: IssuerImagePicker?
                 Text(stringResource(Res.string.oc_save))
             } })
     }
-    pendingImage?.let { (kind, input) ->
+    if (pageActive) pendingImage?.let { (kind, input) ->
         CropProfileImage(input, busy, onCancel = { if (!busy) pendingImage = null }) { crop ->
             busy = true
             scope.launch {

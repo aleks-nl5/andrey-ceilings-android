@@ -70,3 +70,6 @@ APK #842: 7 passed, 7 defective, 1 not verified. Owner directs stable side syste
 
 
 Owner refinement after 0.6.9 first candidate: Clients must retain identical left width as Objects, blank right until selection, then reuse the existing client read card in the detail pane. View Calendar events in the right-side presentation too. In horizontal fullscreen keep Contour and Elements only, avoid zoom overlap. Center PDF sheet horizontally on all devices without changing PDF output. Preserve smooth Settings category and child transitions and actual prior viewport during editor entry/exit (video 328–331). No new package or version bump.
+
+
+Owner acceptance update: previous reported adaptive defects confirmed resolved and smooth on tested devices after QUICK #667 candidate; only Settings subgroup flash remains. All already-mounted Settings pages should finish their visual retirement without expanding preview/command authority. Keep 300ms motion and existing guard behavior. Final focused subgroup recheck after automatic QUICK, no repeat whole physical matrix merely for this correction.

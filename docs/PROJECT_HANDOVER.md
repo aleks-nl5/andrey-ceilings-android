@@ -1,5 +1,9 @@
 # Libellaro — Project Handover
 
+## CURRENT — Adaptive UI F: owner acceptance except Settings subgroups (09.12.2026)
+
+Draft PR #217, issue #216, feat/adaptive-ui; version 0.6.9, schema35/floor27. QUICK #667 (48412947288) green on 2709336e. Owner confirms all previous reported issues fixed and smooth on all tested devices; only intermittent Settings subgroup transition flash remains (video 333.mp4, about 35 seconds, tablet portrait). The video shows dark/empty intermediate frames on returning from database status and calendar subgroups. Follow-up candidate replaces the incomplete retirement allowlist with retention of any already-mounted Settings page, without expanding permission for unmounted predictive preview pages. Settings-local foreground guard suppresses retiring dialogs/popups; calendar settings retain draft references, and retired integration actions cannot start through perform. No change to 300ms motion, canonical Back, other adaptive screens, version, DB, calculations or PDF generation. See latest F section of ADAPTIVE_UI_IMPLEMENTATION.md. Candidate requires automatic QUICK and focused physical recheck of Settings subgroups; no full repeat of accepted defects. Owner has not authorized FULL/Ready/merge; mouse/keyboard verification and previously recorded scope limitations remain separate. Earlier checkpoints below historical where superseded.
+
 ## CURRENT — Adaptive UI F follow-up physical corrections; 0.6.9 candidate (09.12.2026)
 
 QUICK #666 green on 635b5d9b; subsequent owner feedback on Settings, editor transitions/fullscreen, PDF centering, Clients and Calendar event view addressed in one integrated candidate. Four recorded videos show global-ceilings and project-detail editor origins in both orientations. See latest F entry in ADAPTIVE_UI_IMPLEMENTATION.md. New candidate CI and physical acceptance pending; test normal and predictive Back after full-window editor projection. Version remains 0.6.9.

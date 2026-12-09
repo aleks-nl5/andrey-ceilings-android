@@ -146,7 +146,10 @@ fun SettingsScreen(
         },
     ) { padding ->
         pages.SaveableStateProvider(page.name) {
-            CompositionLocalProvider(LocalMeasurementInputFocus provides MeasurementInputFocus(null)) {
+            CompositionLocalProvider(
+                LocalMeasurementInputFocus provides MeasurementInputFocus(null),
+                LocalSettingsPageActive provides foreground,
+            ) {
                 val bottomInset = padding.calculateBottomPadding() * imeMotion.sample(imeDensity).openFraction
                 val itemPadding = PaddingValues(start = padding.calculateStartPadding(direction),
                     top = padding.calculateTopPadding(), end = padding.calculateEndPadding(direction),
@@ -491,8 +494,10 @@ internal fun <T> SettingsChoiceField(
     onChange: (T) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    val expanded = open && enabled
-    ExposedDropdownMenuBox(expanded, onExpandedChange = { open = it && enabled }) {
+    val pageActive = LocalSettingsPageActive.current
+    val expanded = open && enabled && pageActive
+    LaunchedEffect(pageActive) { if (!pageActive) open = false }
+    ExposedDropdownMenuBox(expanded, onExpandedChange = { open = it && enabled && pageActive }) {
         OutlinedTextField(
             value = label(selected),
             onValueChange = {},
@@ -510,7 +515,7 @@ internal fun <T> SettingsChoiceField(
             tonalElevation = 4.dp,
         ) {
             options.forEach { option ->
-                DropdownMenuItem(text = { Text(label(option)) }, onClick = { open = false; onChange(option) })
+                DropdownMenuItem(text = { Text(label(option)) }, onClick = { open = false; if (pageActive) onChange(option) })
             }
         }
     }

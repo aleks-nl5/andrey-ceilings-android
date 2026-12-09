@@ -2,8 +2,13 @@ package com.andreyceilings.shared.settings
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
+
+/** Native dialogs and popup actions must not outlive the foreground Settings page.
+ * Outside Settings, shared controls retain their existing behavior. */
+internal val LocalSettingsPageActive = staticCompositionLocalOf { true }
 
 /** In-memory UI-only drafts, owned by an unlocked database session, never saved to a Bundle.
  * Access from the composition/UI thread only. Clear on actual navigation or session replacement.

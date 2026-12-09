@@ -67,11 +67,12 @@ private fun CurrencyForm(store: DocumentSettingsStore, initial: DocumentPreferen
         Text(current.moneyFormat.copy(region = LocalRegionalFormat.current).format(12500, current.currency), style = MaterialTheme.typography.titleMedium)
         if (failed) SettingsStatus(stringResource(Res.string.p8b_save_failed))
     }
-    if (choosing) CurrencyPicker(onClose = { choosing = false }) {
+    val pageActive = LocalSettingsPageActive.current
+    if (pageActive && choosing) CurrencyPicker(onClose = { choosing = false }) {
         choosing = false
         if (it != current.currency) pending = it
     }
-    pending?.let { code ->
+    if (pageActive) pending?.let { code ->
         AlertDialog(onDismissRequest = { pending = null },
             title = { Text(stringResource(Res.string.p8b_currency_change, code)) },
             text = { Text(stringResource(Res.string.p8b_currency_warning)) },

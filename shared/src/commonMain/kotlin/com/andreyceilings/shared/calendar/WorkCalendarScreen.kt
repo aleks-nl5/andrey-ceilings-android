@@ -1,5 +1,7 @@
 package com.andreyceilings.shared.calendar
 
+import com.andreyceilings.shared.settings.LocalSettingsPageActive
+
 import com.andreyceilings.shared.localization.LocalRegionalFormat
 import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import com.andreyceilings.shared.adaptive.AdaptiveLayoutPolicy
@@ -765,16 +767,17 @@ internal fun CalendarMenu(label: String, modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null, fillWidth: Boolean = false, menuModifier: Modifier = Modifier,
     keepOpenOnLabelChange: Boolean = false, labelMaxLines: Int = 1,
     options: @Composable ColumnScope.() -> Unit) {
+    val pageActive = LocalSettingsPageActive.current
     var expanded by remember { mutableStateOf(false) }
-    LaunchedEffect(label) { if (!keepOpenOnLabelChange) expanded = false }
+    LaunchedEffect(label, pageActive) { if (!pageActive || !keepOpenOnLabelChange) expanded = false }
     Box(modifier) {
-        OutlinedButton(onClick = { expanded = !expanded }, modifier = (if (fillWidth) Modifier.fillMaxWidth() else Modifier).heightIn(min = 48.dp),
+        OutlinedButton(onClick = { if (pageActive) expanded = !expanded }, modifier = (if (fillWidth) Modifier.fillMaxWidth() else Modifier).heightIn(min = 48.dp),
             contentPadding = PaddingValues(horizontal = 9.dp, vertical = 2.dp)) {
             if (leading != null) { leading(); Spacer(Modifier.width(6.dp)) }
             Text(label, maxLines = labelMaxLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp))
         }
-        CeilingsPopupMenu(expanded, { expanded = false }, modifier = menuModifier) {
+        CeilingsPopupMenu(expanded && pageActive, { expanded = false }, modifier = menuModifier) {
             CompositionLocalProvider(LocalCalendarMenuClose provides { expanded = false }) { options() }
         }
     }

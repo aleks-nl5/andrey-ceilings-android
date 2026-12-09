@@ -249,7 +249,7 @@ private fun PdfDemo(defaults: PdfDefaults, issuer: DocumentIssuer, consolidated:
         else CircularProgressIndicator()
     }
     TextButton(onClick = open, enabled = thumbnail != null) { Text(stringResource(Res.string.p8b_pdf_preview)) }
-    if (fullscreen) key(options, issuer, consolidated, currency) {
+    if (fullscreen && LocalSettingsPageActive.current) key(options, issuer, consolidated, currency) {
         EstimateDocumentPreviewDialog(load = { pages() }, layout = { it, _, _ -> it },
         onClose = close, allowPresentationEditing = false, presentationDefaults = defaults, demo = true)
     }
