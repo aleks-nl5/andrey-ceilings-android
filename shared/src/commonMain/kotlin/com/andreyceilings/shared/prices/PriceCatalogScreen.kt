@@ -17,6 +17,7 @@ import com.andreyceilings.shared.ui.CeilingsFabProfile
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
 import com.andreyceilings.shared.ui.CeilingsScreenScaffold
 import com.andreyceilings.shared.objects.CardSwipeState
+import com.andreyceilings.shared.ui.mouseContextMenu
 import com.andreyceilings.shared.objects.CompactObjectsSearchField
 import com.andreyceilings.shared.objects.ObjectsClientsCreateFab
 import com.andreyceilings.shared.objects.SwipeActionsSurface
@@ -456,15 +457,21 @@ fun PriceCatalogScreen(
                     else -> items(visible, key = { "price-${it.id}" }) { item ->
                         val swipeId = "price-${item.id}"
                         val rowWasOpen = openSwipe?.id == swipeId
-                        val requestEdit: () -> Unit = { openEditor(item, PriceEditorMode.FULL) }
+                        var actionsExpanded by remember(item.id) { mutableStateOf(false) }
+                        fun openActions() {
+                            if (ownsEntry() && canWrite && !pending) {
+                                swipeState.dismiss(); dismissSearch(); actionsExpanded = true
+                            }
+                        }
+                        val requestEdit: () -> Unit = { if (ownsEntry()) openEditor(item, PriceEditorMode.FULL) }
                         val requestDelete: () -> Unit = {
                             swipeState.dismiss()
                             dismissSearch()
-                            if (canWrite && !pending) { editorError = null; deleting = item }
+                            if (ownsEntry() && canWrite && !pending) { editorError = null; deleting = item }
                         }
                         val cardContent: @Composable () -> Unit = {
                         Card(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().mouseContextMenu(::openActions),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                         ) {
@@ -486,10 +493,19 @@ fun PriceCatalogScreen(
                                     TextButton(onClick = { openEditor(item, PriceEditorMode.FULL) }) {
                                         Text(stringResource(Res.string.p8a_price_change))
                                     }
-                                    TextButton(onClick = { editorError = null; deleting = item }) { Text(stringResource(Res.string.oc_delete)) }
+                                    TextButton(onClick = requestDelete, enabled = canWrite && !pending) { Text(stringResource(Res.string.oc_delete)) }
+                                    Box {
+                                        CeilingsPopupMenu(expanded = actionsExpanded, onDismissRequest = { actionsExpanded = false }) {
+                                            DropdownMenuItem(text = { Text(editLabel) }, onClick = {
+                                                actionsExpanded = false; requestEdit()
+                                            })
+                                            DropdownMenuItem(text = { Text(deleteMenuLabel) }, onClick = {
+                                                actionsExpanded = false; requestDelete()
+                                            })
+                                        }
+                                    }
                                 }
                             } else {
-                                var actionsExpanded by remember(item.id) { mutableStateOf(false) }
                                 Row(
                                     Modifier.fillMaxWidth().padding(start = 12.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -518,7 +534,7 @@ fun PriceCatalogScreen(
                                     val actionsLabel = stringResource(Res.string.p8a_price_actions, item.title)
                                     androidx.compose.foundation.layout.Box {
                                         IconButton(
-                                            onClick = { if (rowWasOpen) swipeState.dismiss() else { dismissSearch(); actionsExpanded = true } },
+                                            onClick = { if (rowWasOpen) swipeState.dismiss() else openActions() },
                                             modifier = Modifier.semantics {
                                                 contentDescription = actionsLabel
                                             }

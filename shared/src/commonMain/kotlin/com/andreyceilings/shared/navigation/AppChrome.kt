@@ -41,6 +41,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.ripple
+import com.andreyceilings.shared.ui.HoverActionTooltip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -271,7 +272,7 @@ private fun AppFloatingItem(
  * Shared side representation of the same destinations and callbacks as the
  * compact bar. No route state, subscriptions or editor ownership here.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun AppSideNavigation(
     layout: AdaptiveNavigation,
@@ -303,8 +304,10 @@ fun AppSideNavigation(
             if (onToggleExpanded != null) {
                 val label = stringResource(if (expanded) Res.string.adaptive_collapse_navigation
                     else Res.string.adaptive_expand_navigation)
-                IconButton(onClick = onToggleExpanded, enabled = interactive) {
-                    Icon(Icons.Default.Menu, contentDescription = label)
+                HoverActionTooltip(label, enabled = interactive) {
+                    IconButton(onClick = onToggleExpanded, enabled = interactive) {
+                        Icon(Icons.Default.Menu, contentDescription = label)
+                    }
                 }
             }
             destinations.forEach { destination ->
@@ -321,6 +324,7 @@ fun AppSideNavigation(
                 }
                 val clickLabel = if (destination.actionOnly) destination.title
                     else stringResource(Res.string.navigate_action, destination.title)
+                val destinationContent: @Composable () -> Unit = {
                 Row(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                         .testTag("navigation-${destination.id}")
@@ -352,6 +356,10 @@ fun AppSideNavigation(
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                 }
+                }
+                HoverActionTooltip(destination.title,
+                    enabled = !expanded && interactive && destination.enabled,
+                    content = destinationContent)
             }
         }
     }

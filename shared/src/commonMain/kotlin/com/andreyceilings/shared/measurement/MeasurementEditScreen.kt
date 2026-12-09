@@ -2,6 +2,10 @@ package com.andreyceilings.shared.measurement
 
 import com.andreyceilings.shared.localization.LocalRegionalFormat
 import com.andreyceilings.shared.adaptive.AdaptiveLayoutPolicy
+import com.andreyceilings.shared.adaptive.ADAPTIVE_PANE_MOTION_MILLIS
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import com.andreyceilings.shared.adaptive.AdaptivePaneResizeHandle
 import com.andreyceilings.shared.adaptive.LocalEditorPanePreferenceActions
 import com.andreyceilings.shared.adaptive.LocalWorkspacePreferences
@@ -696,13 +700,18 @@ internal fun MeasurementEditContent(
         editorPadding.calculateEndPadding(sideDirection)).value.toInt()
     val sideMode = AdaptiveLayoutPolicy.editorSidePaneEligible(availableWidth, sideAllowed, fullscreen, expandedQuote)
     val sideVisible = AdaptiveLayoutPolicy.editorSidePaneVisible(sideMode, collapsePreferred, panelRequired)
-    // Use the ordinary sizing owner even when a collapsed preference is
-    // temporarily overridden by a visible editor. No preference write on resize.
-    val sizingPreferences = if (panelRequired) workspacePreferences.withPaneCollapsed(panelSection, false)
-        else workspacePreferences
-    val sizing = rememberAdaptivePaneSizing(panelSection, availableWidth, allowed = sideVisible, preferences = sizingPreferences)
+    // Keep the full pane measured during the reversible slide. Only explicit
+    // collapse/required-panel state drives the fraction; manual resizing and
+    // window/IME remeasurement do not animate width or create a new editor.
+    val sizing = rememberAdaptivePaneSizing(panelSection, availableWidth, allowed = sideMode,
+        preferences = workspacePreferences.withPaneCollapsed(panelSection, false))
     val paneWidth = sizing.widthDp
     val sideGap = AdaptiveLayoutPolicy.PANE_DIVIDER_DP.dp
+    val paneFraction by animateFloatAsState(
+        targetValue = if (collapsePreferred && !panelRequired) 0f else 1f,
+        animationSpec = tween(ADAPTIVE_PANE_MOTION_MILLIS),
+    )
+    val reserveWidth = if (paneWidth != null) (paneWidth.dp + sideGap) * paneFraction else 0.dp
     val canChangePanel = canLeaveSurface && ownsEditor() && !state.exitRequested &&
         !quoteStarting && pendingQuoteExit == null && quoteStartPending == null
     fun updatePaneWidth(width: Int?) {
@@ -719,6 +728,7 @@ internal fun MeasurementEditContent(
         safePadding = editorPadding,
         keyboard = keyboard,
         fullscreen = fullscreen,
+        clipOverlay = sideMode,
         header = {
             val inlineKeyboardPanel = inlineKeyboardPanel()
             Column(Modifier.fillMaxWidth().testTag("measurement-edit-header")) {
@@ -1146,8 +1156,18 @@ internal fun MeasurementEditContent(
                 }
             }
             val showNormalTabs = normalTabsVisible()
-            if (!sideMode || paneWidth != null) Column((if (sideMode && paneWidth != null)
+            if (!sideMode || paneWidth != null && paneFraction > 0f) Column((if (sideMode && paneWidth != null)
                 Modifier.align(Alignment.TopEnd).width(paneWidth.dp).fillMaxHeight().padding(top = headerHeight)
+                    .graphicsLayer {
+                        val sign = if (sideDirection == LayoutDirection.Rtl) -1f else 1f
+                        translationX = sign * (paneWidth.dp + sideGap).toPx() * (1f - paneFraction)
+                    }
+                    .then(if (sideVisible) Modifier else Modifier.clearAndSetSemantics {}
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                            }
+                        })
                     .testTag("measurement-edit-side-panel")
                 else Modifier.align(Alignment.BottomCenter).fillMaxWidth()).then(
                 if (fullscreen || sideMode) Modifier else Modifier
@@ -1289,7 +1309,7 @@ internal fun MeasurementEditContent(
         val inlineKeyboardPanel = inlineKeyboardPanel()
         val tabBleed = if (!sideMode && normalTabsVisible()) minOf(tabRowHeight, normalPanelHeight) else 0.dp
         val headerBleed = if (!fullscreen && !inlineKeyboardPanel) headerHeight else 0.dp
-        Column(Modifier.fillMaxSize().padding(end = if (paneWidth != null) paneWidth.dp + sideGap else 0.dp)) {
+        Column(Modifier.fillMaxSize().padding(end = reserveWidth)) {
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 if (!expandedQuote) {
                     if (frozenGeometry != null && visibleQuote != null) {

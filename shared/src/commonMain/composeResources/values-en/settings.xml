@@ -181,4 +181,5 @@
     <string name="adaptive_editor_shortcuts_hint">Keyboard commands work while the drawing has focus. Click the drawing to focus it.</string>
     <string name="adaptive_editor_shortcuts_camera">Wheel or + / − — zoom; middle mouse button or arrows — pan; Home — fit drawing; R — rotate; Enter — selected item properties.</string>
     <string name="adaptive_editor_shortcuts_edit">Ctrl+S — save; Ctrl+Z — undo; Ctrl+Y or Ctrl+Shift+Z — redo. Cmd is also supported on Mac keyboards.</string>
+    <string name="adaptive_resize_pane">Resize pane</string>
 </resources>

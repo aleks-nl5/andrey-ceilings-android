@@ -333,7 +333,7 @@
     <string name="p5d_pricing_empty_document">there are no items to calculate</string>
     <string name="p5d_pricing_revision_unavailable">saved document unavailable</string>
     <string name="p5d_pricing_cross_project">source records belong to another project</string>
-    <string name="p5d_discount_percent_value">−%1$s · %2$s%%</string>
+    <string name="p5d_discount_percent_value">−%1$s · %2$s</string>
     <string name="p5d_override_quantity">Adj. · %1$s %2$s</string>
     <string name="p5d_placement_details">Placement details</string>
     <string name="p5d_series_blocked">Review the ceiling’s estimate history before creating a revision.</string>

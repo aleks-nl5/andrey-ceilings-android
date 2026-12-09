@@ -329,7 +329,8 @@ internal fun ConsolidatedEstimateScreen(
                                     HorizontalDivider()
                                 }
                             }
-                            ConsolidatedFooter(opened.frozen.amounts, opened.frozen.currency, discountRow = {
+                            ConsolidatedFooter(opened.frozen.amounts, opened.frozen.currency,
+                                showDiscount = quoteDiscountVisible(opened.frozen.amounts), discountRow = {
                                 val frozenDiscount = opened.frozen.draft.discount
                                 Text(stringResource(Res.string.p5d_discount), style = MaterialTheme.typography.labelMedium)
                                 Text(LocalRegionalFormat.current.decimal(if (frozenDiscount.mode == QuoteDiscountMode.PERCENT)
@@ -456,13 +457,14 @@ private fun decimalDiscountText(value: Long): String =
 private fun ConsolidatedFooter(
     amounts: QuoteAmounts?,
     currency: String?,
+    showDiscount: Boolean = true,
     discountRow: @Composable RowScope.() -> Unit = {},
     leading: @Composable RowScope.() -> Unit = {},
     actions: @Composable RowScope.() -> Unit
 ) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 3.dp, shadowElevation = 2.dp) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            if (showDiscount) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp), content = discountRow)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.width(92.dp), verticalAlignment = Alignment.CenterVertically, content = leading)

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -36,6 +37,7 @@ internal fun CeilingsWorkspaceScaffold(
     safePadding: PaddingValues,
     keyboard: WindowInsets,
     fullscreen: Boolean,
+    clipOverlay: Boolean = false,
     header: @Composable BoxWithConstraintsScope.() -> Unit,
     overlay: @Composable BoxWithConstraintsScope.(Dp) -> Unit,
     content: @Composable BoxWithConstraintsScope.(Dp) -> Unit
@@ -83,7 +85,8 @@ internal fun CeilingsWorkspaceScaffold(
                 )
             }.single().measure(loose)
             val controls = subcompose(WorkspaceSlot.Overlay) {
-                BoxWithConstraints(Modifier.fillMaxSize().then(safeInsets)) { overlay(headerHeight) }
+                BoxWithConstraints(Modifier.fillMaxSize().then(safeInsets)
+                    .then(if (clipOverlay) Modifier.clipToBounds() else Modifier)) { overlay(headerHeight) }
             }.single().measure(constraints)
             val bottomFade = subcompose(WorkspaceSlot.BottomFade) {
                 CeilingsEdgeGradient(

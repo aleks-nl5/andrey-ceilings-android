@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -364,38 +365,50 @@ internal fun ColumnScope.WorkspaceQuoteComposer(
             }
         } else null
         WorkspaceFinancialSummary {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(Res.string.p5d_to_pay), style = MaterialTheme.typography.labelSmall)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(state.amounts?.let { displayMoney(it.finalCents, state.currency) } ?: stringResource(Res.string.p5d_unknown),
-                                modifier = Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge)
-                            amountHelp?.let { WorkspaceCostHelp(it, compact = true,
-                                kind = if (problem != null) ContextFeedbackKind.ERROR else ContextFeedbackKind.WARNING) }
-                        }
-                    }
-                    WorkspaceExpand(session)
-                    QuoteDiscountModeButton(state.discountMode, enabled) { mode ->
-                        presenter.editDiscount("0", mode, confirmed = true)
-                    }
-                    Box(Modifier.widthIn(max = 88.dp).padding(top = 8.dp, bottom = 4.dp)) {
-                        DecimalInputField(state.discountText, { presenter.editDiscount(it, confirmed = true) },
-                            stringResource(Res.string.p5d_discount), enabled = enabled,
-                            compact = true, dense = true, selectAllOnFocus = true, zeroWhenBlankOnBlur = true,
-                            isError = QuoteDiscount.parse(state.effectiveDiscountText, state.discountMode) == null ||
-                                (!state.discountConfirmed && state.discountText.isNotEmpty()),
-                            formatUnfocusedValue = if (state.discountMode == QuoteDiscountMode.PERCENT) ::displayDiscountPercentInput else null)
-                    }
-                    if (!state.discountConfirmed) IconButton(enabled = enabled, onClick = presenter::confirmDiscount) {
-                        Icon(Icons.Default.Check, stringResource(Res.string.p5d_apply_quantity))
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            val stacked = maxWidth < 440.dp || LocalDensity.current.fontScale > 1.15f
+            val summary: @Composable (Modifier) -> Unit = { modifier ->
+                Column(modifier) {
+                    Text(stringResource(Res.string.p5d_to_pay), style = MaterialTheme.typography.labelSmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(state.amounts?.let { displayMoney(it.finalCents, state.currency) } ?: stringResource(Res.string.p5d_unknown),
+                            modifier = Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge)
+                        amountHelp?.let { WorkspaceCostHelp(it, compact = true,
+                            kind = if (problem != null) ContextFeedbackKind.ERROR else ContextFeedbackKind.WARNING) }
                     }
                 }
+            }
+            val discountControls: @Composable RowScope.() -> Unit = {
+                QuoteDiscountModeButton(state.discountMode, enabled) { mode ->
+                    presenter.editDiscount("0", mode, confirmed = true)
+                }
+                Box(Modifier.widthIn(max = 88.dp).padding(top = 8.dp, bottom = 4.dp)) {
+                    DecimalInputField(state.discountText, { presenter.editDiscount(it, confirmed = true) },
+                        stringResource(Res.string.p5d_discount), enabled = enabled,
+                        compact = true, dense = true, selectAllOnFocus = true, zeroWhenBlankOnBlur = true,
+                        isError = QuoteDiscount.parse(state.effectiveDiscountText, state.discountMode) == null ||
+                            (!state.discountConfirmed && state.discountText.isNotEmpty()),
+                        formatUnfocusedValue = if (state.discountMode == QuoteDiscountMode.PERCENT) ::displayDiscountPercentInput else null)
+                }
+                if (!state.discountConfirmed) IconButton(enabled = enabled, onClick = presenter::confirmDiscount) {
+                    Icon(Icons.Default.Check, stringResource(Res.string.p5d_apply_quantity))
+                }
+            }
+            Column(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    summary(Modifier.weight(1f))
+                    WorkspaceExpand(session)
+                    if (!stacked) discountControls()
+                }
+                if (stacked) Row(Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically,
+                    content = discountControls)
                 state.amounts?.takeIf { it.discountCents > 0 }?.let {
                     Text(stringResource(Res.string.p5d_subtotal, displayMoney(it.subtotalCents, state.currency)) + "  " +
                         stringResource(Res.string.p5d_discount_value, displayMoney(it.discountCents, state.currency)),
                         style = MaterialTheme.typography.labelSmall)
                 }
+            }
             }
         }
         if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -618,15 +631,26 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
     }
     WorkspacePanelDivider()
     WorkspaceFinancialSummary {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(Res.string.p5d_to_pay), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-            if (frozen.amounts.discountCents > 0) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+            val stacked = maxWidth < 440.dp || LocalDensity.current.fontScale > 1.15f
+            val discountText = if (frozen.amounts.discountCents > 0) {
                 val discount = displayMoney(frozen.amounts.discountCents, frozen.currency)
-                Text(if (frozen.amounts.discountMode == QuoteDiscountMode.PERCENT)
-                    stringResource(Res.string.p5d_discount_percent_value, discount, LocalRegionalFormat.current.decimal(formatDiscountPercent(frozen.amounts.discountBasisPoints)))
-                else stringResource(Res.string.p5d_discount_value, discount), Modifier.padding(end = 8.dp))
+                if (frozen.amounts.discountMode == QuoteDiscountMode.PERCENT)
+                    stringResource(Res.string.p5d_discount_percent_value, discount,
+                        quotePercentLabel(frozen.amounts.discountBasisPoints, LocalRegionalFormat.current))
+                else stringResource(Res.string.p5d_discount_value, discount)
+            } else null
+            val total = displayMoney(frozen.amounts.finalCents, frozen.currency)
+            if (stacked) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (discountText != null) Text(discountText, Modifier.align(Alignment.End),
+                    style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(Res.string.p5d_to_pay), style = MaterialTheme.typography.labelMedium)
+                Text(total, Modifier.align(Alignment.End), style = MaterialTheme.typography.titleLarge)
+            } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(Res.string.p5d_to_pay), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                if (discountText != null) Text(discountText, Modifier.padding(end = 8.dp))
+                Text(total, style = MaterialTheme.typography.titleLarge)
             }
-            Text(displayMoney(frozen.amounts.finalCents, frozen.currency), style = MaterialTheme.typography.titleLarge)
         }
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

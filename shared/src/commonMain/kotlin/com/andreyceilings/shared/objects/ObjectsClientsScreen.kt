@@ -1,6 +1,14 @@
 package com.andreyceilings.shared.objects
 
 import com.andreyceilings.shared.ui.CeilingsLoadingBar
+import com.andreyceilings.shared.ui.mouseContextMenu
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.rememberTooltipState
 import com.andreyceilings.shared.adaptive.AdaptiveLayoutPolicy
 import com.andreyceilings.shared.adaptive.AdaptivePaneResizeHandle
 import com.andreyceilings.shared.adaptive.WorkspaceSection
@@ -1364,6 +1372,10 @@ private fun ProjectCard(
 ) {
     val clipboard = LocalClipboardManager.current
     val id = "p-" + item.id
+    var menuOpen by remember(item.id) { mutableStateOf(false) }
+    fun openMenu() {
+        if (canInteract()) { onAnyInteraction(); menuOpen = true }
+    }
     val actions = if (item.address.isBlank()) emptyList() else listOf(
         "Maps" to ContactAction.GOOGLE_MAPS, "Waze" to ContactAction.WAZE
     )
@@ -1375,6 +1387,7 @@ private fun ProjectCard(
             modifier = Modifier.fillMaxWidth()
                 .clip(ProjectCardShape)
                 .then(if (selected) Modifier.semantics { this.selected = true } else Modifier)
+                .mouseContextMenu(::openMenu)
                 .clickable {
                     if (canInteract()) {
                         if (openSwipe?.id == id) onSwipeClose() else onOpen()
@@ -1406,7 +1419,8 @@ private fun ProjectCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     OverflowActions(
-                        onMenuOpened = onAnyInteraction,
+                        expanded = menuOpen,
+                        onExpandedChange = { if (it) openMenu() else menuOpen = false },
                         canInteract = canInteract,
                         onCopy = { if (canInteract()) clipboard.setText(AnnotatedString(listOf(item.title, item.address, item.clientName, item.notes).filter { it.isNotBlank() }.distinct().joinToString("\n"))) },
                         onDelete = { onSwipeClose(); onDelete() },
@@ -1458,6 +1472,10 @@ private fun ClientCard(
 ) {
     val clipboard = LocalClipboardManager.current
     val id = "c-" + item.id
+    var menuOpen by remember(item.id) { mutableStateOf(false) }
+    fun openMenu() {
+        if (canInteract()) { onAnyInteraction(); menuOpen = true }
+    }
     val actions = if (item.phone.isBlank()) emptyList() else listOf(
         "WhatsApp" to ContactAction.WHATSAPP,
         "Telegram" to ContactAction.TELEGRAM,
@@ -1470,8 +1488,11 @@ private fun ClientCard(
         Card(
             modifier = Modifier.fillMaxWidth()
                 .clip(ProjectCardShape)
+                .mouseContextMenu(::openMenu)
                 .clickable {
-                    if (openSwipe?.id == id) onSwipeClose() else onOpen()
+                    if (canInteract()) {
+                        if (openSwipe?.id == id) onSwipeClose() else onOpen()
+                    }
                 },
             shape = ProjectCardShape,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -1491,7 +1512,8 @@ private fun ClientCard(
                         fontWeight = FontWeight.SemiBold, maxLines = 2,
                         overflow = TextOverflow.Ellipsis)
                     OverflowActions(
-                        onMenuOpened = onAnyInteraction,
+                        expanded = menuOpen,
+                        onExpandedChange = { if (it) openMenu() else menuOpen = false },
                         canInteract = canInteract,
                         onCopy = { if (canInteract()) clipboard.setText(AnnotatedString(listOf(item.name, item.phone, item.email, item.notes).filter { it.isNotBlank() }.joinToString("\n"))) },
                         onDelete = { onSwipeClose(); onDelete() },
@@ -1510,7 +1532,7 @@ private fun ClientCard(
                     if (item.phone.isNotBlank()) {
                         Row(
                             Modifier.weight(1f)
-                                .clickable(role = Role.Button) { onSwipeClose(); onDial(item.phone) },
+                                .clickable(role = Role.Button) { if (canInteract()) { onSwipeClose(); onDial(item.phone) } },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -1644,6 +1666,8 @@ internal fun SwipeActionsSurface(
                 .pointerInput(id, leftPx, rightPx, reversalTolerancePx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        if (down.type == PointerType.Mouse && !currentEvent.buttons.isPrimaryPressed)
+                            return@awaitEachGesture
                         val direction = CardSwipeDirectionLock(viewConfiguration.touchSlop)
                         var admitted = false
                         var startOfDrag = 0f
@@ -1755,21 +1779,29 @@ private fun SwipeExternalButton(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OverflowActions(
     onDelete: () -> Unit,
     actions: List<Pair<String, ContactAction>>,
     onAction: (ContactAction) -> Unit,
-    onMenuOpened: () -> Unit = {},
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
     onCopy: (() -> Unit)? = null,
     canInteract: () -> Boolean = { true },
 ) {
-    var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { if (canInteract()) { onMenuOpened(); expanded = true } }) {
-            Icon(Icons.Default.MoreVert, contentDescription = stringResource(Res.string.oc_record_actions))
+        val label = stringResource(Res.string.oc_record_actions)
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+            tooltip = { PlainTooltip { Text(label) } },
+            state = rememberTooltipState(),
+        ) {
+            IconButton(onClick = { if (canInteract()) onExpandedChange(true) }) {
+                Icon(Icons.Default.MoreVert, contentDescription = label)
+            }
         }
-        CeilingsPopupMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        CeilingsPopupMenu(expanded = expanded, onDismissRequest = { onExpandedChange(false) }) {
             actions.forEach { (label, action) ->
                 DropdownMenuItem(
                     text = { Text(label) },
@@ -1780,14 +1812,14 @@ private fun OverflowActions(
                             monochromeTint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     },
-                    onClick = { expanded = false; if (canInteract()) onAction(action) }
+                    onClick = { onExpandedChange(false); if (canInteract()) onAction(action) }
                 )
             }
             if (onCopy != null) DropdownMenuItem(text = { Text(stringResource(Res.string.work_copy_info)) },
-                leadingIcon = { Icon(Icons.Default.ContentCopy, null) }, onClick = { expanded = false; if (canInteract()) onCopy() })
+                leadingIcon = { Icon(Icons.Default.ContentCopy, null) }, onClick = { onExpandedChange(false); if (canInteract()) onCopy() })
             DropdownMenuItem(text = { Text(stringResource(Res.string.oc_delete)) }, leadingIcon = {
                 Icon(Icons.Default.Delete, null)
-            }, onClick = { expanded = false; if (canInteract()) onDelete() })
+            }, onClick = { onExpandedChange(false); if (canInteract()) onDelete() })
         }
     }
 }

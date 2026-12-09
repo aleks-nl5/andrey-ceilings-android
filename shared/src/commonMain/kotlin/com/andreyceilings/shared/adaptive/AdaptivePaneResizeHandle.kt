@@ -10,6 +10,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.hoverable
+import com.andreyceilings.shared.ui.HoverActionTooltip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +39,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.andreyceilings.shared.resources.Res
 import com.andreyceilings.shared.resources.adaptive_pane_width
+import com.andreyceilings.shared.resources.adaptive_resize_pane
 import com.andreyceilings.shared.resources.adaptive_pane_wider
 import com.andreyceilings.shared.resources.adaptive_pane_narrower
 import com.andreyceilings.shared.resources.adaptive_pane_reset
@@ -71,12 +76,15 @@ fun AdaptivePaneResizeHandle(
     val commit by rememberUpdatedState(onCommitWidth)
     var dragging by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     val tint by animateColorAsState(
-        if (enabled && (dragging || focused)) MaterialTheme.colorScheme.primary
+        if (enabled && (dragging || focused || hovered)) MaterialTheme.colorScheme.primary
         else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else .38f),
         animationSpec = tween(ADAPTIVE_PANE_MOTION_MILLIS),
     )
     val label = stringResource(Res.string.adaptive_pane_width, widthDp)
+    val resizeLabel = stringResource(Res.string.adaptive_resize_pane)
     val wider = stringResource(Res.string.adaptive_pane_wider)
     val narrower = stringResource(Res.string.adaptive_pane_narrower)
     val reset = stringResource(Res.string.adaptive_pane_reset)
@@ -88,10 +96,12 @@ fun AdaptivePaneResizeHandle(
     fun step(delta: Int): Boolean = commitWidth(
         AdaptiveLayoutPolicy.paneWidth(section, contentWidthDp, currentWidth + delta)
     )
+    HoverActionTooltip(resizeLabel, enabled && !dragging) {
     Box(
         modifier = modifier.size(AdaptiveLayoutPolicy.MIN_TOUCH_TARGET_DP.dp)
+            .hoverable(interaction, enabled)
             .semantics {
-                contentDescription = label
+                contentDescription = resizeLabel
                 stateDescription = label
                 if (enabled) customActions = listOf(
                     CustomAccessibilityAction(wider) { step(PANE_KEY_STEP_DP) },
@@ -156,5 +166,6 @@ fun AdaptivePaneResizeHandle(
         contentAlignment = Alignment.Center,
     ) {
         Icon(Icons.Default.DragIndicator, contentDescription = null, tint = tint)
+    }
     }
 }
