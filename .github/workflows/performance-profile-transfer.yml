@@ -1,0 +1,56 @@
+name: Performance profile blob transfer (temporary)
+on:
+  push:
+    branches: [feat/startup-performance]
+    paths: ['.github/workflows/performance-profile-transfer.yml']
+permissions: {}
+jobs:
+  transfer:
+    if: github.repository == 'aleks-nl5/andrey-ceilings-android' && github.ref == 'refs/heads/feat/startup-performance'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Download exact prepared profiles (data only)
+        uses: actions/download-artifact@v7
+        with:
+          artifact-ids: '16232665434'
+          run-id: '48192826550'
+          github-token: ${{ github.token }}
+          path: prepared
+          merge-multiple: true
+      - name: Transfer exact verified bytes as unreferenced blobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import json
+          from pathlib import Path
+          import subprocess
+
+          repo = "aleks-nl5/andrey-ceilings-android"
+          base = Path("prepared/performance-receipt/candidate-profiles")
+          files = [
+              ("baseline-prof.txt", 4801855, "47b64bb110ac0ffd15c00ec35783f4a60cbcc90f9a87472b10d39fbce32f333f", "cd51517c1987af8dbff03d2bffdb9bdaa03db811"),
+              ("startup-prof.txt", 3019603, "ddfe9d55c7830a0e5af64ef0902f0a7b637390cf9fed5a849ad2d35f33528ac0", "123ef0bdd9c4f65ef3cfdc9a63ef909aed68c796"),
+          ]
+          checked = []
+          for name, length, sha256, sha1 in files:
+              data = (base / name).read_bytes()
+              if (len(data) != length or hashlib.sha256(data).hexdigest() != sha256
+                  or hashlib.sha1(f"blob {length}\0".encode() + data).hexdigest() != sha1):
+                  raise ValueError(f"Exact source mismatch: {name}")
+              checked.append((name, data, sha1))
+          for name, data, sha1 in checked:
+              payload = json.dumps({"encoding": "base64", "content": base64.b64encode(data).decode("ascii")})
+              reply = subprocess.run(["gh", "api", "--method", "POST", f"repos/{repo}/git/blobs", "--input", "-"],
+                                     input=payload, text=True, capture_output=True, check=True)
+              actual = json.loads(reply.stdout)["sha"]
+              if actual != sha1:
+                  raise ValueError(f"Returned blob mismatch: {name}")
+              print(f"{name}: verified Git blob {actual}")
+          PY
