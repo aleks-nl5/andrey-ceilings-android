@@ -1,5 +1,17 @@
 package com.andreyceilings.app.ui.screens
 
+import androidx.compose.material3.MaterialTheme
+
+import androidx.compose.ui.platform.LocalDensity
+
+import androidx.compose.ui.text.rememberTextMeasurer
+
+import androidx.compose.ui.text.AnnotatedString
+
+import androidx.compose.ui.unit.dp
+
+import androidx.compose.ui.unit.Dp
+
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -42,29 +54,12 @@ internal fun FloatingNavigationBar(
     modifier: Modifier = Modifier,
     interactive: Boolean = true,
     layout: AdaptiveNavigation = AdaptiveNavigation.BOTTOM,
+    sideWidth: Dp = layout.widthDp.dp,
     onToggleExpanded: (() -> Unit)? = null,
 ) {
     val androidView = LocalView.current
     val navigationInset = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
-    val newMeasurement = measurementQuickCreateLabel()
-    val calculator = appRouteDisplayTitle(AppTab.CALCULATOR)
-    val calculatorShort = calculatorNavigationCaption()
-    val dashboard = appRouteDisplayTitle(AppTab.DASHBOARD)
-    val objects = appRouteDisplayTitle(AppTab.OBJECTS)
-    val calendar = appRouteDisplayTitle(AppTab.CALENDAR)
-    val destinations = listOf(
-        AppDestination(AppTab.DASHBOARD.name, dashboard, dashboard, Icons.Default.Dashboard),
-        AppDestination(
-            AppTab.OBJECTS.name, objects, objects, Icons.Default.Business,
-            quickCreateLabel = objectQuickCreateLabel()
-        ),
-        AppDestination(
-            id = "new-measurement", title = newMeasurement, caption = "", icon = Icons.Default.Add,
-            actionOnly = true
-        ),
-        AppDestination(AppTab.CALCULATOR.name, calculator, calculatorShort, Icons.Default.Calculate),
-        AppDestination(AppTab.CALENDAR.name, calendar, calendar, Icons.Default.CalendarMonth)
-    )
+    val destinations = navigationDestinations()
 
     val select: (String) -> Unit = { id -> onSelect(AppTab.valueOf(id)) }
     val quickCreate: (String) -> Unit = { id ->
@@ -90,7 +85,41 @@ internal fun FloatingNavigationBar(
             onSelect = select, onQuickCreate = quickCreate, onFeedback = feedback,
             topInset = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding(),
             bottomInset = navigationInset, interactive = interactive, modifier = modifier,
-            onToggleExpanded = onToggleExpanded,
+            onToggleExpanded = onToggleExpanded, width = sideWidth,
         )
     }
+}
+
+@Composable
+private fun navigationDestinations(): List<AppDestination> {
+    val newMeasurement = measurementQuickCreateLabel()
+    val calculator = appRouteDisplayTitle(AppTab.CALCULATOR)
+    val calculatorShort = calculatorNavigationCaption()
+    val dashboard = appRouteDisplayTitle(AppTab.DASHBOARD)
+    val objects = appRouteDisplayTitle(AppTab.OBJECTS)
+    val calendar = appRouteDisplayTitle(AppTab.CALENDAR)
+    return listOf(
+        AppDestination(AppTab.DASHBOARD.name, dashboard, dashboard, Icons.Default.Dashboard),
+        AppDestination(
+            AppTab.OBJECTS.name, objects, objects, Icons.Default.Business,
+            quickCreateLabel = objectQuickCreateLabel()
+        ),
+        AppDestination(
+            id = "new-measurement", title = newMeasurement, caption = "", icon = Icons.Default.Add,
+            actionOnly = true
+        ),
+        AppDestination(AppTab.CALCULATOR.name, calculator, calculatorShort, Icons.Default.Calculate),
+        AppDestination(AppTab.CALENDAR.name, calendar, calendar, Icons.Default.CalendarMonth)
+    )
+}
+
+@Composable
+internal fun navigationRailWidth(layout: AdaptiveNavigation): Dp {
+    if (layout != AdaptiveNavigation.EXPANDED) return layout.widthDp.dp
+    val labels = navigationDestinations().flatMap { it.title.split(Regex("\\s+")).filter { word -> word.isNotBlank() } }
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelLarge
+    val density = LocalDensity.current
+    val widest = labels.maxOfOrNull { measurer.measure(AnnotatedString(it), style = style, maxLines = 1).size.width } ?: 0
+    return (with(density) { widest.toDp() } + 80.dp).coerceIn(112.dp, 264.dp)
 }

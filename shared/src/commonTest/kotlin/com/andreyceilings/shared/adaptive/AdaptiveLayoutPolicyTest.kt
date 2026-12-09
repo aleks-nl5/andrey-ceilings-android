@@ -41,7 +41,7 @@ class AdaptiveLayoutPolicyTest {
         assertEquals(324, preferences.effectivePaneWidth(WorkspaceSection.OBJECTS, 700))
         assertNull(preferences.effectivePaneWidth(WorkspaceSection.OBJECTS, 550))
         assertEquals(480, preferences.effectivePaneWidth(WorkspaceSection.OBJECTS, 1000))
-        assertEquals(320, preferences.resetSection(WorkspaceSection.OBJECTS)
+        assertEquals(427, preferences.resetSection(WorkspaceSection.OBJECTS)
             .effectivePaneWidth(WorkspaceSection.OBJECTS, 1000))
     }
 
@@ -60,7 +60,7 @@ class AdaptiveLayoutPolicyTest {
             .effectivePaneWidth(WorkspaceSection.CALENDAR, 1200))
         val reset = restored.resetSection(WorkspaceSection.CALENDAR)
         assertEquals(440, reset.paneWidthsDp[WorkspaceSection.OBJECTS])
-        assertEquals(320, reset.effectivePaneWidth(WorkspaceSection.CALENDAR, 1200))
+        assertEquals(400, reset.effectivePaneWidth(WorkspaceSection.CALENDAR, 1200))
         assertEquals(WorkspaceDensity.COMPACT, reset.density)
         assertEquals(reset, reset.withPaneCollapsed(WorkspaceSection.OBJECTS, true))
     }

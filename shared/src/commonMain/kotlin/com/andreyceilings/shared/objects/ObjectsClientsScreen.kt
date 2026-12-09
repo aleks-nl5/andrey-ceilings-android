@@ -252,6 +252,13 @@ fun ObjectsClientsScreen(
     )
     val paneWidth = paneSizing.widthDp
     val splitDetail = paneWidth != null && detailsProjectId != null
+    var lastSplitDetailWidth by remember { mutableStateOf<androidx.compose.ui.unit.Dp?>(null) }
+    if (foreground && splitDetail && paneWidth != null) {
+        val detailWidth = maxWidth - paneWidth.dp - AdaptiveLayoutPolicy.PANE_DIVIDER_DP.dp
+        androidx.compose.runtime.SideEffect { lastSplitDetailWidth = detailWidth }
+    } else if (foreground && measurementEdit == null && measurementCreate == null) {
+        androidx.compose.runtime.SideEffect { lastSplitDetailWidth = null }
+    }
     val latestSplitDetail by rememberUpdatedState(splitDetail)
     val latestPaneVisible by rememberUpdatedState(paneWidth != null)
     val registryInteractive = foreground && (navigationHost == null || detailsProjectId == null)
@@ -472,7 +479,7 @@ fun ObjectsClientsScreen(
     val layoutDirection = LocalLayoutDirection.current
     val baseListPadding = PaddingValues(
         start = contentPadding.calculateStartPadding(layoutDirection),
-        end = contentPadding.calculateEndPadding(layoutDirection),
+        end = if (paneWidth != null) 4.dp else contentPadding.calculateEndPadding(layoutDirection),
         bottom = maxOf(contentPadding.calculateBottomPadding(), CeilingsCreateFabBottomInset + ObjectsCreateFabExtent + 8.dp)
     )
 
@@ -500,7 +507,7 @@ fun ObjectsClientsScreen(
             pinned = {
                 Column(
                     modifier = Modifier.fillMaxWidth()
-                        .padding(horizontal = horizontalOverlayInset)
+                        .padding(start = horizontalOverlayInset, end = if (paneWidth != null) 4.dp else horizontalOverlayInset)
                         .padding(bottom = 5.dp),
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
@@ -513,13 +520,6 @@ fun ObjectsClientsScreen(
                                 enabled = paneOwnsInput(), modifier = Modifier.size(48.dp)) {
                                 Icon(Icons.Default.Refresh, stringResource(Res.string.adaptive_pane_reset))
                             }
-                            AdaptivePaneResizeHandle(
-                                section = WorkspaceSection.OBJECTS, contentWidthDp = paneSizing.contentWidthDp,
-                                widthDp = paneWidth, onPreviewWidth = paneSizing.preview,
-                                onCommitWidth = { if (paneOwnsInput()) changeWidth(it) },
-                                onReset = { if (paneOwnsInput()) changeWidth(null) },
-                                enabled = paneOwnsInput(),
-                            )
                         }
                     }
                     Row(
@@ -532,7 +532,11 @@ fun ObjectsClientsScreen(
                         }
                         ObjectsTabButton(stringResource(Res.string.p6c_clients), selectedTab == ObjectsClientsTab.CLIENTS,
                             Modifier.weight(1f)) {
-                            if (registryOwnsInput()) { dismissSearchFocus(); switchListTab(ObjectsClientsTab.CLIENTS) }
+                            if (registryOwnsInput()) {
+                                dismissSearchFocus()
+                                switchListTab(ObjectsClientsTab.CLIENTS)
+                                if (splitDetail) onCloseProject()
+                            }
                         }
                     }
                     CompactObjectsSearchField(
@@ -579,7 +583,7 @@ fun ObjectsClientsScreen(
                         },
                         onDismiss = { if (registryBrowseOwnsInput()) dismissSearchFocus() },
                         modifier = Modifier.align(Alignment.TopCenter)
-                            .padding(horizontal = horizontalOverlayInset)
+                            .padding(start = horizontalOverlayInset, end = if (paneWidth != null) 4.dp else horizontalOverlayInset)
                             .offset(y = measuredPadding.calculateTopPadding())
                             .zIndex(3f)
                     )
@@ -712,7 +716,7 @@ fun ObjectsClientsScreen(
         ProjectDetailsScreen(
             projectId = projectId, store = detailsStore, clients = rows.clients,
             contentPadding = PaddingValues(
-                start = contentPadding.calculateStartPadding(layoutDirection),
+                start = if (splitDetail || !active && lastSplitDetailWidth != null) 4.dp else contentPadding.calculateStartPadding(layoutDirection),
                 end = contentPadding.calculateEndPadding(layoutDirection),
                 top = (contentPadding.calculateTopPadding() - 24.dp).coerceAtLeast(0.dp),
                 bottom = contentPadding.calculateBottomPadding()
@@ -749,14 +753,17 @@ fun ObjectsClientsScreen(
     if (navigationHost != null) {
         Row(
             Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(
-                if (paneWidth != null) AdaptiveLayoutPolicy.PANE_DIVIDER_DP.dp else 0.dp,
-            ),
+            horizontalArrangement = Arrangement.Start,
         ) {
             if (paneWidth != null) {
                 Box(Modifier.width(paneWidth.dp).fillMaxHeight().clipToBounds()) {
                     registryContent()
                 }
+                val changeWidth = checkNotNull(onPaneWidthChange)
+                AdaptivePaneResizeHandle(WorkspaceSection.OBJECTS, paneSizing.contentWidthDp, paneWidth,
+                    paneSizing.preview, { if (paneOwnsInput()) changeWidth(it) },
+                    { if (paneOwnsInput()) changeWidth(null) },
+                    modifier = Modifier.align(Alignment.CenterVertically), enabled = paneOwnsInput())
             }
             // Keep the existing decorated Nav3 display in the same keyed slot
             // when the pane appears/disappears. Its route remains authoritative.
@@ -786,7 +793,14 @@ fun ObjectsClientsScreen(
                     }
                 }
             },
-            projectContent = { id, role -> projectContent(id, role == Nav3ObjectsRole.FOREGROUND, navigationHost) },
+            projectContent = { id, role ->
+                val retainedWidth = lastSplitDetailWidth
+                if (role != Nav3ObjectsRole.FOREGROUND && measurementEdit != null && retainedWidth != null) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+                        Box(Modifier.width(retainedWidth).fillMaxHeight().clipToBounds()) { projectContent(id, false, navigationHost) }
+                    }
+                } else projectContent(id, role == Nav3ObjectsRole.FOREGROUND, navigationHost)
+            },
         )
             }
             }

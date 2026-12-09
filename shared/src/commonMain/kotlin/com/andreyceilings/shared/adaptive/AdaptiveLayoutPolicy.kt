@@ -27,10 +27,10 @@ enum class WorkspaceSection(
     val defaultPaneDp: Int,
     val collapsible: Boolean = false,
 ) {
-    OBJECTS(PaneSide.START, 280, 360, 320),
+    OBJECTS(PaneSide.START, 280, 360, 427),
     SETTINGS(PaneSide.START, 240, 360, 280),
     PRICE(PaneSide.START, 240, 360, 280),
-    CALENDAR(PaneSide.END, 280, 360, 320, collapsible = true),
+    CALENDAR(PaneSide.END, 280, 360, 400, collapsible = true),
     CALCULATOR(PaneSide.START, 320, 320, 360),
     CEILING_EDITOR(PaneSide.END, 280, 360, 320, collapsible = true),
 }

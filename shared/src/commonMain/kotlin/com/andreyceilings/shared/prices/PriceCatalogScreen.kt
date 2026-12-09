@@ -357,7 +357,7 @@ fun PriceCatalogScreen(
                 start = listPadding.calculateStartPadding(direction),
                 end = listPadding.calculateEndPadding(direction),
             ) else Modifier),
-            horizontalArrangement = Arrangement.spacedBy(if (split) AdaptiveLayoutPolicy.PANE_DIVIDER_DP.dp else 0.dp),
+            horizontalArrangement = Arrangement.Start,
         ) {
             val verticalPadding = if (split) PaddingValues(
                 top = listPadding.calculateTopPadding(), bottom = listPadding.calculateBottomPadding(),
@@ -378,12 +378,6 @@ fun PriceCatalogScreen(
                                 enabled = canFilter, modifier = Modifier.size(48.dp)) {
                                 Icon(Icons.Default.Refresh, stringResource(Res.string.adaptive_pane_reset))
                             }
-                            AdaptivePaneResizeHandle(
-                                section = WorkspaceSection.PRICE, contentWidthDp = sizing.contentWidthDp,
-                                widthDp = paneWidth, onPreviewWidth = sizing.preview,
-                                onCommitWidth = { if (ownsEntry()) widthChange(it) },
-                                onReset = { if (ownsEntry()) widthChange(null) }, enabled = canFilter,
-                            )
                         }
                     }
                     item(key = "category-all") {
@@ -403,6 +397,9 @@ fun PriceCatalogScreen(
                         )
                     }
                 }
+                AdaptivePaneResizeHandle(WorkspaceSection.PRICE, sizing.contentWidthDp, paneWidth, sizing.preview,
+                    { if (ownsEntry()) widthChange(it) }, { if (ownsEntry()) widthChange(null) },
+                    modifier = Modifier.align(Alignment.CenterVertically), enabled = canFilter)
             }
             key("price-list-body") {
             LazyColumn(

@@ -562,7 +562,8 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
     onNewRevision: (SavedIndividualQuote?) -> Unit,
     onDelete: () -> Unit,
     registryPresentation: Boolean = false,
-    onBack: () -> Unit = session::closeView
+    onBack: () -> Unit = session::closeView,
+    leadingContent: (@Composable () -> Unit)? = null,
 ) {
     val frozen = quote.frozen
     var showPdf by remember(quote.revisionUuid) { mutableStateOf(false) }
@@ -629,6 +630,7 @@ internal fun ColumnScope.WorkspaceFrozenQuote(
         WorkspaceExpand(session)
     }
     }
+    leadingContent?.invoke()
     WorkspacePanelDivider()
     WorkspaceFinancialSummary {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {

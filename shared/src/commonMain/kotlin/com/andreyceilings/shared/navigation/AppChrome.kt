@@ -285,31 +285,33 @@ fun AppSideNavigation(
     modifier: Modifier = Modifier,
     interactive: Boolean = true,
     onFeedback: (NavigationFeedback) -> Unit = {},
+    width: Dp = layout.widthDp.dp,
     onToggleExpanded: (() -> Unit)? = null,
 ) {
     require(layout != AdaptiveNavigation.BOTTOM)
     val expanded = layout == AdaptiveNavigation.EXPANDED
     val scheme = MaterialTheme.colorScheme
     Surface(
-        modifier = modifier.width(layout.widthDp.dp).fillMaxHeight(),
+        modifier = modifier.width(width).fillMaxHeight(),
         color = scheme.surface,
         contentColor = scheme.onSurface,
     ) {
         Column(
             modifier = Modifier.fillMaxSize().padding(top = topInset, bottom = bottomInset)
-                .verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             horizontalAlignment = if (expanded) Alignment.Start else Alignment.CenterHorizontally,
         ) {
             if (onToggleExpanded != null) {
                 val label = stringResource(if (expanded) Res.string.adaptive_collapse_navigation
                     else Res.string.adaptive_expand_navigation)
-                HoverActionTooltip(label, enabled = interactive) {
-                    IconButton(onClick = onToggleExpanded, enabled = interactive) {
-                        Icon(Icons.Default.Menu, contentDescription = label)
-                    }
+                IconButton(onClick = onToggleExpanded, enabled = interactive) {
+                    Icon(Icons.Default.Menu, contentDescription = label)
                 }
             }
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalAlignment = if (expanded) Alignment.Start else Alignment.CenterHorizontally) {
             destinations.forEach { destination ->
                 val selected = !destination.actionOnly && selectedId == destination.id
                 val foreground = when {
@@ -360,6 +362,7 @@ fun AppSideNavigation(
                 HoverActionTooltip(destination.title,
                     enabled = !expanded && interactive && destination.enabled,
                     content = destinationContent)
+            }
             }
         }
     }

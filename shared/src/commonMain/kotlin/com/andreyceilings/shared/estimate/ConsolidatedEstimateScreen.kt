@@ -245,7 +245,7 @@ internal fun ConsolidatedEstimateScreen(
             contentAlignment = Alignment.Center) {
             val ime = imeMotionInsets().sample(LocalDensity.current)
             // Use the available area while the keyboard is open; keep the footer reachable.
-            val fraction = if (individual != null) 0.78f else 0.55f
+            val fraction = if (revisionUuid == null) 0.55f else 0.78f
             val dialogHeight = imeLerp((maxHeight * fraction).coerceIn(minOf(300.dp, maxHeight), maxHeight),
                 maxHeight, ime.openFraction)
             Surface(Modifier.widthIn(max = 640.dp).fillMaxWidth().height(dialogHeight),

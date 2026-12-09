@@ -479,12 +479,6 @@ fun WorkCalendarScreen(
                         enabled = ownsInput(), modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Default.Refresh, stringResource(Res.string.adaptive_pane_reset))
                     }
-                    AdaptivePaneResizeHandle(
-                        section = section, contentWidthDp = sizing.contentWidthDp,
-                        widthDp = checkNotNull(paneWidth), onPreviewWidth = sizing.preview,
-                        onCommitWidth = { if (ownsInput()) changeWidth(it) },
-                        onReset = { if (ownsInput()) changeWidth(null) }, enabled = ownsInput(),
-                    )
                 }
             }
             if (read is CalendarRead.Unavailable || store == null || optionsRead is CalendarRead.Unavailable) item("calendar-error") {
@@ -550,7 +544,7 @@ fun WorkCalendarScreen(
             Modifier.fillMaxSize().then(if (split) Modifier.padding(
                 start = padding.calculateStartPadding(direction), end = padding.calculateEndPadding(direction),
             ) else Modifier),
-            horizontalArrangement = Arrangement.spacedBy(if (split) AdaptiveLayoutPolicy.PANE_DIVIDER_DP.dp else 0.dp),
+            horizontalArrangement = Arrangement.Start,
         ) {
             val verticalPadding = if (split) PaddingValues(
                 top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding(),
@@ -559,6 +553,10 @@ fun WorkCalendarScreen(
                 LazyColumn(Modifier.weight(1f).fillMaxHeight(), state = plannerList,
                     contentPadding = verticalPadding, verticalArrangement = Arrangement.spacedBy(gap),
                     content = plannerItems)
+                val changeWidth = checkNotNull(onPaneWidthChange)
+                AdaptivePaneResizeHandle(section, sizing.contentWidthDp, paneWidth, sizing.preview,
+                    { if (ownsInput()) changeWidth(it) }, { if (ownsInput()) changeWidth(null) },
+                    modifier = Modifier.align(Alignment.CenterVertically), enabled = ownsInput())
             }
             key("calendar-event-body") {
                 LazyColumn(

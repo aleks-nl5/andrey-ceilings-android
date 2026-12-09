@@ -1,5 +1,10 @@
 package com.andreyceilings.shared.adaptive
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.focusable
@@ -13,7 +18,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.hoverable
-import com.andreyceilings.shared.ui.HoverActionTooltip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,8 +56,8 @@ const val ADAPTIVE_PANE_MOTION_MILLIS = 180
 private const val PANE_KEY_STEP_DP = 24
 
 /**
- * Place in the controlled pane header, adjacent to the divider, not in the
- * 16dp divider itself. The 48dp target remains independent of density.
+ * Place at the pane boundary, independently of either scrolling pane.
+ * The grip is 64dp tall; the narrow divider keeps more width for content.
  *
  * The screen owns preview width and persists only on commit. It must keep its
  * route/editor owner outside the resize slot and guard commit/reset callbacks.
@@ -72,6 +76,7 @@ fun AdaptivePaneResizeHandle(
 ) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val currentWidth by rememberUpdatedState(widthDp)
+    val coordinates = remember { mutableStateOf<LayoutCoordinates?>(null) }
     val preview by rememberUpdatedState(onPreviewWidth)
     val commit by rememberUpdatedState(onCommitWidth)
     var dragging by remember { mutableStateOf(false) }
@@ -96,9 +101,9 @@ fun AdaptivePaneResizeHandle(
     fun step(delta: Int): Boolean = commitWidth(
         AdaptiveLayoutPolicy.paneWidth(section, contentWidthDp, currentWidth + delta)
     )
-    HoverActionTooltip(resizeLabel, enabled && !dragging) {
     Box(
-        modifier = modifier.size(AdaptiveLayoutPolicy.MIN_TOUCH_TARGET_DP.dp)
+        modifier = modifier.width(AdaptiveLayoutPolicy.PANE_DIVIDER_DP.dp).height(64.dp)
+            .onGloballyPositioned { coordinates.value = it }
             .hoverable(interaction, enabled)
             .semantics {
                 contentDescription = resizeLabel
@@ -126,12 +131,15 @@ fun AdaptivePaneResizeHandle(
             .pointerInput(section, contentWidthDp, rtl, enabled) {
                 if (!enabled) return@pointerInput
                 var startWidth = 0
+                var startRootX = 0f
                 var deltaPx = 0f
+                fun rootX(position: Offset): Float? = coordinates.value?.takeIf { it.isAttached }?.localToRoot(position)?.x
                 var nextWidth: Int? = null
                 try {
                     detectHorizontalDragGestures(
-                        onDragStart = {
+                        onDragStart = { position ->
                             startWidth = currentWidth
+                            startRootX = rootX(position) ?: position.x
                             deltaPx = 0f
                             nextWidth = null
                             dragging = true
@@ -148,7 +156,8 @@ fun AdaptivePaneResizeHandle(
                         },
                         onHorizontalDrag = { change, amount ->
                             change.consume()
-                            deltaPx += amount
+                            // The grip moves when the preview changes. Use a fixed root-space origin.
+                            deltaPx = rootX(change.position)?.let { it - startRootX } ?: (deltaPx + amount)
                             nextWidth = AdaptiveLayoutPolicy.resizePane(
                                 section, contentWidthDp, startWidth,
                                 (deltaPx / density).roundToInt(), rtl,
@@ -165,7 +174,6 @@ fun AdaptivePaneResizeHandle(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Default.DragIndicator, contentDescription = null, tint = tint)
-    }
+        Icon(Icons.Default.DragIndicator, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
     }
 }

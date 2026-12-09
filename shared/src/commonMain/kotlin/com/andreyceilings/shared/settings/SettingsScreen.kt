@@ -93,14 +93,22 @@ fun SettingsScreen(
     val imeMotion = imeMotionInsets()
     val imeDensity = androidx.compose.ui.platform.LocalDensity.current
     val direction = LocalLayoutDirection.current
+    BoxWithConstraints(modifier.fillMaxSize()) {
+    val safe = WindowInsets.safeDrawing.asPaddingValues()
+    val available = (maxWidth - 32.dp - safe.calculateStartPadding(direction) - safe.calculateEndPadding(direction)).value.toInt()
+    val sizing = rememberAdaptivePaneSizing(WorkspaceSection.SETTINGS, available,
+        allowed = onSelectCategory != null && onPaneWidthChange != null)
+    val paneWidth = sizing.widthDp
+    val split = paneWidth != null
     CeilingsScreenScaffold(
-        modifier = modifier,
+        modifier = Modifier.fillMaxSize(),
         contentPadding = bottomBarPadding,
         bottomGradient = false,
         header = {
             CeilingsPinnedContent {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = 56.dp),
+                    Modifier.fillMaxWidth().padding(start = if (paneWidth != null && page != SettingsPage.ROOT)
+                        paneWidth.dp + AdaptiveLayoutPolicy.PANE_DIVIDER_DP.dp + 16.dp else 8.dp, end = 8.dp).heightIn(min = 56.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (page == SettingsPage.ROOT) {
@@ -146,13 +154,6 @@ fun SettingsScreen(
                 BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = bottomInset)) {
                     val startPadding = itemPadding.calculateStartPadding(direction) + 16.dp
                     val endPadding = itemPadding.calculateEndPadding(direction) + 16.dp
-                    val available = (maxWidth - startPadding - endPadding).value.toInt()
-                    val sizing = rememberAdaptivePaneSizing(
-                        WorkspaceSection.SETTINGS, available,
-                        allowed = onSelectCategory != null && onPaneWidthChange != null,
-                    )
-                    val paneWidth = sizing.widthDp
-                    val split = paneWidth != null
                     val bodyPadding = if (split) PaddingValues(
                         top = itemPadding.calculateTopPadding() + 12.dp,
                         bottom = itemPadding.calculateBottomPadding() + 12.dp,
@@ -162,11 +163,9 @@ fun SettingsScreen(
                         Modifier.fillMaxSize().then(if (split) Modifier.padding(
                             start = startPadding, end = endPadding,
                         ) else Modifier),
-                        horizontalArrangement = Arrangement.spacedBy(
-                            if (split) AdaptiveLayoutPolicy.PANE_DIVIDER_DP.dp else 0.dp,
-                        ),
+                        horizontalArrangement = Arrangement.Start,
                     ) {
-                        if (paneWidth != null && page != SettingsPage.ROOT) {
+                        if (paneWidth != null) {
                             Column(
                                 Modifier.width(paneWidth.dp).fillMaxHeight()
                                     .verticalScroll(rootScroll).padding(bodyPadding),
@@ -180,13 +179,16 @@ fun SettingsScreen(
                                     selectedPage = page.rootCategory(),
                                 )
                             }
+                            val changeWidth = checkNotNull(onPaneWidthChange)
+                            AdaptivePaneResizeHandle(WorkspaceSection.SETTINGS, sizing.contentWidthDp, paneWidth,
+                                sizing.preview, { if (enabled) changeWidth(it) }, { if (enabled) changeWidth(null) },
+                                modifier = Modifier.align(Alignment.CenterVertically), enabled = enabled)
                         }
                         // One detail body, with the same saveable state and scroll
                         // owner, irrespective of the presence of the category pane.
-                        key("settings-page-body") {
+                        if (!split || page != SettingsPage.ROOT) key("settings-page-body") {
                         Column(
-                            (if (paneWidth != null && page == SettingsPage.ROOT)
-                                Modifier.width(paneWidth.dp) else Modifier.weight(1f))
+                            Modifier.weight(1f)
                                 .fillMaxHeight().testTag("settings-scroll").verticalScroll(scroll)
                                 .padding(bodyPadding)
                                 .then(if (!split) Modifier.padding(horizontal = 16.dp, vertical = 12.dp) else Modifier)
@@ -195,7 +197,6 @@ fun SettingsScreen(
                         ) {
                     when (page) {
                         SettingsPage.ROOT -> {
-                            if (split) SettingsPaneHeader(sizing, enabled, checkNotNull(onPaneWidthChange))
                             SettingsRootLinks(onOpen, onPriceList, enabled, selectedPage = null)
                         }
                         SettingsPage.CALENDAR -> {
@@ -292,6 +293,7 @@ fun SettingsScreen(
             }
         }
     }
+    }
     if (foreground && platform.restore.blocksNavigation) {
         AlertDialog(
             onDismissRequest = {},
@@ -331,11 +333,6 @@ private fun SettingsPaneHeader(
         IconButton(onClick = { onWidthChange(null) }, enabled = enabled, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Default.Refresh, stringResource(Res.string.adaptive_pane_reset))
         }
-        AdaptivePaneResizeHandle(
-            section = WorkspaceSection.SETTINGS, contentWidthDp = sizing.contentWidthDp,
-            widthDp = width, onPreviewWidth = sizing.preview, onCommitWidth = { onWidthChange(it) },
-            onReset = { onWidthChange(null) }, enabled = enabled,
-        )
     }
 }
 

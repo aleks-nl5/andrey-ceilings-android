@@ -62,3 +62,8 @@ Additional owner-reported fixes to include in the next Adaptive UI package ([PR 
 
 Presentation only; no changes to calculation, frozen history, persistence or PDF. Verify both themes, compact/wide and current/historical revisions as appropriate. Do not expand #215 runtime.
 
+
+
+## Owner physical acceptance corrections — 09.12.2026
+
+APK #842: 7 passed, 7 defective, 1 not verified. Owner directs stable side system insets in phone landscape; reliable rail width toggle (not dashboard scroll), width based on longest label word; resize affordances centered on pane boundaries; Objects default width +1/3 within bounds, smaller gap, clear selected project on Clients, no intermediate stretch when opening editor; Settings stable category pane and Back/title in detail; same local Back/title rule for other split layouts; wider Calendar agenda, create event/installation in end-side form; no extra editor collapse button, explicit fullscreen with right tools/side overlay on landscape, portrait unchanged, tab spacing; consistent quote visual surfaces and Back placement. Price category-management button explicitly retained. Keep accepted ownership/dirty rules, compact UI and business/DB/PDF invariants. Owner authorizes version 0.6.9. One F correction batch, no new stage. Numerical 427/400dp defaults selected by implementer and clamped; modal side form uses existing protected editor. Exact visual outcomes still require owner reacceptance.

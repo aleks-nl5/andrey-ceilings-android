@@ -1,5 +1,7 @@
 package com.andreyceilings.app
 
+import androidx.compose.animation.core.animateDpAsState
+
 import com.andreyceilings.shared.localization.appLanguageContext
 import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import com.andreyceilings.shared.calendar.*
@@ -298,13 +300,14 @@ private fun CeilingsAppContent(
     val workspacePreferences = rememberAndroidWorkspacePreferences()
     val adaptiveWindow = rememberAdaptiveWindow(context.findActivity(), configuration, density)
     val navigationLayout = adaptiveWindow.navigation(workspacePreferences.value.expandedNavigation)
+    val navigationWidth by animateDpAsState(navigationRailWidth(navigationLayout), animationSpec = tween(180))
     val workspaceSpacing = AdaptiveLayoutPolicy.spacing(
         workspacePreferences.value.density, adaptiveWindow.widthDp, density.fontScale,
         configuration.keyboard == android.content.res.Configuration.KEYBOARD_QWERTY &&
             configuration.hardKeyboardHidden == android.content.res.Configuration.HARDKEYBOARDHIDDEN_NO,
     )
-    val stableStartInset = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
-        .asPaddingValues().calculateStartPadding(layoutDirection)
+    val stableHorizontalInsets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+        .only(WindowInsetsSides.Horizontal)
     val language = localizedAndroidContext().resources.configuration.locales[0].toLanguageTag()
     // The Settings root includes the calendar integration warning dot; its
     // state may change while a child is open without a new database session.
@@ -933,13 +936,14 @@ private fun CeilingsAppContent(
                 }
             },
             layout = layout,
+            sideWidth = navigationWidth,
             onToggleExpanded = if (layout != AdaptiveNavigation.BOTTOM && adaptiveWindow.supportsExpandedNavigation) ({
                 if (ownsInput()) workspacePreferences.update { it.withExpandedNavigation(!it.expandedNavigation) }
             }) else null,
             modifier = if (layout == AdaptiveNavigation.BOTTOM) {
                 Modifier.align(Alignment.BottomCenter).testTag("global-bottom-navigation")
             } else {
-                Modifier.align(Alignment.CenterStart).padding(start = stableStartInset)
+                Modifier.align(Alignment.CenterStart)
                     .testTag("global-side-navigation")
             }
         )
@@ -982,11 +986,11 @@ private fun CeilingsAppContent(
             },
         ),
     ) {
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(stableHorizontalInsets)) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(start = if (sideNavigationVisible) stableStartInset + navigationLayout.widthDp.dp else 0.dp)
+            .padding(start = if (sideNavigationVisible) navigationWidth else 0.dp)
             .background(MaterialTheme.colorScheme.background)
             .then(if (BuildConfig.PERFORMANCE_TOOLING) {
                 val semantics = Modifier.semantics { testTagsAsResourceId = true }
@@ -1022,7 +1026,7 @@ private fun CeilingsAppContent(
             val outerEditor = appSceneMounted && (entry.measurementCreate != null ||
                 entry.measurementEdit != null && !objectsNavigation.supports(entry))
             val routeBody: @Composable () -> Unit = {
-                val background = if (entry.projectQuote != null) androidx.compose.ui.graphics.Color.Transparent
+                val background = if (entry.projectQuote != null || entry.quoteRevision != null) androidx.compose.ui.graphics.Color.Transparent
                     else MaterialTheme.colorScheme.background
                 Box(Modifier.fillMaxSize().background(background)) {
                         if (!businessReady && !startupRouteMayRenderWithoutDatabase(entry, databaseOpening)) {
@@ -1042,6 +1046,14 @@ private fun CeilingsAppContent(
                                     close = { if (ownsEntry()) applyNavigation(entry.back()) }, ownsEntry = ::ownsEntry,
                                     onExitHandler = { quoteExit = it }, onRevisionBusy = { if (ownsEntry()) quoteBusy = it },
                                     onRevisionSaved = { saved -> if (ownsEntry()) applyNavigation(entry.openProjectQuote(saved.revisionId)) })
+                            }
+                        } else if (entry.quoteRevision != null) {
+                            val quote = checkNotNull(entry.quoteRevision)
+                            database?.objectsClientsStore?.measurementDetails?.elements?.let { editor ->
+                                ConsolidatedQuoteRoute(editor, quote.projectId, quote.revisionId, quote.seriesId,
+                                    close = { if (ownsEntry()) applyNavigation(entry.back()) }, ownsEntry = ::ownsEntry,
+                                    onExitHandler = { quoteExit = it }, onRevisionBusy = { if (ownsEntry()) quoteBusy = it },
+                                    onRevisionSaved = { saved -> if (ownsEntry()) applyNavigation(entry.openQuoteRevision(saved)) })
                             }
                         } else if (navigation.quickMeasurement || outerEditor) {
                             MeasurementsHost(database, navigation, measurementPrecision, measurementCreateNavigationGuard, ::navigateEntry,
@@ -1307,16 +1319,19 @@ private fun CeilingsAppContent(
             if (appSceneMounted) {
                 val peer = navigationPeerSection(navigation)
                 val previous = remember { mutableStateOf(peer) }
-                val peerTransition = remember(navigation) { peer != null && previous.value != null }
+                val adaptiveSettings = settingsVisible && adaptiveWindow.heightDp >= AdaptiveLayoutPolicy.MIN_SIDE_NAV_HEIGHT_DP &&
+                    AdaptiveLayoutPolicy.paneWidth(WorkspaceSection.SETTINGS,
+                        adaptiveWindow.widthDp - navigationWidth.value.toInt() - 32) != null
+                val peerTransition = remember(navigation, adaptiveSettings) { adaptiveSettings || peer != null && previous.value != null }
                 SideEffect { previous.value = peer }
-                // The consolidated project dialog still owns its own native window.
-                // Keep its actual project underneath without a second active owner.
-                val projectDialog = navigation.projectQuote != null
-                val visualRoute = if (projectDialog) navigation.back() else navigation
+                // Native quote dialogs use the actual parent as their visual backdrop.
+                // The canonical quote route remains the sole command/exit owner.
+                val quoteDialog = navigation.projectQuote != null || navigation.quoteRevision != null
+                val visualRoute = if (quoteDialog) navigation.back() else navigation
                 appNavigation.AppScene(visualRoute, peerTransition) { entry, active ->
-                    renderRoute(entry, active && !projectDialog)
+                    renderRoute(entry, active && !quoteDialog)
                 }
-                if (projectDialog) renderRoute(navigation, true)
+                if (quoteDialog) renderRoute(navigation, true)
             } else renderRoute(navigation, true)
         }
 
@@ -1403,7 +1418,14 @@ private fun CeilingsAppContent(
                 val generation = editorSession.nav3RouteGeneration
                 fun ownsCalendarEditor() = calendarEditor == route && navigation == origin &&
                     editorSession.nav3Database === database && editorSession.nav3RouteGeneration == generation
+                val eventPaneWidth = if (route is CalendarEditorRoute.Create &&
+                    adaptiveWindow.heightDp >= AdaptiveLayoutPolicy.MIN_SIDE_NAV_HEIGHT_DP) {
+                    AdaptiveLayoutPolicy.paneWidth(WorkspaceSection.CALENDAR,
+                        adaptiveWindow.widthDp - (if (sideNavigationVisible) navigationWidth.value.toInt() else 0) - 32,
+                        workspacePreferences.value.paneWidthsDp[WorkspaceSection.CALENDAR])?.dp
+                } else null
                 WorkEditor(calendarStore, route, onClose = { calendarEditor = null }, properties = calendarWindow,
+                    sidePaneWidth = eventPaneWidth,
                     incomingWork = notificationWork,
                     onIncomingWorkHandled = { accepted ->
                         if (accepted) notificationWork?.let { calendarEditor = CalendarEditorRoute.Open(it) }

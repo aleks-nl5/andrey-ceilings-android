@@ -1,5 +1,7 @@
 package com.andreyceilings.shared.calendar
 
+import androidx.compose.ui.unit.Dp
+
 import com.andreyceilings.shared.localization.LocalRegionalFormat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.BorderStroke
@@ -123,6 +125,7 @@ fun WorkEditor(
     onRegistryTarget: ((GlobalRegistryTarget) -> Unit)? = null,
     openExternalUri: ((String) -> Unit)? = null,
     incomingWork: WorkOccurrenceKey? = null,
+    sidePaneWidth: Dp? = null,
     onIncomingWorkHandled: (Boolean) -> Unit = {},
 ) = key(store, route) {
     var reload by store.editorDrafts.state(route to "reload") { 0 }
@@ -386,9 +389,10 @@ fun WorkEditor(
             val fabOutline = ceilingsFloatingOutlineAlpha(dark)
             // Shrink the actual scroll viewport above the keyboard, rather than only adding
             // bottom item padding. The shared focus helper reads this dialog's own IME insets.
+            val form: @Composable () -> Unit = {
             CeilingsScreenScaffold(
                 modifier = Modifier.imePadding(),
-                windowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.ime),
+                windowInsets = if (sidePaneWidth != null) WindowInsets(0, 0, 0, 0) else WindowInsets.safeDrawing.exclude(WindowInsets.ime),
                 header = {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         CeilingsFab(::requestClose, stringResource(Res.string.oc_close), profile = CeilingsFabProfile.COMPACT,
@@ -631,6 +635,10 @@ fun WorkEditor(
                 }
                 }
             }
+            }
+            if (sidePaneWidth != null) Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.CenterEnd) {
+                Surface(Modifier.width(sidePaneWidth).fillMaxHeight(), color = scheme.background) { form() }
+            } else form()
         }
     }
 

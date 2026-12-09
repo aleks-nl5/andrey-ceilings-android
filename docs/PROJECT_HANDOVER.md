@@ -1,5 +1,9 @@
 # Libellaro — Project Handover
 
+## CURRENT — Adaptive UI F physical corrections; 0.6.9 candidate (09.12.2026)
+
+Draft PR #217, issue #216, feat/adaptive-ui. Owner reported 7/15 passed, 7 defects, 1 not verified on bd610079 / signed APK #842; QUICK #665 green. One integrated correction candidate authorized, no F subpackages. See [implementation](ADAPTIVE_UI_IMPLEMENTATION.md) and [decisions](ADAPTIVE_UI_DECISIONS.md) for physical feedback, corrected product direction and remaining limitations. Version 0.6.9 and UA/EN history; schema35/floor27 unchanged. New QUICK and focused physical reacceptance required. Owner authorizes FULL separately, performs Ready/merge. No new manual workflows or independent-agent review claimed. Earlier checkpoints below historical where superseded.
+
 ## CURRENT — Adaptive UI authorized; ChatGPT implementation without Codex (09.12.2026)
 
 Owner authorized #216, Draft PR #217, feat/adaptive-ui from merged main 9c79058428eb02d838b2c1229b91630fbc8c03ce; #215 merged and #214 closed. Owner subsequently stated Codex is unavailable; ChatGPT implements directly in the same branch/PR, performs a separate risk-oriented review pass (not an independent second agent), owner performs final physical Android acceptance and merge. All 19 decisions remain binding; no additional scope, no separate per-screen PRs or mandatory physical cycles. Work in coherent integrated batches with existing QUICK; final FULL only on owner authorization; no Ready/merge/closure. No waiting for post-merge FULL from #215, no repeated accepted A–F physical tests.

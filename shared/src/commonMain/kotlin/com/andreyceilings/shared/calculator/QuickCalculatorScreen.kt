@@ -357,7 +357,7 @@ fun QuickCalculatorScreen(
             Modifier.fillMaxSize().then(if (split) Modifier.padding(
                 start = insets.calculateStartPadding(direction), end = insets.calculateEndPadding(direction),
             ) else Modifier),
-            horizontalArrangement = Arrangement.spacedBy(if (split) AdaptiveLayoutPolicy.PANE_DIVIDER_DP.dp else 0.dp),
+            horizontalArrangement = Arrangement.Start,
         ) {
             val bodyInsets = if (split) PaddingValues(
                 top = insets.calculateTopPadding(), bottom = insets.calculateBottomPadding(),
@@ -376,12 +376,6 @@ fun QuickCalculatorScreen(
                             enabled = canResize, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Default.Refresh, stringResource(Res.string.adaptive_pane_reset))
                         }
-                        AdaptivePaneResizeHandle(
-                            section = WorkspaceSection.CALCULATOR, contentWidthDp = sizing.contentWidthDp,
-                            widthDp = paneWidth, onPreviewWidth = sizing.preview,
-                            onCommitWidth = { if (ownsInput()) changeWidth(it) },
-                            onReset = { if (ownsInput()) changeWidth(null) }, enabled = canResize,
-                        )
                     }
                     // Summary stays above the independently scrollable details.
                     QuickTotalsSummary(result, catalog?.prices?.currency, totalAlpha = 1f, totalAnchor = Modifier)
@@ -395,6 +389,9 @@ fun QuickCalculatorScreen(
                         resultExtras()
                     }
                 }
+                AdaptivePaneResizeHandle(WorkspaceSection.CALCULATOR, sizing.contentWidthDp, paneWidth, sizing.preview,
+                    { if (ownsInput()) changeWidth(it) }, { if (ownsInput()) changeWidth(null) },
+                    modifier = Modifier.align(Alignment.CenterVertically), enabled = canResize)
             }
             key("calculator-inputs") {
         Column(
