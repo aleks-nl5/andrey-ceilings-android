@@ -75,6 +75,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -715,7 +717,7 @@ internal fun MeasurementEditContent(
     val canChangePanel = canLeaveSurface && ownsEditor() && !state.exitRequested &&
         !quoteStarting && pendingQuoteExit == null && quoteStartPending == null
     fun updatePaneWidth(width: Int?) {
-        if (canChangePanel && ownsEditor() && model.state.value.let { !it.saving && !it.checking && !it.exitRequested })
+        if (sideVisible && canChangePanel && ownsEditor() && model.state.value.let { !it.saving && !it.checking && !it.exitRequested })
             paneActions?.changeWidth?.invoke(width)
     }
     fun toggleSidePanel() {
@@ -1163,6 +1165,8 @@ internal fun MeasurementEditContent(
                         translationX = sign * (paneWidth.dp + sideGap).toPx() * (1f - paneFraction)
                     }
                     .then(if (sideVisible) Modifier else Modifier.clearAndSetSemantics {}
+                        .focusProperties { canFocus = false }
+                        .onPreviewKeyEvent { true }
                         .pointerInput(Unit) {
                             awaitPointerEventScope {
                                 while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
@@ -1336,7 +1340,7 @@ internal fun MeasurementEditContent(
                             onShortcut = { shortcut ->
                                 if (!ownsEditor() || !canLeaveSurface) false else when (shortcut) {
                                     DrawingShortcut.SAVE -> {
-                                        if (state.dirty) { if (canSave) save() else saveBlockOpen = true }
+                                        if (enabled && state.dirty) { if (canSave) save() else saveBlockOpen = true }
                                         true
                                     }
                                     DrawingShortcut.UNDO -> { if (enabled && state.canUndo) { focus.clearFocus(); model.undo() }; true }

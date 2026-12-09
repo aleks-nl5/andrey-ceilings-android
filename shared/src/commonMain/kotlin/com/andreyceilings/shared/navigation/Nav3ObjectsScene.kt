@@ -88,6 +88,17 @@ internal fun nav3ObjectsSupportsSplit(state: AppNavigationState): Boolean {
         (keys.size == 1 || keys.size == 2 && keys.last() is Nav3ObjectsKey.Project)
 }
 
+/** The adaptive gate also applies at the root; canonical ownership alone
+ * must not bypass a busy writer, modal, or predictive gesture in either pane.
+ * Compact keeps its existing canonical ownership contract. */
+internal fun adaptiveRegistryOwnsInput(
+    canonicalRegistry: Boolean,
+    splitVisible: Boolean,
+    splitDetail: Boolean,
+    paneAllowed: Boolean,
+): Boolean = if (splitVisible) paneAllowed && (canonicalRegistry || splitDetail)
+else canonicalRegistry
+
 /** Verify the host is supplying the exact same narrow route, not a shadow route. */
 internal fun nav3ObjectsSceneMatches(
     state: AppNavigationState,

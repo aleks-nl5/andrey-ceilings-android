@@ -4,11 +4,8 @@ import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import com.andreyceilings.shared.ui.mouseContextMenu
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.TooltipAnchorPosition
-import androidx.compose.material3.PlainTooltip
-import androidx.compose.material3.rememberTooltipState
+import com.andreyceilings.shared.ui.HoverActionTooltip
+import com.andreyceilings.shared.navigation.adaptiveRegistryOwnsInput
 import com.andreyceilings.shared.adaptive.AdaptiveLayoutPolicy
 import com.andreyceilings.shared.adaptive.AdaptivePaneResizeHandle
 import com.andreyceilings.shared.adaptive.WorkspaceSection
@@ -256,6 +253,7 @@ fun ObjectsClientsScreen(
     val paneWidth = paneSizing.widthDp
     val splitDetail = paneWidth != null && detailsProjectId != null
     val latestSplitDetail by rememberUpdatedState(splitDetail)
+    val latestPaneVisible by rememberUpdatedState(paneWidth != null)
     val registryInteractive = foreground && (navigationHost == null || detailsProjectId == null)
     val registryBrowseInteractive = registryInteractive || (foreground && splitDetail)
     val origin = host?.state
@@ -289,8 +287,12 @@ fun ObjectsClientsScreen(
     // Modal editors are exclusive; a stale/inactive callback cannot start work.
     fun paneOwnsInput() = ownsOrigin() && allowPaneInput() && operations?.busy != true &&
         !busy && editor == null && deleting == null && viewedClientId == null
-    fun registryOwnsInput() = canonicalRegistryOwnsInput() ||
-        (latestSplitDetail && paneOwnsInput())
+    fun registryOwnsInput() = adaptiveRegistryOwnsInput(
+        canonicalRegistry = canonicalRegistryOwnsInput(),
+        splitVisible = latestPaneVisible,
+        splitDetail = latestSplitDetail,
+        paneAllowed = !latestPaneVisible || paneOwnsInput(),
+    )
     fun registryBrowseOwnsInput() = registryOwnsInput()
     // Claim the route and operation before launching. The token remains held
     // until the admitted call returns, even if its dialog is being disposed.
@@ -415,8 +417,8 @@ fun ObjectsClientsScreen(
             if (registryOwnsInput()) fabVisible = true
         }
     }
-    LaunchedEffect(listState, registryInteractive, fabScrollEvents) {
-        if (!registryInteractive) return@LaunchedEffect
+    LaunchedEffect(listState, registryBrowseInteractive, fabScrollEvents) {
+        if (!registryBrowseInteractive) return@LaunchedEffect
         // An invalidated fling cannot deliver a reveal into the new incarnation.
         if (registryOwnsInput() && !listState.isScrollInProgress) fabVisible = true
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
@@ -537,7 +539,14 @@ fun ObjectsClientsScreen(
                         value = search,
                         onChange = { if (registryBrowseOwnsInput()) { search = it; openSwipe = null } },
                         onClear = { if (registryBrowseOwnsInput()) { search = ""; openSwipe = null } },
-                        onFocusChange = { if (registryBrowseOwnsInput()) { searchFocused = it; if (it) cardSwipes.dismiss() } },
+                        onFocusChange = {
+                            // Focus loss must clear the UI flag even when a modal
+                            // or predictive transition has disabled admission.
+                            if (!it || registryBrowseOwnsInput()) {
+                                searchFocused = it
+                                if (it) cardSwipes.dismiss()
+                            }
+                        },
                         enabled = registryBrowseInteractive,
                     )
                 }
@@ -1792,11 +1801,7 @@ private fun OverflowActions(
 ) {
     Box {
         val label = stringResource(Res.string.oc_record_actions)
-        TooltipBox(
-            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-            tooltip = { PlainTooltip { Text(label) } },
-            state = rememberTooltipState(),
-        ) {
+        HoverActionTooltip(label, enabled = canInteract()) {
             IconButton(onClick = { if (canInteract()) onExpandedChange(true) }) {
                 Icon(Icons.Default.MoreVert, contentDescription = label)
             }

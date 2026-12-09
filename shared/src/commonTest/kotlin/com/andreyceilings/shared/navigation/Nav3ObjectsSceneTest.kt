@@ -34,6 +34,16 @@ class Nav3ObjectsSceneTest {
         assertTrue(nav3ObjectsSupportsSplit(calendar.navigate(AppRoute.OBJECTS).openProject(7)))
     }
 
+    @Test fun adaptiveRegistryGateCoversRootAndDetailWithoutChangingCompact() {
+        assertTrue(adaptiveRegistryOwnsInput(true, true, false, true))
+        assertEquals(false, adaptiveRegistryOwnsInput(true, true, false, false))
+        assertTrue(adaptiveRegistryOwnsInput(false, true, true, true))
+        assertEquals(false, adaptiveRegistryOwnsInput(false, true, true, false))
+        assertEquals(false, adaptiveRegistryOwnsInput(false, true, false, true))
+        assertTrue(adaptiveRegistryOwnsInput(true, false, false, false))
+        assertEquals(false, adaptiveRegistryOwnsInput(false, false, true, true))
+    }
+
     @Test fun projectedParentsFollowSettingsAndRealLinkedReturns() {
         val settings = project.navigate(AppRoute.SETTINGS)
         val appearance = settings.openSettingsPage(SettingsPage.APPEARANCE)
