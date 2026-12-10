@@ -6,8 +6,8 @@ Historical migrations/fixtures are never rewritten. Run from any directory.
 from pathlib import Path
 import re, sqlite3, subprocess
 root=Path(__file__).resolve().parents[1]
-sq=root/'shared/src/commonMain/sqldelight/com/andreyceilings/shared/db'
-kt=root/'shared/src/commonMain/kotlin/com/andreyceilings/shared/db'
+sq=root/'shared/src/commonMain/sqldelight/com/libellaro/shared/db'
+kt=root/'shared/src/commonMain/kotlin/com/libellaro/shared/db'
 old=subprocess.check_output(['git','show','2027b172e7cc335a44dcacb3cb8b93c49c620ddd:shared/src/commonMain/sqldelight/com/andreyceilings/shared/db/BusinessSchema.sq'],cwd=root,text=True)
 # Keep a physical deployed-v12 fixture, including all original SQL and v11 history.
 if not (root/'shared/src/commonMain/sqldelight/12.db').exists():
@@ -261,7 +261,7 @@ trigger=trigger.replace('AND deletedAt IS NULL)\n FROM room_measurements WHERE u
 new['ceiling_operation_validate']=trigger
 # Emit current fingerprint only, retaining v12 as exact immutable map.
 p=kt/'LinePlacementSchema.kt';txt=p.read_text();p.write_text(txt.replace('internal val pointSchemaDefinitions =','internal val pointV12SchemaDefinitions ='))
-header='package com.andreyceilings.shared.db\n\n/** Complete v13 fingerprints. Historical definitions are retained verbatim. */\ninternal val pointV13SchemaDefinitions = pointV12SchemaDefinitions + mapOf(\n'
+header='package com.libellaro.shared.db\n\n/** Complete v13 fingerprints. Historical definitions are retained verbatim. */\ninternal val pointV13SchemaDefinitions = pointV12SchemaDefinitions + mapOf(\n'
 (kt/'AreaFeatureSchema.kt').write_text(header+',\n'.join('    "'+n+'" to """\n'+s+'\n""".trimIndent()' for n,s in new.items())+'\n)\n')
 # Fresh schema and migration use the exact same definitions (ALTER normalized by SQLite).
 fresh=[]
@@ -271,7 +271,7 @@ for s in oldstmts:
 fresh += [s for n,s in new.items() if n not in original]
 receipt=(sq/'13.sqm').read_text().strip()
 fresh.append(receipt)
-(kt/'CeilingReceiptSchema.kt').write_text('package com.andreyceilings.shared.db\n\n/** v14 closes REPLACE receipt mutations; v13 definitions remain frozen. */\ninternal val pointSchemaDefinitions = pointV13SchemaDefinitions + mapOf(\n    "ceiling_result_insert_guard" to """\n'+receipt+'\n""".trimIndent()\n)\n')
+(kt/'CeilingReceiptSchema.kt').write_text('package com.libellaro.shared.db\n\n/** v14 closes REPLACE receipt mutations; v13 definitions remain frozen. */\ninternal val pointSchemaDefinitions = pointV13SchemaDefinitions + mapOf(\n    "ceiling_result_insert_guard" to """\n'+receipt+'\n""".trimIndent()\n)\n')
 (sq/'BusinessSchema.sq').write_text('\n\n'.join(fresh)+'\n')
 mig=["ALTER TABLE ceiling_operation_results ADD COLUMN areaVersions TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(areaVersions) AND json_type(areaVersions)='object');"]
 for n,s in new.items():

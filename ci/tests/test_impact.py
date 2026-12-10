@@ -12,8 +12,8 @@ def outcome(*paths):
 
 
 ANDROID_FONT = "app/src/main/res/font/inter_variable.ttf"
-ANDROID_SCREENS = "app/src/main/java/com/andreyceilings/app/ui/screens"
-SHARED_SOURCE = "shared/src/commonMain/kotlin/com/andreyceilings/shared"
+ANDROID_SCREENS = "app/src/main/java/com/libellaro/app/ui/screens"
+SHARED_SOURCE = "shared/src/commonMain/kotlin/com/libellaro/shared"
 SHARED_MEASUREMENT = f"{SHARED_SOURCE}/measurement"
 SHARED_DRAWING = f"{SHARED_MEASUREMENT}/MeasurementDrawing.kt"
 SHARED_GRADIENT = f"{SHARED_SOURCE}/theme/CeilingsEdgeGradient.kt"
@@ -41,7 +41,7 @@ class ImpactTest(unittest.TestCase):
             f"{ANDROID_SCREENS}/ImmutableEstimatePdfSnapshot.kt",
             f"{ANDROID_SCREENS}/EstimateDocumentExport.kt",
             f"{ANDROID_SCREENS}/PriceListScreen.kt",
-            "shared/src/androidMain/kotlin/com/andreyceilings/shared/ui/Ui.kt",
+            "shared/src/androidMain/kotlin/com/libellaro/shared/ui/Ui.kt",
         ):
             self.assert_scope(path, "TARGETED", ("deep", "skip", "skip"))
 
@@ -49,9 +49,9 @@ class ImpactTest(unittest.TestCase):
         # MainActivity initializes SQLCipher despite living outside /data/db.
         # Unsafe path-only smoke would skip encrypted startup regression.
         for path, expected in (
-            ("app/src/main/java/com/andreyceilings/app/MainActivity.kt",
+            ("app/src/main/java/com/libellaro/app/MainActivity.kt",
              ("deep", "skip", "skip")),
-            ("app/src/main/java/com/andreyceilings/app/BackupCoordinator.kt",
+            ("app/src/main/java/com/libellaro/app/BackupCoordinator.kt",
              ("deep", "skip", "skip")),
             ("shared/src/androidMain/kotlin/com/a/AndroidDriverFactory.kt",
              ("deep", "skip", "skip")),
@@ -66,9 +66,9 @@ class ImpactTest(unittest.TestCase):
 
     def test_windows_sqlcipher_and_test_changes_are_windows_deep_only(self):
         for path in (
-            "shared/src/jvmMain/kotlin/com/andreyceilings/shared/db/SqlCipherWindowsDriverFactory.kt",
-            "shared/src/jvmTest/kotlin/com/andreyceilings/shared/db/PriceCatalogWindowsCipherTest.kt",
-            "desktopApp/src/test/kotlin/com/andreyceilings/desktop/DesktopPriceDatabaseTest.kt",
+            "shared/src/jvmMain/kotlin/com/libellaro/shared/db/SqlCipherWindowsDriverFactory.kt",
+            "shared/src/jvmTest/kotlin/com/libellaro/shared/db/PriceCatalogWindowsCipherTest.kt",
+            "desktopApp/src/test/kotlin/com/libellaro/desktop/DesktopPriceDatabaseTest.kt",
         ):
             self.assert_scope(path, "TARGETED", ("skip", "deep", "skip"))
 
@@ -81,9 +81,9 @@ class ImpactTest(unittest.TestCase):
                           ("deep", "skip", "skip"))
 
     def test_unreviewed_desktop_and_ios_ui_theme_and_assets_require_platform_deep(self):
-        desktop = "desktopApp/src/main/kotlin/com/andreyceilings/desktop"
-        jvm = "shared/src/jvmMain/kotlin/com/andreyceilings/shared"
-        ios = "shared/src/iosMain/kotlin/com/andreyceilings/shared"
+        desktop = "desktopApp/src/main/kotlin/com/libellaro/desktop"
+        jvm = "shared/src/jvmMain/kotlin/com/libellaro/shared"
+        ios = "shared/src/iosMain/kotlin/com/libellaro/shared"
         for path, depth in (
             (f"{desktop}/ui/EstimateExporter.kt", ("skip", "deep", "skip")),
             (f"{jvm}/ui/EstimateExporter.kt", ("skip", "deep", "skip")),
@@ -105,14 +105,14 @@ class ImpactTest(unittest.TestCase):
             f"{SHARED_SOURCE}/livepricing/IndividualEstimatePricing.kt",
             "shared/src/commonMain/kotlin/com/a/measurement/MeasurementEditModel.kt",
             "shared/src/commonMain/kotlin/com/a/ui/UnreviewedScreen.kt",
-            "shared/src/commonMain/kotlin/com/andreyceilings/shared/navigation/AppNavigationState.kt",
+            "shared/src/commonMain/kotlin/com/libellaro/shared/navigation/AppNavigationState.kt",
             f"{SHARED_MEASUREMENT}/MeasurementDetailsScreen.kt",
             f"{SHARED_MEASUREMENT}/MeasurementEditScreen.kt",
             f"{SHARED_MEASUREMENT}/MeasurementDrawingGeometry.kt",
             f"{SHARED_SOURCE}/estimate/FrozenEstimateDocument.kt",
             f"{SHARED_SOURCE}/db/FrozenRevisionAudit.kt",
             "shared/src/commonMain/kotlin/com/a/db/EncryptedRepository.kt",
-            "shared/src/commonMain/sqldelight/com/andreyceilings/shared/db/BusinessSchema.sq",
+            "shared/src/commonMain/sqldelight/com/libellaro/shared/db/BusinessSchema.sq",
             "shared/src/commonTest/kotlin/com/a/EstimateTest.kt",
             "shared/build.gradle.kts", "gradle.properties", "settings.gradle.kts",
             "ci/impact.py", ".github/workflows/cmp-kmp-platforms.yml",
@@ -125,8 +125,8 @@ class ImpactTest(unittest.TestCase):
     def test_mixed_platform_levels_union_never_downgrades(self):
         result = outcome(
             SHARED_DRAWING,
-            "desktopApp/src/main/kotlin/com/andreyceilings/desktop/ui/EstimateExporter.kt",
-            "shared/src/iosMain/kotlin/com/andreyceilings/shared/ui/EstimateExporter.kt",
+            "desktopApp/src/main/kotlin/com/libellaro/desktop/ui/EstimateExporter.kt",
+            "shared/src/iosMain/kotlin/com/libellaro/shared/ui/EstimateExporter.kt",
             "docs/info.md",
         )
         self.assertEqual(result.mode, "FULL")

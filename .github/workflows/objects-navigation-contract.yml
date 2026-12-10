@@ -5,21 +5,21 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/objects-navigation-contract.yml'
-      - 'app/src/androidTest/java/com/andreyceilings/app/Nav3AppRootBackTest.kt'
-      - 'app/src/androidTest/java/com/andreyceilings/app/Nav3ObjectsTransitionTest.kt'
-      - 'app/src/main/java/com/andreyceilings/app/AppRoot.kt'
-      - 'shared/src/androidMain/kotlin/com/andreyceilings/shared/navigation/**'
-      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/navigation/**'
-      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/objects/**'
-      - 'shared/src/commonTest/kotlin/com/andreyceilings/shared/navigation/**'
+      - 'app/src/androidTest/java/com/libellaro/app/Nav3AppRootBackTest.kt'
+      - 'app/src/androidTest/java/com/libellaro/app/Nav3ObjectsTransitionTest.kt'
+      - 'app/src/main/java/com/libellaro/app/AppRoot.kt'
+      - 'shared/src/androidMain/kotlin/com/libellaro/shared/navigation/**'
+      - 'shared/src/commonMain/kotlin/com/libellaro/shared/navigation/**'
+      - 'shared/src/commonMain/kotlin/com/libellaro/shared/objects/**'
+      - 'shared/src/commonTest/kotlin/com/libellaro/shared/navigation/**'
       - 'shared/build.gradle.kts'
       - 'app/build.gradle.kts'
       - 'app/src/main/AndroidManifest.xml'
       - 'app/src/debug/AndroidManifest.xml'
-      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/settings/**'
-      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/measurement/**'
-      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/estimate/**'
-      - 'shared/src/commonMain/kotlin/com/andreyceilings/shared/ui/**'
+      - 'shared/src/commonMain/kotlin/com/libellaro/shared/settings/**'
+      - 'shared/src/commonMain/kotlin/com/libellaro/shared/measurement/**'
+      - 'shared/src/commonMain/kotlin/com/libellaro/shared/estimate/**'
+      - 'shared/src/commonMain/kotlin/com/libellaro/shared/ui/**'
 permissions:
   contents: read
 concurrency:
@@ -86,13 +86,13 @@ jobs:
           apk=app/build/outputs/apk/debug/app-debug.apk
           test -f "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/navigation-contract-evidence/debug-badging.txt"
-          grep -F "package: name='com.andreyceilings.app'" "$RUNNER_TEMP/navigation-contract-evidence/debug-badging.txt"
+          grep -F "package: name='com.libellaro.app'" "$RUNNER_TEMP/navigation-contract-evidence/debug-badging.txt"
       - name: Verify ordinary release APK identity and Back manifest
         shell: bash
         run: |
           set -euo pipefail
           gradle --no-daemon -PquickUnsignedRelease=true :app:assembleRelease --stacktrace --warning-mode all
-          config="$(find app/build/generated -path '*/release/com/andreyceilings/app/BuildConfig.java' -print -quit)"
+          config="$(find app/build/generated -path '*/release/com/libellaro/app/BuildConfig.java' -print -quit)"
           test -n "$config"
           grep -E 'APPLICATION_ID|boolean DEBUG' "$config" | tee "$RUNNER_TEMP/navigation-contract-evidence/release-build-config.txt"
           grep -Eq 'boolean[[:space:]]+DEBUG[[:space:]]*=[[:space:]]*false[[:space:]]*;' "$config"
@@ -100,7 +100,7 @@ jobs:
           test -n "$apk"
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/navigation-contract-evidence/ordinary-release-badging.txt"
-          grep -F "package: name='com.andreyceilings.app'" "$RUNNER_TEMP/navigation-contract-evidence/ordinary-release-badging.txt"
+          grep -F "package: name='com.libellaro.app'" "$RUNNER_TEMP/navigation-contract-evidence/ordinary-release-badging.txt"
           "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/navigation-contract-evidence/ordinary-release-manifest.txt"
           grep -E 'enableOnBackInvokedCallback.*0xffffffff' "$RUNNER_TEMP/navigation-contract-evidence/ordinary-release-manifest.txt"
           if grep -q '^application-debuggable' "$RUNNER_TEMP/navigation-contract-evidence/ordinary-release-badging.txt"; then exit 1; fi
@@ -120,7 +120,7 @@ jobs:
           disable-animations: false
           script: >-
             gradle --no-daemon :app:connectedDebugAndroidTest
-            -Pandroid.testInstrumentationRunnerArguments.class=com.andreyceilings.app.Nav3AppRootBackTest,com.andreyceilings.app.Nav3ObjectsTransitionTest
+            -Pandroid.testInstrumentationRunnerArguments.class=com.libellaro.app.Nav3AppRootBackTest,com.libellaro.app.Nav3ObjectsTransitionTest
             --stacktrace
       - name: Upload focused test and dependency evidence
         if: always()

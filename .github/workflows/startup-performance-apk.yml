@@ -59,7 +59,7 @@ jobs:
               --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
               --v4-signing-enabled false --out "$apk" app/build/outputs/apk/release/app-release.apk
             "$tools/aapt" dump badging "$apk" > "$artifact/$mode-badging.txt"
-            grep -F "package: name='com.andreyceilings.app.perf'" "$artifact/$mode-badging.txt"
+            grep -F "package: name='com.libellaro.app.perf'" "$artifact/$mode-badging.txt"
             grep -F "application-label:'Libellaro PERF'" "$artifact/$mode-badging.txt"
             ! grep -q '^application-debuggable' "$artifact/$mode-badging.txt"
             "$tools/apksigner" verify --verbose --print-certs "$apk" 2>&1 | tee "$artifact/$mode-signature.txt"
@@ -77,7 +77,7 @@ jobs:
           python3 ci/performance/check_profile_apk.py "$artifact/libellaro-perf-profiled.apk" --control-receipt "$artifact/control-profile.json" > "$artifact/profiled-profile.json"
           python3 ci/performance/compare_perf_pair.py "$artifact"
           (cd "$artifact"; sha256sum libellaro-perf-*.apk > SHA256SUMS)
-          printf 'Source: %s\nRun: %s\nPackage: com.andreyceilings.app.perf\nSame non-debuggable code, package, version and ephemeral signature; control retains library profiles; fresh uninstall/reinstall required between arms. Not production or FULL.\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$artifact/receipt.txt"
+          printf 'Source: %s\nRun: %s\nPackage: com.libellaro.app.perf\nSame non-debuggable code, package, version and ephemeral signature; control retains library profiles; fresh uninstall/reinstall required between arms. Not production or FULL.\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$artifact/receipt.txt"
           cat "$artifact/receipt.txt" "$artifact/SHA256SUMS" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:

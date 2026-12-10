@@ -1,5 +1,7 @@
 # iOS host — фактичний стан 03.11.2026
 
+Branding C changes the shared framework product name to `LibellaroShared` in Draft PR #221. Track the runnable host in [#42](https://github.com/aleks-nl5/andrey-ceilings-android/issues/42).
+
 Наявні `shared` KMP **iosArm64/iosSimulatorArm64** targets, спільний Compose Multiplatform UI, SQLDelight бізнес-схема, SQLCipher encryption tests у **iOS Simulator** та framework compilation у CI. Збірка фреймворку / Simulator tests **не означають**, що існує готовий runnable iOS застосунок. Повноцінний `iosApp` Xcode/Swift entrypoint, запуск CMP/SQLCipher/Keychain і ручний UI smoke — [Issue #42](https://github.com/aleks-nl5/andrey-ceilings-android/issues/42).
 
 ## Поточна черга

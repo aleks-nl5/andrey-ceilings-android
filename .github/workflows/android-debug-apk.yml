@@ -257,8 +257,8 @@ jobs:
               echo "Keystore secret is set, but one or more signing secrets are missing." >&2
               exit 1
             fi
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/andrey-ceilings-release.p12"
-            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/andrey-ceilings-release.p12" >> "$GITHUB_ENV"
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/libellaro-release.p12"
+            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/libellaro-release.p12" >> "$GITHUB_ENV"
             echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
             echo "ANDROID_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
             echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
@@ -271,7 +271,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v7
         with:
-          name: andrey-ceilings-debug-apk
+          name: libellaro-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
@@ -284,7 +284,7 @@ jobs:
         if: env.SIGNING_CONFIGURED == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: andrey-ceilings-release-apk
+          name: libellaro-release-apk
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14

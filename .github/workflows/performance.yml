@@ -49,7 +49,7 @@ jobs:
           test -n "$apk"
           python3 ci/performance/check_profile_apk.py "$apk" > performance-receipt/release-profile.json
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > performance-receipt/release-badging.txt
-          grep -q "^package: name='com.andreyceilings.app'" performance-receipt/release-badging.txt
+          grep -Fq "package: name='com.libellaro.app'" performance-receipt/release-badging.txt
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml > performance-receipt/release-manifest.txt
           grep -Fq androidx.profileinstaller.ProfileInstallReceiver performance-receipt/release-manifest.txt
           ! grep -Fq BenchmarkFixtureActivity performance-receipt/release-manifest.txt
@@ -64,7 +64,7 @@ jobs:
           apk="$(find app/build/outputs/apk/benchmark -name '*.apk' -print -quit)"
           test -n "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > performance-receipt/apk-badging.txt
-          grep -q "^package: name='com.andreyceilings.app.benchmark'" performance-receipt/apk-badging.txt
+          grep -Fq "package: name='com.libellaro.app.benchmark'" performance-receipt/apk-badging.txt
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
           sha256sum "$apk" > performance-receipt/apk-sha256.txt
           printf 'source=%s\noperation=%s\nfixture=benchmark-rectangle-v1\n' "$GITHUB_SHA" "$OPERATION" > performance-receipt/source.txt
@@ -88,7 +88,7 @@ jobs:
           target: google_apis
           disable-animations: false
           emulator-options: -no-snapshot -no-window -gpu swiftshader -noaudio -no-boot-anim
-          script: gradle --no-daemon -PperformanceTooling=true :performance:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andreyceilings.performance.GenerateProfiles --stacktrace
+          script: gradle --no-daemon -PperformanceTooling=true :performance:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.libellaro.performance.GenerateProfiles --stacktrace
       - name: Verify and prepare generated profile evidence
         if: env.OPERATION == 'generate'
         run: python3 ci/performance/prepare_profiles.py --root . --source "$GITHUB_SHA" --out performance-receipt
@@ -101,7 +101,7 @@ jobs:
           target: google_apis
           disable-animations: false
           emulator-options: -no-snapshot -no-window -gpu swiftshader -noaudio -no-boot-anim
-          script: gradle --no-daemon -PperformanceTooling=true :performance:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.andreyceilings.performance.StartupBenchmarks -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR --stacktrace
+          script: gradle --no-daemon -PperformanceTooling=true :performance:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.libellaro.performance.StartupBenchmarks -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR --stacktrace
       - name: Preserve exact-source evidence
         if: always()
         uses: actions/upload-artifact@v7

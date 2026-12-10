@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-APP="com.andreyceilings.app"
+APP="com.libellaro.app"
 RUNNER="$APP.test/androidx.test.runner.AndroidJUnitRunner"
 TEST="$APP.ProductionDatabaseProcessRestartTest"
 crash_log="$(mktemp)"

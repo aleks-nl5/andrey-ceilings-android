@@ -22,7 +22,7 @@ dependencies {
 
 compose.desktop {
     application {
-        mainClass = "com.andreyceilings.desktop.MainKt"
+        mainClass = "com.libellaro.desktop.MainKt"
     }
 }
 

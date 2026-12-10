@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <queries>
-        <package android:name="com.andreyceilings.app.benchmark" />
+        <package android:name="com.libellaro.app.benchmark" />
     </queries>
 </manifest>
