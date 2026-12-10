@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.libellaro.shared.resources.*
+import com.libellaro.shared.theme.LocalPaletteEnvironment
 import kotlinx.coroutines.CancellationException
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -54,10 +55,10 @@ internal fun AboutSettings(version: AppVersion?) {
     SettingsCard {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Image(painterResource(Res.drawable.libellaro_about_symbol), contentDescription = null,
-                modifier = Modifier.size(88.dp))
-            Text(stringResource(Res.string.p8a_brand), style = MaterialTheme.typography.headlineSmall,
-                textAlign = TextAlign.Center)
+            val logo = if (LocalPaletteEnvironment.current.dark) Res.drawable.libellaro_about_primary_dark
+                else Res.drawable.libellaro_about_primary_light
+            Image(painterResource(logo), contentDescription = stringResource(Res.string.p8a_brand),
+                modifier = Modifier.widthIn(max = 280.dp).fillMaxWidth().aspectRatio(810f / 610f))
             Text(stringResource(Res.string.p8a_slogan), Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
             Text(if (version == null) stringResource(Res.string.p8a_version_unavailable)

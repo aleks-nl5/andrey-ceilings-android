@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
             !BuildConfig.PERFORMANCE_TOOLING && intent.action == Intent.ACTION_MAIN &&
             intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
             splash.setKeepOnScreenCondition {
-                SystemClock.elapsedRealtime() - splashStartedAt < 800L
+                SystemClock.elapsedRealtime() - splashStartedAt < 1000L
             }
             splash.setOnExitAnimationListener { provider ->
                 if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
