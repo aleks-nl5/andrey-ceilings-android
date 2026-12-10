@@ -8,6 +8,15 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit.SECONDS
 
 class CalendarReminderDeliveryTest {
+    @Test fun notificationRetryUsesSettingsOnlyAfterPromptWasAttemptedAndRationaleIsUnavailable() {
+        assertFalse(useNotificationSettingsForRetry(false, false))
+        assertFalse(useNotificationSettingsForRetry(false, true))
+        assertFalse(useNotificationSettingsForRetry(true, true))
+        assertTrue(useNotificationSettingsForRetry(true, false))
+        assertEquals(ReminderSetupStep.NEXT, reminderSetupAfterResult(ReminderSetupStep.NOTIFICATION_SETTINGS, true))
+        assertEquals(ReminderSetupStep.IDLE, reminderSetupAfterResult(ReminderSetupStep.NOTIFICATION_SETTINGS, false))
+    }
+
     @Test fun permissionSetupOnlyRequestsMissingPrerequisitesInOrderAndStopsOnDenial() {
         assertEquals(ReminderSetupStep.NOTIFICATIONS, nextReminderSetupStep(false, false, false))
         assertEquals(ReminderSetupStep.EXACT, nextReminderSetupStep(true, false, false))

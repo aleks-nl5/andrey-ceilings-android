@@ -77,6 +77,7 @@
     <string name="p7b_detach_sync_description">This pauses automatic sync and individual sync rules. Existing events stay in the system calendar, and pending operations are discarded. Reminders and availability checks continue.</string>
     <string name="p7b_busy_unavailable_title">Availability check unavailable</string>
     <string name="p7b_busy_save_unchecked">Save without checking</string>
-    <string name="p11b_oem_autostart_help">If reminders stop after closing the app, find Background autostart in your Xiaomi, Redmi or POCO system settings and allow it for Libellaro. Menu names may differ. Check battery restrictions only if the problem persists.</string>
-    <string name="p11b_oem_open_settings">Open app settings</string>
+    <string name="p11b_oem_autostart_help">If reminders stop after closing the app, open system Settings → Apps → Permissions → Background autostart and allow it for Libellaro. Menu names may differ. Check battery restrictions only if the problem persists.</string>
+    <string name="p11b_oem_open_settings">Open Apps settings</string>
+    <string name="p11b_notification_settings">Open notification settings</string>
 </resources>

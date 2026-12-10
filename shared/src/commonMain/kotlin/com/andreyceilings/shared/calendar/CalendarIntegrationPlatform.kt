@@ -50,6 +50,7 @@ interface CalendarIntegrationPlatform {
     fun requestReminders()
     val showBackgroundAutostartGuidance: Boolean get() = false
     fun openReminderAppSettings() {}
+    fun openBackgroundAutostartSettings() = openReminderAppSettings()
     fun requestCalendarAccess(write: Boolean)
     fun retry()
     suspend fun remindersChanged()

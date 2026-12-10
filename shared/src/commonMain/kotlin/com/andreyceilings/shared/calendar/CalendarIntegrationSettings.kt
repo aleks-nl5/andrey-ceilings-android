@@ -119,14 +119,14 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
                     Text(stringResource(Res.string.p7b_allow_reminders))
                 }
                 TextButton(onClick = platform::openReminderAppSettings, enabled = !busy) {
-                    Text(stringResource(Res.string.p11b_oem_open_settings))
+                    Text(stringResource(Res.string.p11b_notification_settings))
                 }
             }
             Text(stringResource(if (platform.exactAlarmsGranted) Res.string.p7b_exact_allowed else Res.string.p7b_exact_denied),
                 style = MaterialTheme.typography.bodyMedium)
             if (platform.remindersReady && platform.showBackgroundAutostartGuidance && settings.remindersEnabled) {
                 Text(stringResource(Res.string.p11b_oem_autostart_help), style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = platform::openReminderAppSettings, enabled = !busy) {
+                TextButton(onClick = platform::openBackgroundAutostartSettings, enabled = !busy) {
                     Text(stringResource(Res.string.p11b_oem_open_settings))
                 }
             }

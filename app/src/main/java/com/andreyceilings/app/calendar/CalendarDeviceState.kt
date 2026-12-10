@@ -20,6 +20,11 @@ internal class CalendarDeviceState(context: Context, fileName: String = "calenda
     }
     val paused: Boolean get() = prefs.getBoolean("restore_pending", false)
     val remindersRequested: Boolean get() = prefs.getBoolean("reminders_requested", false)
+    // Device-local UI history only; this does not assert permission or delivery.
+    val notificationPromptAttempted: Boolean get() = prefs.getBoolean("notification_prompt_attempted", false)
+    fun recordNotificationPromptAttempt() {
+        prefs.edit().putBoolean("notification_prompt_attempted", true).apply()
+    }
     val syncFailure: com.andreyceilings.shared.calendar.CalendarSyncFailure? get() =
         prefs.getString("sync_failure", null)?.let { value ->
             com.andreyceilings.shared.calendar.CalendarSyncFailure.entries.firstOrNull { it.name == value }

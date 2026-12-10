@@ -3,6 +3,8 @@ package com.andreyceilings.app.calendar
 import com.andreyceilings.shared.localization.appLanguageContext
 import android.Manifest
 import android.content.Intent
+import android.app.Activity
+import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -58,6 +60,12 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
         AndroidSystemCalendar.enqueue(app)
     }
     var setupStep by remember(store) { mutableStateOf(ReminderSetupStep.IDLE) }
+    val permissionDevice = remember(app) { CalendarDeviceState(app) }
+    val permissionActivity = remember(context) {
+        generateSequence(context) { current ->
+            (current as? ContextWrapper)?.baseContext?.takeIf { it !== current }
+        }.filterIsInstance<Activity>().firstOrNull()
+    }
     val calendarPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         refresh()
@@ -68,6 +76,9 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
     val exactAccess = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         refresh()
         when (setupStep) {
+            ReminderSetupStep.NOTIFICATION_SETTINGS -> setupStep = reminderSetupAfterResult(setupStep,
+                Build.VERSION.SDK_INT < 33 ||
+                    app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
             ReminderSetupStep.EXACT -> setupStep = reminderSetupAfterResult(setupStep, canScheduleCalendarAlarms(app))
             ReminderSetupStep.CHANNEL -> setupStep = reminderSetupAfterResult(setupStep, canPostCalendarNotifications(app))
             else -> Unit
@@ -120,10 +131,17 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
             postingAllowed = canPostCalendarNotifications(app),
         )) {
             ReminderSetupStep.NOTIFICATIONS -> {
-                setupStep = ReminderSetupStep.NOTIFICATIONS
-                if (runCatching { notifications.launch(Manifest.permission.POST_NOTIFICATIONS) }.isFailure) {
-                    setupStep = ReminderSetupStep.IDLE
-                    Toast.makeText(app.appLanguageContext(), R.string.p7b_notification_open_failed, Toast.LENGTH_LONG).show()
+                val rationale = permissionActivity?.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) == true
+                if (useNotificationSettingsForRetry(permissionDevice.notificationPromptAttempted, rationale)) {
+                    setupStep = ReminderSetupStep.NOTIFICATION_SETTINGS
+                    if (!openNotificationSettings()) setupStep = ReminderSetupStep.IDLE
+                } else {
+                    setupStep = ReminderSetupStep.NOTIFICATIONS
+                    permissionDevice.recordNotificationPromptAttempt()
+                    if (runCatching { notifications.launch(Manifest.permission.POST_NOTIFICATIONS) }.isFailure) {
+                        setupStep = ReminderSetupStep.IDLE
+                        Toast.makeText(app.appLanguageContext(), R.string.p7b_notification_open_failed, Toast.LENGTH_LONG).show()
+                    }
                 }
             }
             ReminderSetupStep.EXACT -> {
@@ -256,10 +274,18 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
                 }
 
             override fun openReminderAppSettings() {
+                if (setupStep == ReminderSetupStep.IDLE) openNotificationSettings()
+            }
+
+            override fun openBackgroundAutostartSettings() {
                 if (setupStep != ReminderSetupStep.IDLE) return
-                val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.fromParts("package", app.packageName, null))
-                if (runCatching { exactAccess.launch(details) }.isFailure) {
+                val candidates = listOf(
+                    Intent(Settings.ACTION_APPLICATION_SETTINGS),
+                    Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS),
+                    Intent(Settings.ACTION_SETTINGS),
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.packageName, null)),
+                )
+                if (candidates.none { runCatching { exactAccess.launch(it) }.isSuccess }) {
                     Toast.makeText(app.appLanguageContext(), R.string.p7b_notification_open_failed, Toast.LENGTH_LONG).show()
                 }
             }

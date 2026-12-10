@@ -163,7 +163,7 @@ fun PriceCatalogScreen(
     }
 
     fun openEditor(item: PriceCatalogItem?, mode: PriceEditorMode) {
-        if (!pending && canWrite) {
+        if (!pending && canWrite && ownsEntry()) {
             swipeState.dismiss()
             dismissSearch()
             itemEditor = PriceItemEditor.open(item, mode == PriceEditorMode.QUICK)
@@ -254,7 +254,9 @@ fun PriceCatalogScreen(
                             }
                             Spacer(Modifier.width(8.dp))
                             val manage: () -> Unit = {
-                                swipeState.dismiss(); dismissSearch(); editorError = null; managingGroups = true
+                                if (ownsEntry()) {
+                                    swipeState.dismiss(); dismissSearch(); editorError = null; managingGroups = true
+                                }
                             }
                             if (compactCategories) {
                                 IconButton(enabled = canWrite && !pending, onClick = manage) {
@@ -419,7 +421,7 @@ fun PriceCatalogScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(stringResource(if (rowsReadFailed && databaseAvailable) Res.string.price_csv_read_failed
                             else Res.string.price_csv_database_unavailable), color = MaterialTheme.colorScheme.error)
-                        onRetryRows?.let { retry -> TextButton(onClick = retry) {
+                        onRetryRows?.let { retry -> TextButton(onClick = { if (ownsEntry()) retry() }) {
                             Text(stringResource(Res.string.price_csv_retry_read))
                         } }
                     }
@@ -612,7 +614,8 @@ fun PriceCatalogScreen(
     val child = groupEditor
     val groupToDelete = deletingGroup
     val editor = itemEditor
-    when {
+    // An outgoing NavDisplay entry is drawable, but must not own a modal window.
+    if (ownsEntry()) when {
         child != null -> PriceGroupEditorDialog(
             editor = child, enabled = canWrite && !pending, pending = pending,
             error = editorError,
