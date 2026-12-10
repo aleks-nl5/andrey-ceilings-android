@@ -1,3 +1,7 @@
+## CURRENT — P11B physical follow-up and first-run scope split (10.12.2026)
+
+Draft PR #218 / #138 continues: exact tested runtime 5b83096b, QUICK #677 green, signed APK #854, owner E2E 19/21; eight correction groups pending (see [P11B plan](P11B_STABILIZATION_PLAN.md)). Reminder delivery worked on HyperOS 3 tablet after enabling background autostart with default battery policy; no scheduler rewrite. Owner approves P11B guided reminder permissions and OEM troubleshooting, but optional first-run setup (notification consent, SAF folder selection, contextual manufacturer guidance and Skip/Later) belongs to pre-release in-app Help #212, before R8 G, not current P11B. See [Help plan](PRODUCT_SHOWCASE_HELP_PLAN.md). No broad filesystem permissions, forced battery exemption, automatic startup prompt cascade or compulsory onboarding. Remaining release sequencing, separate R8, #193 control, #191 security/dependencies/licenses/SBOM, final Android API30–latest/16 KiB matrix unchanged. Documentation-only; no new runtime/verification claim or authorization for later stages.
+
 ## CURRENT — Startup & Performance accepted; next Adaptive UI (09.12.2026)
 
 ## CURRENT — G: R8 roadmap placement approved (10.12.2026)

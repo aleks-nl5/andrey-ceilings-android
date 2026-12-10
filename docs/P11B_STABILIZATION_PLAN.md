@@ -1,5 +1,41 @@
 # P11B — functional stabilization and bounded verification
 
+## CURRENT — C: physical E2E receipt and approved follow-up (10.12.2026)
+
+### Evidence and boundaries
+
+- PR #218 stays Draft; issue #138 open. Main 6845a5a1, version 0.6.9/schema35/floor27. Last runtime `5b83096bb56e78fbaa19baf383f1353fdb52f46f`, [QUICK #677](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/48515303826) SUCCESS 5/5 and [signed APK #854](https://github.com/aleks-nl5/andrey-ceilings-android/actions/runs/48517244083/artifacts/16391431059) exact-source verified. Main FULL #1447/#1185 and Objects Contract #14 green, not P11B native acceptance. No P11B FULL yet.
+- Owner physical E2E 19/21, no skipped, aggregate across Xiaomi 12X and Redmi Pad 2 Pro, not per-device matrix. A reminders 5/5 (background delivery, open/snooze/dedup, reboot/unlock, channel revoke/regrant, exact alarm revoke/regrant); B backup/diagnostics 6/6 (manual encrypted backup, actual background file, independent modes, wrong password refusal, correct restore, DB diagnostics); C business 8/10 (client/project/measurement, geometry persistence, consolidated quote/revision immutability, calendar, calculator, CSV, offline, full backup/restore and geometry/amount/revision/calendar comparison). Individual quote edit/discount and PDF preview/share/print failed; quote calculation failure not established, PDF specific failing operation/symptom/device not supplied. Do not silently convert either into pass or infer that removing duplicate PDF labels fixes the separate operation failure.
+
+### Tablet reminder investigation
+
+Owner report on same candidate, Redmi Pad 2 Pro HyperOS 3, locked screen; reboot and clean install did not fix. DB had previously been restored from smartphone; clean-install outcome does not prove a restore defect. Reported matrix:
+
+| Battery policy | App state | Background autostart | Delivery |
+| --- | --- | --- | --- |
+| Default | Resident background | Before enabling | Pass |
+| Unrestricted | Resident background | Before enabling | Pass |
+| Default | Removed/terminated | Before enabling | Fail |
+| Unrestricted | Removed/terminated | Before enabling | Fail |
+| Default | Removed/terminated | Enabled | Pass, new reminder 5 min ahead |
+
+Xiaomi 12X HyperOS 1: owner reports consistent delivery, exact power/autostart configuration and observation duration unspecified. Strong evidence for OEM background launch restriction; battery exemption alone insufficient and not necessary in successful tablet scenario. Exact removal operation not independently verified; normal recents removal and Android Force stop have different semantics. Do not promise delivery after Force stop, all OEMs or long idle. Recheck after major OS update (owner expects HyperOS 4 on tablet; timing/availability unverified). Unused-app hibernation is secondary long-inactivity guidance, not established cause. Preserve AlarmManager setExactAndAllowWhileIdle, WorkManager, channel and existing privacy/dedup/admission logic; no speculative service or scheduler redesign. If failure persists after OEM setup, inspect cold-process receiver/DB admission/alarm path and add bounded privacy-safe evidence if necessary.
+
+### Eight approved correction groups (pending, not implemented)
+
+1. Dashboard exchange rate footer: remove year only from visible Installed/Updated timestamps, keep locale conventions, full persisted timestamp/update semantics; one line and no update jump.
+2. Calendar availability: distinguish unavailable/unknown from confirmed overlap; use truthful text and Save without checking for unavailable, Cancel retained, overlap wording only for actual overlap; preserve confirmation and save guards.
+3. Individual estimate editor: payable amount left, discount percent/control right on same row; pre-discount amount and deduction aligned below amount. Adaptive fallback only where necessary; preserve financial math, zero-discount policy and save.
+4. Every applicable PDF (individual/consolidated/current/historical revisions, calculator, all rendering/platform variants) and calculator UI: remove redundant area/rounded quantity sublines under item names; keep actual quantity in its dedicated column/field and geometric area in existing summary/header. Preserve actual names, necessary distinct metadata, precision, rounding, saved revision data, math and DB.
+5. OEM reminder guidance: Xiaomi/Redmi/POCO background autostart prioritized, version-tolerant safe settings navigation if supported and manual instructions fallback. No reliable public status API or automatic enabling; do not claim readiness based on unverifiable OEM setting. Battery policy only secondary troubleshooting; no mandatory exemption or permanent foreground service; optional guidance, no forced changes where delivery works.
+6. Shared time picker: fix right clipping/overlap in landscape by actual available constraints; keep Material time selection, analog and keyboard input, all actions accessible. Verify start/end and all shared consumers, phone/tablet, portrait/landscape/constrained windows.
+7. Reminder permissions: explicit enable/setup launches only missing notification permission, exact-alarm screen, blocked channel settings as applicable, sequentially; re-evaluate after result/resume; distinguish requested from actually ready, stop on refusal or unchanged permission, allow retry, keep calendar integration independent. OEM guidance after standard prerequisites, optional. No unsolicited startup prompt, no channel importance change.
+8. Backup settings: folder selector first, password next, both above existing independent mode selectors. On explicit enable attempt, highlight each missing required control with existing Material/contextual error styling and accessible concise supporting text, scroll first missing into view, focus password only when appropriate, clear corrected errors; keep mode disabled until required prerequisites and existing confirmation satisfied. Do not introduce keyboard on page entry, layout jumps, unintended backup, credentials disclosure or broad storage permission. Preserve SAF, encryption, mode isolation, retention.
+
+### Next checkpoint
+
+Inspect code paths before implementation, one coherent batch and targeted regression evidence UK/EN, normal phone/tablet and light/dark; test missing/both/valid backup prerequisites, permission denial/return, actual reminder delivery after recents removal on configured tablet, adaptive time picker, discount layout, quantity labels across PDF/calculator. Obtain specific PDF preview/share/print failure details if still unclear; do not claim resolved without focused owner retest. Existing QUICK then one signed candidate, independent review, focused owner physical retest, owner-authorized exact-head Android/CMP FULL, owner Ready/merge only. No repeat full physical suite merely for docs; long-period backup and extended idle not established. Separate optional first-run setup under #212, not P11B. This checkpoint is documentation-only, no new test run claimed; normal automatic CI remains unchanged.
+
 ## CURRENT — G: R8 roadmap placement approved (10.12.2026)
 
 10.12.2026 — Owner approved adding R8 to the roadmap and delegated sequencing. Schedule separate G — Android R8 & release hardening after all APK-changing functional stages (P11B, branding, Firebase/distribution integration, final historical DB cleanup, reset/demo, App Lock and in-app Help), before bounded #193 performance control, #191 final security/quality audit and the sequential final signed APK API30–latest/16 KiB matrix. External showcase assets may be finalized against RC. Do not mix G with P11B or implement it now; begin with a dependency/reflection/JNI and build/signing audit when reached. See R8_RELEASE_HARDENING_PLAN.md for scope and acceptance. Earlier statements that G is unapproved are superseded for roadmap inclusion; implementation remains a separate stage with owner-controlled final checks/merge. No runtime, Gradle, CI, schema, version or release changes in this planning checkpoint.
