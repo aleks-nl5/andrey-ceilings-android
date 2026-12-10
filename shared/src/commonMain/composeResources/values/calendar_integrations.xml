@@ -79,6 +79,5 @@
     <string name="p7b_busy_unavailable_title">Перевірка зайнятості недоступна</string>
     <string name="p7b_busy_save_unchecked">Зберегти без перевірки</string>
     <string name="p11b_oem_autostart_help">Якщо нагадування не надходять після закриття застосунку, відкрийте системні Налаштування → Програми → Фоновий автозапуск (або через «Дозволи») і дозвольте його для Libellaro. Назви пунктів можуть відрізнятися. Обмеження батареї перевіряйте лише якщо проблема залишається.</string>
-    <string name="p11b_oem_open_settings">Відкрити системні налаштування</string>
     <string name="p11b_notification_settings">Відкрити налаштування сповіщень</string>
 </resources>

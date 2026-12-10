@@ -126,9 +126,6 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
                 style = MaterialTheme.typography.bodyMedium)
             if (platform.remindersReady && platform.showBackgroundAutostartGuidance && settings.remindersEnabled) {
                 Text(stringResource(Res.string.p11b_oem_autostart_help), style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = platform::openBackgroundAutostartSettings, enabled = !busy) {
-                    Text(stringResource(Res.string.p11b_oem_open_settings))
-                }
             }
             IntegrationSwitch(Res.string.p7b_lock_full, !settings.privateLockscreen, !busy) { full ->
                 perform {

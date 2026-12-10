@@ -277,24 +277,6 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
                 if (setupStep == ReminderSetupStep.IDLE) openNotificationSettings()
             }
 
-            override fun openBackgroundAutostartSettings() {
-                if (!showBackgroundAutostartGuidance || setupStep != ReminderSetupStep.IDLE) return
-                // The public APPLICATION_SETTINGS action can open Manage apps instead of
-                // the Apps category on HyperOS. Try the explicit Apps dashboard first.
-                // This exported AOSP component is not a guaranteed Xiaomi API.
-                val dashboard = Intent(Intent.ACTION_MAIN).setClassName(
-                    "com.android.settings", "com.android.settings.Settings\$AppDashboardActivity")
-                if (runCatching { exactAccess.launch(dashboard) }.isSuccess) return
-
-                // Do not redirect to an app list or the Libellaro detail page.
-                // Open system Settings and let the user follow the visible menu path.
-                val root = Intent(Settings.ACTION_SETTINGS).setPackage("com.android.settings")
-                if (runCatching { exactAccess.launch(root) }.isFailure &&
-                    runCatching { exactAccess.launch(Intent(Settings.ACTION_SETTINGS)) }.isFailure) {
-                    Toast.makeText(app.appLanguageContext(), R.string.p7b_notification_open_failed, Toast.LENGTH_LONG).show()
-                }
-            }
-
             override fun requestReminders() {
                 val currentStore = store ?: return
                 if (setupStep != ReminderSetupStep.IDLE || system.paused) return
