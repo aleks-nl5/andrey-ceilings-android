@@ -69,12 +69,22 @@ class PrReleaseArtifactPolicyTest(unittest.TestCase):
         self.assertIn('pr_number', signer)
         self.assertIn("github.ref == 'refs/heads/main'", signer)
 
+    def test_manual_signing_job_names_match_current_quick_workflow(self):
+        quick = PR.read_text(encoding="utf-8")
+        signer = SIGN.read_text(encoding="utf-8")
+        job_names = set(re.findall(r"^    name: (.+)$", quick, re.MULTILINE))
+        workflow_name = re.search(r"^name: (.+)$", quick, re.MULTILINE).group(1)
+        gate = signer.split('artifacts="$(gh api', 1)[0]
+        compared_names = set(re.findall(r'\.name == "([^"]+)"', gate))
+        self.assertEqual(len(job_names), 5)
+        self.assertEqual(compared_names, job_names | {workflow_name})
+
     def test_manual_signing_rejects_ci_failures_and_keeps_signing_trusted(self):
         signer = SIGN.read_text(encoding="utf-8")
         for required in (
             'name == "Classify PR risk (quick checks only)"',
             'name == "PR Android release candidate and JVM unit tests"',
-            'name == "PR Windows compile and mapped scene tests"',
+            'name == "PR Windows compile and integration test compilation"',
             '.status == "completed" and .conclusion == "success"',
             '.run_attempt == $attempt',
             '.conclusion == "cancelled"',
