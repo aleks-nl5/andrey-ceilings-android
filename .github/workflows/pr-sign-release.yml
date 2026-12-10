@@ -228,7 +228,9 @@ jobs:
           unzip -tq "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -v 4 "$apk"
           package_line="$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | sed -n '1p')"
-          if [[ ! "$package_line" =~ ^package:\ name=\'com\.andreyceilings\.app\'\  ]]; then
+          # Temporary exact allowlist for the owner-approved branding transition (#171).
+          # Remove the old ID when the Branding PR integrates; never accept suffixes or arbitrary IDs.
+          if [[ ! "$package_line" =~ ^package:\ name=\'com\.(andreyceilings|libellaro)\.app\'\  ]]; then
             echo "::error::Unexpected release package name"; exit 1
           fi
           if "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk" >/dev/null 2>&1; then

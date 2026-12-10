@@ -1,6 +1,8 @@
 """Fast PR APK policy: unsigned release build, isolated trusted signing, safe upgrades."""
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -100,6 +102,43 @@ class PrReleaseArtifactPolicyTest(unittest.TestCase):
         self.assertIn("secrets.ANDROID_KEYSTORE_BASE64", signer)
         self.assertNotIn("actions/checkout", signer)
         self.assertNotIn("gradle --", signer)
+
+    def test_signing_package_gate_accepts_only_transition_ids(self):
+        signer = SIGN.read_text(encoding="utf-8")
+        # Exercise the actual trusted Bash condition, not a second implementation.
+        guards = [line.strip() for line in signer.splitlines()
+                  if 'if [[ ! "$package_line" =~ ' in line]
+        self.assertEqual(len(guards), 1)
+        guard = guards[0]
+        self.assertEqual(guard, r"if [[ ! " + '"$package_line"' +
+                         r" =~ ^package:\ name=\'com\.(andreyceilings|libellaro)\.app\'\  ]]; then")
+        bash = shutil.which("bash")
+        if bash is None:
+            self.skipTest("Bash is required to exercise the trusted signer condition")
+        script = 'package_line="$1"\n' + guard + "\n  exit 1\nfi\nexit 0\n"
+        for package in ("com.andreyceilings.app", "com.libellaro.app"):
+            with self.subTest(package=package):
+                result = subprocess.run([bash, "-c", script, "package-gate",
+                                         f"package: name='{package}' versionCode='1'"],
+                                        capture_output=True, check=False)
+                self.assertEqual(result.returncode, 0, result.stderr)
+        for package in ("com.example.app", "com.libellaro.app.perf",
+                        "com.libellaro.app.benchmark", "com.libellaro.app.test",
+                        "com.andreyceilings.app.debug", "com.libellaro.appx",
+                        "comXlibellaro.app", "com.libellaroXapp", "com.Libellaro.app"):
+            with self.subTest(package=package):
+                result = subprocess.run([bash, "-c", script, "package-gate",
+                                         f"package: name='{package}' versionCode='1'"],
+                                        capture_output=True, check=False)
+                self.assertEqual(result.returncode, 1, result.stderr)
+        for malformed in ("", "noise package: name='com.libellaro.app' versionCode='1'",
+                          "package: name='com.libellaro.app'x versionCode='1'",
+                          "package: name=com.libellaro.app versionCode='1'",
+                          "package: name='com.libellaro.app'"):
+            with self.subTest(malformed=malformed):
+                result = subprocess.run([bash, "-c", script, "package-gate", malformed],
+                                        capture_output=True, check=False)
+                self.assertEqual(result.returncode, 1, result.stderr)
 
     def test_same_version_code_family_for_both_ci_workflows(self):
         gradle = GRADLE.read_text(encoding="utf-8")
