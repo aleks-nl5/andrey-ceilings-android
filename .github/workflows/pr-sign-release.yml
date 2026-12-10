@@ -138,7 +138,7 @@ jobs:
                 .name == "PR Android release candidate and JVM unit tests" and
                 .status == "completed" and .conclusion == "success")] | length) == 1 and
               ([.jobs[] | select(.run_attempt == $attempt and
-                .name == "PR Windows compile and mapped scene tests" and
+                .name == "PR Windows compile and integration test compilation" and
                 .status == "completed" and .conclusion == "success")] | length) == 1 and
               ([.jobs[] | select(.run_attempt == $attempt and
                 .name == "PR iOS framework compilation" and
