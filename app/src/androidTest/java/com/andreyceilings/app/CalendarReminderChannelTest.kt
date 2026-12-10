@@ -20,6 +20,8 @@ class CalendarReminderChannelTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val notification = CalendarReminderRuntime.builder(context, "Test", "Test").build()
         assertEquals(R.drawable.ic_libellaro_notification, notification.smallIcon.resId)
+        assertEquals(context.getColor(R.color.libellaro_notification_accent), notification.color)
+        assertNull(notification.getLargeIcon())
         val drawable = checkNotNull(context.getDrawable(R.drawable.ic_libellaro_notification))
         val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
         try {

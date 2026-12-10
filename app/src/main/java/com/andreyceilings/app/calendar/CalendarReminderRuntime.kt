@@ -499,7 +499,9 @@ internal object CalendarReminderRuntime {
     }
 
     internal fun builder(context: Context, title: String, text: String) = NotificationCompat.Builder(context, CALENDAR_REMINDER_CHANNEL)
-        .setSmallIcon(R.drawable.ic_libellaro_notification).setContentTitle(title).setContentText(text)
+        .setSmallIcon(R.drawable.ic_libellaro_notification)
+        .setColor(context.getColor(R.color.libellaro_notification_accent))
+        .setContentTitle(title).setContentText(text)
         .setGroup(GROUP).setAutoCancel(false).setCategory(NotificationCompat.CATEGORY_REMINDER)
 
     private fun action(context: Context, label: Int, pending: PendingIntent?): NotificationCompat.Action =
