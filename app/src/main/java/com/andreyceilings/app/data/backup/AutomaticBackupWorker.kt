@@ -26,7 +26,15 @@ class AutomaticBackupWorker(
         var backup: ByteArray? = null
         val generation = automaticBackupPublication.capture()
         try {
-            if (!AutomaticBackupSettings.anyEnabled(applicationContext)) return@withContext Result.success()
+            val marker = inputData.getString(AutomaticBackupScheduler.TRIGGER_INPUT)
+            val trigger = if (marker == null) {
+                AutomaticBackupScheduler.resolveLegacyTrigger(applicationContext, id)
+            } else AutomaticBackupTrigger.entries.firstOrNull { it.name == marker }
+            if (trigger == null) return@withContext Result.success()
+            val triggerGeneration = automaticBackupPublication.captureTrigger(trigger)
+            fun triggerAllowed() = automaticBackupPublication.isTriggerCurrent(trigger, triggerGeneration) &&
+                AutomaticBackupSettings.triggerEnabled(applicationContext, trigger)
+            if (!triggerAllowed()) return@withContext Result.success()
             val folderUri = BackupPasswordStore.folder(applicationContext)
                 ?: return@withContext Result.failure()
             password = BackupPasswordStore.readPassword(applicationContext)
@@ -41,12 +49,12 @@ class AutomaticBackupWorker(
                 !database.deferredAudit.readStatusForAdmission().restricted &&
                 !database.database.deferredAuditQueries.isFinanceBlocked().executeAsOne()
             database.objectsClientsStore.withBackgroundDatabaseLease {
-                if (!eligible()) return@withBackgroundDatabaseLease Result.success()
+                if (!triggerAllowed() || !eligible()) return@withBackgroundDatabaseLease Result.success()
                 val bytes = PortableBackupManager.create(applicationContext, database, password)
                 backup = bytes
                 automaticBackupPublication.mutex.withLock {
                     fun stillCurrent() = automaticBackupPublication.canPublish(generation) {
-                        AutomaticBackupSettings.anyEnabled(applicationContext) &&
+                        triggerAllowed() &&
                             BackupPasswordStore.folder(applicationContext) == folderUri && eligible()
                     }
 

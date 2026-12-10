@@ -21,6 +21,28 @@ class AutomaticBackupPublicationGateTest {
         assertFalse(gate.canPublish(prepared) { eligible })
     }
 
+    @Test fun triggerAdmissionIsIndependentAndOldModeCannotRevive() {
+        val gate = AutomaticBackupPublicationGate()
+        val periodic = AutomaticBackupTrigger.PERIODIC
+        val background = AutomaticBackupTrigger.BACKGROUND
+        for (p in listOf(false, true)) for (b in listOf(false, true)) {
+            assertEquals(p, periodic.enabled(p, b))
+            assertEquals(b, background.enabled(p, b))
+        }
+        val original = gate.capture()
+        val p = gate.captureTrigger(periodic)
+        val b = gate.captureTrigger(background)
+        gate.invalidateTrigger(background)
+        assertFalse(gate.isTriggerCurrent(background, b))
+        assertTrue(gate.isTriggerCurrent(periodic, p))
+        assertTrue(gate.isCurrent(original))
+        assertTrue(gate.isTriggerCurrent(background, gate.captureTrigger(background)))
+        gate.invalidateTrigger(periodic)
+        assertFalse(gate.isTriggerCurrent(periodic, p))
+        gate.invalidate()
+        assertFalse(gate.isCurrent(original))
+    }
+
     @Test fun oldProducerCannotBecomeCurrentAfterInvalidation() {
         val gate = AutomaticBackupPublicationGate()
         val old = gate.capture()

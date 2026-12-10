@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.andreyceilings.app.data.backup.AutomaticBackupSettings
+import com.andreyceilings.app.data.backup.AutomaticBackupTrigger
 import com.andreyceilings.app.data.backup.BackupSchedule
 import java.util.UUID
 import org.junit.Assert.assertEquals
@@ -37,6 +38,8 @@ class AutomaticBackupSettingsTest {
                             .commit())
 
                         assertEquals(periodic || background, AutomaticBackupSettings.anyEnabled(isolated))
+                        assertEquals(periodic, AutomaticBackupSettings.triggerEnabled(isolated, AutomaticBackupTrigger.PERIODIC))
+                        assertEquals(background, AutomaticBackupSettings.triggerEnabled(isolated, AutomaticBackupTrigger.BACKGROUND))
                         repeat(2) { AutomaticBackupSettings.removeLegacyDatabaseChangeMode(isolated) }
                         assertFalse(prefs.contains("database_change_enabled"))
                         assertEquals(periodic, AutomaticBackupSettings.periodicEnabled(isolated))

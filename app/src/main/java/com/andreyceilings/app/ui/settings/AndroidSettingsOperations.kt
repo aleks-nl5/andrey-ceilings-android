@@ -487,9 +487,9 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         } else if (!AutomaticBackupSettings.backgroundEnabled(context)) {
             confirmingDisable = true
         } else {
-            AutomaticBackupScheduler.disablePeriodic(context)
             AutomaticBackupSettings.setPeriodicEnabled(context, false)
             periodic = false
+            AutomaticBackupScheduler.disablePeriodic(context)
         }
     }
 
@@ -505,6 +505,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         } else {
             AutomaticBackupSettings.setBackgroundEnabled(context, false)
             background = false
+            AutomaticBackupScheduler.disableBackground(context)
         }
     }
 
