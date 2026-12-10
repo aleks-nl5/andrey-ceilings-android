@@ -335,6 +335,7 @@ internal fun ColumnScope.WorkspaceQuoteComposer(
             enabled = !save.saving, modifier = Modifier.weight(1f).padding(top = 8.dp, bottom = 4.dp),
             dense = true,
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done))
+        if (current) WorkspaceExpand(session)
         IconButton(enabled = canSubmit, onClick = {
             if (state.canAcknowledge) partialFingerprint = state.fingerprint
             else store.submitQuote(presenter, route.projectId)
@@ -366,7 +367,7 @@ internal fun ColumnScope.WorkspaceQuoteComposer(
         } else null
         WorkspaceFinancialSummary {
             BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-            val stacked = maxWidth < 440.dp || LocalDensity.current.fontScale > 1.15f
+            val stacked = maxWidth < 320.dp * LocalDensity.current.fontScale
             val summary: @Composable (Modifier) -> Unit = { modifier ->
                 Column(modifier) {
                     Text(stringResource(Res.string.p5d_to_pay), style = MaterialTheme.typography.labelSmall)
@@ -375,6 +376,12 @@ internal fun ColumnScope.WorkspaceQuoteComposer(
                             modifier = Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge)
                         amountHelp?.let { WorkspaceCostHelp(it, compact = true,
                             kind = if (problem != null) ContextFeedbackKind.ERROR else ContextFeedbackKind.WARNING) }
+                    }
+                    state.amounts?.takeIf { it.discountCents > 0 }?.let {
+                        Text(stringResource(Res.string.p5d_subtotal, displayMoney(it.subtotalCents, state.currency)),
+                            style = MaterialTheme.typography.labelSmall)
+                        Text(stringResource(Res.string.p5d_discount_value, displayMoney(it.discountCents, state.currency)),
+                            style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -397,17 +404,11 @@ internal fun ColumnScope.WorkspaceQuoteComposer(
             Column(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     summary(Modifier.weight(1f))
-                    WorkspaceExpand(session)
                     if (!stacked) discountControls()
                 }
                 if (stacked) Row(Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically,
                     content = discountControls)
-                state.amounts?.takeIf { it.discountCents > 0 }?.let {
-                    Text(stringResource(Res.string.p5d_subtotal, displayMoney(it.subtotalCents, state.currency)) + "  " +
-                        stringResource(Res.string.p5d_discount_value, displayMoney(it.discountCents, state.currency)),
-                        style = MaterialTheme.typography.labelSmall)
-                }
             }
             }
         }

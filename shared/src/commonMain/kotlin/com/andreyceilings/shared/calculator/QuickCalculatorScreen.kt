@@ -904,8 +904,8 @@ private fun QuickTotalsDetails(
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 if (line != null && currency != null && EstimateCurrency.supports(currency)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(displayElementMilli(line.quantityMilli) + " " + displayUnitLabel(line.item.unit) + " × " +
-                            money.format(line.priceCents, currency), Modifier.weight(1f),
+                        Text(money.format(line.priceCents, currency) + " / " + displayUnitLabel(line.item.unit),
+                            Modifier.weight(1f),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(money.format(line.totalCents, currency), style = MaterialTheme.typography.bodyMedium,
                             textAlign = TextAlign.End)

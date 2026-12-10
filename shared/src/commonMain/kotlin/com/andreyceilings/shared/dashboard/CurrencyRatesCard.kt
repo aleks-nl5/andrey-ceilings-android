@@ -209,20 +209,29 @@ fun CurrencyRatesCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = if (message != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    val latestRateDate = snapshot?.rows?.maxOfOrNull { it.setAtSeconds }
-                    Text(
-                        stringResource(Res.string.rate_set_at, if (latestRateDate != null && latestRateDate > 0L)
-                            formatDate(latestRateDate * 1000L) else "—"),
-                        Modifier.weight(1f), minLines = 2, style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        stringResource(Res.string.rate_updated_at, if (snapshot != null) formatDate(snapshot.fetchedAtMillis) else "—"),
-                        Modifier.weight(1f), minLines = 2, style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End
-                    )
+                val latestRateDate = snapshot?.rows?.maxOfOrNull { it.setAtSeconds }
+                val installed = stringResource(Res.string.rate_set_at, if (latestRateDate != null && latestRateDate > 0L)
+                    formatDate(latestRateDate * 1000L) else "—")
+                val updated = stringResource(Res.string.rate_updated_at, if (snapshot != null) formatDate(snapshot.fetchedAtMillis) else "—")
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                    if (maxWidth < (if (region.twelveHourClock) 340 else 280).dp * fontScale) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Text(installed, style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(updated, style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    } else {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(installed, Modifier.weight(1f), minLines = 2,
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(updated, Modifier.weight(1f), minLines = 2,
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.End)
+                        }
+                    }
                 }
             }
         }

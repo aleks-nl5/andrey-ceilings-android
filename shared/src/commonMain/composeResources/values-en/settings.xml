@@ -183,4 +183,5 @@
     <string name="adaptive_editor_shortcuts_camera">Wheel or + / − — zoom; middle mouse button or arrows — pan; Home — fit drawing; R — rotate; Enter — selected item properties.</string>
     <string name="adaptive_editor_shortcuts_edit">Ctrl+S — save; Ctrl+Z — undo; Ctrl+Y or Ctrl+Shift+Z — redo. Cmd is also supported on Mac keyboards.</string>
     <string name="adaptive_resize_pane">Resize pane</string>
+    <string name="p11b_backup_password_required">Enter and save the password first.</string>
 </resources>

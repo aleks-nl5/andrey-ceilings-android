@@ -33,7 +33,7 @@ fun currencyLocalDateTimeLabel(
 ): String {
     if (millis <= 0L) return "—"
     val local = Instant.fromEpochMilliseconds(millis).toLocalDateTime(zone)
-    if (region != null) return "${region.date(local.date)} · ${region.time(local.time)}"
+    if (region != null) return "${region.dayMonth(local.date)} · ${region.time(local.time)}"
     fun Int.twoDigits() = toString().padStart(2, '0')
     return "${local.day.twoDigits()}.${local.monthNumber.twoDigits()}, " +
         "${local.hour.twoDigits()}:${local.minute.twoDigits()}"

@@ -48,6 +48,8 @@ interface CalendarIntegrationPlatform {
     val busySelection: Set<String>
     val destination: String?
     fun requestReminders()
+    val showBackgroundAutostartGuidance: Boolean get() = false
+    fun openReminderAppSettings() {}
     fun requestCalendarAccess(write: Boolean)
     fun retry()
     suspend fun remindersChanged()

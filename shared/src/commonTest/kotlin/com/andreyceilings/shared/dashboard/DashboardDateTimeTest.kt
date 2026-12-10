@@ -18,6 +18,16 @@ class DashboardDateTimeTest {
     }
 
     @Test
+    fun currencyFooterOmitsYearButPreservesRegionalOrderAndClock() {
+        val millis = Instant.parse("2026-12-10T16:05:00Z").toEpochMilliseconds()
+        val zone = TimeZone.UTC
+        val regional = com.andreyceilings.shared.localization.RegionalFormat
+        assertEquals("10.12 · 16:05", currencyLocalDateTimeLabel(millis, zone, regional.forTag("uk-UA")))
+        assertEquals("12-10 · 16:05", currencyLocalDateTimeLabel(millis, zone, regional.forTag("sv-SE")))
+        assertEquals("12/10 · 4:05 PM", currencyLocalDateTimeLabel(millis, zone, regional.forTag("en-US")))
+    }
+
+    @Test
     fun dateOnlyFormattingMatchesExistingUkrainianMonthInflections() {
         val zone = TimeZone.UTC
         val millis = Instant.parse("2026-05-09T08:03:00Z").toEpochMilliseconds()
