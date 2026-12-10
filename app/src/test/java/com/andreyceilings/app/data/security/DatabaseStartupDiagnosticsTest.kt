@@ -19,6 +19,16 @@ class DatabaseStartupDiagnosticsTest {
         assertFalse((report.status+report.debugTrace).contains("private SQL/key/value"))
         assertThrows(IllegalArgumentException::class.java) {com.andreyceilings.shared.db.SchemaFingerprintMismatch("private-customer-name")}
     }
+    @Test fun unsupportedVersionHasSchemaReasonEvenWhenWrapped() {
+        val unsupported = com.andreyceilings.shared.db.UnsupportedDatabaseVersion(36L, 27L, 35L)
+        val wrapped = EncryptedDatabaseOpenFailure(EncryptedDatabaseOpenStage.MIGRATE, unsupported, 36, 35)
+        for (failure in listOf(unsupported, wrapped)) {
+            val report = DatabaseStartupDiagnostics.report(failure)
+            assertEquals("DB-VERSION-36-27-35", report.code)
+            assertEquals(DatabaseStartupDiagnostics.Reason.SCHEMA, report.reason)
+        }
+    }
+
     @Test fun startupCodeAndTraceExcludeMessagesSqlPathsKeysAndPii() {
         val secret="SELECT customer='private-client' FROM /private/path KEY secret-key"
         val original=IllegalStateException(secret,java.io.IOException(secret))

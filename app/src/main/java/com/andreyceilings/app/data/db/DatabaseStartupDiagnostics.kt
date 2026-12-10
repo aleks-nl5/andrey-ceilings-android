@@ -46,7 +46,7 @@ internal object DatabaseStartupDiagnostics {
         val statement=chain.filterIsInstance<MigrationStatementFailure>().firstOrNull()
         val code=baseCode+(fingerprint?.let {"-FP-${it.objectId}"} ?: "")+(statement?.let {"-S${it.statement}"} ?: "")
         val reason = when {
-            fingerprint != null -> Reason.SCHEMA
+            unsupported != null || fingerprint != null -> Reason.SCHEMA
             encrypted != null -> Reason.ENCRYPTED
             startup?.stage == DatabaseStartupFailure.Stage.KEY -> Reason.KEY
             startup?.stage == DatabaseStartupFailure.Stage.RECOVERY -> Reason.RECOVERY

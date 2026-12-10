@@ -1020,7 +1020,10 @@ private fun CeilingsAppContent(
             // Any mounted Settings page may finish its visual retirement. Do not
             // admit an unmounted write-capable page merely for predictive preview.
             val retiringSettings = hasRendered && settingsVisible
-            if (!active && !calculatorRoot && !retiringSettings && !canRenderInactiveRoute(entry) && entry.measurementEdit == null &&
+            // A previously visible price catalog must not disappear at Back commit
+            // before NavDisplay finishes drawing the outgoing entry.
+            val retiringPrices = hasRendered && tab == AppTab.PRICES
+            if (!active && !calculatorRoot && !retiringSettings && !retiringPrices && !canRenderInactiveRoute(entry) && entry.measurementEdit == null &&
                 entry.measurementCreate == null) return@render
             val routeSlot = when {
                 entry.quickMeasurement -> "quick-measurement"

@@ -2,6 +2,9 @@ package com.andreyceilings.app.calendar
 
 import android.app.AlarmManager
 import android.app.NotificationManager
+import android.app.NotificationChannel
+import com.andreyceilings.app.R
+import com.andreyceilings.shared.localization.appLanguageContext
 import android.content.Context
 import android.os.Build
 import com.andreyceilings.shared.calendar.WorkOccurrenceKey
@@ -17,6 +20,11 @@ internal class CalendarDeviceState(context: Context, fileName: String = "calenda
     }
     val paused: Boolean get() = prefs.getBoolean("restore_pending", false)
     val remindersRequested: Boolean get() = prefs.getBoolean("reminders_requested", false)
+    // Device-local UI history only; this does not assert permission or delivery.
+    val notificationPromptAttempted: Boolean get() = prefs.getBoolean("notification_prompt_attempted", false)
+    fun recordNotificationPromptAttempt() {
+        prefs.edit().putBoolean("notification_prompt_attempted", true).apply()
+    }
     val syncFailure: com.andreyceilings.shared.calendar.CalendarSyncFailure? get() =
         prefs.getString("sync_failure", null)?.let { value ->
             com.andreyceilings.shared.calendar.CalendarSyncFailure.entries.firstOrNull { it.name == value }
@@ -179,6 +187,22 @@ internal fun canScheduleCalendarAlarms(context: Context): Boolean =
     Build.VERSION.SDK_INT < 31 || context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
 
 internal const val CALENDAR_REMINDER_CHANNEL = "calendar_work_reminders"
+
+/** Provision on explicit setup and before any kind of reminder is posted.
+ * Keep the existing channel ID and its OS/user-controlled importance and vibration. */
+internal fun ensureCalendarReminderChannel(context: Context) {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    val label = context.appLanguageContext().getString(R.string.p7b_notification_channel)
+    val existing = manager.getNotificationChannel(CALENDAR_REMINDER_CHANNEL)
+    if (existing == null) {
+        manager.createNotificationChannel(NotificationChannel(
+            CALENDAR_REMINDER_CHANNEL, label, NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply { enableVibration(true) })
+    } else if (existing.name.toString() != label) {
+        existing.name = label
+        manager.createNotificationChannel(existing)
+    }
+}
 
 internal fun canPostCalendarNotifications(context: Context): Boolean =
     context.getSystemService(NotificationManager::class.java).let { notifications ->

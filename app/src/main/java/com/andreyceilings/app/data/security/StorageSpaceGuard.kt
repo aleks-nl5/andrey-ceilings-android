@@ -16,6 +16,9 @@ import java.io.File
  * restore files and the current DB/WAL/SHM footprint, NOT space on an arbitrary
  * SAF export destination. They are conservative estimates, not quotas.
  */
+internal class InsufficientInternalStorage(val availableMiB: Long, val requiredMiB: Long) :
+    IllegalStateException("Insufficient internal storage: available=$availableMiB MiB, required=$requiredMiB MiB")
+
 internal object StorageSpaceGuard {
     private const val MIB = 1024L * 1024L
     private const val STARTUP_WARNING_FLOOR = 128L * MIB
@@ -66,6 +69,15 @@ internal object StorageSpaceGuard {
     internal fun sufficient(availableBytes: Long, requiredBytes: Long): Boolean =
         availableBytes >= requiredBytes && availableBytes >= 0L
 
+    // Avoid overflow for saturated size estimates, including Long.MAX_VALUE.
+    private fun ceilMiB(bytes: Long): Long = bytes / MIB + if (bytes % MIB == 0L) 0L else 1L
+
+    internal fun requireAvailableSpace(available: Long, required: Long) {
+        if (!sufficient(available, required)) {
+            throw InsufficientInternalStorage(available.coerceAtLeast(0L) / MIB, ceilMiB(required))
+        }
+    }
+
     private fun internalAvailableBytes(context: Context): Long =
         StatFs(context.filesDir.absolutePath).availableBytes
 
@@ -87,34 +99,26 @@ internal object StorageSpaceGuard {
         val recommended = maxOf(STARTUP_WARNING_FLOOR, bytesForBackup(databaseBytes))
         if (sufficient(available, recommended)) return null
         return StartupWarning(
-            available.coerceAtLeast(0L) / MIB, (recommended + MIB - 1) / MIB
+            available.coerceAtLeast(0L) / MIB, ceilMiB(recommended)
         )
     }
 
-    private fun requireInternalSpace(context: Context, bytes: Long, purpose: String) {
-        val available = internalAvailableBytes(context)
-        check(sufficient(available, bytes)) {
-            "Недостатньо вільного місця для $purpose: потрібно приблизно " +
-                "${(bytes + MIB - 1) / MIB} МіБ, доступно " +
-                "${available.coerceAtLeast(0L) / MIB} МіБ. " +
-                "Дані БД не змінено. Звільніть місце й повторіть операцію."
-        }
+    private fun requireInternalSpace(context: Context, bytes: Long) {
+        requireAvailableSpace(internalAvailableBytes(context), bytes)
     }
 
     fun requireForBackup(context: Context, databaseFile: File) {
         requireInternalSpace(
-            context, bytesForBackup(databaseFootprintWithSidecars(databaseFile)),
-            "резервування БД"
+            context, bytesForBackup(databaseFootprintWithSidecars(databaseFile))
         )
     }
 
     fun requireForImportValidation(context: Context, importedSize: Long) {
-        requireInternalSpace(context, bytesForImportValidation(importedSize), "перевірки імпортованої копії")
+        requireInternalSpace(context, bytesForImportValidation(importedSize))
     }
 
     fun requireForRestore(context: Context, incomingSize: Long, currentFile: File) {
         requireInternalSpace(context,
-            bytesForRestore(incomingSize, databaseFootprintWithSidecars(currentFile)),
-            "відновлення БД")
+            bytesForRestore(incomingSize, databaseFootprintWithSidecars(currentFile)))
     }
 }

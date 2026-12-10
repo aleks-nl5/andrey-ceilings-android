@@ -2,6 +2,12 @@ package com.andreyceilings.shared.settings
 
 import com.andreyceilings.shared.input.formFieldFocusModifier
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
@@ -24,6 +30,7 @@ import com.andreyceilings.shared.ui.ContextFeedbackKind
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun BackupSettings(portable: PortableBackupUi, automatic: AutomaticBackupUi, databaseAvailable: Boolean) {
     SettingsCard {
@@ -42,24 +49,60 @@ internal fun BackupSettings(portable: PortableBackupUi, automatic: AutomaticBack
     SettingsCard {
         var password by remember { mutableStateOf("") }
         SettingsHelpTitle(Res.string.p8a_auto_backup, Res.string.p8a_auto_help)
-        SettingsToggle(Res.string.p8a_backup_periodic, automatic.periodic, automatic.setPeriodic, enabled = !automatic.busy)
-        SettingsChoiceField(
-            selected = automatic.period, options = BackupPeriod.entries, title = Res.string.p8a_period,
-            enabled = automatic.periodic && !automatic.busy, label = { stringResource(it.label) }, onChange = automatic.setPeriod,
-        )
-        SettingsToggle(Res.string.p8a_backup_background, automatic.background, automatic.setBackground, enabled = !automatic.busy)
-        SettingsStatus(automatic.folder?.let { stringResource(Res.string.p8a_backup_folder, it) }
-            ?: stringResource(Res.string.p8a_no_folder))
-        OutlinedButton(onClick = automatic.chooseFolder, enabled = !automatic.busy, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(Res.string.p8a_choose_folder))
+        val missingFolder = automatic.folder == null
+        val missingPassword = !automatic.passwordSaved
+        var attempted by remember { mutableStateOf(false) }
+        var attempt by remember { mutableIntStateOf(0) }
+        val folderView = remember { BringIntoViewRequester() }
+        val passwordView = remember { BringIntoViewRequester() }
+        val passwordFocus = remember { FocusRequester() }
+        val folderError = attempted && missingFolder
+        val passwordError = attempted && missingPassword
+        LaunchedEffect(missingFolder, missingPassword) {
+            if (!missingFolder && !missingPassword) attempted = false
+        }
+        LaunchedEffect(attempt) {
+            if (attempt == 0) return@LaunchedEffect
+            withFrameNanos { }
+            if (missingFolder) folderView.bringIntoView()
+            else if (missingPassword) {
+                passwordView.bringIntoView()
+                passwordFocus.requestFocus()
+            }
+        }
+        fun changeMode(enabled: Boolean, change: (Boolean) -> Unit) {
+            if (enabled && (missingFolder || missingPassword)) {
+                attempted = true
+                attempt++
+            } else change(enabled)
+        }
+        Column(Modifier.fillMaxWidth().bringIntoViewRequester(folderView)) {
+            Text(automatic.folder?.let { stringResource(Res.string.p8a_backup_folder, it) }
+                ?: stringResource(Res.string.p8a_no_folder), style = MaterialTheme.typography.bodyMedium,
+                color = if (folderError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick = automatic.chooseFolder, enabled = !automatic.busy,
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.dp, if (folderError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline)) {
+                Text(stringResource(Res.string.p8a_choose_folder))
+            }
         }
         if (automatic.passwordSaved) SettingsStatus(stringResource(Res.string.p8a_saved_password))
-        PasswordField(password, { password = it }, Res.string.p8a_auto_password, enabled = !automatic.busy)
+        PasswordField(password, { password = it }, Res.string.p8a_auto_password, enabled = !automatic.busy,
+            modifier = Modifier.bringIntoViewRequester(passwordView).focusRequester(passwordFocus),
+            errorMessage = if (passwordError) stringResource(Res.string.p11b_backup_password_required) else null)
         Button(
             onClick = { automatic.savePassword(password); password = "" },
             enabled = password.length >= 10 && !automatic.busy,
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(Res.string.p8a_save_password)) }
+        SettingsToggle(Res.string.p8a_backup_periodic, automatic.periodic,
+            { changeMode(it, automatic.setPeriodic) }, enabled = !automatic.busy)
+        SettingsChoiceField(
+            selected = automatic.period, options = BackupPeriod.entries, title = Res.string.p8a_period,
+            enabled = automatic.periodic && !automatic.busy, label = { stringResource(it.label) }, onChange = automatic.setPeriod,
+        )
+        SettingsToggle(Res.string.p8a_backup_background, automatic.background,
+            { changeMode(it, automatic.setBackground) }, enabled = !automatic.busy)
         if (automatic.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         automatic.status?.let { SettingsStatus(it) }
     }
@@ -245,6 +288,8 @@ private fun PasswordField(
     onChange: (String) -> Unit,
     label: StringResource,
     enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    errorMessage: String? = null,
 ) {
     val pageActive = LocalSettingsPageActive.current
     var visible by remember { mutableStateOf(false) }
@@ -268,7 +313,9 @@ private fun PasswordField(
             }
         },
         singleLine = true,
-        modifier = Modifier.fillMaxWidth().then(formFieldFocusModifier()),
+        isError = errorMessage != null,
+        supportingText = if (errorMessage != null) { { Text(errorMessage) } } else null,
+        modifier = modifier.fillMaxWidth().then(formFieldFocusModifier()),
     )
     LaunchedEffect(password.isEmpty(), enabled, pageActive) { if (!pageActive || password.isEmpty() || !enabled) visible = false }
 }

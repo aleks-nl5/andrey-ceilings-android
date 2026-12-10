@@ -3,6 +3,8 @@ package com.andreyceilings.app.calendar
 import com.andreyceilings.shared.localization.appLanguageContext
 import android.Manifest
 import android.content.Intent
+import android.app.Activity
+import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -57,20 +59,104 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
         CalendarReminderRuntime.enqueue(app)
         AndroidSystemCalendar.enqueue(app)
     }
+    var setupStep by remember(store) { mutableStateOf(ReminderSetupStep.IDLE) }
+    val permissionDevice = remember(app) { CalendarDeviceState(app) }
+    val permissionActivity = remember(context) {
+        generateSequence(context) { current ->
+            (current as? ContextWrapper)?.baseContext?.takeIf { it !== current }
+        }.filterIsInstance<Activity>().firstOrNull()
+    }
     val calendarPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
-    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
-    val exactAccess = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh() }
-    fun openExactSettings() {
-        if (Build.VERSION.SDK_INT < 31) return
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        refresh()
+        if (setupStep == ReminderSetupStep.NOTIFICATIONS) {
+            setupStep = reminderSetupAfterResult(setupStep, granted)
+        }
+    }
+    val exactAccess = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        refresh()
+        when (setupStep) {
+            ReminderSetupStep.NOTIFICATION_SETTINGS -> setupStep = reminderSetupAfterResult(setupStep,
+                Build.VERSION.SDK_INT < 33 ||
+                    app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+            ReminderSetupStep.EXACT -> setupStep = reminderSetupAfterResult(setupStep, canScheduleCalendarAlarms(app))
+            ReminderSetupStep.CHANNEL -> setupStep = reminderSetupAfterResult(setupStep, canPostCalendarNotifications(app))
+            else -> Unit
+        }
+    }
+    fun openExactSettings(): Boolean {
+        if (Build.VERSION.SDK_INT < 31) return false
         val candidates = listOf(
             Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.fromParts("package", app.packageName, null)),
             Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM),
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.packageName, null)),
         )
         for (intent in candidates) {
-            if (runCatching { exactAccess.launch(intent) }.isSuccess) return
+            if (runCatching { exactAccess.launch(intent) }.isSuccess) return true
         }
         Toast.makeText(app.appLanguageContext(), R.string.p7b_exact_open_failed, Toast.LENGTH_LONG).show()
+        return false
+    }
+    fun openNotificationSettings(): Boolean {
+        val manager = app.getSystemService(android.app.NotificationManager::class.java)
+        val appSettings = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
+        val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", app.packageName, null))
+        val candidates = buildList {
+            if (manager.areNotificationsEnabled()) {
+                add(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, CALENDAR_REMINDER_CHANNEL))
+            }
+            add(appSettings)
+            add(details)
+        }
+        if (candidates.any { intent -> runCatching { exactAccess.launch(intent) }.isSuccess }) return true
+        Toast.makeText(app.appLanguageContext(), R.string.p7b_notification_open_failed, Toast.LENGTH_LONG).show()
+        return false
+    }
+    // Only an explicit setup action may enter NEXT. Denial or an unchanged
+    // system permission ends this attempt; lifecycle refresh alone never prompts.
+    LaunchedEffect(setupStep, store) {
+        if (setupStep != ReminderSetupStep.NEXT) return@LaunchedEffect
+        if (store == null || system.paused) {
+            setupStep = ReminderSetupStep.IDLE
+            return@LaunchedEffect
+        }
+        when (nextReminderSetupStep(
+            notificationsGranted = Build.VERSION.SDK_INT < 33 ||
+                app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
+            exactGranted = canScheduleCalendarAlarms(app),
+            postingAllowed = canPostCalendarNotifications(app),
+        )) {
+            ReminderSetupStep.NOTIFICATIONS -> {
+                val rationale = permissionActivity?.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) == true
+                if (useNotificationSettingsForRetry(permissionDevice.notificationPromptAttempted, rationale)) {
+                    setupStep = ReminderSetupStep.NOTIFICATION_SETTINGS
+                    if (!openNotificationSettings()) setupStep = ReminderSetupStep.IDLE
+                } else {
+                    setupStep = ReminderSetupStep.NOTIFICATIONS
+                    permissionDevice.recordNotificationPromptAttempt()
+                    if (runCatching { notifications.launch(Manifest.permission.POST_NOTIFICATIONS) }.isFailure) {
+                        setupStep = ReminderSetupStep.IDLE
+                        Toast.makeText(app.appLanguageContext(), R.string.p7b_notification_open_failed, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            ReminderSetupStep.EXACT -> {
+                setupStep = ReminderSetupStep.EXACT
+                if (!openExactSettings()) setupStep = ReminderSetupStep.IDLE
+            }
+            ReminderSetupStep.CHANNEL -> {
+                setupStep = ReminderSetupStep.CHANNEL
+                if (!openNotificationSettings()) setupStep = ReminderSetupStep.IDLE
+            }
+            else -> {
+                setupStep = ReminderSetupStep.IDLE
+                refresh()
+            }
+        }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, store) {
@@ -173,7 +259,7 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
             override val failureReason = syncReason ?: persistedFailure
             override val retrying = syncRetrying
             override val exactAlarmsGranted = canScheduleCalendarAlarms(app)
-            override fun requestExactAlarms() = openExactSettings()
+            override fun requestExactAlarms() { if (setupStep == ReminderSetupStep.IDLE) openExactSettings() }
             override val restorePending = system.paused
             override val remindersReady = portableSettings?.remindersRequested != false && CalendarDeviceState(app).remindersRequested &&
                 canPostCalendarNotifications(app) && canScheduleCalendarAlarms(app)
@@ -182,30 +268,32 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
             override val busySelection = selectedBusy
             override val destination = system.destinationSelection
 
+            override val showBackgroundAutostartGuidance: Boolean =
+                listOf(Build.MANUFACTURER, Build.BRAND).any {
+                    it.lowercase(Locale.ROOT) in setOf("xiaomi", "redmi", "poco")
+                }
+
+            override fun openReminderAppSettings() {
+                if (setupStep == ReminderSetupStep.IDLE) openNotificationSettings()
+            }
+
             override fun requestReminders() {
                 val currentStore = store ?: return
+                if (setupStep != ReminderSetupStep.IDLE || system.paused) return
+                setupStep = ReminderSetupStep.SAVING
                 coroutine.launch {
                     try {
                         currentStore.updateIntegrationSettings { it.copy(remindersRequested = true) }
                         CalendarDeviceState(app).requestReminders()
+                        ensureCalendarReminderChannel(app)
                         refresh()
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                    catch (_: Exception) {
+                        setupStep = ReminderSetupStep.NEXT
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        setupStep = ReminderSetupStep.IDLE
+                        throw cancelled
+                    } catch (_: Exception) {
+                        setupStep = ReminderSetupStep.IDLE
                         Toast.makeText(app.appLanguageContext(), R.string.p7b_intent_save_failed, Toast.LENGTH_LONG).show()
-                        return@launch
-                    }
-                    when {
-                    Build.VERSION.SDK_INT >= 33 &&
-                        app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED ->
-                        notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    Build.VERSION.SDK_INT >= 31 && !canScheduleCalendarAlarms(app) -> {
-                        openExactSettings()
-                    }
-                    !canPostCalendarNotifications(app) -> {
-                        exactAccess.launch(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                            .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName))
-                    }
-                    else -> refresh()
                     }
                 }
             }

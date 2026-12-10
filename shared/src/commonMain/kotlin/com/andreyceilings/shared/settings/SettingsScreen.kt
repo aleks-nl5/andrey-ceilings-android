@@ -7,7 +7,6 @@ import com.andreyceilings.shared.adaptive.LocalWorkspaceSpacing
 import com.andreyceilings.shared.adaptive.WorkspaceDensity
 import com.andreyceilings.shared.adaptive.AdaptiveLayoutPolicy
 import com.andreyceilings.shared.adaptive.AdaptivePaneResizeHandle
-import com.andreyceilings.shared.adaptive.AdaptivePaneSizing
 import com.andreyceilings.shared.adaptive.WorkspaceSection
 import com.andreyceilings.shared.adaptive.rememberAdaptivePaneSizing
 import androidx.compose.ui.semantics.semantics
@@ -133,6 +132,15 @@ fun SettingsScreen(
                         ThemeCycleAction(themeMode, onThemeChange, Modifier.size(48.dp), enabled = foreground)
                         AppLanguageSettings(appLanguage, enabled = foreground)
                     }
+                    if (split) {
+                        IconButton(
+                            onClick = { onPaneWidthChange?.invoke(null) },
+                            enabled = foreground && !platform.restore.blocksNavigation,
+                            modifier = Modifier.size(48.dp).testTag("settings-pane-reset"),
+                        ) {
+                            Icon(Icons.Default.RestartAlt, stringResource(Res.string.adaptive_pane_reset))
+                        }
+                    }
                 }
             }
         },
@@ -174,7 +182,6 @@ fun SettingsScreen(
                                     .verticalScroll(rootScroll).padding(bodyPadding),
                                 verticalArrangement = Arrangement.spacedBy(LocalWorkspaceSpacing.current.gapDp.dp),
                             ) {
-                                SettingsPaneHeader(sizing, enabled, checkNotNull(onPaneWidthChange))
                                 SettingsRootLinks(
                                     onOpen = checkNotNull(onSelectCategory),
                                     onPriceList = onPriceList,
@@ -321,22 +328,6 @@ private fun SettingsPage.rootCategory(): SettingsPage? {
         category = checkNotNull(category.parent)
     }
     return category
-}
-
-@Composable
-private fun SettingsPaneHeader(
-    sizing: AdaptivePaneSizing,
-    enabled: Boolean,
-    onWidthChange: (Int?) -> Unit,
-) {
-    val width = sizing.widthDp ?: return
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(Res.string.settings_action), Modifier.weight(1f),
-            style = MaterialTheme.typography.titleMedium)
-        IconButton(onClick = { onWidthChange(null) }, enabled = enabled, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Default.Refresh, stringResource(Res.string.adaptive_pane_reset))
-        }
-    }
 }
 
 @Composable

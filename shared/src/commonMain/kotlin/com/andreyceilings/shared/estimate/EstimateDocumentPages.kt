@@ -279,7 +279,7 @@ internal fun layoutQuickPdf(
         issuerHeader(details, issuer.logo, defaults, title, reference = null, date = null)
         rightParagraph(com.andreyceilings.shared.calculator.quickGeometryText(document.geometry, text, options.moneyFormat.region).joinToString("  ·  "))
         document.drawing?.let { drawingSection(labels.sections.getValue(EstimateDocumentSection.DRAWING), it, compact = true) }
-        table(document.rows, "", fixedFraction = options.moneyFormat.fixedFraction)
+        table(document.rows, fixedFraction = options.moneyFormat.fixedFraction)
         val money = options.moneyFormat
         val currency = document.currency
         val amounts = document.amounts
@@ -323,7 +323,7 @@ private fun DocumentPagination.roomSection(
     keep(80)
     pairedText(date, geometry)
     gap(8)
-    table(document.rows, document.measuredArea, fixedFraction = options.moneyFormat.fixedFraction)
+    table(document.rows, fixedFraction = options.moneyFormat.fixedFraction)
 
     val amounts = document.amounts
     val discountText = options.moneyFormat.region.decimal(com.andreyceilings.shared.livepricing.formatDiscountPercent(amounts.discountBasisPoints))
@@ -855,7 +855,6 @@ private class DocumentPagination(
 
     fun table(
         rows: List<FrozenEstimateDocument.Row>,
-        measuredArea: String,
         introduction: List<DocumentParagraph> = emptyList(),
         fixedFraction: Boolean,
     ) {
@@ -884,15 +883,7 @@ private class DocumentPagination(
         }
         val groupedRows = rows.groupBy { it.category }.values.flatten()
         groupedRows.forEachIndexed { index, row ->
-            val name = buildString {
-                append(row.title)
-                row.roundedAreaMilli?.let {
-                    appendLine()
-                    appendLine(labels.area.replace("%1\$s", region.decimal(measuredArea)))
-                    append(labels.roundedArea.replace("%1\$s", region.decimal(formatElementMilli(it))))
-                }
-            }
-            val values = listOf(name, unitLabels[row.unit] ?: row.unit, region.decimal(formatElementMilli(row.quantityMilli)),
+            val values = listOf(row.title, unitLabels[row.unit] ?: row.unit, region.decimal(formatElementMilli(row.quantityMilli)),
                 moneyNumber(row.unitPriceCents, fixedFraction, region.decimalSeparator),
                 moneyNumber(row.totalCents, fixedFraction, region.decimalSeparator))
             val cells = values.mapIndexed { index, text ->

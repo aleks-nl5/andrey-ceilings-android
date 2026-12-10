@@ -8,6 +8,7 @@ import com.andreyceilings.app.data.security.PortableBackupManager
 import com.andreyceilings.shared.db.DeferredAuditPhase
 import com.andreyceilings.shared.db.DeferredAuditStatus
 import java.io.File
+import java.io.IOException
 
 internal suspend fun inspectDatabase(db: CeilingsDatabase, lastCheckpoint: SettingsMessage?): SettingsMessage {
     val path = db.path
@@ -20,16 +21,7 @@ internal suspend fun inspectDatabase(db: CeilingsDatabase, lastCheckpoint: Setti
             else SettingsMessage(R.string.p8a_native_file_missing),
         )
     }
-    val plainSqlite = file.exists() && file.inputStream().use { input ->
-        ByteArray(16).also { buffer ->
-            var offset = 0
-            while (offset < buffer.size) {
-                val count = input.read(buffer, offset, buffer.size - offset)
-                if (count <= 0) break
-                offset += count
-            }
-        }.toString(Charsets.US_ASCII).startsWith("SQLite format 3")
-    }
+    val headerLabel = databaseHeaderLabel(file)
     val wal = db.walDiagnostics()
     val pageSize = wal.pageSizeBytes
     val pageCount = db.queryLong("PRAGMA page_count") ?: -1L
@@ -73,10 +65,32 @@ internal suspend fun inspectDatabase(db: CeilingsDatabase, lastCheckpoint: Setti
         SettingsMessage(R.string.p8a_native_files, SettingsMessage.join(fileInfo, "\n")),
         SettingsMessage(
             R.string.p8a_native_cipher, cipherVersion ?: SettingsMessage(R.string.p8a_native_no_cipher_version),
-            schemaStatus, SettingsMessage(if (plainSqlite) R.string.p8a_native_plain_header else R.string.p8a_native_no_plain_header),
+            schemaStatus, SettingsMessage(headerLabel),
         ),
     )
     return SettingsMessage.join(report, "\n\n")
+}
+
+/** Absence of evidence is not evidence that the file is encrypted. */
+internal fun databaseHeaderLabel(file: File): Int = try {
+    file.inputStream().use { input ->
+        val header = ByteArray(16)
+        var offset = 0
+        while (offset < header.size) {
+            val count = input.read(header, offset, header.size - offset)
+            if (count <= 0) break
+            offset += count
+        }
+        when {
+            offset != header.size -> R.string.p8a_native_header_unavailable
+            header.contentEquals("SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)) -> R.string.p8a_native_plain_header
+            else -> R.string.p8a_native_no_plain_header
+        }
+    }
+} catch (_: IOException) {
+    R.string.p8a_native_header_unavailable
+} catch (_: SecurityException) {
+    R.string.p8a_native_header_unavailable
 }
 
 internal fun createDatabaseDump(context: Context, db: CeilingsDatabase): File {

@@ -8,6 +8,29 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit.SECONDS
 
 class CalendarReminderDeliveryTest {
+    @Test fun notificationRetryUsesSettingsOnlyAfterPromptWasAttemptedAndRationaleIsUnavailable() {
+        assertFalse(useNotificationSettingsForRetry(false, false))
+        assertFalse(useNotificationSettingsForRetry(false, true))
+        assertFalse(useNotificationSettingsForRetry(true, true))
+        assertTrue(useNotificationSettingsForRetry(true, false))
+        assertEquals(ReminderSetupStep.NEXT, reminderSetupAfterResult(ReminderSetupStep.NOTIFICATION_SETTINGS, true))
+        assertEquals(ReminderSetupStep.IDLE, reminderSetupAfterResult(ReminderSetupStep.NOTIFICATION_SETTINGS, false))
+    }
+
+    @Test fun permissionSetupOnlyRequestsMissingPrerequisitesInOrderAndStopsOnDenial() {
+        assertEquals(ReminderSetupStep.NOTIFICATIONS, nextReminderSetupStep(false, false, false))
+        assertEquals(ReminderSetupStep.EXACT, nextReminderSetupStep(true, false, false))
+        assertEquals(ReminderSetupStep.CHANNEL, nextReminderSetupStep(true, true, false))
+        assertEquals(ReminderSetupStep.IDLE, nextReminderSetupStep(true, true, true))
+        assertEquals(ReminderSetupStep.NEXT, reminderSetupAfterResult(ReminderSetupStep.NOTIFICATIONS, true))
+        assertEquals(ReminderSetupStep.IDLE, reminderSetupAfterResult(ReminderSetupStep.NOTIFICATIONS, false))
+        assertEquals(ReminderSetupStep.NEXT, reminderSetupAfterResult(ReminderSetupStep.EXACT, true))
+        assertEquals(ReminderSetupStep.IDLE, reminderSetupAfterResult(ReminderSetupStep.EXACT, false))
+        assertEquals(ReminderSetupStep.IDLE, reminderSetupAfterResult(ReminderSetupStep.CHANNEL, false))
+        assertEquals(ReminderSetupStep.IDLE, reminderSetupAfterResult(ReminderSetupStep.CHANNEL, true))
+        assertEquals(ReminderSetupStep.IDLE, reminderSetupAfterResult(ReminderSetupStep.IDLE, true))
+    }
+
     @Test fun batchesIdenticalAndAdjacentTriggersAndRefillsAfterWakeWithoutUi() {
         val alerts = List(300) { 100L } + List(200) { 101L } + (102L..280L)
         val scheduled = exactReminderWakeups(alerts, 128)

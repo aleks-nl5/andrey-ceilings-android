@@ -782,7 +782,8 @@ fun WorkEditor(
     }
     externalConflict?.let { warning ->
         AlertDialog(onDismissRequest = { if (!busy) externalConflict = null },
-            title = { Text(stringResource(Res.string.p7b_busy_conflicts)) },
+            title = { Text(stringResource(if (warning.second == CalendarAvailability.Unknown)
+                Res.string.p7b_busy_unavailable_title else Res.string.p7b_busy_conflicts)) },
             text = {
                 when (val evidence = warning.second) {
                     CalendarAvailability.Unknown -> Text(stringResource(Res.string.p7b_busy_unknown))
@@ -799,7 +800,8 @@ fun WorkEditor(
             },
             dismissButton = { TextButton(onClick = { externalConflict = null }) { Text(stringResource(Res.string.p5d_cancel)) } },
             confirmButton = { TextButton(enabled = !busy, onClick = { save(externalConfirmation = warning) }) {
-                Text(stringResource(Res.string.work_save_anyway))
+                Text(stringResource(if (warning.second == CalendarAvailability.Unknown)
+                    Res.string.p7b_busy_save_unchecked else Res.string.work_save_anyway))
             } })
     }
     conflict?.let { found ->
@@ -995,12 +997,15 @@ internal fun WorkTimeField(value: String, label: StringResource, modifier: Modif
             is24Hour = !region.twelveHourClock)
         var dial by remember { mutableStateOf(true) }
         Dialog(onDismissRequest = { open = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(6.dp).imePadding(), contentAlignment = Alignment.Center) {
+            val horizontal = dial && maxWidth >= 600.dp && maxHeight < 540.dp
             Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.widthIn(max = 360.dp).padding(6.dp).imePadding()) {
+                modifier = Modifier.widthIn(max = if (horizontal) 600.dp else 360.dp)) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(stringResource(label), Modifier.align(Alignment.Start), style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(10.dp))
-                    if (dial) TimePicker(time) else TimeInput(time)
+                    if (dial) TimePicker(time, layoutType = if (horizontal) TimePickerLayoutType.Horizontal
+                        else TimePickerLayoutType.Vertical) else TimeInput(time)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { dial = !dial }) {
                             Icon(if (dial) Icons.Default.Keyboard else Icons.Default.Schedule, stringResource(Res.string.work_switch_time_input))
@@ -1012,6 +1017,7 @@ internal fun WorkTimeField(value: String, label: StringResource, modifier: Modif
                         }
                     }
                 }
+            }
             }
         }
     }

@@ -109,6 +109,7 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
                     store.updateIntegrationSettings { it.copy(remindersEnabled = enabled,
                         remindersRequested = if (enabled) true else it.remindersRequested) }
                     platform.remindersChanged()
+                    if (enabled && !platform.remindersReady) platform.requestReminders()
                 }
             }
             if (!platform.remindersReady) {
@@ -117,11 +118,14 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
                 TextButton(onClick = platform::requestReminders, enabled = !busy) {
                     Text(stringResource(Res.string.p7b_allow_reminders))
                 }
+                TextButton(onClick = platform::openReminderAppSettings, enabled = !busy) {
+                    Text(stringResource(Res.string.p11b_notification_settings))
+                }
             }
             Text(stringResource(if (platform.exactAlarmsGranted) Res.string.p7b_exact_allowed else Res.string.p7b_exact_denied),
                 style = MaterialTheme.typography.bodyMedium)
-            if (!platform.exactAlarmsGranted) TextButton(onClick = platform::requestExactAlarms) {
-                Text(stringResource(Res.string.p7b_exact_open))
+            if (platform.remindersReady && platform.showBackgroundAutostartGuidance && settings.remindersEnabled) {
+                Text(stringResource(Res.string.p11b_oem_autostart_help), style = MaterialTheme.typography.bodySmall)
             }
             IntegrationSwitch(Res.string.p7b_lock_full, !settings.privateLockscreen, !busy) { full ->
                 perform {

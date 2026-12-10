@@ -14,6 +14,7 @@ import com.andreyceilings.app.data.PerformanceDiagnosticsLog
 import com.andreyceilings.app.data.PerformanceDiagnosticsSettings
 import com.andreyceilings.app.data.backup.AutomaticBackupScheduler
 import com.andreyceilings.app.data.backup.AutomaticBackupSettings
+import com.andreyceilings.app.data.backup.AutomaticBackupTrigger
 import com.andreyceilings.app.data.backup.BackupPasswordStore
 import com.andreyceilings.app.data.backup.BackupFileNames
 import com.andreyceilings.app.data.backup.automaticBackupPublication
@@ -21,6 +22,7 @@ import com.andreyceilings.app.data.backup.BackupSchedule
 import com.andreyceilings.app.data.db.CeilingsDatabase
 import com.andreyceilings.app.data.db.DatabaseStartupDiagnostics
 import com.andreyceilings.app.data.security.PortableBackupManager
+import com.andreyceilings.app.data.security.InsufficientInternalStorage
 import com.andreyceilings.app.data.security.PortableBackupEnvelope
 import com.andreyceilings.shared.db.UnsupportedDatabaseVersion
 import com.andreyceilings.app.data.security.PortableBackupPayload
@@ -42,6 +44,14 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal fun internalStorageFailure(failure: Throwable): InsufficientInternalStorage? =
+    generateSequence(failure) { it.cause }.take(12).filterIsInstance<InsufficientInternalStorage>().firstOrNull()
+
+private fun internalStorageMessage(failure: Throwable): SettingsMessage? =
+    internalStorageFailure(failure)?.let {
+        SettingsMessage(R.string.p8a_native_internal_storage, it.availableMiB, it.requiredMiB)
+    }
 
 /** Holds only in-memory operation state so a configuration change can finish a SAF round trip. */
 internal class AndroidSettingsOperations(private val context: Application) : ViewModel() {
@@ -216,8 +226,11 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                 portableStatus = SettingsMessage(R.string.p8a_native_portable_ready)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
-                if (isVisit(SettingsPage.BACKUP, visit)) portableStatus = SettingsMessage(R.string.p8a_native_portable_create_error)
+            } catch (failure: Exception) {
+                if (isVisit(SettingsPage.BACKUP, visit)) {
+                    portableStatus = internalStorageMessage(failure)
+                        ?: SettingsMessage(R.string.p8a_native_portable_create_error)
+                }
             } finally {
                 secret.fill(Char.MIN_VALUE)
                 bytes?.fill(0)
@@ -341,7 +354,8 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                 if (page == SettingsPage.RESTORE && pageVisit == visit) {
                     val version = generateSequence<Throwable>(failure) { it.cause }.take(12)
                         .filterIsInstance<UnsupportedDatabaseVersion>().firstOrNull()
-                    restoreStatus = if (version == null) SettingsMessage(R.string.p8a_native_restore_invalid)
+                    restoreStatus = internalStorageMessage(failure)
+                        ?: if (version == null) SettingsMessage(R.string.p8a_native_restore_invalid)
                         else SettingsMessage(R.string.p8a_native_restore_schema, version.found, version.minimum, version.maximum)
                 }
             } finally {
@@ -391,7 +405,8 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                     // Null is a real result, not "no result yet": drop the closed handle.
                     reopenCompleted = true
                     val diagnostic = DatabaseStartupDiagnostics.report(failure)
-                    restoreStatus = SettingsMessage(R.string.p8a_native_restore_failed, diagnostic.code)
+                    restoreStatus = internalStorageMessage(failure)
+                        ?: SettingsMessage(R.string.p8a_native_restore_failed, diagnostic.code)
                     return@launch
                 }
                 reopenedDatabase = restored
@@ -487,9 +502,7 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         } else if (!AutomaticBackupSettings.backgroundEnabled(context)) {
             confirmingDisable = true
         } else {
-            AutomaticBackupScheduler.disablePeriodic(context)
-            AutomaticBackupSettings.setPeriodicEnabled(context, false)
-            periodic = false
+            disableSingleBackupMode(AutomaticBackupTrigger.PERIODIC)
         }
     }
 
@@ -503,8 +516,49 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
         } else if (!AutomaticBackupSettings.periodicEnabled(context)) {
             confirmingDisable = true
         } else {
-            AutomaticBackupSettings.setBackgroundEnabled(context, false)
-            background = false
+            disableSingleBackupMode(AutomaticBackupTrigger.BACKGROUND)
+        }
+    }
+
+    private fun disableSingleBackupMode(trigger: AutomaticBackupTrigger) {
+        val visit = pageVisit
+        automaticBusy = true
+        automaticStatus = SettingsMessage(R.string.p8a_native_disable_mode_running)
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    val cancellation = automaticBackupPublication.serializeTriggerDisable(trigger) {
+                        // MainActivity.onStop also enqueues on Main. Keep the preference
+                        // change and cancellation submission in the same main-thread turn.
+                        withContext(Dispatchers.Main.immediate) {
+                            when (trigger) {
+                                AutomaticBackupTrigger.PERIODIC -> {
+                                    AutomaticBackupSettings.setPeriodicEnabled(context, false)
+                                    AutomaticBackupScheduler.disablePeriodic(context)
+                                }
+                                AutomaticBackupTrigger.BACKGROUND -> {
+                                    AutomaticBackupSettings.setBackgroundEnabled(context, false)
+                                    AutomaticBackupScheduler.disableBackground(context)
+                                }
+                            }
+                        }
+                    }
+                    // Do not allow re-enable until WorkManager commits cancellation.
+                    // Never wait on Main or hold the publication mutex for this future.
+                    cancellation.result.get()
+                }
+                if (isVisit(SettingsPage.BACKUP, visit)) automaticStatus = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (isVisit(SettingsPage.BACKUP, visit)) {
+                    automaticStatus = SettingsMessage(R.string.p8a_native_disable_mode_error)
+                }
+            } finally {
+                periodic = AutomaticBackupSettings.periodicEnabled(context)
+                background = AutomaticBackupSettings.backgroundEnabled(context)
+                automaticBusy = false
+            }
         }
     }
 
@@ -718,9 +772,10 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                 databaseDumpStatus = SettingsMessage(R.string.p8a_native_dump_ready)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
                 if (database === db && isDiagnosticsVisit(visit)) {
-                    databaseDumpStatus = SettingsMessage(R.string.p8a_native_dump_prepare_error)
+                    databaseDumpStatus = internalStorageMessage(failure)
+                        ?: SettingsMessage(R.string.p8a_native_dump_prepare_error)
                 }
             } finally {
                 snapshot?.delete()

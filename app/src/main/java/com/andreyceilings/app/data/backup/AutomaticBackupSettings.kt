@@ -32,10 +32,12 @@ object AutomaticBackupSettings {
 
     fun setPeriodicEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_PERIODIC, enabled).apply()
+        if (!enabled) automaticBackupPublication.invalidateTrigger(AutomaticBackupTrigger.PERIODIC)
     }
 
     fun setBackgroundEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_BACKGROUND, enabled).apply()
+        if (!enabled) automaticBackupPublication.invalidateTrigger(AutomaticBackupTrigger.BACKGROUND)
     }
 
     /** Disable both triggers atomically before asynchronous file cleanup. */
@@ -50,6 +52,9 @@ object AutomaticBackupSettings {
             preferences.edit().remove(LEGACY_KEY_DATABASE_CHANGE).apply()
         }
     }
+
+    internal fun triggerEnabled(context: Context, trigger: AutomaticBackupTrigger): Boolean =
+        trigger.enabled(periodicEnabled(context), backgroundEnabled(context))
 
     fun anyEnabled(context: Context) =
         periodicEnabled(context) || backgroundEnabled(context)

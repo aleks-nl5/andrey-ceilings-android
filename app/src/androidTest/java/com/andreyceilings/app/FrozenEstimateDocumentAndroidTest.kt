@@ -170,6 +170,9 @@ class FrozenEstimateDocumentAndroidTest {
                     assertTrue(text.contains("Кошторис робіт"), text)
                     assertTrue(text.contains("13,7608"), text)
                     assertTrue(text.contains("13,761"), text)
+                    val ukrainianLayoutText = (0 until pages.count).joinToString(" ") { pages.pageText(it) }
+                    assertEquals(1, Regex("13,7608").findAll(ukrainianLayoutText).count(), ukrainianLayoutText)
+                    assertFalse("До 0,001" in ukrainianLayoutText, ukrainianLayoutText)
                     assertTrue(text.contains("1376,10"), text)
                     assertTrue(Regex("Кількість").findAll(text).count() > 1, text)
                     assertTrue(text.contains("Узгоджений текст, рядок 100"), text)
@@ -182,6 +185,7 @@ class FrozenEstimateDocumentAndroidTest {
                     val englishText = (0 until english.count).joinToString(" ") { english.pageText(it) }
                     assertTrue("Work estimate" in englishText, englishText)
                     assertTrue("1376.10" in englishText, englishText)
+                    assertEquals(1, Regex("13[.]7608").findAll(englishText).count(), englishText)
                     // Page text follows drawing order: the unit/quantity/price
                     // cells can appear between wrapped lines of the same title.
                     // Verify every occurrence of each original title fragment.
@@ -329,6 +333,7 @@ class FrozenEstimateDocumentAndroidTest {
                 val pages = rendered[1]
                 val renderedPages = exportPages(pages)
                 val compactText = renderedPages.joinToString("")
+                assertFalse("До0,001" in compactText, compactText)
                 assertTrue(pages.count > 1)
                 assertTrue(renderedPages.all { "Зведенийкошторис" in it }, compactText)
                 assertTrue("Квартира/Центр" in compactText && "Позиція" in compactText, compactText)
