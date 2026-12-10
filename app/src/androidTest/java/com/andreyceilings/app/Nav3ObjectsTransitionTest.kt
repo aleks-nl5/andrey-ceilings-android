@@ -29,7 +29,9 @@ import org.junit.Rule
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
+/** Narrow nested Objects host; the outer production adapter is covered by Nav3AppRootBackTest. */
 class Nav3ObjectsTransitionTest {
     @get:Rule val compose = createComposeRule()
 
@@ -89,6 +91,7 @@ class Nav3ObjectsTransitionTest {
                 val editorGeneration = generation.longValue
                 compose.runOnIdle {
                     navigationHost.begin(ceiling, 0, 0, editorGeneration, true)
+                    assertTrue(navigationHost.revalidate(ceiling, 0, 0, editorGeneration, true))
                     navigationHost.progress(ceiling, 0, 0, editorGeneration, true, 0.6f, true)
                 }
                 compose.waitForIdle()
@@ -97,6 +100,7 @@ class Nav3ObjectsTransitionTest {
                 compose.runOnIdle {
                     assertEquals(ceiling, route.value)
                     navigationHost.begin(ceiling, 0, 0, editorGeneration, true)
+                    assertTrue(navigationHost.revalidate(ceiling, 0, 0, editorGeneration, true))
                     navigationHost.progress(ceiling, 0, 0, editorGeneration, true, 0.6f, false)
                 }
                 compose.waitForIdle()

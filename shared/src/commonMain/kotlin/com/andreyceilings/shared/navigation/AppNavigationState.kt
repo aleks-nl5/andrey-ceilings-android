@@ -117,6 +117,12 @@ data class AppNavigationState(
             copy(settingsPage = page)
         } else this
 
+    /** Wide settings category selection uses the same canonical page hierarchy.
+     * The host must submit the result through its existing guarded transition. */
+    fun selectSettingsCategory(page: SettingsPage): AppNavigationState =
+        if (current == AppRoute.SETTINGS && !quickMeasurement && page.parent == SettingsPage.ROOT &&
+            page != settingsPage) copy(settingsPage = page) else this
+
     fun openProject(projectId: Long): AppNavigationState =
         if (current != AppRoute.OBJECTS || projectId <= 0) this
         else if (projectDetails?.projectId == projectId && measurementDetails == null && measurementCreate == null && measurementEdit == null) this

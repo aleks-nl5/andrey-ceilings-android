@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -22,6 +23,8 @@ import com.andreyceilings.shared.measurement.LocalMeasurementEditorLifecycleObse
 import com.andreyceilings.shared.measurement.MeasurementCreateDraft
 import com.andreyceilings.shared.measurement.MeasurementCreateStore
 import com.andreyceilings.shared.measurement.MeasurementOutlineDraft
+import com.andreyceilings.shared.navigation.AndroidObjectsNavigation
+import com.andreyceilings.shared.navigation.rememberAndroidAppNavigation
 import com.andreyceilings.shared.navigation.AppNavigationState
 import com.andreyceilings.shared.navigation.AppQuickCreate
 import com.andreyceilings.shared.navigation.AppRoute
@@ -30,11 +33,40 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import org.junit.Rule
 import org.junit.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Real AppRoot, real isolated SQLCipher store, actual Activity ordinary Back entry. */
 class Nav3AppRootBackTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    // Exercise the same adapter factory as AppRoot. A successful route pop alone
+    // cannot establish that the isolated visual Back bridge admitted the gesture.
+    @Test fun outerAppAdapterAdmitsProjectedEditorBackAndRejectsStaleOrigin() {
+        val project = AppNavigationState().selectTab(AppRoute.OBJECTS).openProject(7)
+        val global = AppNavigationState().selectTab(AppRoute.MEASUREMENTS)
+        lateinit var adapter: AndroidObjectsNavigation
+        compose.setContent {
+            val navigation = rememberAndroidAppNavigation()
+            SideEffect { adapter = navigation }
+        }
+        compose.runOnIdle {
+            for (parent in listOf(project, global)) {
+                val editor = parent.openCeilingWorkspace(7, 42)
+                assertTrue(adapter.hasAppParent(editor))
+                adapter.begin(editor, 1, 2, 3L, true)
+                assertTrue(adapter.revalidate(editor, 1, 2, 3L, true))
+                adapter.cancel()
+                assertFalse(adapter.revalidate(editor, 1, 2, 3L, true))
+                adapter.begin(editor, 1, 2, 3L, true)
+                assertFalse(adapter.revalidate(editor, 1, 2, 4L, true))
+                assertFalse(adapter.revalidate(editor, 1, 2, 3L, true))
+                adapter.begin(editor, 1, 2, 3L, false)
+                assertFalse(adapter.revalidate(editor, 1, 2, 3L, true))
+            }
+            adapter.reset()
+        }
+    }
 
     @Test fun quickCreateIsConsumedOnceAndTheRegistryKeepsItsDialog() {
         val context = ApplicationProvider.getApplicationContext<Context>()

@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.andreyceilings.app.data.db.CeilingsDatabase
 import com.andreyceilings.shared.objects.CardSwipeState
@@ -76,6 +77,9 @@ internal fun ObjectsClientsHost(
     onProjectCalendar: ((String) -> Unit)? = null,
     foreground: Boolean = true,
     onOpenQuoteRevision: ((String?) -> Unit)? = null,
+    bottomChromeReserve: Dp = 84.dp,
+    onPaneWidthChange: ((Int?) -> Unit)? = null,
+    allowPaneInput: () -> Boolean = { true },
 ) {
     val context = LocalContext.current
     val store = remember(database) {
@@ -112,6 +116,8 @@ internal fun ObjectsClientsHost(
 
     ObjectsClientsScreen(
         foreground = foreground,
+        onPaneWidthChange = onPaneWidthChange,
+        allowPaneInput = allowPaneInput,
         onOpenQuoteRevision = onOpenQuoteRevision,
         rows = rows,
         rowsReady = loadedRows != null,
@@ -148,7 +154,7 @@ internal fun ObjectsClientsHost(
         contentPadding = PaddingValues(
             start = 16.dp, end = 16.dp,
             top = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding() + 72.dp,
-            bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + 84.dp
+            bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + bottomChromeReserve
         ),
         editorContentPadding = measurementEditorPadding(),
         onSaveClient = { id, draft ->

@@ -1,7 +1,20 @@
 package com.andreyceilings.shared.calendar
 
+import com.andreyceilings.shared.settings.LocalSettingsPageActive
+
 import com.andreyceilings.shared.localization.LocalRegionalFormat
 import com.andreyceilings.shared.ui.CeilingsLoadingBar
+import com.andreyceilings.shared.adaptive.AdaptiveLayoutPolicy
+import com.andreyceilings.shared.adaptive.AdaptivePaneResizeHandle
+import com.andreyceilings.shared.adaptive.LocalWorkspacePreferences
+import com.andreyceilings.shared.adaptive.LocalWorkspaceSplitAllowed
+import com.andreyceilings.shared.adaptive.WorkspaceSection
+import com.andreyceilings.shared.adaptive.LocalWorkspaceSpacing
+import com.andreyceilings.shared.adaptive.WorkspaceSpacing
+import com.andreyceilings.shared.adaptive.rememberAdaptivePaneSizing
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -70,7 +83,7 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Instant
 
-enum class CalendarDisplayMode { WEEK, MONTH, LIST }
+enum class CalendarDisplayMode { WEEK, MONTH, LIST, DAY }
 
 // Outgoing AnimatedContent must retain its own mode and weekday layout.
 private data class CalendarVisualPeriod(val range: WorkDateRange, val mode: CalendarDisplayMode, val firstDay: DayOfWeek)
@@ -103,6 +116,8 @@ fun WorkCalendarScreen(
     onShowWeekNumbersChange: ((Boolean) -> Unit)? = null,
     foreground: Boolean = true,
     ownsEntry: () -> Boolean = { true },
+    onPaneWidthChange: ((Int?) -> Unit)? = null,
+    onPaneCollapsedChange: ((Boolean) -> Unit)? = null,
 ) {
     var retry by remember { mutableIntStateOf(0) }
     val optionsRead = key(retry) { calendarOptionsState(store) }
@@ -194,6 +209,7 @@ fun WorkCalendarScreen(
     val types = remember(options?.types) { options?.types.orEmpty().associateBy { it.code } }
 
     fun movePeriod(direction: Int) {
+        if (!foreground || !ownsEntry()) return
         dateValue = nextPeriod(date, mode, direction).toString()
         scope.launch { list.scrollToItem(0) }
     }
@@ -233,38 +249,80 @@ fun WorkCalendarScreen(
     val read = if (query.isBlank()) period else search
     val fabBottom = if (onClose == null) maxOf(CeilingsCreateFabBottomInset, contentPadding.calculateBottomPadding() + 8.dp) else 8.dp
     val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val section = WorkspaceSection.CALENDAR
+    val available = (maxWidth - contentPadding.calculateStartPadding(direction) -
+        contentPadding.calculateEndPadding(direction)).value.toInt()
+    val wideAvailable = LocalWorkspaceSplitAllowed.current && onPaneWidthChange != null &&
+        onPaneCollapsedChange != null && projectFilter == null && onClose == null &&
+        AdaptiveLayoutPolicy.paneWidth(section, available) != null
+    val canSplit = wideAvailable && query.isBlank() && (mode == CalendarDisplayMode.WEEK || mode == CalendarDisplayMode.MONTH)
+    val collapsed = section in LocalWorkspacePreferences.current.collapsedPanes
+    val sizing = rememberAdaptivePaneSizing(section, available, allowed = canSplit)
+    val paneWidth = sizing.widthDp
+    val split = paneWidth != null
+    val plannerList = rememberLazyListState()
+    val gap = if (LocalWorkspaceSpacing.current == WorkspaceSpacing.COMPACT) 3.dp else 4.dp
+    fun ownsInput() = foreground && ownsEntry()
+    LaunchedEffect(split) { swipes.dismiss() }
     CeilingsScreenScaffold(
         modifier = Modifier.dismissCardSwipeOnInteraction(swipes),
-        contentPadding = PaddingValues(start = contentPadding.calculateLeftPadding(direction), end = contentPadding.calculateRightPadding(direction),
+        contentPadding = PaddingValues(start = contentPadding.calculateStartPadding(direction), end = contentPadding.calculateEndPadding(direction),
             top = contentPadding.calculateTopPadding(), bottom = maxOf(contentPadding.calculateBottomPadding(), fabBottom + 84.dp)),
         windowInsets = WindowInsets(0, 0, 0, 0),
         topGradient = {},
         bottomGradient = false,
         overlay = {
-            ObjectsClientsCreateFab(fabVisible && store != null, stringResource(Res.string.work_add),
+            ObjectsClientsCreateFab(foreground && fabVisible && store != null, stringResource(Res.string.work_add),
                 Modifier.align(Alignment.BottomEnd).padding(end = CeilingsCreateFabEndInset, bottom = fabBottom)) {
-                swipes.dismiss()
-                onEdit(CalendarEditorRoute.Create(date, projectFilter))
+                if (ownsInput()) {
+                    swipes.dismiss()
+                    onEdit(CalendarEditorRoute.Create(date, projectFilter))
+                }
             }
         }
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().nestedScroll(fabScroll), state = list, contentPadding = padding,
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // One planner body and one event list, never a second data observer.
+        val plannerItems: LazyListScope.() -> Unit = {
             item("calendar-controls") {
                 Column {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (onClose != null) IconButton(onClose) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(Res.string.p5d_cancel))
                         }
-                        if (projectFilter == null) CalendarDisplayMode.entries.forEach {
-                            FilterChip(selected = mode == it, onClick = { onMode(it) },
-                                label = { Text(stringResource(it.label()), maxLines = 1, style = MaterialTheme.typography.bodyMedium) })
+                        if (projectFilter == null) {
+                            val modes = CalendarDisplayMode.entries.filter {
+                                it != CalendarDisplayMode.DAY || wideAvailable || mode == CalendarDisplayMode.DAY
+                            }
+                            if (modes.size > 3) Row(
+                                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                modes.forEach {
+                                    FilterChip(selected = mode == it, onClick = { if (ownsInput()) onMode(it) },
+                                        label = { Text(stringResource(it.label()), maxLines = 1) })
+                                }
+                            } else modes.forEach {
+                                FilterChip(selected = mode == it, onClick = { if (ownsInput()) onMode(it) },
+                                    label = { Text(stringResource(it.label()), maxLines = 1, style = MaterialTheme.typography.bodyMedium) })
+                            }
                         }
-                        Spacer(Modifier.weight(1f))
-                        TodayButton(today) { dateValue = null; scope.launch { list.scrollToItem(0) } }
+                        if (!wideAvailable && mode != CalendarDisplayMode.DAY) Spacer(Modifier.weight(1f))
+                        TodayButton(today) { if (ownsInput()) { dateValue = null; scope.launch { list.scrollToItem(0) } } }
                         IconButton(onClick = { expanded = !expanded }) {
                             Icon(Icons.Default.FilterList, stringResource(Res.string.work_filters),
                                 tint = if (expanded || type != null || status != null || project != projectFilter) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                    if (canSplit) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(
+                                enabled = ownsInput(),
+                                onClick = { if (ownsInput()) onPaneCollapsedChange?.invoke(!collapsed) },
+                            ) {
+                                Icon(if (collapsed) Icons.Default.ExpandMore else Icons.Default.ExpandLess, null)
+                                Text(stringResource(if (collapsed) Res.string.adaptive_show_day_pane else Res.string.adaptive_hide_day_pane))
+                            }
                         }
                     }
                     if (foreground && expanded) {
@@ -337,14 +395,17 @@ fun WorkCalendarScreen(
                         IconButton(onClick = { movePeriod(-1) }) {
                             Icon(Icons.Default.ChevronLeft, stringResource(Res.string.work_previous))
                         }
-                        Text(if (visualMode == CalendarDisplayMode.MONTH) LocalRegionalFormat.current.monthYear(visualRange.from.shift(7))
-                            else "${visualRange.from.displayDate()} – ${visualRange.through.displayDate()}",
+                        Text(when (visualMode) {
+                            CalendarDisplayMode.MONTH -> LocalRegionalFormat.current.monthYear(visualRange.from.shift(7))
+                            CalendarDisplayMode.DAY -> visualRange.from.displayDate()
+                            else -> "${visualRange.from.displayDate()} – ${visualRange.through.displayDate()}"
+                        },
                             style = MaterialTheme.typography.titleMedium)
                         IconButton(onClick = { movePeriod(1) }) {
                             Icon(Icons.Default.ChevronRight, stringResource(Res.string.work_next))
                         }
                     }
-                    if (visualMode != CalendarDisplayMode.LIST) {
+                    if (visualMode == CalendarDisplayMode.WEEK || visualMode == CalendarDisplayMode.MONTH) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             if (showWeekNumbers) Box(Modifier.width(30.dp).height(28.dp)
                                 .clip(RoundedCornerShape(9.dp)).background(weekdayBackground), contentAlignment = Alignment.Center) {
@@ -379,9 +440,14 @@ fun WorkCalendarScreen(
                                         val container = if (selected) MaterialTheme.colorScheme.primaryContainer
                                             else if (!workday) weekendBackground
                                             else Color.Transparent
-                                        Column(Modifier.weight(1f).heightIn(min = 43.dp)
+                                        Column(Modifier.weight(1f).heightIn(min = if (split) 56.dp else 43.dp)
                                             .clip(RoundedCornerShape(22.dp)).background(container)
-                                            .clickable { dateValue = day.toString() }.padding(vertical = 4.dp),
+                                            .clickable(enabled = ownsInput()) {
+                                                if (ownsInput()) {
+                                                    dateValue = day.toString()
+                                                    if (split) scope.launch { list.scrollToItem(0) }
+                                                }
+                                            }.padding(vertical = 4.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally) {
                                             Text(day.day.toString(), color = if (day == today) MaterialTheme.colorScheme.primary
                                                 else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
@@ -404,6 +470,18 @@ fun WorkCalendarScreen(
                 }
             }
             }
+            }
+        }
+        val eventItems: LazyListScope.() -> Unit = {
+            if (split) item("adaptive-day-header") {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(date.displayDate(), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    val changeWidth = checkNotNull(onPaneWidthChange)
+                    IconButton(onClick = { if (ownsInput()) changeWidth(null) },
+                        enabled = ownsInput(), modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Refresh, stringResource(Res.string.adaptive_pane_reset))
+                    }
+                }
             }
             if (read is CalendarRead.Unavailable || store == null || optionsRead is CalendarRead.Unavailable) item("calendar-error") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -464,6 +542,37 @@ fun WorkCalendarScreen(
                 }
             }
         }
+        Row(
+            Modifier.fillMaxSize().then(if (split) Modifier.padding(
+                start = padding.calculateStartPadding(direction), end = padding.calculateEndPadding(direction),
+            ) else Modifier),
+            horizontalArrangement = Arrangement.Start,
+        ) {
+            val verticalPadding = if (split) PaddingValues(
+                top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding(),
+            ) else padding
+            if (paneWidth != null) {
+                LazyColumn(Modifier.weight(1f).fillMaxHeight(), state = plannerList,
+                    contentPadding = verticalPadding, verticalArrangement = Arrangement.spacedBy(gap),
+                    content = plannerItems)
+                val changeWidth = checkNotNull(onPaneWidthChange)
+                AdaptivePaneResizeHandle(section, sizing.contentWidthDp, paneWidth, sizing.preview,
+                    { if (ownsInput()) changeWidth(it) }, { if (ownsInput()) changeWidth(null) },
+                    modifier = Modifier.align(Alignment.CenterVertically), enabled = ownsInput())
+            }
+            key("calendar-event-body") {
+                LazyColumn(
+                    (if (paneWidth != null) Modifier.width(paneWidth.dp) else Modifier.weight(1f))
+                        .fillMaxHeight().nestedScroll(fabScroll),
+                    state = list, contentPadding = verticalPadding,
+                    verticalArrangement = Arrangement.spacedBy(gap),
+                ) {
+                    if (!split) plannerItems()
+                    eventItems()
+                }
+            }
+        }
+    }
     }
 }
 
@@ -658,16 +767,17 @@ internal fun CalendarMenu(label: String, modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null, fillWidth: Boolean = false, menuModifier: Modifier = Modifier,
     keepOpenOnLabelChange: Boolean = false, labelMaxLines: Int = 1,
     options: @Composable ColumnScope.() -> Unit) {
+    val pageActive = LocalSettingsPageActive.current
     var expanded by remember { mutableStateOf(false) }
-    LaunchedEffect(label) { if (!keepOpenOnLabelChange) expanded = false }
+    LaunchedEffect(label, pageActive) { if (!pageActive || !keepOpenOnLabelChange) expanded = false }
     Box(modifier) {
-        OutlinedButton(onClick = { expanded = !expanded }, modifier = (if (fillWidth) Modifier.fillMaxWidth() else Modifier).heightIn(min = 48.dp),
+        OutlinedButton(onClick = { if (pageActive) expanded = !expanded }, modifier = (if (fillWidth) Modifier.fillMaxWidth() else Modifier).heightIn(min = 48.dp),
             contentPadding = PaddingValues(horizontal = 9.dp, vertical = 2.dp)) {
             if (leading != null) { leading(); Spacer(Modifier.width(6.dp)) }
             Text(label, maxLines = labelMaxLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp))
         }
-        CeilingsPopupMenu(expanded, { expanded = false }, modifier = menuModifier) {
+        CeilingsPopupMenu(expanded && pageActive, { expanded = false }, modifier = menuModifier) {
             CompositionLocalProvider(LocalCalendarMenuClose provides { expanded = false }) { options() }
         }
     }
@@ -746,6 +856,7 @@ internal fun calendarRowIsoWeekNumber(firstDate: LocalDate): Int =
 internal fun periodOf(date: LocalDate, mode: CalendarDisplayMode, first: DayOfWeek): WorkDateRange {
     fun weekStart(day: LocalDate) = day.shift(-((day.dayOfWeek.ordinal - first.ordinal + 7) % 7))
     return when (mode) {
+        CalendarDisplayMode.DAY -> WorkDateRange(date, date)
         CalendarDisplayMode.WEEK -> weekStart(date).let { WorkDateRange(it, it.shift(6)) }
         CalendarDisplayMode.MONTH -> {
             val month = LocalDate(date.year, date.monthNumber, 1)
@@ -756,13 +867,15 @@ internal fun periodOf(date: LocalDate, mode: CalendarDisplayMode, first: DayOfWe
     }
 }
 
-private fun nextPeriod(date: LocalDate, mode: CalendarDisplayMode, direction: Int) = when (mode) {
+internal fun nextPeriod(date: LocalDate, mode: CalendarDisplayMode, direction: Int) = when (mode) {
+    CalendarDisplayMode.DAY -> date.shift(direction)
     CalendarDisplayMode.WEEK -> date.shift(direction * 7)
     CalendarDisplayMode.MONTH -> date.plus(DatePeriod(months = direction))
     CalendarDisplayMode.LIST -> date.shift(direction * 31)
 }
 
 private fun CalendarDisplayMode.label(): StringResource = when (this) {
+    CalendarDisplayMode.DAY -> Res.string.adaptive_calendar_day
     CalendarDisplayMode.WEEK -> Res.string.work_week
     CalendarDisplayMode.MONTH -> Res.string.work_month
     CalendarDisplayMode.LIST -> Res.string.work_list

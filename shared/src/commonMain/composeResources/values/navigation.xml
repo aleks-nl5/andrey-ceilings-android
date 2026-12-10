@@ -5,4 +5,6 @@
     <string name="route_prices">Прайс</string>
     <string name="route_calendar">Календар</string>
     <string name="route_create_object">Створити новий об’єкт</string>
+    <string name="adaptive_expand_navigation">Розгорнути навігацію</string>
+    <string name="adaptive_collapse_navigation">Згорнути навігацію</string>
 </resources>

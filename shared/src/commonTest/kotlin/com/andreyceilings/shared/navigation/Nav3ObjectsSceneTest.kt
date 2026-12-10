@@ -18,6 +18,40 @@ class Nav3ObjectsSceneTest {
     private val project = registry.openProject(7)
     private val ceiling = project.openCeilingWorkspace(7, 42)
 
+    @Test fun splitProjectionOnlyUsesRealRegistryAndProjectParents() {
+        assertTrue(nav3ObjectsSupportsSplit(registry))
+        assertTrue(nav3ObjectsSupportsSplit(project))
+        val next = project.openProject(8)
+        assertTrue(nav3ObjectsSupportsSplit(next))
+        assertEquals(registry, next.back())
+        assertEquals(false, nav3ObjectsSupportsSplit(ceiling))
+        assertEquals(false, nav3ObjectsSupportsSplit(project.createMeasurement(7)))
+        assertEquals(false, nav3ObjectsSupportsSplit(registry.requestQuickCreate(AppQuickCreate.OBJECT)))
+        assertEquals(false, nav3ObjectsSupportsSplit(project.openProjectQuote("revision-2")))
+        val calendar = AppNavigationState().selectTab(AppRoute.CALENDAR)
+        assertEquals(false, nav3ObjectsSupportsSplit(calendar.openCalendarProject(7)))
+        assertEquals(false, nav3ObjectsSupportsSplit(calendar.openCalendarCeiling(7, 42)))
+        assertTrue(nav3ObjectsSupportsSplit(calendar.navigate(AppRoute.OBJECTS).openProject(7)))
+    }
+
+    @Test fun separateEditorProjectionKeepsActualProjectViewportAsParent() {
+        val entries = AndroidAppSceneProjection.entries(ceiling)
+        assertEquals(project, entries[Nav3AppKey.Section(AppRoute.OBJECTS)])
+        assertEquals(ceiling, entries[Nav3AppKey.Ceiling(AppRoute.OBJECTS, 7, 42, false)])
+        assertTrue(AndroidAppSceneProjection.hasParent(ceiling))
+        assertEquals(project, ceiling.back())
+    }
+
+    @Test fun adaptiveRegistryGateCoversRootAndDetailWithoutChangingCompact() {
+        assertTrue(adaptiveRegistryOwnsInput(true, true, false, true))
+        assertEquals(false, adaptiveRegistryOwnsInput(true, true, false, false))
+        assertTrue(adaptiveRegistryOwnsInput(false, true, true, true))
+        assertEquals(false, adaptiveRegistryOwnsInput(false, true, true, false))
+        assertEquals(false, adaptiveRegistryOwnsInput(false, true, false, true))
+        assertTrue(adaptiveRegistryOwnsInput(true, false, false, false))
+        assertEquals(false, adaptiveRegistryOwnsInput(false, false, true, true))
+    }
+
     @Test fun projectedParentsFollowSettingsAndRealLinkedReturns() {
         val settings = project.navigate(AppRoute.SETTINGS)
         val appearance = settings.openSettingsPage(SettingsPage.APPEARANCE)

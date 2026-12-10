@@ -56,7 +56,10 @@ class PrMergeTriggerPolicyTest(unittest.TestCase):
             self.assertTrue(command.lstrip().startswith("--tests '*LineCreationSnapTest' --tests '*MeasurementFormattingTest'"))
         self.assertEqual(contents.count(":shared:jvmTest"), 1)
         command = contents.split(":shared:jvmTest", 1)[1].split("--stacktrace", 1)[0]
-        for test_class in ("PriceCsvCodecTest", "PriceCsvPolicyTest", "PriceCsvPersistenceTest"):
+        for test_class in (
+            "PriceCsvCodecTest", "PriceCsvPolicyTest", "PriceCsvPersistenceTest",
+            "AdaptiveLayoutPolicyTest", "DashboardAdaptiveRowsTest", "QuotePresentationTest",
+        ):
             self.assertIn(f"--tests '*{test_class}'", command)
         self.assertIn(":shared:linkDebugFrameworkIosSimulatorArm64", contents)
         for banned in (
@@ -70,6 +73,17 @@ class PrMergeTriggerPolicyTest(unittest.TestCase):
         contents = (ROOT / ".github/workflows/android-debug-apk.yml").read_text(encoding="utf-8")
         script = (ROOT / "ci/run-sqlcipher-instrumentation.sh").read_text(encoding="utf-8")
         self.assertIn("steps.release_recovery.outcome", contents)
+        gate = contents.split("- name: Enforce successful Android instrumentation", 1)[1].split(
+            "- name: Report Android emulator host diagnostics", 1
+        )[0]
+        self.assertIn("if: always()", gate)
+        self.assertIn('if [[ "$FIRST_OUTCOME" == "success" ]]; then', gate)
+        self.assertIn('elif [[ "$EMULATOR_LOST" == "true" && "$RETRY_OUTCOME" == "success" ]]; then', gate)
+        self.assertIn('elif [[ "$FIRST_OUTCOME" == "skipped" || -z "$FIRST_OUTCOME" ]]; then', gate)
+        self.assertIn("Android instrumentation NOT RUN", gate)
+        self.assertIn("Android instrumentation CANCELLED", gate)
+        self.assertIn("Real test failures are never ignored.", gate)
+        self.assertEqual(gate.count("exit 1"), 3)
         self.assertIn("Signed APK production recovery: NOT VERIFIED", contents)
         self.assertIn("emulator-disconnected.marker", script)
         self.assertEqual(script.count(":app:connectedDebugAndroidTest"), 1)

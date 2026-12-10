@@ -1,6 +1,15 @@
 package com.andreyceilings.shared.prices
 
 import com.andreyceilings.shared.localization.displayUnitLabel
+import com.andreyceilings.shared.adaptive.AdaptiveLayoutPolicy
+import com.andreyceilings.shared.adaptive.AdaptivePaneResizeHandle
+import com.andreyceilings.shared.adaptive.LocalWorkspaceSpacing
+import com.andreyceilings.shared.adaptive.WorkspaceSpacing
+import com.andreyceilings.shared.adaptive.WorkspaceSection
+import com.andreyceilings.shared.adaptive.rememberAdaptivePaneSizing
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.Refresh
 import com.andreyceilings.shared.ui.CeilingsLoadingBar
 import com.andreyceilings.shared.ui.CeilingsCreateFabEndInset
 import com.andreyceilings.shared.ui.CeilingsCreateFabBottomInset
@@ -8,6 +17,7 @@ import com.andreyceilings.shared.ui.CeilingsFabProfile
 import com.andreyceilings.shared.ui.CeilingsPopupMenu
 import com.andreyceilings.shared.ui.CeilingsScreenScaffold
 import com.andreyceilings.shared.objects.CardSwipeState
+import com.andreyceilings.shared.ui.mouseContextMenu
 import com.andreyceilings.shared.objects.CompactObjectsSearchField
 import com.andreyceilings.shared.objects.ObjectsClientsCreateFab
 import com.andreyceilings.shared.objects.SwipeActionsSurface
@@ -121,6 +131,7 @@ fun PriceCatalogScreen(
     onRetryRows: (() -> Unit)? = null,
     ownsEntry: () -> Boolean = { true },
     onBusy: (Boolean) -> Unit = {},
+    onPaneWidthChange: ((Int?) -> Unit)? = null,
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -161,7 +172,18 @@ fun PriceCatalogScreen(
     }
 
     BoxWithConstraints(modifier.fillMaxSize().dismissCardSwipeOnInteraction(swipeState)) {
-        val desktopLayout = maxWidth >= 760.dp
+        val direction = LocalLayoutDirection.current
+        val available = (maxWidth - contentPadding.calculateStartPadding(direction) -
+            contentPadding.calculateEndPadding(direction)).value.toInt()
+        val sizing = rememberAdaptivePaneSizing(
+            WorkspaceSection.PRICE, available,
+            allowed = onPaneWidthChange != null,
+        )
+        val paneWidth = sizing.widthDp
+        val split = paneWidth != null
+        val listWidth = if (paneWidth != null) available - paneWidth - AdaptiveLayoutPolicy.PANE_DIVIDER_DP
+            else maxWidth.value.toInt()
+        val desktopLayout = listWidth >= 760 && LocalDensity.current.fontScale <= 1.3f
         val compactCategories = csvStore != null && csvFiles != null &&
             maxWidth < 350.dp * LocalDensity.current.fontScale
         val rowKeys = remember(databaseAvailable, rowsReady, items, visible, desktopLayout, selectedCategory, search) {
@@ -179,8 +201,7 @@ fun PriceCatalogScreen(
         val listIsScrolled by remember(listState) {
             derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
         }
-        val compactFilters = listIsScrolled
-        val direction = LocalLayoutDirection.current
+        val compactFilters = listIsScrolled && !split
         val top = contentPadding.calculateTopPadding()
         val bottom = contentPadding.calculateBottomPadding()
         val canAdd = canWrite && !pending && !searchFocused && itemEditor == null &&
@@ -195,7 +216,7 @@ fun PriceCatalogScreen(
                 if (interaction is DragInteraction.Start) dismissSearch()
             }
         }
-        LaunchedEffect(compactFilters) { if (!compactFilters) filterMenu = false }
+        LaunchedEffect(compactFilters, split) { if (!compactFilters || split) filterMenu = false }
         val allLabel = stringResource(Res.string.p8a_price_all)
         val editLabel = stringResource(Res.string.p8a_price_edit)
         val deleteLabel = stringResource(Res.string.p6a_delete_swipe)
@@ -281,7 +302,7 @@ fun PriceCatalogScreen(
                                 placeholder = stringResource(Res.string.p6c_search),
                                 modifier = Modifier.weight(1f)
                             )
-                            AnimatedVisibility(visible = compactFilters,
+                            if (!split) AnimatedVisibility(visible = compactFilters,
                                 enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) {
                                 Box {
                                     IconButton(onClick = { dismissSearch(); swipeState.dismiss(); filterMenu = true }) {
@@ -302,7 +323,7 @@ fun PriceCatalogScreen(
                                 }
                             }
                         }
-                        AnimatedVisibility(visible = !compactFilters,
+                        if (!split) AnimatedVisibility(visible = !compactFilters,
                             enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 item(key = "all") {
@@ -331,12 +352,64 @@ fun PriceCatalogScreen(
                 )
             }
         ) { listPadding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().imePadding(),
-            state = listState,
-            contentPadding = listPadding,
-            verticalArrangement = Arrangement.spacedBy(if (desktopLayout) 6.dp else 7.dp)
+        Row(
+            Modifier.fillMaxSize().imePadding().then(if (split) Modifier.padding(
+                start = listPadding.calculateStartPadding(direction),
+                end = listPadding.calculateEndPadding(direction),
+            ) else Modifier),
+            horizontalArrangement = Arrangement.Start,
         ) {
+            val verticalPadding = if (split) PaddingValues(
+                top = listPadding.calculateTopPadding(), bottom = listPadding.calculateBottomPadding(),
+            ) else listPadding
+            if (paneWidth != null) {
+                val widthChange = checkNotNull(onPaneWidthChange)
+                val canFilter = databaseAvailable && rowsReady && !pending && ownsEntry()
+                LazyColumn(
+                    Modifier.width(paneWidth.dp).fillMaxHeight(),
+                    contentPadding = verticalPadding,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    item(key = "category-header") {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(Res.string.p8a_price_categories), Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleMedium)
+                            IconButton(onClick = { if (ownsEntry()) widthChange(null) },
+                                enabled = canFilter, modifier = Modifier.size(48.dp)) {
+                                Icon(Icons.Default.Refresh, stringResource(Res.string.adaptive_pane_reset))
+                            }
+                        }
+                    }
+                    item(key = "category-all") {
+                        FilterChip(
+                            selected = selectedCategory == null,
+                            onClick = { if (ownsEntry()) { selectedCategory = null; swipeState.dismiss(); dismissSearch() } },
+                            label = { Text(allLabel) }, enabled = canFilter,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        )
+                    }
+                    items(categories, key = { "category-${it.uuid}" }) { category ->
+                        FilterChip(
+                            selected = selectedCategory == category.uuid,
+                            onClick = { if (ownsEntry()) { selectedCategory = category.uuid; swipeState.dismiss(); dismissSearch() } },
+                            label = { Text(category.name) }, enabled = canFilter,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        )
+                    }
+                }
+                AdaptivePaneResizeHandle(WorkspaceSection.PRICE, sizing.contentWidthDp, paneWidth, sizing.preview,
+                    { if (ownsEntry()) widthChange(it) }, { if (ownsEntry()) widthChange(null) },
+                    modifier = Modifier.align(Alignment.CenterVertically), enabled = canFilter)
+            }
+            key("price-list-body") {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                state = listState,
+                contentPadding = verticalPadding,
+                verticalArrangement = Arrangement.spacedBy(
+                    if (LocalWorkspaceSpacing.current == WorkspaceSpacing.COMPACT) 4.dp else if (desktopLayout) 6.dp else 7.dp,
+                ),
+            ) {
             if (databaseOpening) {
                 item(key = "loading") {
                     CeilingsLoadingBar()
@@ -381,15 +454,21 @@ fun PriceCatalogScreen(
                     else -> items(visible, key = { "price-${it.id}" }) { item ->
                         val swipeId = "price-${item.id}"
                         val rowWasOpen = openSwipe?.id == swipeId
-                        val requestEdit: () -> Unit = { openEditor(item, PriceEditorMode.FULL) }
+                        var actionsExpanded by remember(item.id) { mutableStateOf(false) }
+                        fun openActions() {
+                            if (ownsEntry() && canWrite && !pending) {
+                                swipeState.dismiss(); dismissSearch(); actionsExpanded = true
+                            }
+                        }
+                        val requestEdit: () -> Unit = { if (ownsEntry()) openEditor(item, PriceEditorMode.FULL) }
                         val requestDelete: () -> Unit = {
                             swipeState.dismiss()
                             dismissSearch()
-                            if (canWrite && !pending) { editorError = null; deleting = item }
+                            if (ownsEntry() && canWrite && !pending) { editorError = null; deleting = item }
                         }
                         val cardContent: @Composable () -> Unit = {
                         Card(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().mouseContextMenu(::openActions),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                         ) {
@@ -411,10 +490,19 @@ fun PriceCatalogScreen(
                                     TextButton(onClick = { openEditor(item, PriceEditorMode.FULL) }) {
                                         Text(stringResource(Res.string.p8a_price_change))
                                     }
-                                    TextButton(onClick = { editorError = null; deleting = item }) { Text(stringResource(Res.string.oc_delete)) }
+                                    TextButton(onClick = requestDelete, enabled = canWrite && !pending) { Text(stringResource(Res.string.oc_delete)) }
+                                    Box {
+                                        CeilingsPopupMenu(expanded = actionsExpanded, onDismissRequest = { actionsExpanded = false }) {
+                                            DropdownMenuItem(text = { Text(editLabel) }, onClick = {
+                                                actionsExpanded = false; requestEdit()
+                                            })
+                                            DropdownMenuItem(text = { Text(deleteMenuLabel) }, onClick = {
+                                                actionsExpanded = false; requestDelete()
+                                            })
+                                        }
+                                    }
                                 }
                             } else {
-                                var actionsExpanded by remember(item.id) { mutableStateOf(false) }
                                 Row(
                                     Modifier.fillMaxWidth().padding(start = 12.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -443,7 +531,7 @@ fun PriceCatalogScreen(
                                     val actionsLabel = stringResource(Res.string.p8a_price_actions, item.title)
                                     androidx.compose.foundation.layout.Box {
                                         IconButton(
-                                            onClick = { if (rowWasOpen) swipeState.dismiss() else { dismissSearch(); actionsExpanded = true } },
+                                            onClick = { if (rowWasOpen) swipeState.dismiss() else openActions() },
                                             modifier = Modifier.semantics {
                                                 contentDescription = actionsLabel
                                             }
@@ -496,6 +584,8 @@ fun PriceCatalogScreen(
                         }
                     }
                 }
+            }
+        }
             }
         }
         }

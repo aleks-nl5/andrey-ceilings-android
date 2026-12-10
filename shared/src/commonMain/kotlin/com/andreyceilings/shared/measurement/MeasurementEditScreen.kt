@@ -1,6 +1,24 @@
 package com.andreyceilings.shared.measurement
 
 import com.andreyceilings.shared.localization.LocalRegionalFormat
+import com.andreyceilings.shared.adaptive.AdaptiveLayoutPolicy
+import com.andreyceilings.shared.adaptive.ADAPTIVE_PANE_MOTION_MILLIS
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import com.andreyceilings.shared.adaptive.AdaptivePaneResizeHandle
+import com.andreyceilings.shared.adaptive.LocalEditorPanePreferenceActions
+import com.andreyceilings.shared.adaptive.LocalWorkspacePreferences
+import com.andreyceilings.shared.adaptive.LocalWorkspaceSplitAllowed
+import com.andreyceilings.shared.adaptive.LocalWorkspaceSpacing
+import com.andreyceilings.shared.adaptive.WorkspaceSpacing
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.ui.unit.LayoutDirection
+import com.andreyceilings.shared.adaptive.WorkspaceSection
+import com.andreyceilings.shared.adaptive.rememberAdaptivePaneSizing
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Keyboard
 import com.andreyceilings.shared.input.MeasurementInputFocus
 import com.andreyceilings.shared.input.imeMotionInsets
 import com.andreyceilings.shared.input.imeLerp
@@ -57,6 +75,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -663,10 +683,36 @@ internal fun MeasurementEditContent(
         }
     }
 
+    val paneActions = LocalEditorPanePreferenceActions.current
+    val workspacePreferences = LocalWorkspacePreferences.current
+    val sideAllowed = LocalWorkspaceSplitAllowed.current && paneActions != null
+    val panelSection = WorkspaceSection.CEILING_EDITOR
+    val sideDirection = LocalLayoutDirection.current
+    var shortcutsOpen by remember { mutableStateOf(false) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val availableWidth = (maxWidth - editorPadding.calculateStartPadding(sideDirection) -
+        editorPadding.calculateEndPadding(sideDirection)).value.toInt()
+    val sideMode = AdaptiveLayoutPolicy.editorSidePaneEligible(availableWidth, sideAllowed, fullscreen, expandedQuote)
+    val landscapeFullscreen = fullscreen && maxWidth > maxHeight && sideAllowed && !expandedQuote &&
+        AdaptiveLayoutPolicy.paneWidth(panelSection, availableWidth - 56) != null
+    val fullscreenPaneWidth = if (landscapeFullscreen) AdaptiveLayoutPolicy.paneWidth(panelSection,
+        availableWidth - 56, workspacePreferences.paneWidthsDp[panelSection]) else null
+    val sizing = rememberAdaptivePaneSizing(panelSection, availableWidth, allowed = sideMode,
+        preferences = workspacePreferences.withPaneCollapsed(panelSection, false))
+    val paneWidth = sizing.widthDp
+    val sideGap = AdaptiveLayoutPolicy.PANE_DIVIDER_DP.dp
+    val reserveWidth = if (paneWidth != null) paneWidth.dp + sideGap else 0.dp
+    val canChangePanel = canLeaveSurface && ownsEditor() && !state.exitRequested &&
+        !quoteStarting && pendingQuoteExit == null && quoteStartPending == null
+    fun updatePaneWidth(width: Int?) {
+        if (sideMode && canChangePanel && ownsEditor() && model.state.value.let { !it.saving && !it.checking && !it.exitRequested })
+            paneActions?.changeWidth?.invoke(width)
+    }
     CeilingsWorkspaceScaffold(
         safePadding = editorPadding,
         keyboard = keyboard,
         fullscreen = fullscreen,
+        clipOverlay = sideMode,
         header = {
             val inlineKeyboardPanel = inlineKeyboardPanel()
             Column(Modifier.fillMaxWidth().testTag("measurement-edit-header")) {
@@ -690,6 +736,10 @@ internal fun MeasurementEditContent(
                             overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                     }
                     if (!inlineKeyboardPanel) {
+                        if (sideMode || landscapeFullscreen) {
+                            MeasurementIconAction(stringResource(Res.string.adaptive_editor_shortcuts), Icons.Default.Keyboard,
+                                canChangePanel) { if (ownsEditor()) shortcutsOpen = true }
+                        }
                         MeasurementIconAction(stringResource(Res.string.measurement_undo), Icons.AutoMirrored.Filled.Undo, enabled && state.canUndo) {
                             if (ownsEditor()) {
                                 focus.clearFocus()
@@ -809,7 +859,7 @@ internal fun MeasurementEditContent(
             // Only the scrolling panel grows beneath the transparent OS navigation
             // bar when the keyboard is hidden; the last item gets safe scroll padding.
             val normalNavigationUnderlay =
-                if (!fullscreen) editorPadding.calculateBottomPadding() * chromeFraction else 0.dp
+                if (!fullscreen && !sideMode) editorPadding.calculateBottomPadding() * chromeFraction else 0.dp
             val bodyHeight = bodyHeight(headerHeight)
             val visibleSheet = if (sheet == MeasurementSheet.CLOSED) lastOpenSheet else sheet
             val closedImeSheetHeight = (bodyHeight - 104.dp).coerceAtLeast(0.dp)
@@ -914,7 +964,7 @@ internal fun MeasurementEditContent(
                                 .then(if (elementsContext) Modifier.testTag("p5b-elements-scroll") else Modifier)
                                 .padding(start = 10.dp, end = 10.dp, top = if (context == MeasurementEditContext.CONTOUR) 14.dp else 6.dp,
                                     bottom = 12.dp + normalNavigationUnderlay),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                verticalArrangement = Arrangement.spacedBy(if (sideMode && LocalWorkspaceSpacing.current == WorkspaceSpacing.COMPACT) 6.dp else 8.dp)) {
                             when (context) {
                                 MeasurementEditContext.CONTOUR -> {
                                     MeasurementShapePicker(
@@ -1085,13 +1135,54 @@ internal fun MeasurementEditContent(
                 }
             }
             val showNormalTabs = normalTabsVisible()
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(
-                if (fullscreen) Modifier else Modifier
+            if (sideMode && paneWidth != null) {
+                AdaptivePaneResizeHandle(panelSection, sizing.contentWidthDp, paneWidth, sizing.preview,
+                    ::updatePaneWidth, { updatePaneWidth(null) },
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = paneWidth.dp), enabled = canChangePanel)
+            }
+            if (landscapeFullscreen && fullscreenPaneWidth != null) {
+                Row(Modifier.align(Alignment.TopEnd).padding(top = headerHeight).fillMaxHeight(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (sheet != MeasurementSheet.CLOSED) Surface(
+                        Modifier.width(fullscreenPaneWidth.dp).fillMaxHeight(),
+                        shape = WorkspacePanelShape, color = MaterialTheme.colorScheme.background,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) { contextPanel(Modifier.fillMaxSize()) }
+                    Column(Modifier.width(52.dp).padding(top = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        listOf(MeasurementEditContext.CONTOUR, MeasurementEditContext.ELEMENTS).forEach { mode ->
+                            val expanded = sheet != MeasurementSheet.CLOSED && context == mode
+                            MeasurementEditorFab(label = mode.displayLabel(), icon = mode.tabIcon(),
+                                enabled = canLeaveSurface && !keyboardEngaged,
+                                modifier = Modifier.testTag("measurement-edit-context-${mode.name.lowercase()}")
+                                    .semantics { stateDescription = if (expanded) panelOpenLabel else panelClosedLabel }) {
+                                if (ownsEditor() && !model.promptForDirtyElementBeforeNavigation()) {
+                                    if (expanded) closeSheet() else openContext(mode)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else Column((if (sideMode && paneWidth != null)
+                Modifier.align(Alignment.TopEnd).width(paneWidth.dp).fillMaxHeight().padding(top = headerHeight)
+                    .testTag("measurement-edit-side-panel")
+                else Modifier.align(Alignment.BottomCenter).fillMaxWidth()).then(
+                if (fullscreen || sideMode) Modifier else Modifier
                     .height(normalPanelHeight + normalNavigationUnderlay)
                     .offset(y = normalNavigationUnderlay)
                     .testTag("measurement-edit-normal-panel")
-            ).then(if (inlineKeyboardPanel) Modifier.padding(start = 60.dp,
+            ).then(if (inlineKeyboardPanel && !sideMode) Modifier.padding(start = 60.dp,
                 end = if (statusIsProblem) 112.dp else 60.dp) else Modifier)) {
+                if (sideMode && paneWidth != null) Row(
+                    Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(context.displayLabel(), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    IconButton(onClick = { updatePaneWidth(null) }, enabled = canChangePanel,
+                        modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Refresh, stringResource(Res.string.adaptive_pane_reset))
+                    }
+                }
                 if (showNormalTabs) Row(
                     Modifier.fillMaxWidth().testTag("measurement-edit-tab-row"),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1101,8 +1192,8 @@ internal fun MeasurementEditContent(
                         val active = context == mode
                         val label = mode.displayLabel()
                         Surface(
-                            modifier = (if (active) Modifier.weight(1f) else Modifier.width(48.dp))
-                                .height(tabRowHeight).padding(vertical = 4.dp)
+                            modifier = (if (sideMode || active) Modifier.weight(1f) else Modifier.width(48.dp))
+                                .height(tabRowHeight).padding(vertical = if (sideMode) 0.dp else 4.dp)
                                 .testTag("measurement-edit-context-${mode.name.lowercase()}"),
                             color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
@@ -1119,8 +1210,8 @@ internal fun MeasurementEditContent(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(mode.tabIcon(), contentDescription = if (active) null else label, modifier = Modifier.size(18.dp))
-                                if (active) Text(label, style = MaterialTheme.typography.labelLarge)
+                                Icon(mode.tabIcon(), contentDescription = if (active && !sideMode) null else label, modifier = Modifier.size(18.dp))
+                                if (active && !sideMode) Text(label, style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     }
@@ -1157,6 +1248,7 @@ internal fun MeasurementEditContent(
                     }
                 }
                 if (!fullscreen) {
+                    if (sideMode && showNormalTabs) Spacer(Modifier.height(8.dp))
                     Surface(Modifier.fillMaxWidth().weight(1f).testTag("measurement-edit-panel-surface"), shape = WorkspacePanelShape,
                         color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
@@ -1210,9 +1302,9 @@ internal fun MeasurementEditContent(
         val normalPanelHeight = normalPanelHeight(headerHeight)
         val ime = imeMotion.sample(imeDensity)
         val inlineKeyboardPanel = inlineKeyboardPanel()
-        val tabBleed = if (normalTabsVisible()) minOf(tabRowHeight, normalPanelHeight) else 0.dp
+        val tabBleed = if (!sideMode && normalTabsVisible()) minOf(tabRowHeight, normalPanelHeight) else 0.dp
         val headerBleed = if (!fullscreen && !inlineKeyboardPanel) headerHeight else 0.dp
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().padding(end = reserveWidth)) {
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 if (!expandedQuote) {
                     if (frozenGeometry != null && visibleQuote != null) {
@@ -1221,7 +1313,8 @@ internal fun MeasurementEditContent(
                             val historyLabel = stringResource(Res.string.p5d_frozen_drawing)
                             MeasurementDrawing(MeasurementGeometryView.Captured(frozenGeometry),
                                 modifier = Modifier.fillMaxSize().semantics { contentDescription = historyLabel },
-                                interactive = true, fillAvailableHeight = true, showSideLegend = false, workspaceOrientation = true,
+                                interactive = true, inputEnabled = active, ownsInput = ::ownsEditor,
+                                fillAvailableHeight = true, showSideLegend = false, workspaceOrientation = true,
                                 retainCameraOnResize = true, pointPlacements = source.points,
                                 linePlacements = source.lines, areaFeatures = source.areas)
                         }
@@ -1234,6 +1327,17 @@ internal fun MeasurementEditContent(
                             fillAvailableHeight = true, showSideLegend = false,
                             retainCameraOnResize = true, autoRefitUnadjustedOnResize = true,
                             autoFitOnFullscreenChange = true,
+                            desktopShortcuts = true,
+                            onShortcut = { shortcut ->
+                                if (!ownsEditor() || !canLeaveSurface) false else when (shortcut) {
+                                    DrawingShortcut.SAVE -> {
+                                        if (enabled && state.dirty) { if (canSave) save() else saveBlockOpen = true }
+                                        true
+                                    }
+                                    DrawingShortcut.UNDO -> { if (enabled && state.canUndo) { focus.clearFocus(); model.undo() }; true }
+                                    DrawingShortcut.REDO -> { if (enabled && state.canRedo) { focus.clearFocus(); model.redo() }; true }
+                                }
+                            },
                             verticalViewControls = ime.openFraction < 1f, showWorkspaceGrid = true,
                             viewControlsFraction = 1f - ime.openFraction,
                             viewControlsEnabled = !ime.engaged,
@@ -1247,7 +1351,7 @@ internal fun MeasurementEditContent(
                                 top = headerBleed,
                                 bottom = if (fullscreen) editorPadding.calculateBottomPadding() else tabBleed
                             ),
-                            onOpenSelection = if (fullscreen) { wall ->
+                            onOpenSelection = if (fullscreen || sideMode) { wall ->
                                 if (enabled) {
                                     if (wall) {
                                         if (selected != null && !model.promptForDirtyElementBeforeNavigation()) {
@@ -1270,7 +1374,7 @@ internal fun MeasurementEditContent(
                                 }
                             } else null,
                             fitTop = if (fullscreen) headerHeight else 0.dp,
-                            fitBottom = if (fullscreen) 56.dp else 0.dp,
+                            fitBottom = if (fullscreen && !landscapeFullscreen) 56.dp else 0.dp,
                             cameraFitReady = active && !ime.engaged &&
                                 overlay !is PointOverlayState.Loading && !state.checking,
                             selectedSide = selected, onSelectSide = ::select, fullscreen = fullscreen,
@@ -1330,10 +1434,26 @@ internal fun MeasurementEditContent(
                     }
                 }
             }
-            if (!fullscreen) Spacer(Modifier.height(normalPanelHeight - tabBleed))
+            if (!fullscreen && !sideMode) Spacer(Modifier.height(normalPanelHeight - tabBleed))
         }
     }
+    }
     if (!active) return
+    if (shortcutsOpen) AlertDialog(
+        onDismissRequest = { shortcutsOpen = false },
+        title = { Text(stringResource(Res.string.adaptive_editor_shortcuts)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(Res.string.adaptive_editor_shortcuts_hint))
+                Text(stringResource(Res.string.adaptive_editor_shortcuts_camera))
+                Text(stringResource(Res.string.adaptive_editor_shortcuts_edit))
+            }
+        },
+        confirmButton = { TextButton(onClick = { shortcutsOpen = false }) {
+            Text(stringResource(Res.string.oc_close))
+        } },
+    )
     // Confirmation belongs to the entire workspace, not to a selected row.
     // A hidden/unmounted editor must never make a dirty draft impossible to dismiss.
     val lineDismiss = state.linePropertiesDismiss && state.lineProperties != null

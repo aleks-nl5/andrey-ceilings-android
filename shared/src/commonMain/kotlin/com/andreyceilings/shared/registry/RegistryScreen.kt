@@ -316,11 +316,6 @@ fun QuoteRegistryScreen(store: ObjectsClientsStore?, contentPadding: PaddingValu
     val editor = store?.measurementDetails?.elements
     val keys = remember(visible) { visible?.map { row -> row.id } }
     val list = rememberRegistryScroll(keys, visible = !consolidated, resetKey = filtered?.first?.query)
-    if (consolidated && revision != null && seriesId != null && projectId != null && editor != null) {
-        if (foreground) ConsolidatedQuoteRoute(editor, projectId, revision, seriesId,
-            { document = arrayListOf() }, ownsEntry)
-        return
-    }
     RegistryScaffold(contentPadding, headerVisibleFraction, Res.string.p6c_quotes, controls, list) { padding ->
     LazyColumn(Modifier.fillMaxSize().imePadding(), state = list, contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -341,6 +336,9 @@ fun QuoteRegistryScreen(store: ObjectsClientsStore?, contentPadding: PaddingValu
     }
     }
     if (foreground && controls.open) RegistryOptions(controls, emptyMap(), quotes = true)
+    if (foreground && consolidated && revision != null && seriesId != null && projectId != null && editor != null) {
+        ConsolidatedQuoteRoute(editor, projectId, revision, seriesId, { document = arrayListOf() }, ownsEntry)
+    }
     if (foreground && revision != null && seriesId != null && projectId != null && !consolidated) {
         SavedIndividualQuoteDialog(editor, seriesId, revision, onDismiss = { document = arrayListOf() },
             expectedProjectId = projectId)
@@ -363,8 +361,7 @@ fun ConsolidatedQuoteRoute(
     val session = remember(editor, projectId, revisionId, carriedFrom) {
         ConsolidatedComposerSession(projectId, revisionId.takeIf { carriedFrom == null }, carriedFrom)
     }
-    Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
-        ConsolidatedEstimateScreen(editor, session,
+    ConsolidatedEstimateScreen(editor, session,
             onClose = {
                 if (ownsEntry()) {
                     if (carriedFrom != null && session.savedRevision.value == null) carriedFrom = null
@@ -380,7 +377,6 @@ fun ConsolidatedQuoteRoute(
             onSavedRevision = { receipt ->
                 onRevisionSaved(QuoteRevision(projectId, receipt.seriesUuid, receipt.revisionUuid))
             })
-    }
 }
 
 @Composable

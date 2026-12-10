@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -35,6 +36,7 @@ internal fun NavigationEntrySurface(role: NavigationEntryRole, content: @Composa
     val modifier = if (role == NavigationEntryRole.FOREGROUND) Modifier else Modifier
         .clearAndSetSemantics { }
         .focusProperties { canFocus = false }
+        .onPreviewKeyEvent { true }
         .pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) {

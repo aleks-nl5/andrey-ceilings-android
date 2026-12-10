@@ -61,18 +61,18 @@ internal fun ProfileSettings(store: DocumentSettingsStore?, picker: IssuerImageP
 private fun ProfileForm(store: DocumentSettingsStore, picker: IssuerImagePicker?, initial: ProfileState,
     onEdit: (Boolean, Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
-    var saved by store.drafts.state("profile.saved") { initial }
-    var draft by store.drafts.state("profile.draft") { initial.value }
+    var saved by store.drafts.rememberState("profile.saved") { initial }
+    var draft by store.drafts.rememberState("profile.draft") { initial.value }
     var busy by remember { mutableStateOf(false) }
-    var failed by store.drafts.state("profile.failed") { false }
-    var clear by store.drafts.state("profile.clear") { false }
-    var warning by store.drafts.state("profile.warning") { false }
-    var showFieldWarnings by store.drafts.state("profile.showFieldWarnings") { false }
-    var imageError by store.drafts.state("profile.imageError") { false }
-    var pendingImage by store.drafts.state<Pair<IssuerImageKind, IssuerImageInput>?>("profile.pendingImage") { null }
-    var conflict by store.drafts.state<IssuerProfile?>("profile.conflict") { null }
-    var individual by store.drafts.state("profile.individual") { "" }
-    var consolidated by store.drafts.state("profile.consolidated") { "" }
+    var failed by store.drafts.rememberState("profile.failed") { false }
+    var clear by store.drafts.rememberState("profile.clear") { false }
+    var warning by store.drafts.rememberState("profile.warning") { false }
+    var showFieldWarnings by store.drafts.rememberState("profile.showFieldWarnings") { false }
+    var imageError by store.drafts.rememberState("profile.imageError") { false }
+    var pendingImage by store.drafts.rememberState<Pair<IssuerImageKind, IssuerImageInput>?>("profile.pendingImage") { null }
+    var conflict by store.drafts.rememberState<IssuerProfile?>("profile.conflict") { null }
+    var individual by store.drafts.rememberState("profile.individual") { "" }
+    var consolidated by store.drafts.rememberState("profile.consolidated") { "" }
     val dirty = saved.value != draft
     SideEffect { onEdit(dirty, busy) }
     DisposableEffect(Unit) { onDispose { onEdit(false, false) } }
@@ -151,9 +151,10 @@ private fun ProfileForm(store: DocumentSettingsStore, picker: IssuerImagePicker?
             }) { Text(stringResource(Res.string.oc_save)) }
         }
     }
-    if (clear) DocumentDestructiveConfirmation(Res.string.p8b_clear_profile_title, Res.string.p8b_clear_profile,
+    val pageActive = LocalSettingsPageActive.current
+    if (pageActive && clear) DocumentDestructiveConfirmation(Res.string.p8b_clear_profile_title, Res.string.p8b_clear_profile,
         { clear = false; save(IssuerProfile()) }, { clear = false })
-    if (warning) AlertDialog(onDismissRequest = { warning = false },
+    if (pageActive && warning) AlertDialog(onDismissRequest = { warning = false },
         title = { Text(stringResource(Res.string.p8b_contact_warning)) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             draft.trimmed().fields.formatWarnings().forEach { label -> Text(stringResource(label), color = MaterialTheme.colorScheme.error) }
@@ -162,7 +163,7 @@ private fun ProfileForm(store: DocumentSettingsStore, picker: IssuerImagePicker?
         confirmButton = {
             TextButton(onClick = { warning = false; save(draft.trimmed()) }) { Text(stringResource(Res.string.p8b_save_anyway)) }
         })
-    conflict?.let { value ->
+    if (pageActive) conflict?.let { value ->
         AlertDialog(onDismissRequest = { if (!busy) conflict = null },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -186,7 +187,7 @@ private fun ProfileForm(store: DocumentSettingsStore, picker: IssuerImagePicker?
                 Text(stringResource(Res.string.oc_save))
             } })
     }
-    pendingImage?.let { (kind, input) ->
+    if (pageActive) pendingImage?.let { (kind, input) ->
         CropProfileImage(input, busy, onCancel = { if (!busy) pendingImage = null }) { crop ->
             busy = true
             scope.launch {

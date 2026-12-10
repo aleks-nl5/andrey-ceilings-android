@@ -9,6 +9,19 @@ import kotlin.test.assertTrue
 
 class AppNavigationStateTest {
 
+    @Test fun wideSettingsCategorySwitchRetainsCanonicalBackAndRejectsNestedTargets() {
+        val origin = AppNavigationState().selectTab(AppRoute.OBJECTS)
+        val settings = origin.navigate(AppRoute.SETTINGS)
+        val child = settings.openSettingsPage(SettingsPage.DATA).openSettingsPage(SettingsPage.RESTORE)
+        val appearance = child.selectSettingsCategory(SettingsPage.APPEARANCE)
+        assertEquals(SettingsPage.APPEARANCE, appearance.settingsPage)
+        assertEquals(settings, appearance.back())
+        assertEquals(origin, appearance.back().back())
+        assertEquals(child, child.selectSettingsCategory(SettingsPage.RESTORE))
+        assertEquals(child, child.selectSettingsCategory(SettingsPage.ROOT))
+        assertEquals(origin, origin.selectSettingsCategory(SettingsPage.APPEARANCE))
+    }
+
     @Test
     fun ordinaryBackUsesTheActualParentForDataRoutes() {
         val objects = AppNavigationState().selectTab(AppRoute.OBJECTS)

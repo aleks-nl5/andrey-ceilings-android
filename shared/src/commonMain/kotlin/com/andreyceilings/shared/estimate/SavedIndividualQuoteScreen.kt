@@ -102,6 +102,7 @@ fun SavedIndividualQuoteDialog(
                         if (!error) LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
                     else -> {
+                        val quoteLeading: @Composable () -> Unit = {
                         if (!session.expanded) {
                             val source = opened.frozen.source
                             val geometry = remember(source.drawingJson) { MeasurementGeometryCodec.read(source.drawingJson) }
@@ -126,6 +127,7 @@ fun SavedIndividualQuoteDialog(
                                 }
                             }
                         }
+                        }
                         WorkspaceFrozenQuote(store, session, opened, approved, busy, ::changeStatus,
                             onNewRevision = { origin ->
                                 if (origin != null && !busy) {
@@ -141,7 +143,7 @@ fun SavedIndividualQuoteDialog(
                                         finally { busy = false }
                                     }
                                 }
-                            }, onDelete = { delete = opened }, onBack = ::exit, registryPresentation = true)
+                            }, onDelete = { delete = opened }, onBack = ::exit, registryPresentation = true, leadingContent = quoteLeading)
                     }
                 }
             }

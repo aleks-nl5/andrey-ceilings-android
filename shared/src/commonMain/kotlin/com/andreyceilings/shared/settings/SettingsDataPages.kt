@@ -246,6 +246,7 @@ private fun PasswordField(
     label: StringResource,
     enabled: Boolean = true,
 ) {
+    val pageActive = LocalSettingsPageActive.current
     var visible by remember { mutableStateOf(false) }
     OutlinedTextField(
         value = password,
@@ -256,7 +257,7 @@ private fun PasswordField(
         enabled = enabled,
         label = { Text(stringResource(label)) },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        visualTransformation = if (visible && password.isNotEmpty() && enabled) VisualTransformation.None
+        visualTransformation = if (pageActive && visible && password.isNotEmpty() && enabled) VisualTransformation.None
             else PasswordVisualTransformation(),
         trailingIcon = {
             IconButton(onClick = { visible = !visible }, enabled = enabled && password.isNotEmpty()) {
@@ -269,7 +270,7 @@ private fun PasswordField(
         singleLine = true,
         modifier = Modifier.fillMaxWidth().then(formFieldFocusModifier()),
     )
-    LaunchedEffect(password.isEmpty(), enabled) { if (password.isEmpty() || !enabled) visible = false }
+    LaunchedEffect(password.isEmpty(), enabled, pageActive) { if (!pageActive || password.isEmpty() || !enabled) visible = false }
 }
 
 @Composable
@@ -282,6 +283,7 @@ private fun SettingsConfirmation(
     destructive: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (!LocalSettingsPageActive.current) return
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(title)) },

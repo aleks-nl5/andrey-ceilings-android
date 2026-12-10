@@ -17,6 +17,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material3.Surface
+import com.andreyceilings.shared.adaptive.AdaptiveNavigation
+import com.andreyceilings.shared.resources.adaptive_expand_navigation
+import com.andreyceilings.shared.resources.adaptive_collapse_navigation
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
@@ -32,6 +41,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.ripple
+import com.andreyceilings.shared.ui.HoverActionTooltip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -255,6 +265,106 @@ private fun AppFloatingItem(
             softWrap = false,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+/**
+ * Shared side representation of the same destinations and callbacks as the
+ * compact bar. No route state, subscriptions or editor ownership here.
+ */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun AppSideNavigation(
+    layout: AdaptiveNavigation,
+    selectedId: String,
+    destinations: List<AppDestination>,
+    onSelect: (String) -> Unit,
+    onQuickCreate: (String) -> Unit,
+    topInset: Dp,
+    bottomInset: Dp,
+    modifier: Modifier = Modifier,
+    interactive: Boolean = true,
+    onFeedback: (NavigationFeedback) -> Unit = {},
+    width: Dp = layout.widthDp.dp,
+    onToggleExpanded: (() -> Unit)? = null,
+) {
+    require(layout != AdaptiveNavigation.BOTTOM)
+    val expanded = layout == AdaptiveNavigation.EXPANDED
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.width(width).fillMaxHeight(),
+        color = scheme.surface,
+        contentColor = scheme.onSurface,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(top = topInset, bottom = bottomInset)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalAlignment = if (expanded) Alignment.Start else Alignment.CenterHorizontally,
+        ) {
+            if (onToggleExpanded != null) {
+                val label = stringResource(if (expanded) Res.string.adaptive_collapse_navigation
+                    else Res.string.adaptive_expand_navigation)
+                IconButton(onClick = onToggleExpanded, enabled = interactive) {
+                    Icon(Icons.Default.Menu, contentDescription = label)
+                }
+            }
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalAlignment = if (expanded) Alignment.Start else Alignment.CenterHorizontally) {
+            destinations.forEach { destination ->
+                val selected = !destination.actionOnly && selectedId == destination.id
+                val foreground = when {
+                    destination.actionOnly -> scheme.onPrimaryContainer
+                    selected -> scheme.primary
+                    else -> scheme.onSurfaceVariant
+                }.let { if (destination.enabled) it else it.copy(alpha = 0.38f) }
+                val background = when {
+                    destination.actionOnly -> scheme.primaryContainer
+                    selected -> scheme.primaryContainer.copy(alpha = 0.7f)
+                    else -> Color.Transparent
+                }
+                val clickLabel = if (destination.actionOnly) destination.title
+                    else stringResource(Res.string.navigate_action, destination.title)
+                val destinationContent: @Composable () -> Unit = {
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                        .testTag("navigation-${destination.id}")
+                        .clip(RoundedCornerShape(18.dp)).background(background)
+                        .semantics { if (!destination.actionOnly) this.selected = selected }
+                        .combinedClickable(
+                            enabled = interactive && destination.enabled,
+                            role = if (destination.actionOnly) Role.Button else Role.Tab,
+                            onClickLabel = clickLabel,
+                            onLongClickLabel = destination.quickCreateLabel,
+                            onLongClick = if (destination.quickCreateLabel != null) ({
+                                onFeedback(NavigationFeedback.LONG_PRESS)
+                                onQuickCreate(destination.id)
+                            }) else null,
+                            onClick = {
+                                onFeedback(NavigationFeedback.TAP)
+                                if (destination.actionOnly) onQuickCreate(destination.id)
+                                else onSelect(destination.id)
+                            },
+                        ).padding(horizontal = if (expanded) 12.dp else 0.dp, vertical = 8.dp),
+                    horizontalArrangement = if (expanded) Arrangement.spacedBy(12.dp) else Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(destination.icon, contentDescription = if (expanded) null else destination.title,
+                        tint = foreground, modifier = Modifier.size(24.dp))
+                    if (expanded) Text(
+                        destination.title, color = foreground,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                }
+                HoverActionTooltip(destination.title,
+                    enabled = !expanded && interactive && destination.enabled,
+                    content = destinationContent)
+            }
+            }
+        }
     }
 }
 

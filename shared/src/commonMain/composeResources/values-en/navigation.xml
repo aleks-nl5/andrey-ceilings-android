@@ -5,4 +5,6 @@
     <string name="route_prices">Price list</string>
     <string name="route_calendar">Calendar</string>
     <string name="route_create_object">Create a project</string>
+    <string name="adaptive_expand_navigation">Expand navigation</string>
+    <string name="adaptive_collapse_navigation">Collapse navigation</string>
 </resources>

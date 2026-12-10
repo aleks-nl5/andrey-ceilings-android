@@ -1,10 +1,25 @@
 package com.andreyceilings.app.ui.screens
 
+import androidx.compose.material3.MaterialTheme
+
+import androidx.compose.ui.platform.LocalDensity
+
+import androidx.compose.ui.text.rememberTextMeasurer
+
+import androidx.compose.ui.text.AnnotatedString
+
+import androidx.compose.ui.unit.dp
+
+import androidx.compose.ui.unit.Dp
+
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import com.andreyceilings.shared.adaptive.AdaptiveNavigation
+import com.andreyceilings.shared.navigation.AppSideNavigation
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.Calculate
@@ -38,16 +53,52 @@ internal fun FloatingNavigationBar(
     onQuickCreate: (AppTab) -> Unit,
     modifier: Modifier = Modifier,
     interactive: Boolean = true,
+    layout: AdaptiveNavigation = AdaptiveNavigation.BOTTOM,
+    sideWidth: Dp = layout.widthDp.dp,
+    onToggleExpanded: (() -> Unit)? = null,
 ) {
     val androidView = LocalView.current
     val navigationInset = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
+    val destinations = navigationDestinations()
+
+    val select: (String) -> Unit = { id -> onSelect(AppTab.valueOf(id)) }
+    val quickCreate: (String) -> Unit = { id ->
+        onQuickCreate(if (id == "new-measurement") AppTab.MEASUREMENTS else AppTab.valueOf(id))
+    }
+    val feedback: (NavigationFeedback) -> Unit = { event ->
+        androidView.performHapticFeedback(
+            when (event) {
+                NavigationFeedback.TAP -> HapticFeedbackConstants.VIRTUAL_KEY
+                NavigationFeedback.LONG_PRESS -> HapticFeedbackConstants.LONG_PRESS
+            }
+        )
+    }
+    if (layout == AdaptiveNavigation.BOTTOM) {
+        AppFloatingNavigation(
+            selectedId = selectedTab.name, destinations = destinations, darkTheme = darkTheme,
+            onSelect = select, onQuickCreate = quickCreate, onFeedback = feedback,
+            navigationInset = navigationInset, interactive = interactive, modifier = modifier,
+        )
+    } else {
+        AppSideNavigation(
+            layout = layout, selectedId = selectedTab.name, destinations = destinations,
+            onSelect = select, onQuickCreate = quickCreate, onFeedback = feedback,
+            topInset = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding(),
+            bottomInset = navigationInset, interactive = interactive, modifier = modifier,
+            onToggleExpanded = onToggleExpanded, width = sideWidth,
+        )
+    }
+}
+
+@Composable
+private fun navigationDestinations(): List<AppDestination> {
     val newMeasurement = measurementQuickCreateLabel()
     val calculator = appRouteDisplayTitle(AppTab.CALCULATOR)
     val calculatorShort = calculatorNavigationCaption()
     val dashboard = appRouteDisplayTitle(AppTab.DASHBOARD)
     val objects = appRouteDisplayTitle(AppTab.OBJECTS)
     val calendar = appRouteDisplayTitle(AppTab.CALENDAR)
-    val destinations = listOf(
+    return listOf(
         AppDestination(AppTab.DASHBOARD.name, dashboard, dashboard, Icons.Default.Dashboard),
         AppDestination(
             AppTab.OBJECTS.name, objects, objects, Icons.Default.Business,
@@ -60,23 +111,15 @@ internal fun FloatingNavigationBar(
         AppDestination(AppTab.CALCULATOR.name, calculator, calculatorShort, Icons.Default.Calculate),
         AppDestination(AppTab.CALENDAR.name, calendar, calendar, Icons.Default.CalendarMonth)
     )
+}
 
-    AppFloatingNavigation(
-        selectedId = selectedTab.name,
-        destinations = destinations,
-        darkTheme = darkTheme,
-        onSelect = { id -> onSelect(AppTab.valueOf(id)) },
-        onQuickCreate = { id -> onQuickCreate(if (id == "new-measurement") AppTab.MEASUREMENTS else AppTab.valueOf(id)) },
-        onFeedback = { feedback ->
-            androidView.performHapticFeedback(
-                when (feedback) {
-                    NavigationFeedback.TAP -> HapticFeedbackConstants.VIRTUAL_KEY
-                    NavigationFeedback.LONG_PRESS -> HapticFeedbackConstants.LONG_PRESS
-                }
-            )
-        },
-        navigationInset = navigationInset,
-        interactive = interactive,
-        modifier = modifier
-    )
+@Composable
+internal fun navigationRailWidth(layout: AdaptiveNavigation): Dp {
+    if (layout != AdaptiveNavigation.EXPANDED) return layout.widthDp.dp
+    val labels = navigationDestinations().flatMap { it.title.split(Regex("\\s+")).filter { word -> word.isNotBlank() } }
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelLarge
+    val density = LocalDensity.current
+    val widest = labels.maxOfOrNull { measurer.measure(AnnotatedString(it), style = style, maxLines = 1).size.width } ?: 0
+    return (with(density) { widest.toDp() } + 80.dp).coerceIn(112.dp, 264.dp)
 }

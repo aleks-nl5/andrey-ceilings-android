@@ -2,6 +2,7 @@ package com.andreyceilings.app.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.andreyceilings.app.data.db.CeilingsDatabase
 import com.andreyceilings.shared.calculation.MeasurementPrecision
@@ -23,6 +24,7 @@ internal fun MeasurementsHost(
     active: Boolean = true,
     ownsEntry: (() -> Boolean)? = null,
     onRegistryDeleteBusy: (Boolean) -> Unit = {},
+    bottomChromeReserve: Dp = 84.dp,
 ) {
     val fullscreen by navigationGuard.fullscreen.collectAsState()
     MeasurementsScreen(database?.objectsClientsStore,
@@ -30,7 +32,7 @@ internal fun MeasurementsHost(
         contentPadding = if (navigation.measurementEdit != null || navigation.measurementCreate != null) measurementEditorPadding()
         else PaddingValues(start = 16.dp, end = 16.dp,
             top = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding() + 72.dp,
-            bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + if (fullscreen) 0.dp else 84.dp),
+            bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding() + if (fullscreen) 0.dp else bottomChromeReserve),
         systemTopInset = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding(),
         navigationGuard = navigationGuard, onNavigate = onNavigate, initialSearch = initialSearch, searchRequest = searchRequest, headerVisibleFraction = headerVisibleFraction,
         onPickerHeaderProgress = onPickerHeaderProgress, foreground = active, ownsEntry = ownsEntry,

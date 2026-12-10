@@ -1,5 +1,7 @@
 package com.andreyceilings.shared.calendar
 
+import com.andreyceilings.shared.settings.LocalSettingsPageActive
+
 import com.andreyceilings.shared.input.formFieldFocusModifier
 import androidx.compose.foundation.layout.*
 import androidx.compose.animation.AnimatedVisibility
@@ -43,6 +45,7 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Boolean) {
+    val pageActive = LocalSettingsPageActive.current
     val platform = LocalCalendarIntegrationPlatform.current
     val warnings = LocalCalendarIntegrationWarnings.current
     val options = calendarOptionsState(store).data()
@@ -53,10 +56,10 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
     var disable by remember { mutableStateOf(false) }
     var detach by remember { mutableStateOf(false) }
     var moveTo by remember { mutableStateOf<String?>(null) }
-    var expandedType by store.settingsDrafts.state<String?>("reminders.expanded") { null }
-    val ruleDrafts by store.settingsDrafts.state("reminders.rules") { mutableStateMapOf<String, Set<ReminderRule>>() }
+    var expandedType by store.settingsDrafts.rememberState<String?>("reminders.expanded") { null }
+    val ruleDrafts by store.settingsDrafts.rememberState("reminders.rules") { mutableStateMapOf<String, Set<ReminderRule>>() }
     val checkedChoices by produceState<List<CalendarDestinationChoice>?>(null, platform?.revision, reminders) {
-        if (platform != null && !reminders) {
+        if (pageActive && platform != null && !reminders) {
             try { value = platform.choices() }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { failure = true }
@@ -64,7 +67,7 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
     }
     val choices = checkedChoices.orEmpty()
     fun perform(action: suspend () -> Unit) {
-        if (busy) return
+        if (busy || !pageActive) return
         busy = true
         failure = false
         coroutine.launch {
@@ -85,7 +88,8 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
         return
     }
     val settings = snapshot.settings
-    LaunchedEffect(snapshot.types) {
+    LaunchedEffect(snapshot.types, pageActive) {
+        if (!pageActive) return@LaunchedEffect
         ruleDrafts.keys.toList().forEach { code ->
             val persisted = snapshot.types[code]?.reminders ?: standardReminderRules
             if (ruleDrafts[code] == persisted) ruleDrafts.remove(code)
@@ -289,7 +293,7 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
             }
         }
     }
-    if (detach) AlertDialog(
+    if (pageActive && detach) AlertDialog(
         onDismissRequest = { detach = false },
         title = { Text(stringResource(Res.string.p7b_detach_sync)) },
         text = { Text(stringResource(Res.string.p7b_detach_sync_description)) },
@@ -298,7 +302,7 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
             Text(stringResource(Res.string.p7b_leave_exports))
         } },
     )
-    if (disable) AlertDialog(
+    if (pageActive && disable) AlertDialog(
         onDismissRequest = { disable = false },
         title = { Text(stringResource(Res.string.p7b_disable_sync)) },
         dismissButton = { TextButton(onClick = { disable = false; perform { platform.disableSync(true) } }) {
@@ -308,7 +312,7 @@ internal fun CalendarAndNotificationSettings(store: CalendarStore, reminders: Bo
             Text(stringResource(Res.string.p7b_leave_exports))
         } },
     )
-    moveTo?.let { target ->
+    if (pageActive) moveTo?.let { target ->
         AlertDialog(
             onDismissRequest = { moveTo = null },
             title = { Text(stringResource(Res.string.p7b_destination)) },

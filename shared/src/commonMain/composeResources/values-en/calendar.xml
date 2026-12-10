@@ -139,4 +139,7 @@
     <string name="work_icon_wallet">Payment</string>
     <string name="work_end_next_day">End (+1 day)</string>
     <string name="work_time_next_day">%1$s⁺¹</string>
+    <string name="adaptive_calendar_day">Day</string>
+    <string name="adaptive_show_day_pane">Expand day pane</string>
+    <string name="adaptive_hide_day_pane">Collapse day pane</string>
 </resources>
