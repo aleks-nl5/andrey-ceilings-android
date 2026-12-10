@@ -25,13 +25,14 @@ class AutomaticBackupWorker(
         var password: CharArray? = null
         var backup: ByteArray? = null
         val generation = automaticBackupPublication.capture()
+        val triggerGenerations = automaticBackupPublication.captureTriggers()
         try {
             val marker = inputData.getString(AutomaticBackupScheduler.TRIGGER_INPUT)
             val trigger = if (marker == null) {
                 AutomaticBackupScheduler.resolveLegacyTrigger(applicationContext, id)
             } else AutomaticBackupTrigger.entries.firstOrNull { it.name == marker }
             if (trigger == null) return@withContext Result.success()
-            val triggerGeneration = automaticBackupPublication.captureTrigger(trigger)
+            val triggerGeneration = triggerGenerations.getValue(trigger)
             fun triggerAllowed() = automaticBackupPublication.isTriggerCurrent(trigger, triggerGeneration) &&
                 AutomaticBackupSettings.triggerEnabled(applicationContext, trigger)
             if (!triggerAllowed()) return@withContext Result.success()

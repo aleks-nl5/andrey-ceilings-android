@@ -53,13 +53,11 @@ object AutomaticBackupScheduler {
         )
     }
 
-    fun disablePeriodic(context: Context) {
+    fun disablePeriodic(context: Context) =
         WorkManager.getInstance(context.applicationContext).cancelUniqueWork(PERIODIC_WORK_NAME)
-    }
 
-    fun disableBackground(context: Context) {
+    fun disableBackground(context: Context) =
         WorkManager.getInstance(context.applicationContext).cancelUniqueWork(BACKGROUND_WORK_NAME)
-    }
 
     fun triggerOnBackground(context: Context) = enqueueOnce(context, BACKGROUND_WORK_NAME)
 

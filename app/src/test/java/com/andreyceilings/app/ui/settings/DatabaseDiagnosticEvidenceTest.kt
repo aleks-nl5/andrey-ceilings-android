@@ -16,6 +16,8 @@ class DatabaseDiagnosticEvidenceTest {
             assertEquals(R.string.p8a_native_header_unavailable, databaseHeaderLabel(file))
             file.writeBytes("SQLite format 3\u0000".toByteArray(Charsets.US_ASCII))
             assertEquals(R.string.p8a_native_plain_header, databaseHeaderLabel(file))
+            file.writeBytes("SQLite format 3X".toByteArray(Charsets.US_ASCII))
+            assertEquals(R.string.p8a_native_no_plain_header, databaseHeaderLabel(file))
             file.writeBytes(ByteArray(16) { 42 })
             assertEquals(R.string.p8a_native_no_plain_header, databaseHeaderLabel(file))
             assertTrue(file.delete())

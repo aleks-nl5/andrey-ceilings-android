@@ -83,7 +83,7 @@ internal fun databaseHeaderLabel(file: File): Int = try {
         }
         when {
             offset != header.size -> R.string.p8a_native_header_unavailable
-            header.toString(Charsets.US_ASCII).startsWith("SQLite format 3") -> R.string.p8a_native_plain_header
+            header.contentEquals("SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)) -> R.string.p8a_native_plain_header
             else -> R.string.p8a_native_no_plain_header
         }
     }

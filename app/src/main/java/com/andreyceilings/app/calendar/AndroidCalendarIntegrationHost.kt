@@ -207,15 +207,22 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
                         val manager = app.getSystemService(android.app.NotificationManager::class.java)
                         val appSettings = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                             .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
-                        if (manager.areNotificationsEnabled()) {
-                            val channelSettings = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                                .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
-                                .putExtra(Settings.EXTRA_CHANNEL_ID, CALENDAR_REMINDER_CHANNEL)
-                            if (runCatching { exactAccess.launch(channelSettings) }.isFailure) {
-                                exactAccess.launch(appSettings)
+                        val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", app.packageName, null))
+                        val candidates = buildList {
+                            if (manager.areNotificationsEnabled()) {
+                                add(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                    .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
+                                    .putExtra(Settings.EXTRA_CHANNEL_ID, CALENDAR_REMINDER_CHANNEL))
                             }
-                        } else {
-                            exactAccess.launch(appSettings)
+                            add(appSettings)
+                            add(details)
+                        }
+                        if (candidates.none { intent ->
+                                runCatching { exactAccess.launch(intent) }.isSuccess
+                            }) {
+                            Toast.makeText(app.appLanguageContext(), R.string.p7b_notification_open_failed,
+                                Toast.LENGTH_LONG).show()
                         }
                     }
                     else -> refresh()

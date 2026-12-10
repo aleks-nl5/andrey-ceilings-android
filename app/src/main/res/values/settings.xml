@@ -66,6 +66,8 @@
     <string name="p8a_native_header_unavailable">не перевірено: заголовок файлу недоступний або неповний</string>
     <string name="p8a_native_internal_storage">Недостатньо місця у внутрішній пам’яті. Доступно приблизно %1$d МіБ, потрібно %2$d МіБ. Звільніть місце й повторіть операцію.</string>
     <string name="p8a_native_restore_schema">Версія БД %1$d не підтримується. Підтримувані версії: %2$d–%3$d. Поточну БД не змінено.</string>
+    <string name="p8a_native_disable_mode_running">Вимикаю вибраний режим резервування…</string>
+    <string name="p8a_native_disable_mode_error">Не вдалося завершити зміну режиму резервування. Перевірте його стан і повторіть дію.</string>
     <string name="p8a_native_disable_running">Вимикаю автоматичне резервування та очищаю автоматичні копії…</string>
     <string name="p8b_native_schema_version">Версія БД: %1$s</string>
     <string name="deferred_audit_pending">Очікує перевірки</string>

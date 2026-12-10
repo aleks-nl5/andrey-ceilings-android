@@ -18,6 +18,7 @@
         <item quantity="other">%d more jobs</item>
     </plurals>
     <string name="p7b_overflow_open">View in calendar</string>
+    <string name="p7b_notification_open_failed">Could not open system notification settings.</string>
     <string name="p7b_exact_open_failed">Could not open system settings for exact alarms.</string>
     <string name="p7b_intent_save_failed">Could not save reminder settings.</string>
 </resources>

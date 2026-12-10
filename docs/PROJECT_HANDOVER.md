@@ -1,3 +1,7 @@
+## CURRENT — P11B B self-review correction (10.12.2026)
+
+10.12.2026 — P11B B risk-oriented self-review and owner-approved integrated correction, PR #218. Prior exact 1a0a635a QUICK #676 (48511325782) SUCCESS 5/5, verified job conclusions; not evidence for this successor. Serialize single-mode preference disable with existing publication mutex; invalidate the selected mode before waiting and again at preference change, capture both trigger epochs before legacy membership lookup, submit WorkManager cancellation with preference change on Main (same turn as onStop enqueue), await cancellation on IO before re-enable. UI remains responsive; an already-started final SAF rename may finish before disable completes; previously committed files retained, other mode unaffected. No new scheduler or cleanup policy. Guard channel/app/details notification settings launches with localized failure; retain existing channel settings and importance. Exact 16-byte SQLite header match including NUL; unavailable stays unavailable. Targeted gate and diagnostic tests; no new workflow, schema, version, dependency, encryption, finance or navigation changes. Existing automatic QUICK for new exact head; no local Gradle, native or physical pass claimed. Next: verify QUICK and prepare one signed candidate for grouped physical/E2E acceptance, then owner-approved FULL and owner Ready/merge. #138 remains open.
+
 # Libellaro — Project Handover
 
 ## CURRENT — P11B CI relevance audit (10.12.2026)
