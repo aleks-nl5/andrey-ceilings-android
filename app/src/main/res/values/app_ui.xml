@@ -22,5 +22,5 @@
     <string name="database_problem_recovery">Попереднє відновлення потребує безпечного відкату. Передайте цей код розробнику.</string>
     <string name="database_problem_unknown">Причину не встановлено. Передайте цей код розробнику.</string>
     <string name="storage_startup_message">У внутрішній пам’яті доступно приблизно %1$d МіБ. Для безпечного резервування та відновлення бажано мати не менше %2$d МіБ вільного місця. Звільніть пам’ять перед імпортом або створенням резервної копії. Доступ до наявних записів залишається відкритим.</string>
-    <string name="app_launcher_name">СтеляПро</string>
+    <string name="app_launcher_name">Libellaro</string>
 </resources>

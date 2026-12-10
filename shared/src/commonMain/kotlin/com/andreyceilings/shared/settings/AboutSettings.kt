@@ -1,5 +1,6 @@
 package com.andreyceilings.shared.settings
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -19,6 +20,7 @@ import com.andreyceilings.shared.resources.*
 import kotlinx.coroutines.CancellationException
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.painterResource
 
 private data class Release(val version: String, val notes: StringResource)
 
@@ -52,16 +54,12 @@ internal fun AboutSettings(version: AppVersion?) {
     SettingsCard {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Image(painterResource(Res.drawable.libellaro_about_symbol), contentDescription = null,
+                modifier = Modifier.size(88.dp))
             Text(stringResource(Res.string.p8a_brand), style = MaterialTheme.typography.headlineSmall,
                 textAlign = TextAlign.Center)
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                val slogan = stringResource(Res.string.p8a_slogan)
-                val translated = stringResource(Res.string.p8a_slogan_ukrainian)
-                Text(slogan, Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-                if (translated != slogan) Text(translated, Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-            }
+            Text(stringResource(Res.string.p8a_slogan), Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
             Text(if (version == null) stringResource(Res.string.p8a_version_unavailable)
                 else stringResource(Res.string.p8a_version, version.name, version.build.toString()),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

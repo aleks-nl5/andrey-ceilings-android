@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="libellaro_starting_background">#F5F1E9</color>
+    <style name="Theme.Libellaro" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/libellaro_starting_background</item>
+    </style>
+    <style name="Theme.Libellaro.Starting" parent="Theme.SplashScreen.IconBackground">
+        <item name="windowSplashScreenBackground">@color/libellaro_starting_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/libellaro_icon_foreground</item>
+        <item name="windowSplashScreenIconBackgroundColor">#272A29</item>
+        <item name="postSplashScreenTheme">@style/Theme.Libellaro</item>
+    </style>
+</resources>

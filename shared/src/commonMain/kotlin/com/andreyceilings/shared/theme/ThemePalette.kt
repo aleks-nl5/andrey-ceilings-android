@@ -8,14 +8,14 @@ import androidx.compose.ui.graphics.Color
 
 /** Stable keys independent of ThemeMode. No database or backup format change. */
 enum class ThemePalette {
-    LIBELLARO, OCEAN, FOREST, GRAPHITE, BRONZE, LAVENDER, DYNAMIC;
+    LIBELLARO_BRAND, LIBELLARO, OCEAN, FOREST, GRAPHITE, BRONZE, LAVENDER, DYNAMIC;
     companion object {
-        fun fromPreference(value: String?): ThemePalette = entries.firstOrNull { it.name == value } ?: LIBELLARO
+        fun fromPreference(value: String?): ThemePalette = entries.firstOrNull { it.name == value } ?: LIBELLARO_BRAND
     }
 }
 
 data class PaletteEnvironment(
-    val selected: ThemePalette = ThemePalette.LIBELLARO,
+    val selected: ThemePalette = ThemePalette.LIBELLARO_BRAND,
     val dark: Boolean = false,
     val dynamicLight: ColorScheme? = null,
     val dynamicDark: ColorScheme? = null,
@@ -33,6 +33,7 @@ data class PaletteEnvironment(
 val LocalPaletteEnvironment = staticCompositionLocalOf { PaletteEnvironment() }
 
 fun fixedPaletteScheme(palette: ThemePalette, dark: Boolean): ColorScheme = when (palette) {
+    ThemePalette.LIBELLARO_BRAND -> if (dark) LibellaroBrandDark else LibellaroBrandLight
     ThemePalette.LIBELLARO, ThemePalette.DYNAMIC -> ceilingsColorScheme(dark)
     ThemePalette.OCEAN -> adaptPaletteSurfaces(if (dark) OceanDark else OceanLight, dark)
     ThemePalette.FOREST -> adaptPaletteSurfaces(if (dark) ForestDark else ForestLight, dark)
@@ -63,11 +64,105 @@ internal fun adaptPaletteSurfaces(scheme: ColorScheme, dark: Boolean): ColorSche
         surfaceContainerHighest = scheme.surfaceContainerHigh,
     )
 
+// Brand colors use darkened bronze for light-theme text/button contrast.
+// Keep LIBELLARO as the original persisted teal key, and leave semantic error roles intact.
+private val LibellaroBrandLight = ceilingsColorScheme(false).copy(
+    primary = Color(0xFF78551F),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFF2DEB9),
+    onPrimaryContainer = Color(0xFF392703),
+    secondary = Color(0xFF675C4C),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFE9DDC9),
+    onSecondaryContainer = Color(0xFF2D302E),
+    tertiary = Color(0xFF655E51),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFEAE1D1),
+    onTertiaryContainer = Color(0xFF302B23),
+    background = Color(0xFFF5F1E9),
+    onBackground = Color(0xFF2D302E),
+    surface = Color(0xFFFFFCF6),
+    onSurface = Color(0xFF2D302E),
+    surfaceContainerLowest = Color(0xFFFFFCF6),
+    surfaceContainerLow = Color(0xFFFFFCF6),
+    surfaceContainer = Color(0xFFFFFCF6),
+    surfaceContainerHigh = Color(0xFFF5F1E9),
+    surfaceContainerHighest = Color(0xFFE9E1D4),
+    surfaceBright = Color(0xFFFFFCF6),
+    surfaceDim = Color(0xFFDED5C8),
+    inverseSurface = Color(0xFF2D302E),
+    inverseOnSurface = Color(0xFFF8F5ED),
+    inversePrimary = Color(0xFFD5AC62),
+    surfaceTint = Color(0xFF78551F),
+    surfaceVariant = Color(0xFFE9E1D4),
+    onSurfaceVariant = Color(0xFF514B42),
+    outline = Color(0xFF786F61),
+    outlineVariant = Color(0xFFD8CFC0),
+    primaryFixed = Color(0xFFF2DEB9),
+    primaryFixedDim = Color(0xFFD5AC62),
+    onPrimaryFixed = Color(0xFF392703),
+    onPrimaryFixedVariant = Color(0xFF594010),
+    secondaryFixed = Color(0xFFE9DDC9),
+    secondaryFixedDim = Color(0xFFCBBFA9),
+    onSecondaryFixed = Color(0xFF2D302E),
+    onSecondaryFixedVariant = Color(0xFF4C4336),
+    tertiaryFixed = Color(0xFFEAE1D1),
+    tertiaryFixedDim = Color(0xFFCFC4AF),
+    onTertiaryFixed = Color(0xFF302B23),
+    onTertiaryFixedVariant = Color(0xFF4B4438),
+)
+
+private val LibellaroBrandDark = ceilingsColorScheme(true).copy(
+    primary = Color(0xFFD5AC62),
+    onPrimary = Color(0xFF302000),
+    primaryContainer = Color(0xFF60471D),
+    onPrimaryContainer = Color(0xFFF4DDAF),
+    secondary = Color(0xFFCBBFA9),
+    onSecondary = Color(0xFF302A21),
+    secondaryContainer = Color(0xFF494136),
+    onSecondaryContainer = Color(0xFFF1E5D2),
+    tertiary = Color(0xFFCFC4AF),
+    onTertiary = Color(0xFF302B23),
+    tertiaryContainer = Color(0xFF494438),
+    onTertiaryContainer = Color(0xFFF0E7D7),
+    background = Color(0xFF202321),
+    onBackground = Color(0xFFF8F5ED),
+    surface = Color(0xFF2D302E),
+    onSurface = Color(0xFFF8F5ED),
+    surfaceContainerLowest = Color(0xFF191C1A),
+    surfaceContainerLow = Color(0xFF373A36),
+    surfaceContainer = Color(0xFF2D302E),
+    surfaceContainerHigh = Color(0xFF3C403B),
+    surfaceContainerHighest = Color(0xFF4B4F47),
+    surfaceBright = Color(0xFF4B4F47),
+    surfaceDim = Color(0xFF202321),
+    inverseSurface = Color(0xFFE9E1D4),
+    inverseOnSurface = Color(0xFF2D302E),
+    inversePrimary = Color(0xFF78551F),
+    surfaceTint = Color(0xFFD5AC62),
+    surfaceVariant = Color(0xFF3C403B),
+    onSurfaceVariant = Color(0xFFD4C9B9),
+    outline = Color(0xFF9A9081),
+    outlineVariant = Color(0xFF4B4F47),
+    primaryFixed = Color(0xFFF2DEB9),
+    primaryFixedDim = Color(0xFFD5AC62),
+    onPrimaryFixed = Color(0xFF392703),
+    onPrimaryFixedVariant = Color(0xFF594010),
+    secondaryFixed = Color(0xFFE9DDC9),
+    secondaryFixedDim = Color(0xFFCBBFA9),
+    onSecondaryFixed = Color(0xFF2D302E),
+    onSecondaryFixedVariant = Color(0xFF4C4336),
+    tertiaryFixed = Color(0xFFEAE1D1),
+    tertiaryFixedDim = Color(0xFFCFC4AF),
+    onTertiaryFixed = Color(0xFF302B23),
+    onTertiaryFixedVariant = Color(0xFF4B4438),
+)
+
 // Generated from Google's Material Color Utilities (Apache-2.0), source commit
 // 13434b50dcb64a482cc91191f8cf6151d90f5465; contrastLevel 0.0.
 // Tonal Spot seeds: Ocean #006AC6, Forest #00703C, Bronze #936F43, Lavender #6A4D81.
 // Graphite #50545A uses Monochrome. Error roles retain the existing app semantics.
-// Static values only; no runtime generation/dependency. Libellaro is unchanged.
+// Static values only; no runtime generation/dependency. Legacy teal is unchanged.
 private val OceanLight = lightColorScheme(
     primary = Color(0xFF3D5F90),
     onPrimary = Color(0xFFFFFFFF),

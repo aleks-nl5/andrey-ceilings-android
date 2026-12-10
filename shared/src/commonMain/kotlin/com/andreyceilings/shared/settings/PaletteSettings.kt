@@ -31,7 +31,8 @@ internal fun PaletteSettings() {
                         RadioButton(selected, onClick = null)
                         Spacer(Modifier.width(10.dp))
                         Text(stringResource(when (palette) {
-                            ThemePalette.LIBELLARO -> Res.string.p8a_palette_libellaro
+                            ThemePalette.LIBELLARO_BRAND -> Res.string.p8a_palette_libellaro
+                            ThemePalette.LIBELLARO -> Res.string.p8a_palette_classic
                             ThemePalette.OCEAN -> Res.string.p8a_palette_ocean
                             ThemePalette.FOREST -> Res.string.p8a_palette_forest
                             ThemePalette.GRAPHITE -> Res.string.p8a_palette_graphite

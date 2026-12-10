@@ -10,6 +10,7 @@ import com.andreyceilings.app.calendar.OPEN_REMINDER_CALENDAR
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
@@ -50,7 +51,7 @@ class MainActivity : ComponentActivity() {
     private val navigationSession by lazy { ViewModelProvider(this)[MainNavigationSession::class.java] }
     private val storageWarning = mutableStateOf<StorageSpaceGuard.StartupWarning?>(null)
     private val themeMode = mutableStateOf(ThemeMode.SYSTEM)
-    private val themePalette = mutableStateOf(ThemePalette.LIBELLARO)
+    private val themePalette = mutableStateOf(ThemePalette.LIBELLARO_BRAND)
     private val startupFailure = mutableStateOf<DatabaseStartupDiagnostics.Report?>(null)
 
     private fun saveThemeMode(mode: ThemeMode) {
@@ -104,6 +105,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         if (BuildConfig.STARTUP_DIAGNOSTICS) startupPerf = StartupPerfCapture(this)
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         startupPerf?.mark("super_on_create")
         navigationSession.restoreOnce(savedInstanceState?.getStringArrayList(NAVIGATION_STATE_KEY))

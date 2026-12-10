@@ -78,7 +78,7 @@ class AppLanguageResourcesTest {
             ThemeQualifier.LIGHT,
             DensityQualifier.MDPI
         )
-        assertEquals("СтеляПро", getString(env, Res.string.app_name))
+        assertEquals("Libellaro", getString(env, Res.string.app_name))
         assertEquals("Перейти: Об’єкти", getString(env, Res.string.navigate_action, "Об’єкти"))
         for ((quantity, expected) in mapOf(
             0 to "0 об’єктів", 1 to "1 об’єкт", 2 to "2 об’єкти", 4 to "4 об’єкти",

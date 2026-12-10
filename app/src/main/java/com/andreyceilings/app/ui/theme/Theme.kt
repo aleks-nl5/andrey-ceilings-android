@@ -61,7 +61,7 @@ typealias ThemeMode = com.andreyceilings.shared.theme.ThemeMode
 @Composable
 fun CeilingsTheme(
     mode: ThemeMode = ThemeMode.SYSTEM,
-    palette: ThemePalette = ThemePalette.LIBELLARO,
+    palette: ThemePalette = ThemePalette.LIBELLARO_BRAND,
     onPaletteChange: (ThemePalette) -> Unit = {},
     content: @Composable () -> Unit
 ) {

@@ -9,8 +9,9 @@ import androidx.compose.material3.darkColorScheme
 
 class ThemePaletteTest {
     @Test fun preferenceAndUnavailableDynamicFallback() {
-        assertEquals(ThemePalette.LIBELLARO, ThemePalette.fromPreference(null))
-        assertEquals(ThemePalette.LIBELLARO, ThemePalette.fromPreference("unknown"))
+        assertEquals(ThemePalette.LIBELLARO_BRAND, ThemePalette.fromPreference(null))
+        assertEquals(ThemePalette.LIBELLARO_BRAND, ThemePalette.fromPreference("unknown"))
+        assertEquals(ThemePalette.LIBELLARO, ThemePalette.fromPreference("LIBELLARO"))
         ThemePalette.entries.forEach { assertEquals(it, ThemePalette.fromPreference(it.name)) }
         for (dark in listOf(false, true)) {
             val environment = PaletteEnvironment(ThemePalette.DYNAMIC, dark)
@@ -24,7 +25,8 @@ class ThemePaletteTest {
         for (dark in listOf(false, true)) {
             val schemes = ThemePalette.entries.filter { it != ThemePalette.DYNAMIC }.map { fixedPaletteScheme(it, dark) }
             assertEquals(schemes.size, schemes.map { it.primary }.distinct().size)
-            for (s in schemes.drop(1)) {
+            for (s in ThemePalette.entries.filter { it != ThemePalette.DYNAMIC && it != ThemePalette.LIBELLARO }
+                .map { fixedPaletteScheme(it, dark) }) {
                 for ((bg, fg) in listOf(s.primary to s.onPrimary, s.primaryContainer to s.onPrimaryContainer,
                     s.secondary to s.onSecondary, s.tertiary to s.onTertiary,
                     s.background to s.onBackground, s.surface to s.onSurface,
@@ -32,6 +34,20 @@ class ThemePaletteTest {
                     assertTrue(contrast(bg, fg) >= 4.5f, "Insufficient contrast: $bg / $fg")
                 }
             }
+        }
+    }
+
+    @Test fun newDefaultPreservesLegacyKeyAndSemanticRoles() {
+        for (dark in listOf(false, true)) {
+            val brand = fixedPaletteScheme(ThemePalette.LIBELLARO_BRAND, dark)
+            val legacy = fixedPaletteScheme(ThemePalette.LIBELLARO, dark)
+            assertEquals(brand, PaletteEnvironment(dark = dark).scheme())
+            assertEquals(legacy, PaletteEnvironment(ThemePalette.fromPreference("LIBELLARO"), dark).scheme())
+            assertNotEquals(legacy.primary, brand.primary)
+            assertEquals(legacy.error, brand.error)
+            assertEquals(legacy.onError, brand.onError)
+            assertEquals(legacy.errorContainer, brand.errorContainer)
+            assertEquals(legacy.onErrorContainer, brand.onErrorContainer)
         }
     }
 
