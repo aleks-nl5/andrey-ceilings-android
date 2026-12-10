@@ -498,8 +498,8 @@ internal object CalendarReminderRuntime {
         }
     }
 
-    private fun builder(context: Context, title: String, text: String) = NotificationCompat.Builder(context, CALENDAR_REMINDER_CHANNEL)
-        .setSmallIcon(android.R.drawable.ic_popup_reminder).setContentTitle(title).setContentText(text)
+    internal fun builder(context: Context, title: String, text: String) = NotificationCompat.Builder(context, CALENDAR_REMINDER_CHANNEL)
+        .setSmallIcon(R.drawable.ic_libellaro_notification).setContentTitle(title).setContentText(text)
         .setGroup(GROUP).setAutoCancel(false).setCategory(NotificationCompat.CATEGORY_REMINDER)
 
     private fun action(context: Context, label: Int, pending: PendingIntent?): NotificationCompat.Action =
