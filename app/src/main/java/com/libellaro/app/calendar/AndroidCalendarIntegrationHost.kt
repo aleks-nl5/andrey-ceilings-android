@@ -77,8 +77,9 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
         refresh()
         when (setupStep) {
             ReminderSetupStep.NOTIFICATION_SETTINGS -> setupStep = reminderSetupAfterResult(setupStep,
-                Build.VERSION.SDK_INT < 33 ||
-                    app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+                (Build.VERSION.SDK_INT < 33 ||
+                    app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
+                    app.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled())
             ReminderSetupStep.EXACT -> setupStep = reminderSetupAfterResult(setupStep, canScheduleCalendarAlarms(app))
             ReminderSetupStep.CHANNEL -> setupStep = reminderSetupAfterResult(setupStep, canPostCalendarNotifications(app))
             else -> Unit
@@ -97,14 +98,15 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
         Toast.makeText(app.appLanguageContext(), R.string.p7b_exact_open_failed, Toast.LENGTH_LONG).show()
         return false
     }
-    fun openNotificationSettings(): Boolean {
+    fun openNotificationSettings(channel: Boolean = false): Boolean {
         val manager = app.getSystemService(android.app.NotificationManager::class.java)
         val appSettings = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
             .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
         val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             Uri.fromParts("package", app.packageName, null))
         val candidates = buildList {
-            if (manager.areNotificationsEnabled()) {
+            if (channel && manager.areNotificationsEnabled() &&
+                manager.getNotificationChannel(CALENDAR_REMINDER_CHANNEL) != null) {
                 add(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                     .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
                     .putExtra(Settings.EXTRA_CHANNEL_ID, CALENDAR_REMINDER_CHANNEL))
@@ -116,11 +118,34 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
         Toast.makeText(app.appLanguageContext(), R.string.p7b_notification_open_failed, Toast.LENGTH_LONG).show()
         return false
     }
+    fun beginReminderSetup(openAppSettings: Boolean = false) {
+        val currentStore = store ?: return
+        if (setupStep != ReminderSetupStep.IDLE) return
+        setupStep = ReminderSetupStep.SAVING
+        coroutine.launch {
+            try {
+                prepareReminderAccess(app, currentStore, permissionDevice)
+                refresh()
+                if (openAppSettings) {
+                    setupStep = ReminderSetupStep.NOTIFICATION_SETTINGS
+                    if (!openNotificationSettings()) setupStep = ReminderSetupStep.IDLE
+                } else setupStep = ReminderSetupStep.NEXT
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                setupStep = ReminderSetupStep.IDLE
+                throw cancelled
+            } catch (_: Exception) {
+                setupStep = ReminderSetupStep.IDLE
+                Toast.makeText(app.appLanguageContext(), R.string.p7b_intent_save_failed, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     // Only an explicit setup action may enter NEXT. Denial or an unchanged
     // system permission ends this attempt; lifecycle refresh alone never prompts.
     LaunchedEffect(setupStep, store) {
         if (setupStep != ReminderSetupStep.NEXT) return@LaunchedEffect
-        if (store == null || system.paused) {
+        // Restore pause blocks effects, not explicit permission preparation.
+        if (store == null) {
             setupStep = ReminderSetupStep.IDLE
             return@LaunchedEffect
         }
@@ -150,7 +175,7 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
             }
             ReminderSetupStep.CHANNEL -> {
                 setupStep = ReminderSetupStep.CHANNEL
-                if (!openNotificationSettings()) setupStep = ReminderSetupStep.IDLE
+                if (!openNotificationSettings(channel = true)) setupStep = ReminderSetupStep.IDLE
             }
             else -> {
                 setupStep = ReminderSetupStep.IDLE
@@ -273,30 +298,9 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
                     it.lowercase(Locale.ROOT) in setOf("xiaomi", "redmi", "poco")
                 }
 
-            override fun openReminderAppSettings() {
-                if (setupStep == ReminderSetupStep.IDLE) openNotificationSettings()
-            }
+            override fun openReminderAppSettings() = beginReminderSetup(openAppSettings = true)
 
-            override fun requestReminders() {
-                val currentStore = store ?: return
-                if (setupStep != ReminderSetupStep.IDLE || system.paused) return
-                setupStep = ReminderSetupStep.SAVING
-                coroutine.launch {
-                    try {
-                        currentStore.updateIntegrationSettings { it.copy(remindersRequested = true) }
-                        CalendarDeviceState(app).requestReminders()
-                        ensureCalendarReminderChannel(app)
-                        refresh()
-                        setupStep = ReminderSetupStep.NEXT
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                        setupStep = ReminderSetupStep.IDLE
-                        throw cancelled
-                    } catch (_: Exception) {
-                        setupStep = ReminderSetupStep.IDLE
-                        Toast.makeText(app.appLanguageContext(), R.string.p7b_intent_save_failed, Toast.LENGTH_LONG).show()
-                    }
-                }
-            }
+            override fun requestReminders() = beginReminderSetup()
 
             override fun requestCalendarAccess(write: Boolean) {
                 calendarPermissions.launch(if (write) arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)

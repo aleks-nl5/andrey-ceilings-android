@@ -12,6 +12,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import com.libellaro.app.calendar.AndroidSystemCalendar
 import com.libellaro.app.calendar.CalendarDeviceState
+import com.libellaro.app.calendar.prepareReminderAccess
 import com.libellaro.app.data.db.CeilingsDatabase
 import com.libellaro.shared.calendar.*
 import kotlinx.coroutines.runBlocking
@@ -49,6 +50,17 @@ class CalendarProviderIntegrationTest {
                 assertFalse(device.remindersRequested)
                 assertTrue(device.busyCalendars.isEmpty())
                 assertNull(device.destination)
+                assertTrue(runCatching { system.confirmRestore() }.isFailure)
+                assertTrue(device.paused)
+                // Explicit permission preparation must work while effects remain paused.
+                // This is the same entry point as the settings actions.
+                val preparationGeneration = device.generation
+                prepareReminderAccess(context, store, device)
+                assertTrue(device.remindersRequested)
+                assertEquals(true, store.integrationSnapshot().settings.remindersRequested)
+                assertTrue(device.paused)
+                assertEquals(preparationGeneration, device.generation)
+                // Still cannot resume with missing calendar selections.
                 assertTrue(runCatching { system.confirmRestore() }.isFailure)
                 assertTrue(device.paused)
                 // Explicit user choice not to configure reminders on this device.
