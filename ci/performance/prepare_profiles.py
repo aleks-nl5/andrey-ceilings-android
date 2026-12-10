@@ -39,7 +39,7 @@ def read_rules(path, owned=OWNED):
         flags, descriptor = match.groups()
         if "BenchmarkFixtureActivity" in descriptor or descriptor.startswith(f"{owned}performance/"):
             raise ValueError("Benchmark-only code in profile")
-        if owned == OWNED and (LEGACY_OWNED in descriptor or "$AndreyCeilings_shared(" in descriptor):
+        if owned == OWNED and (LEGACY_OWNED in descriptor or "$AndreyCeilings_shared" in descriptor):
             raise ValueError(f"Stale Android namespace or module name in {path.name}")
         rules.setdefault(descriptor, set()).update(flags)
     if not any(key.startswith(owned) for key in rules):

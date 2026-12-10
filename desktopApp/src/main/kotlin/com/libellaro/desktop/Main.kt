@@ -45,7 +45,6 @@ import com.libellaro.shared.localization.desktopWindowTitle
 import com.libellaro.shared.localization.AppLanguageState
 import com.libellaro.shared.localization.DesktopAppLanguageStorage
 import java.util.Locale
-import java.util.prefs.Preferences
 import com.libellaro.shared.dashboard.CurrencyRatesStore
 import com.libellaro.shared.dashboard.MonobankCurrencyGateway
 import com.libellaro.shared.dashboard.dashboardClockMillis
@@ -103,10 +102,10 @@ import kotlinx.coroutines.withContext
 
 fun main() = application {
     val appLanguage = remember {
-        AppLanguageState(DesktopAppLanguageStorage(Preferences.userNodeForPackage(DesktopAppLanguageStorage::class.java)))
+        AppLanguageState(DesktopAppLanguageStorage(DesktopPreferenceNodes.localization()))
     }
     val appRegion = remember {
-        val preferences = Preferences.userNodeForPackage(DesktopAppLanguageStorage::class.java)
+        val preferences = DesktopPreferenceNodes.localization()
         AppRegionState({ preferences.get(APP_REGION_KEY, null) }) { preferences.put(APP_REGION_KEY, it) }
     }
     var navigation by remember { mutableStateOf(AppNavigationState()) }
@@ -220,7 +219,7 @@ private fun DesktopPriceHost(
         val calendar = remember(database) { objectsStore.calendar }
         var calendarOpen by remember(database) { mutableStateOf(false) }
         var calendarProject by remember(database) { mutableStateOf<String?>(null) }
-        val calendarPreferences = remember { java.util.prefs.Preferences.userNodeForPackage(DesktopPriceDatabase::class.java) }
+        val calendarPreferences = remember { DesktopPreferenceNodes.desktop() }
         var calendarMode by remember(calendarPreferences) {
             mutableStateOf(runCatching { CalendarDisplayMode.valueOf(calendarPreferences.get("calendarDisplayMode", "WEEK")) }
                 .getOrDefault(CalendarDisplayMode.WEEK))

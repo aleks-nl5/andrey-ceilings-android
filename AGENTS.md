@@ -1,3 +1,7 @@
+## Усунення зауважень незалежного рев’ю Branding C (10.12.2026)
+
+Рев’ю c60b68d3 (review 6289210405): P0/P1 не виявлено, два P2. P2.1: Desktop читає й записує в явно зафіксовані історичні Java Preferences nodes /com/andreyceilings/shared/localization та /com/andreyceilings/desktop (мова, регіон, календар і кеш курсів), а не в нові nodes за package name. Існуючі ключі й дані не копіюються і не видаляються. Регресія використовує окремий тестовий вузол, який видаляється після перевірки. P2.2: активний валідатор відхиляє будь-яку появу старого суфікса $AndreyCeilings_shared, включно з $default; самі профілі не змінено, pinned legacy recovery збережено. Два цільові Python-тести додано до наявного QUICK, Desktop regression — до наявного :desktopApp:test (QUICK компілює, CMP FULL виконує). Не запускати окремий FULL. Остаточне підтвердження CI й фізичної сумісності для нового SHA ще потрібне.
+
 ## CURRENT — Branding C technical rename (10.12.2026)
 
 [Draft PR #221](https://github.com/aleks-nl5/andrey-ceilings-android/pull/221), `feat/libellaro-branding`, implements the Branding C handoff for [#171](https://github.com/aleks-nl5/andrey-ceilings-android/issues/171). Active Kotlin namespace `com.libellaro`, production Android ID `com.libellaro.app`, iOS framework `LibellaroShared`. Version 0.6.9, schema 35/floor 27. See the [review report and compatibility register](docs/BRANDING_C_TECHNICAL_RENAME.md).

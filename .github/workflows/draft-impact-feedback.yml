@@ -47,6 +47,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           python3 -m unittest discover -s ci/tests -p test_localization.py -v
+          python3 -m unittest discover -s ci/tests -p test_profile_namespace.py -v
           python3 ci/localization.py check --base "$BASE_SHA" --head "$HEAD_SHA"
 
       - name: Classify complete PR diff
