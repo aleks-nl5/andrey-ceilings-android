@@ -105,8 +105,34 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         if (BuildConfig.STARTUP_DIAGNOSTICS) startupPerf = StartupPerfCapture(this)
-        installSplashScreen()
+        val splashStartedAt = SystemClock.elapsedRealtime()
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        // Intentional brand presentation on a new Activity launch only.
+        // Keep the frame gate cheap; DB/startup work continues independently.
+        // PERF and macrobenchmark variants measure startup without presentation timing.
+        if (savedInstanceState == null && !BuildConfig.STARTUP_DIAGNOSTICS &&
+            !BuildConfig.PERFORMANCE_TOOLING && intent.action == Intent.ACTION_MAIN &&
+            intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+            splash.setKeepOnScreenCondition {
+                SystemClock.elapsedRealtime() - splashStartedAt < 800L
+            }
+            splash.setOnExitAnimationListener { provider ->
+                if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                    provider.remove()
+                } else {
+                    android.animation.ObjectAnimator.ofFloat(provider.view, "alpha", 1f, 0f).apply {
+                        duration = 200L
+                        addListener(object : android.animation.AnimatorListenerAdapter() {
+                            override fun onAnimationEnd(animation: android.animation.Animator) {
+                                provider.remove()
+                            }
+                        })
+                        start()
+                    }
+                }
+            }
+        }
         startupPerf?.mark("super_on_create")
         navigationSession.restoreOnce(savedInstanceState?.getStringArrayList(NAVIGATION_STATE_KEY))
         if (savedInstanceState == null) handleCalendarIntent(intent)
