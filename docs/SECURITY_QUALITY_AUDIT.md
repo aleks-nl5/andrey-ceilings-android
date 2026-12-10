@@ -1,5 +1,9 @@
 # Libellaro — Security, Quality & Release Readiness Audit
 
+## CURRENT — G: R8 roadmap placement approved (10.12.2026)
+
+10.12.2026 — Owner approved adding R8 to the roadmap and delegated sequencing. Schedule separate G — Android R8 & release hardening after all APK-changing functional stages (P11B, branding, Firebase/distribution integration, final historical DB cleanup, reset/demo, App Lock and in-app Help), before bounded #193 performance control, #191 final security/quality audit and the sequential final signed APK API30–latest/16 KiB matrix. External showcase assets may be finalized against RC. Do not mix G with P11B or implement it now; begin with a dependency/reflection/JNI and build/signing audit when reached. See R8_RELEASE_HARDENING_PLAN.md for scope and acceptance. Earlier statements that G is unapproved are superseded for roadmap inclusion; implementation remains a separate stage with owner-controlled final checks/merge. No runtime, Gradle, CI, schema, version or release changes in this planning checkpoint.
+
 ## CURRENT — additional owner decisions (06.12.2026)
 
 **5/5 final audit decisions + 1 post-release support decision approved.** Existing SQ0–SQ6 risk model, candidate tools, privacy and approval constraints remain; no scanners or implementation authorized by this checkpoint.

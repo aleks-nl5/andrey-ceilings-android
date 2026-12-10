@@ -1,5 +1,9 @@
 # P11B — functional stabilization and bounded verification
 
+## CURRENT — G: R8 roadmap placement approved (10.12.2026)
+
+10.12.2026 — Owner approved adding R8 to the roadmap and delegated sequencing. Schedule separate G — Android R8 & release hardening after all APK-changing functional stages (P11B, branding, Firebase/distribution integration, final historical DB cleanup, reset/demo, App Lock and in-app Help), before bounded #193 performance control, #191 final security/quality audit and the sequential final signed APK API30–latest/16 KiB matrix. External showcase assets may be finalized against RC. Do not mix G with P11B or implement it now; begin with a dependency/reflection/JNI and build/signing audit when reached. See R8_RELEASE_HARDENING_PLAN.md for scope and acceptance. Earlier statements that G is unapproved are superseded for roadmap inclusion; implementation remains a separate stage with owner-controlled final checks/merge. No runtime, Gradle, CI, schema, version or release changes in this planning checkpoint.
+
 10.12.2026 — Initial static inventory, not implementation or test evidence.
 
 - Existing tracker [#138](https://github.com/aleks-nl5/andrey-ceilings-android/issues/138); [P11 decisions 18–25](P11_STABILIZATION_SPEC.md) and later [roadmap](PROJECT_ROADMAP.md) govern.

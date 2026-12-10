@@ -1,5 +1,9 @@
 # Libellaro — Startup & Performance closure
 
+## CURRENT — G: R8 roadmap placement approved (10.12.2026)
+
+10.12.2026 — Owner approved adding R8 to the roadmap and delegated sequencing. Schedule separate G — Android R8 & release hardening after all APK-changing functional stages (P11B, branding, Firebase/distribution integration, final historical DB cleanup, reset/demo, App Lock and in-app Help), before bounded #193 performance control, #191 final security/quality audit and the sequential final signed APK API30–latest/16 KiB matrix. External showcase assets may be finalized against RC. Do not mix G with P11B or implement it now; begin with a dependency/reflection/JNI and build/signing audit when reached. See R8_RELEASE_HARDENING_PLAN.md for scope and acceptance. Earlier statements that G is unapproved are superseded for roadmap inclusion; implementation remains a separate stage with owner-controlled final checks/merge. No runtime, Gradle, CI, schema, version or release changes in this planning checkpoint.
+
 09.12.2026 · [#214](https://github.com/aleks-nl5/andrey-ceilings-android/issues/214) / [PR #215](https://github.com/aleks-nl5/andrey-ceilings-android/pull/215) · feat/startup-performance · 0.6.8 · SQLDelight/SQLCipher/WAL schema35, floor27 (installed and portable). Baseline main 65281dce143258f2e11afcf93a80cf84081e8f7b.
 
 **Owner accepted all six packages at bounded physical scope and requested preparation for merge without waiting for post-merge FULL.** Owner performs Ready/merge. #214 closes on merge; no autonomous merge/closure, no claim of merged main at this checkpoint. This final change is documentation only.
