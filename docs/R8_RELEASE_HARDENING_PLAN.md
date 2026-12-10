@@ -1,5 +1,9 @@
 # G — Android R8 & release hardening
 
+## P11B handoff (10.12.2026)
+
+P11B accepted on ccb72c8d (physical 23/23, final OEM shortcut removal, QUICK #683 and both FULL green), PR #218 pending owner merge. R8 remains a separate later stage; branding #171 is next planned after actual P11B merge. No R8 configuration change or implementation authorization.
+
 10.12.2026 — Owner approved roadmap inclusion and delegated placement. Planning only. Android-first Libellaro; R8 remains disabled until this stage is implemented and accepted.
 
 ## Placement

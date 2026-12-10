@@ -1,5 +1,9 @@
 # CI policy — PR quick checks; FULL only after merge (24 Nov 2026)
 
+## P11B final verification receipt (10.12.2026)
+
+Exact runtime ccb72c8d: QUICK #683 5/5 SUCCESS; explicitly dispatched Android FULL #1449 (48623519082) 3/3 and CMP FULL #1187 (48623566282) 4/4 SUCCESS. Android instrumentation gate and signed recovery verified; Windows and iOS Simulator native SQLCipher jobs green. Technical signer PR #219 merged separately, matching current Windows job name and guarding job-name contract; existing owner-only/current SHA and artifact eligibility conditions preserved. No new test workflow or weakened gate. Documentation-only successor retains previous exact-runtime evidence; automatic QUICK/post-merge FULL unchanged. No repeat manual FULL solely for documentation.
+
 **Owner decision:** automatic expensive native FULL tests run **after** an actual commit is pushed to `main` (normally after the owner manually merges a PR). They never run automatically at Draft, Ready for review, PR synchronize, or merge queue events. Explicit `workflow_dispatch` FULL is retained for emergencies and high-risk manual verification.
 
 **Trade-off accepted by owner:** a merged PR can pass pre-merge compilation/unit checks yet break encrypted DB migrations, Android instrumentation, native Windows/iOS regressions, signing, or production recovery. The post-merge red run detects this **after the code is already in main**, not before. No Branch Protection, required checks, auto-merge, or hidden suppression is enabled. If a post-merge FULL fails, pause further merges and fix or revert the bad commit.
