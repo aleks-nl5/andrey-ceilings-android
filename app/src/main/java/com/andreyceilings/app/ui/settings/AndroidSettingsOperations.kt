@@ -21,6 +21,7 @@ import com.andreyceilings.app.data.backup.BackupSchedule
 import com.andreyceilings.app.data.db.CeilingsDatabase
 import com.andreyceilings.app.data.db.DatabaseStartupDiagnostics
 import com.andreyceilings.app.data.security.PortableBackupManager
+import com.andreyceilings.app.data.security.InsufficientInternalStorage
 import com.andreyceilings.app.data.security.PortableBackupEnvelope
 import com.andreyceilings.shared.db.UnsupportedDatabaseVersion
 import com.andreyceilings.app.data.security.PortableBackupPayload
@@ -42,6 +43,14 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal fun internalStorageFailure(failure: Throwable): InsufficientInternalStorage? =
+    generateSequence(failure) { it.cause }.take(12).filterIsInstance<InsufficientInternalStorage>().firstOrNull()
+
+private fun internalStorageMessage(failure: Throwable): SettingsMessage? =
+    internalStorageFailure(failure)?.let {
+        SettingsMessage(R.string.p8a_native_internal_storage, it.availableMiB, it.requiredMiB)
+    }
 
 /** Holds only in-memory operation state so a configuration change can finish a SAF round trip. */
 internal class AndroidSettingsOperations(private val context: Application) : ViewModel() {
@@ -216,8 +225,11 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                 portableStatus = SettingsMessage(R.string.p8a_native_portable_ready)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
-                if (isVisit(SettingsPage.BACKUP, visit)) portableStatus = SettingsMessage(R.string.p8a_native_portable_create_error)
+            } catch (failure: Exception) {
+                if (isVisit(SettingsPage.BACKUP, visit)) {
+                    portableStatus = internalStorageMessage(failure)
+                        ?: SettingsMessage(R.string.p8a_native_portable_create_error)
+                }
             } finally {
                 secret.fill(Char.MIN_VALUE)
                 bytes?.fill(0)
@@ -341,7 +353,8 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                 if (page == SettingsPage.RESTORE && pageVisit == visit) {
                     val version = generateSequence<Throwable>(failure) { it.cause }.take(12)
                         .filterIsInstance<UnsupportedDatabaseVersion>().firstOrNull()
-                    restoreStatus = if (version == null) SettingsMessage(R.string.p8a_native_restore_invalid)
+                    restoreStatus = internalStorageMessage(failure)
+                        ?: if (version == null) SettingsMessage(R.string.p8a_native_restore_invalid)
                         else SettingsMessage(R.string.p8a_native_restore_schema, version.found, version.minimum, version.maximum)
                 }
             } finally {
@@ -391,7 +404,8 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                     // Null is a real result, not "no result yet": drop the closed handle.
                     reopenCompleted = true
                     val diagnostic = DatabaseStartupDiagnostics.report(failure)
-                    restoreStatus = SettingsMessage(R.string.p8a_native_restore_failed, diagnostic.code)
+                    restoreStatus = internalStorageMessage(failure)
+                        ?: SettingsMessage(R.string.p8a_native_restore_failed, diagnostic.code)
                     return@launch
                 }
                 reopenedDatabase = restored
@@ -719,9 +733,10 @@ internal class AndroidSettingsOperations(private val context: Application) : Vie
                 databaseDumpStatus = SettingsMessage(R.string.p8a_native_dump_ready)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
                 if (database === db && isDiagnosticsVisit(visit)) {
-                    databaseDumpStatus = SettingsMessage(R.string.p8a_native_dump_prepare_error)
+                    databaseDumpStatus = internalStorageMessage(failure)
+                        ?: SettingsMessage(R.string.p8a_native_dump_prepare_error)
                 }
             } finally {
                 snapshot?.delete()

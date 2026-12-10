@@ -62,6 +62,8 @@
     <string name="p8a_native_no_cipher_version">unavailable (this alone cannot confirm whether SQLCipher is present)</string>
     <string name="p8a_native_plain_header">detected. Check encryption settings</string>
     <string name="p8a_native_no_plain_header">not detected (consistent with SQLCipher)</string>
+    <string name="p8a_native_header_unavailable">not checked: file header unavailable or incomplete</string>
+    <string name="p8a_native_internal_storage">Not enough internal storage. About %1$d MiB is available; %2$d MiB is required. Free up space and try again.</string>
     <string name="p8a_native_restore_schema">Database version %1$d is unsupported. Supported versions: %2$d–%3$d. The current database is intact.</string>
     <string name="p8a_native_disable_running">Turning off automatic backups and deleting their files…</string>
     <string name="p8b_native_schema_version">Database version: %1$s</string>
