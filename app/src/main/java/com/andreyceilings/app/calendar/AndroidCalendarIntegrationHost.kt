@@ -188,6 +188,7 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
                     try {
                         currentStore.updateIntegrationSettings { it.copy(remindersRequested = true) }
                         CalendarDeviceState(app).requestReminders()
+                        ensureCalendarReminderChannel(app)
                         refresh()
                     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                     catch (_: Exception) {
@@ -202,8 +203,20 @@ internal fun AndroidCalendarIntegrationHost(store: CalendarStore?, content: @Com
                         openExactSettings()
                     }
                     !canPostCalendarNotifications(app) -> {
-                        exactAccess.launch(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                            .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName))
+                        // A granted app permission does not imply the reminder channel is enabled.
+                        val manager = app.getSystemService(android.app.NotificationManager::class.java)
+                        val appSettings = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
+                        if (manager.areNotificationsEnabled()) {
+                            val channelSettings = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
+                                .putExtra(Settings.EXTRA_CHANNEL_ID, CALENDAR_REMINDER_CHANNEL)
+                            if (runCatching { exactAccess.launch(channelSettings) }.isFailure) {
+                                exactAccess.launch(appSettings)
+                            }
+                        } else {
+                            exactAccess.launch(appSettings)
+                        }
                     }
                     else -> refresh()
                     }

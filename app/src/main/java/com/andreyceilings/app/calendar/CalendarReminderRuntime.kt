@@ -4,7 +4,6 @@ import com.andreyceilings.shared.localization.appLanguageContext
 import com.andreyceilings.shared.localization.appRegionalFormat
 import android.app.AlarmManager
 import android.app.KeyguardManager
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -86,6 +85,8 @@ internal object CalendarReminderRuntime {
                     clear(context, state)
                     return@withCalendarEffects
                 }
+                // The first delivery may be an overflow summary, not an individual alert.
+                ensureCalendarReminderChannel(context)
                 val seen = plan.works.associate { it.work.key to it.work }
                 val delivered = state.delivered
                 val boot = bootCount(context)
@@ -368,8 +369,7 @@ internal object CalendarReminderRuntime {
         silent: Boolean = quiet) {
         val localized = context.appLanguageContext()
         val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CALENDAR_REMINDER_CHANNEL, localized.getString(R.string.p7b_notification_channel),
-            NotificationManager.IMPORTANCE_DEFAULT).apply { enableVibration(true) })
+        ensureCalendarReminderChannel(context)
         val day = work.days.zip(work.draft.schedule.days).firstOrNull { it.second.offset == decode(id)?.offset }
             ?: work.days.zip(work.draft.schedule.days).first()
         val zone = work.draft.schedule.zone
@@ -420,6 +420,7 @@ internal object CalendarReminderRuntime {
     private fun postOverflow(context: Context, state: CalendarDeviceState,
         entries: List<Pair<String, CalendarWork>>, types: List<CalendarWorkType>,
         contentPayload: String, alert: Boolean) {
+        ensureCalendarReminderChannel(context)
         val ids = entries.mapTo(mutableSetOf()) { it.first }
         val token = overflowToken(ids)
         val localized = context.appLanguageContext()
@@ -463,6 +464,7 @@ internal object CalendarReminderRuntime {
         if (canRemoveReminderSummary(count)) manager.cancel(GROUP_SUMMARY, 1)
         else if (manager.activeNotifications.none { it.tag == GROUP_SUMMARY && it.id == 1 &&
                 it.notification.extras.getString(OVERFLOW_EXTRA) == null }) {
+            ensureCalendarReminderChannel(context)
             val label = context.appLanguageContext().getString(R.string.p7b_notification_channel)
             manager.notify(GROUP_SUMMARY, 1, builder(context, "Libellaro", label)
                 .setGroupSummary(true).setSilent(true).setOnlyAlertOnce(true)
