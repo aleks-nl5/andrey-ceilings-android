@@ -2,6 +2,13 @@ package com.libellaro.f0probe;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.Application;
+import android.app.ApplicationExitInfo;
+import android.content.Intent;
+import android.os.Process;
+import android.net.Uri;
+import android.provider.Settings;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -23,6 +30,9 @@ public final class ProbeActivity extends Activity {
     // All accesses are on the main thread. Prevent a second check from replacing the
     // SDK's cached release during an explicit update, including Activity recreation.
     private static boolean busy;
+    private static boolean diagnosticsInstalled;
+    private static final Object diagnosticLock = new Object();
+    private static final String DIAG = "f0_diagnostics";
     private static AppDistributionRelease selected;
     private SharedPreferences journal;
     private FirebaseAppDistribution sdk;
@@ -34,6 +44,8 @@ public final class ProbeActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         journal = getSharedPreferences("f0_observation", MODE_PRIVATE);
+        installDiagnostics(getApplication());
+        observeProcessExit();
         sdk = FirebaseAppDistribution.getInstance();
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
@@ -52,6 +64,11 @@ public final class ProbeActivity extends Activity {
         signOut = button(column, "Sign out tester", () -> {
             if (busy || pending()) return;
             selected = null; sdk.signOutTester(); record("SIGNED_OUT");
+        });
+        button(column, "Allow APK installation (Android settings)", () -> {
+            if (busy || pending()) return;
+            startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + getPackageName())));
         });
         check = button(column, "Check release", this::checkRelease);
         update = button(column, "Confirm SDK update", this::confirmUpdate);
@@ -82,6 +99,76 @@ public final class ProbeActivity extends Activity {
     @Override protected void onDestroy() {
         if (journal != null) journal.unregisterOnSharedPreferenceChangeListener(observer);
         super.onDestroy();
+    }
+
+    private static void diagnostic(Context context, String event) {
+        synchronized (diagnosticLock) {
+            SharedPreferences p = context.getSharedPreferences(DIAG, MODE_PRIVATE);
+            String log = p.getString("log", "") + "\n" + System.currentTimeMillis()
+                    + " pid=" + Process.myPid() + " " + event;
+            if (log.length() > 9000) log = log.substring(log.length() - 9000);
+            p.edit().putString("log", log).commit();
+        }
+    }
+
+    private static void installDiagnostics(Application app) {
+        if (diagnosticsInstalled) return;
+        diagnosticsInstalled = true;
+        diagnostic(app, "PROCESS_START api=" + Build.VERSION.SDK_INT
+                + " targetSdk=" + app.getApplicationInfo().targetSdkVersion);
+        Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        if (previous != null) Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            try {
+                // Class and method names only: never record exception messages or URLs.
+                Throwable cause = error;
+                StringBuilder details = new StringBuilder("UNCAUGHT");
+                for (int c = 0; cause != null && c < 3; c++, cause = cause.getCause()) {
+                    details.append(" ").append(cause.getClass().getName());
+                    StackTraceElement[] frames = cause.getStackTrace();
+                    for (int i = 0; i < Math.min(12, frames.length); i++) {
+                        details.append("\n  ").append(frames[i].getClassName())
+                                .append(".").append(frames[i].getMethodName())
+                                .append(":").append(frames[i].getLineNumber());
+                    }
+                }
+                diagnostic(app, details.toString());
+            } catch (Throwable ignored) {
+                // Diagnostics must not prevent the original crash handler from running.
+            } finally { previous.uncaughtException(thread, error); }
+        });
+        app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
+            private void event(Activity a, String state) {
+                diagnostic(app, state + ":" + a.getClass().getName());
+            }
+            public void onActivityCreated(Activity a, Bundle b) { event(a, "CREATE"); }
+            public void onActivityStarted(Activity a) { event(a, "START"); }
+            public void onActivityResumed(Activity a) { event(a, "RESUME"); }
+            public void onActivityPaused(Activity a) { event(a, "PAUSE"); }
+            public void onActivityStopped(Activity a) { event(a, "STOP"); }
+            public void onActivitySaveInstanceState(Activity a, Bundle b) { event(a, "SAVE"); }
+            public void onActivityDestroyed(Activity a) { event(a, "DESTROY"); }
+        });
+    }
+
+    private void observeProcessExit() {
+        int pid = journal.getInt("updatePid", 0);
+        long started = journal.getLong("updateStartedAt", 0);
+        if (!pending() || pid == 0 || started == 0) return;
+        ActivityManager am = getSystemService(ActivityManager.class);
+        if (am == null) return;
+        try {
+            for (ApplicationExitInfo exit : am.getHistoricalProcessExitReasons(getPackageName(), pid, 5)) {
+                if (exit.getTimestamp() < started || exit.getTimestamp() == journal.getLong("exitObservedAt", 0))
+                    continue;
+                diagnostic(this, "UPDATE_PROCESS_EXIT pid=" + exit.getPid()
+                        + " reason=" + exit.getReason() + " status=" + exit.getStatus()
+                        + " at=" + exit.getTimestamp());
+                persist(journal.edit().putLong("exitObservedAt", exit.getTimestamp()));
+                break;
+            }
+        } catch (RuntimeException e) {
+            diagnostic(this, "EXIT_QUERY_FAILED:" + e.getClass().getName());
+        }
     }
 
     private Button button(LinearLayout column, String title, Runnable action) {
@@ -136,6 +223,9 @@ public final class ProbeActivity extends Activity {
         if (!"APK".equals(release.getBinaryType().name()) || release.getVersionCode() <= installed()) {
             record("REJECT_UNEXPECTED_RELEASE"); return;
         }
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            record("PREFLIGHT_INSTALL_PERMISSION_MISSING"); return;
+        }
         new AlertDialog.Builder(this).setTitle("Run disposable update?")
                 .setMessage("Target version " + release.getVersionCode() + ". Network: " + network()
                         + ". The synthetic record will be locked before SDK download. Mobile data may be used.")
@@ -145,19 +235,28 @@ public final class ProbeActivity extends Activity {
 
     private void startUpdate(AppDistributionRelease release) {
         if (busy || pending() || selected != release || !sdk.isTesterSignedIn()) return;
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            record("PREFLIGHT_INSTALL_PERMISSION_MISSING"); return;
+        }
         busy = true;
         final String transaction = java.util.UUID.randomUUID().toString();
         // Atomic synthetic snapshot and lock, NOT real SQLite/SQLCipher backup.
         persist(journal.edit().putString("transaction", transaction).putLong("source", installed()).putLong("target", release.getVersionCode())
                 .putInt("snapshot", counter()).putString("progress", "STARTING")
-                .putString("task", "IN_FLIGHT").remove("verified"));
+                .putString("task", "IN_FLIGHT").putInt("updatePid", Process.myPid())
+                .putLong("updateStartedAt", System.currentTimeMillis()).remove("exitObservedAt")
+                .remove("verified"));
         selected = null;
         record("START_UPDATE:" + target());
+        diagnostic(this, "SDK_UPDATE_START target=" + target());
         try {
             sdk.updateApp().addOnProgressListener(getMainExecutor(), p -> {
                 if (!transaction.equals(journal.getString("transaction", ""))) return;
                 String s = p.getUpdateStatus().name();
-                if (!s.equals(journal.getString("progress", ""))) record("PROGRESS:" + s);
+                if (!s.equals(journal.getString("progress", ""))) {
+                    diagnostic(this, "SDK_PROGRESS:" + s);
+                    record("PROGRESS:" + s);
+                }
                 persist(journal.edit().putString("progress", s)
                         .putLong("bytes", p.getApkBytesDownloaded()).putLong("total", p.getApkFileTotalBytes()));
             }).addOnCompleteListener(getMainExecutor(), t -> {
@@ -166,11 +265,13 @@ public final class ProbeActivity extends Activity {
                 busy = false;
                 String result = t.isSuccessful() ? "SUCCESS_CALLBACK" : error(t.getException());
                 persist(journal.edit().putString("task", result));
+                diagnostic(this, "SDK_COMPLETE:" + result);
                 record(result);
             });
         } catch (RuntimeException e) {
             busy = false;
             persist(journal.edit().putString("task", "SDK_START_EXCEPTION_UNKNOWN"));
+            diagnostic(this, "SDK_START_EXCEPTION:" + e.getClass().getName());
             record("SDK_START_EXCEPTION_UNKNOWN");
         }
     }
@@ -206,7 +307,8 @@ public final class ProbeActivity extends Activity {
                     if (!knownTerminal()) return;
                     record("MANUAL_ACKNOWLEDGEMENT:" + target());
                     persist(journal.edit().remove("transaction").remove("target").remove("source").remove("snapshot")
-                            .remove("verified").remove("progress").remove("task").remove("bytes").remove("total"));
+                            .remove("verified").remove("progress").remove("task").remove("bytes").remove("total")
+                            .remove("updatePid").remove("updateStartedAt").remove("exitObservedAt"));
                 }).show();
     }
 
@@ -233,7 +335,9 @@ public final class ProbeActivity extends Activity {
                 + journal.getLong("bytes", 0) + "/" + journal.getLong("total", 0)
                 + "\nTask: " + journal.getString("task", "-")
                 + "\nStartup observation: " + journal.getString("verified", "-")
-                + "\n" + journal.getString("history", ""));
+                + "\n" + journal.getString("history", "")
+                + "\n\nDIAGNOSTICS (local only):\n"
+                + getSharedPreferences(DIAG, MODE_PRIVATE).getString("log", ""));
         signIn.setEnabled(!locked && !busy && !signed);
         signOut.setEnabled(!locked && !busy && signed);
         check.setEnabled(!locked && !busy && signed);

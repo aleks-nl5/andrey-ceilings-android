@@ -86,7 +86,7 @@ jobs:
           aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
           cert=""
           printf 'source=%s\nrun=%s\nattempt=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$out/receipt.txt"
-          for version in 1 2 3; do
+          for version in 4 5 6; do
             gradle --no-daemon -p tools/firebase-f0-probe :app:assembleDebug -PprobeVersion="$version" --stacktrace
             apk="$out/f0-v$version.apk"
             cp tools/firebase-f0-probe/app/build/outputs/apk/debug/app-debug.apk "$apk"
@@ -98,6 +98,12 @@ jobs:
             printf '%s signer=%s\n' "f0-v$version.apk" "$current" >> "$out/receipt.txt"
           done
           (cd "$out" && sha256sum f0-v*.apk > SHA256SUMS)
+          # Inspect the exact resolved binary rather than inferring it from public source.
+          aar="$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.google.firebase/firebase-appdistribution/16.0.0-beta21" -name '*.aar' -print -quit)"
+          test -n "$aar"
+          unzip -p "$aar" classes.jar > "$RUNNER_TEMP/f0-sdk-classes.jar"
+          javap -p -c -classpath "$RUNNER_TEMP/f0-sdk-classes.jar" com.google.firebase.appdistribution.impl.InstallActivity > "$out/sdk-install-bytecode.txt"
+          "$aapt" dump xmltree "$out/f0-v4.apk" AndroidManifest.xml | grep -E 'FirebaseAppDistributionFileProvider|appdistribution.impl.InstallActivity' > "$out/sdk-manifest-components.txt"
       - uses: actions/upload-artifact@v7
         if: steps.config.outputs.real == 'true'
         with:
