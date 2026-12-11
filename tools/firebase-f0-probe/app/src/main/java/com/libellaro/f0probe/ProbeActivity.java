@@ -146,19 +146,22 @@ public final class ProbeActivity extends Activity {
     private void startUpdate(AppDistributionRelease release) {
         if (busy || pending() || selected != release || !sdk.isTesterSignedIn()) return;
         busy = true;
+        final String transaction = java.util.UUID.randomUUID().toString();
         // Atomic synthetic snapshot and lock, NOT real SQLite/SQLCipher backup.
-        persist(journal.edit().putLong("source", installed()).putLong("target", release.getVersionCode())
+        persist(journal.edit().putString("transaction", transaction).putLong("source", installed()).putLong("target", release.getVersionCode())
                 .putInt("snapshot", counter()).putString("progress", "STARTING")
                 .putString("task", "IN_FLIGHT").remove("verified"));
         selected = null;
         record("START_UPDATE:" + target());
         try {
-            sdk.updateApp().addOnProgressListener(p -> runOnUiThread(() -> {
+            sdk.updateApp().addOnProgressListener(getMainExecutor(), p -> {
+                if (!transaction.equals(journal.getString("transaction", ""))) return;
                 String s = p.getUpdateStatus().name();
                 if (!s.equals(journal.getString("progress", ""))) record("PROGRESS:" + s);
                 persist(journal.edit().putString("progress", s)
                         .putLong("bytes", p.getApkBytesDownloaded()).putLong("total", p.getApkFileTotalBytes()));
-            })).addOnCompleteListener(t -> {
+            }).addOnCompleteListener(getMainExecutor(), t -> {
+                if (!transaction.equals(journal.getString("transaction", ""))) return;
                 // Neither success callback nor DOWNLOADED proves a completed install.
                 busy = false;
                 String result = t.isSuccessful() ? "SUCCESS_CALLBACK" : error(t.getException());
@@ -202,7 +205,7 @@ public final class ProbeActivity extends Activity {
                 .setNegativeButton("Cancel", null).setPositiveButton("Acknowledge", (d, w) -> {
                     if (!knownTerminal()) return;
                     record("MANUAL_ACKNOWLEDGEMENT:" + target());
-                    persist(journal.edit().remove("target").remove("source").remove("snapshot")
+                    persist(journal.edit().remove("transaction").remove("target").remove("source").remove("snapshot")
                             .remove("verified").remove("progress").remove("task").remove("bytes").remove("total"));
                 }).show();
     }

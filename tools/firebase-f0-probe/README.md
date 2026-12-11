@@ -4,7 +4,7 @@ Disposable Android-only project for #174, separate from the production Gradle ro
 
 ## Setup (owner)
 
-1. In https://console.firebase.google.com/ create a separate no-billing Spark project for F0, without Analytics. Register Android package `com.libellaro.f0probe` and enable App Distribution. Add the owner's tester email through the console, not in this repo.
+1. In https://console.firebase.google.com/ create a separate no-billing Spark project for F0, without Analytics. Register Android package `com.libellaro.f0probe` and enable App Distribution. Enable Firebase App Testers API in the Google Cloud console (https://firebase.google.com/docs/app-distribution/set-up-alerts?platform=android). Add the owner's tester email through the console, not in this repo.
 2. Place the Android app's `google-services.json` in `tools/firebase-f0-probe/app/` on the build machine. It is gitignored. Never commit publisher credentials, service-account JSON or keystores. No production Firebase project is needed for this probe.
 3. Build two **debug** APKs using the same disposable debug signing key, JDK 21, Gradle 9.7.0 and Android SDK 37 (versions aligned with the repository). From repo root:
    ```sh
@@ -15,6 +15,12 @@ Disposable Android-only project for #174, separate from the production Gradle ro
    ```
    Verify both APK package, version and signing certificate with Android build tools. Keep the same key for the complete experiment; do not use the Libellaro release key. Owner may choose a separate isolated manual build workflow later; no production workflow changed here.
 4. Distribute v1 to the closed tester, accept the invite and install v1. Distribute v2 only after v1 installed. Use synthetic data exclusively. Do not clear or uninstall the actual Libellaro app.
+
+## GitHub Actions route (no PC needed)
+
+Canonical repository: https://github.com/aleks-nl5/libellaro. The branch-only F0 isolated Firebase probe workflow compiles with a dummy config if no real config is available; it publishes no APK in this mode. After registering the disposable app, copy only its google-services.json content into the repository Actions secret F0_FIREBASE_CONFIG (https://github.com/aleks-nl5/libellaro/settings/secrets/actions). Do not use a service-account JSON, production app config, password or signing key. Keep just the single disposable Android app in the project. This config contains public client identifiers that will be embedded in APKs; the repository secret avoids committing the file, not a promise of private artifacts.
+
+Rerun the isolated F0 job after setting the secret. It builds versions 1, 2 and 3 together and verifies the common debug signer. Download the single artifact from that run, use all three APKs from the same artifact only. Do not mix with other attempts; a different runner key will prevent updating. APK artifacts are accessible under the public repository's Actions policy and expire in seven days. No real data, no production credentials, no automated distribution. Upload v1 then v2 then optionally v3 manually in Firebase Console. SDK compilation and device tests are separate gates.
 
 ## First observations (repeat on owner devices)
 
