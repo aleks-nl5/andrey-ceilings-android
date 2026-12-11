@@ -22,10 +22,15 @@ import java.util.UUID;
 final class AdminRegistry extends SQLiteOpenHelper {
     private static final String NAME = "admin-registry-test.db";
     private static final int VERSION = 1;
-    private static final String RECORDS = "SELECT l.id,i.spki,i.fingerprint,d.fingerprint,d.request,l.token,c.label,l.issued_at,l.seq,c.id "
+    private static final String RECORDS = "SELECT l.id,i.spki,i.fingerprint,d.fingerprint,d.request,l.token,c.label,l.issued_at,l.seq,c.id,NOT EXISTS (SELECT 1 FROM licenses newer WHERE newer.device=l.device AND newer.seq>l.seq) "
             + "FROM licenses l JOIN devices d ON d.fingerprint=l.device "
             + "JOIN customers c ON c.id=d.customer JOIN issuer i ON i.id=l.issuer ";
-    record Entry(IssuerLicense.Issued license, String customer, long issuedAt, long sequence) {}
+    record Entry(IssuerLicense.Issued license, String customer, long issuedAt, long sequence, boolean latest) {}
+    enum Problem { NO_KEY, PASSWORD, CUSTOMER_CONFLICT, STALE, CAPACITY, OCCUPIED, INVALID_REQUEST, INVALID_CUSTOMER }
+    static final class Rejected extends GeneralSecurityException {
+        final Problem problem;
+        Rejected(Problem problem){super(problem.name());this.problem=problem;}
+    }
     private record Custody(String spki, String fingerprint, byte[] encrypted) {}
 
     AdminRegistry(Context context) { this(context, NAME); }
@@ -57,6 +62,16 @@ final class AdminRegistry extends SQLiteOpenHelper {
 
     @Override public void onUpgrade(SQLiteDatabase db, int from, int to) {
         throw new IllegalStateException("Unsupported registry migration");
+    }
+
+    boolean hasIssuer(){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM issuer WHERE id=1",null)){return c.moveToFirst();}
+    }
+
+    /** Return existing encrypted envelope only after confirming local key password. */
+    byte[] exportIssuer(char[] password)throws GeneralSecurityException{
+        Custody local=custody(getReadableDatabase());
+        try(IssuerKey ignored=unlock(local,password)){return local.encrypted().clone();}
     }
 
     static String label(String value) {
@@ -94,13 +109,15 @@ final class AdminRegistry extends SQLiteOpenHelper {
 
     private static Custody custody(SQLiteDatabase db) throws GeneralSecurityException {
         try (Cursor c=db.rawQuery("SELECT spki,fingerprint,encrypted FROM issuer WHERE id=1",null)) {
-            if (!c.moveToFirst()) throw new GeneralSecurityException("No local issuer");
+            if (!c.moveToFirst()) throw new Rejected(Problem.NO_KEY);
             return new Custody(c.getString(0),c.getString(1),c.getBlob(2));
         }
     }
 
     private static IssuerKey unlock(Custody local, char[] password) throws GeneralSecurityException {
-        IssuerKey key=IssuerKey.importEncrypted(local.encrypted(),password);
+        IssuerKey key;
+        try{key=IssuerKey.importEncrypted(local.encrypted(),password);}
+        catch(GeneralSecurityException|IllegalArgumentException failure){throw new Rejected(Problem.PASSWORD);}
         boolean success=false;
         try {
             if (!key.publicSpki().equals(local.spki()) || !key.fingerprint().equals(local.fingerprint()))
@@ -115,7 +132,7 @@ final class AdminRegistry extends SQLiteOpenHelper {
         IssuerLicense.Issued record=new IssuerLicense.Issued(UUID.fromString(c.getString(0)),
                 c.getString(2),c.getString(3),c.getString(4),c.getString(5));
         if (!IssuerLicense.verify(trustedSpki,record)) throw new GeneralSecurityException("Invalid history");
-        return new Entry(record,c.getString(6),c.getLong(7),c.getLong(8));
+        return new Entry(record,c.getString(6),c.getLong(7),c.getLong(8),c.getInt(10)!=0);
     }
 
     private static Entry latest(SQLiteDatabase db,String device,String spki) throws GeneralSecurityException {
@@ -131,8 +148,12 @@ final class AdminRegistry extends SQLiteOpenHelper {
      */
     Entry issue(String request, String customer, UUID reissuePrevious, char[] password)
             throws GeneralSecurityException {
-        IssuerLicense.Request parsed=IssuerLicense.parseRequest(request);
-        String name=label(customer);
+        IssuerLicense.Request parsed;
+        try{parsed=IssuerLicense.parseRequest(request);}
+        catch(GeneralSecurityException|IllegalArgumentException failure){throw new Rejected(Problem.INVALID_REQUEST);}
+        String name;
+        try{name=label(customer);}
+        catch(IllegalArgumentException failure){throw new Rejected(Problem.INVALID_CUSTOMER);}
         SQLiteDatabase db=getWritableDatabase();
         Custody local=custody(db);
         // KDF outside write transaction. The issuer row is immutable through this API.
@@ -147,12 +168,12 @@ final class AdminRegistry extends SQLiteOpenHelper {
                 String device=parsed.fingerprint();
                 Entry prior=latest(db,device,local.spki());
                 if (prior!=null && (!prior.customer().equals(name) || !prior.license().request().equals(request)))
-                    throw new GeneralSecurityException("Device belongs to another customer");
+                    throw new Rejected(Problem.CUSTOMER_CONFLICT);
                 if (reissuePrevious!=null && prior==null)
-                    throw new GeneralSecurityException("No previous license");
+                    throw new Rejected(Problem.STALE);
                 if (prior!=null && (reissuePrevious==null || !prior.license().id().equals(reissuePrevious))) {
                     // A stale reissue confirmation must never sign a second new license.
-                    if (reissuePrevious!=null) throw new GeneralSecurityException("Previous license changed; reload history");
+                    if (reissuePrevious!=null) throw new Rejected(Problem.STALE);
                     result=prior;
                 } else {
                     if (prior==null) {
@@ -172,7 +193,7 @@ final class AdminRegistry extends SQLiteOpenHelper {
                     }
                     try(Cursor count=db.rawQuery("SELECT count(*) FROM licenses",null)){
                         if(!count.moveToFirst()||count.getLong(0)>=RegistryBackup.MAX_RECORDS)
-                            throw new GeneralSecurityException("Registry capacity reached");
+                            throw new Rejected(Problem.CAPACITY);
                     }
                     IssuerLicense.Issued license=key.issue(request);
                     long now=System.currentTimeMillis();
@@ -181,7 +202,7 @@ final class AdminRegistry extends SQLiteOpenHelper {
                     row.put("id",license.id().toString()); row.put("issuer",1);
                     row.put("device",device); row.put("token",license.token()); row.put("issued_at",now);
                     long seq=db.insertOrThrow("licenses",null,row);
-                    result=new Entry(license,name,now,seq);
+                    result=new Entry(license,name,now,seq,true);
                 }
                 db.setTransactionSuccessful();
             } finally { db.endTransaction(); }
@@ -211,6 +232,7 @@ final class AdminRegistry extends SQLiteOpenHelper {
         RegistryBackup.Snapshot snapshot;
         try{
             Custody local=custody(db);
+            try(IssuerKey ignored=unlock(local,password)){} // password before expensive history verification
             List<RegistryBackup.Row> rows=new ArrayList<>();
             try(Cursor c=db.rawQuery(RECORDS+"ORDER BY l.seq LIMIT "+(RegistryBackup.MAX_RECORDS+1),null)){
                 while(c.moveToNext()){
@@ -227,6 +249,7 @@ final class AdminRegistry extends SQLiteOpenHelper {
 
     /** Empty-only restore. Validate/authenticate before opening write transaction. */
     void restore(byte[] encrypted,char[] password)throws java.io.IOException,GeneralSecurityException{
+        if(hasIssuer())throw new Rejected(Problem.OCCUPIED);
         RegistryBackup.Snapshot snapshot=RegistryBackup.open(encrypted,password);
         try(IssuerKey key=IssuerKey.importEncrypted(snapshot.encryptedIssuer(),password)){
             SQLiteDatabase db=getWritableDatabase();
@@ -234,7 +257,7 @@ final class AdminRegistry extends SQLiteOpenHelper {
             try{
                 for(String table:new String[]{"issuer","customers","devices","licenses"}){
                     try(Cursor c=db.rawQuery("SELECT 1 FROM "+table+" LIMIT 1",null)){
-                        if(c.moveToFirst())throw new GeneralSecurityException("Restore requires empty registry");
+                        if(c.moveToFirst())throw new Rejected(Problem.OCCUPIED);
                     }
                 }
                 ContentValues issuer=new ContentValues();

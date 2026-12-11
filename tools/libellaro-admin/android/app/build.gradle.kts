@@ -6,8 +6,8 @@ android {
         applicationId = "com.libellaro.admin.custodytest"
         minSdk = 30
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.0.2-registrytest"
+        versionCode = 3
+        versionName = "0.0.3-registrytest"
     }
     sourceSets.getByName("main").java.srcDir("../../issuer-core/src/main/java")
     compileOptions { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }

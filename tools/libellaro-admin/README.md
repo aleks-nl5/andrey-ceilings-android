@@ -1,3 +1,13 @@
+## CURRENT — D2B physical acceptance feedback / simpler Admin (12.12.2026)
+
+Owner physical acceptance of 6d98e8de: all checklist items reported OK except first password visibility and reissue (point 17: generic operation error). Treat 22/24 as owner report, not automated evidence; reissue failure root cause not proven without device diagnostics. QR, offline client activation, local issue/idempotence, backup/restore otherwise reported OK. PC physical deferred.
+
+New Admin UX: first-run setup (import encrypted key/create disposable key/restore backup) performs verified local provision in one operation; existing issuer routes directly to work. Three tabs Issue/History/Backups. One explicitly masked password prompt for each operation, confirmation only when creating key; reissue combines warning and password, captures selected immutable request/customer/ID rather than rewriting input fields; older licenses marked and cannot be reissued; current record still checked transactionally. Specific safe errors for stale record, wrong password/damaged key, customer conflict, request, capacity, occupied store. Existing schema/key/records unchanged, no automatic deletion or overwrite; key export in Backups. No new dependency. Restore only during empty setup; occupied registry gives explanatory message. Test-only, no production key. New CI/physical focused recheck required, no claim of root cause proof. Prior D1 client unchanged. Previous all-success CI 48889831479, QUICK 48889838324. No manual FULL.
+
+
+### Focused retest — current Admin UI replaces older button instructions
+Install new Admin TEST over previous if signatures match. Preserve disposable registry where possible. With existing key, launch goes straight to Видача / Історія / Копії. Видача: customer + request, tap Видати ліцензію, enter password in dialog. Verify masked before first toggle, toggle on/off, cancel then reopen masked. Історія → Показати ліцензії (blank customer for all), password, select newest record, Видати нову ліцензію, enter password in the same warning dialog, OK. Expect new UUID, previous record retained. Older records cannot reissue. Wrong password shows targeted error. Копії: encrypted backup or key export; restore on first launch without local key, existing registry refuses. Only disposable Admin may be reset after verified external backup. No need to repeat all previous client tests unless regression indicated.
+
 # Libellaro Admin — D2B local registry TEST
 
 This is the actual separate Admin project scaffold, limited to disposable key
