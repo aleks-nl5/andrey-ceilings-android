@@ -57,7 +57,7 @@ public final class ProbeActivity extends Activity {
         if(request!=PICK||result!=RESULT_OK||data==null||data.getData()==null||busy||prefs(this).getBoolean("locked",false))return;
         Uri uri=data.getData();busy=true;selected="";candidateVersion=0;error="";refresh();
         IO.execute(()->{
-            File temp=new File(getFilesDir(),"candidate.tmp");
+            File temp=new File(getFilesDir(),"candidate-staging.apk");
             try{
                 MessageDigest digest=MessageDigest.getInstance("SHA-256");long n=0;
                 try(InputStream in=getContentResolver().openInputStream(uri);FileOutputStream out=new FileOutputStream(temp)){
