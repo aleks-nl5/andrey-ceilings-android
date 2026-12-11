@@ -11,7 +11,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-PACKAGE = "com.andreyceilings.app"
+PACKAGE = "com.libellaro.app"
 ACTIVITY = f"{PACKAGE}/.MainActivity"
 LAUNCH_FLAGS = {"cold": "0x10200000", "warm": "0x10008000", "hot": "0x10200000"}
 

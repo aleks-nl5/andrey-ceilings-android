@@ -1,0 +1,32 @@
+package com.libellaro.app
+
+import com.libellaro.shared.calculation.MeasurementPrecision
+
+internal fun formatMeasuredLength(value: Double, precision: MeasurementPrecision): String =
+    String.format(java.util.Locale.getDefault(), "%.${precision.lengthDigits}f", value)
+
+internal fun formatMeasuredArea(value: Double, precision: MeasurementPrecision): String =
+    String.format(java.util.Locale.getDefault(), "%.${precision.areaDigits}f", value)
+
+internal fun money(value: Double) = String.format("%,.0f ₴", value)
+
+internal fun Double.format2(): String = String.format(java.util.Locale.getDefault(), "%.2f", this)
+
+internal fun materialDisplayName(code: String): String = when (code) {
+    "pvc_matte" -> "ПВХ матовий"
+    "pvc_glossy" -> "ПВХ глянцевий"
+    "pvc_satin" -> "ПВХ сатиновий"
+    "fabric" -> "Тканинний Descor"
+    "fireproof_km2" -> "Негорючий KM2"
+    "acoustic" -> "Акустичний"
+    else -> code
+}
+
+internal fun profileDisplayName(code: String): String = when (code) {
+    "standard_alu" -> "Алюмінієвий гарпунний"
+    "pvc" -> "ПВХ стіновий"
+    "shadow_kraab" -> "Тіньовий EuroKRAAB"
+    "floating_led" -> "Парящий з LED"
+    "slott_tracks" -> "Слот / трековий"
+    else -> code
+}

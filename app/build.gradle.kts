@@ -23,11 +23,11 @@ android {
         "Performance tooling must be isolated from production signing and other release modes"
     }
     testBuildType = if(productionReleaseSmoke) "release" else "debug"
-    namespace = "com.andreyceilings.app"
+    namespace = "com.libellaro.app"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.andreyceilings.app"
+        applicationId = "com.libellaro.app"
         buildConfigField("boolean", "STARTUP_DIAGNOSTICS", "false")
         buildConfigField("boolean", "PERFORMANCE_TOOLING", "false")
         buildConfigField("String", "PERF_SOURCE_SHA", "\"\"")
@@ -102,13 +102,13 @@ android {
     }
 
     // Reuse the P1 persistence/migration contract across real platform drivers.
-    sourceSets.getByName("androidTest").kotlin.directories.add("../shared/src/commonTest/kotlin/com/andreyceilings/shared/db")
+    sourceSets.getByName("androidTest").kotlin.directories.add("../shared/src/commonTest/kotlin/com/libellaro/shared/db")
     sourceSets.getByName("androidTest").kotlin.directories.add("../shared/src/testFixtures/kotlin")
     if(productionReleaseSmoke) {
         // Release tests contain no debug-only crash provider, and exercise the actual signed app.
         sourceSets.getByName("androidTest").java.setSrcDirs(emptyList<String>())
         sourceSets.getByName("androidTest").kotlin.setSrcDirs(listOf("src/productionTest/kotlin",
-            "../shared/src/commonTest/kotlin/com/andreyceilings/shared/db", "../shared/src/testFixtures/kotlin"))
+            "../shared/src/commonTest/kotlin/com/libellaro/shared/db", "../shared/src/testFixtures/kotlin"))
     } else sourceSets.getByName("androidTest").kotlin.directories.add("src/productionTest/kotlin")
 
     // AGP 9+ built-in Kotlin uses the Java compile target by default.
@@ -150,6 +150,7 @@ dependencies {
     implementation("app.cash.sqldelight:runtime:2.4.1")
     implementation(platform("androidx.compose:compose-bom:2026.06.01"))
     implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.core:core-splashscreen:1.2.0")
     implementation("androidx.core:core-ktx:1.19.1") // WindowCompat.enableEdgeToEdge
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")

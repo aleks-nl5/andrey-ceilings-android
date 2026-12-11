@@ -2,7 +2,7 @@
     <application android:label="@string/benchmark_launcher_name" tools:replace="android:label">
         <profileable android:shell="true" />
         <!-- Only present in the isolated benchmark variant; shell or privileged callers only. -->
-        <activity android:name="com.andreyceilings.app.BenchmarkFixtureActivity"
+        <activity android:name="com.libellaro.app.BenchmarkFixtureActivity"
             android:exported="true" android:permission="android.permission.DUMP"
             android:excludeFromRecents="true" />
     </application>

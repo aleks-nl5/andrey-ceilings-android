@@ -103,7 +103,7 @@ class PrReleaseArtifactPolicyTest(unittest.TestCase):
         self.assertNotIn("actions/checkout", signer)
         self.assertNotIn("gradle --", signer)
 
-    def test_signing_package_gate_accepts_only_transition_ids(self):
+    def test_signing_package_gate_accepts_only_libellaro_production_id(self):
         signer = SIGN.read_text(encoding="utf-8")
         # Exercise the actual trusted Bash condition, not a second implementation.
         guards = [line.strip() for line in signer.splitlines()
@@ -111,18 +111,16 @@ class PrReleaseArtifactPolicyTest(unittest.TestCase):
         self.assertEqual(len(guards), 1)
         guard = guards[0]
         self.assertEqual(guard, r"if [[ ! " + '"$package_line"' +
-                         r" =~ ^package:\ name=\'com\.(andreyceilings|libellaro)\.app\'\  ]]; then")
+                         r" =~ ^package:\ name=\'com\.libellaro\.app\'\  ]]; then")
         bash = shutil.which("bash")
         if bash is None:
             self.skipTest("Bash is required to exercise the trusted signer condition")
         script = 'package_line="$1"\n' + guard + "\n  exit 1\nfi\nexit 0\n"
-        for package in ("com.andreyceilings.app", "com.libellaro.app"):
-            with self.subTest(package=package):
-                result = subprocess.run([bash, "-c", script, "package-gate",
-                                         f"package: name='{package}' versionCode='1'"],
-                                        capture_output=True, check=False)
-                self.assertEqual(result.returncode, 0, result.stderr)
-        for package in ("com.example.app", "com.libellaro.app.perf",
+        result = subprocess.run([bash, "-c", script, "package-gate",
+                                 "package: name='com.libellaro.app' versionCode='1'"],
+                                capture_output=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for package in ("com.andreyceilings.app", "com.example.app", "com.libellaro.app.perf",
                         "com.libellaro.app.benchmark", "com.libellaro.app.test",
                         "com.andreyceilings.app.debug", "com.libellaro.appx",
                         "comXlibellaro.app", "com.libellaroXapp", "com.Libellaro.app"):

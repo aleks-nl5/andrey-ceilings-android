@@ -30,7 +30,7 @@ trap collect_instrumentation_diagnostics ERR
 # Each destructive SIGKILL proof runs in its own adb instrumentation session,
 # and is only accepted when a new process recovers the encrypted DB/key.
 timeout --kill-after=30s 45m gradle --no-daemon :app:connectedDebugAndroidTest \
-  -Pandroid.testInstrumentationRunnerArguments.notAnnotation=com.andreyceilings.app.IsolatedProcessDeathProof \
+  -Pandroid.testInstrumentationRunnerArguments.notAnnotation=com.libellaro.app.IsolatedProcessDeathProof \
   --stacktrace --warning-mode all
 
 # AGP's connected test task may remove the APKs from the emulator. Reinstall

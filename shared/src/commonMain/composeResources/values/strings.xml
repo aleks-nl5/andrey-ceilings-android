@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">СтеляПро</string>
+    <string name="app_name">Libellaro</string>
     <string name="app_tagline">Майстер натяжних стель</string>
     <string name="settings_action">Налаштування</string>
     <string name="navigate_action">Перейти: %1$s</string>

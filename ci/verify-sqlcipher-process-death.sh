@@ -4,9 +4,9 @@ set -euo pipefail
 # The crash is EXPECTED, but only if the exact checkpoint was durably written
 # and a NEW instrumentation invocation proves that encrypted recovery worked.
 # Never accept an arbitrary test crash as success.
-APP="com.andreyceilings.app"
-RUNNER="com.andreyceilings.app.test/androidx.test.runner.AndroidJUnitRunner"
-TEST="com.andreyceilings.app.SqlCipherProcessDeathRecoveryTest"
+APP="com.libellaro.app"
+RUNNER="com.libellaro.app.test/androidx.test.runner.AndroidJUnitRunner"
+TEST="com.libellaro.app.SqlCipherProcessDeathRecoveryTest"
 MARKER="cache/restore_crash_probe_checkpoint.txt"
 
 run_verified_crash() {

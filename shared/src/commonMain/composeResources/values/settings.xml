@@ -82,7 +82,7 @@
     <string name="p8a_hide_password">Приховати пароль</string>
     <string name="p8a_show_password">Показати пароль</string>
     <string name="p8a_brand">Libellaro</string>
-    <string name="p8a_slogan">From measurement to masterpiece</string>
+    <string name="p8a_slogan">Від заміру до шедевру.</string>
     <string name="p8a_slogan_ukrainian">Від заміру до шедевру</string>
     <string name="p8a_version">Версія %1$s · Збірка %2$s</string>
     <string name="p8a_version_unavailable">Версію та номер збірки не вдалося визначити.</string>
@@ -123,13 +123,14 @@
     <string name="p8a_palette">Тема</string>
     <string name="p8a_palette_description">Оберіть кольори інтерфейсу застосунку</string>
     <string name="p8a_palette_libellaro">Libellaro</string>
+    <string name="p8a_palette_classic">Класична</string>
     <string name="p8a_palette_ocean">Океан</string>
     <string name="p8a_palette_forest">Ліс</string>
     <string name="p8a_palette_graphite">Графіт</string>
     <string name="p8a_palette_bronze">Бронза</string>
     <string name="p8a_palette_lavender">Лаванда</string>
     <string name="p8a_palette_dynamic">Системна динамічна (Material You)</string>
-    <string name="p8a_palette_dynamic_fallback">Динамічні кольори недоступні. Використовується Libellaro.</string>
+    <string name="p8a_palette_dynamic_fallback">Динамічні кольори недоступні. Використовується класична палітра.</string>
     <string name="p8a_palette_dynamic_available">Використовує кольори системної палітри Android.</string>
     <string name="p8a_palette_preview">Приклад оформлення</string>
     <string name="p8a_debug_only">Тестова діагностика доступна лише у DEBUG-збірці.</string>

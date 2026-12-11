@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">СтеляПро</string>
+    <string name="app_name">Libellaro</string>
     <string name="app_tagline">Stretch ceiling professional</string>
     <string name="settings_action">Settings</string>
     <string name="navigate_action">Go to %1$s</string>

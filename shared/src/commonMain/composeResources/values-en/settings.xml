@@ -81,7 +81,7 @@
     <string name="p8a_hide_password">Hide password</string>
     <string name="p8a_show_password">Show password</string>
     <string name="p8a_brand">Libellaro</string>
-    <string name="p8a_slogan">From measurement to masterpiece</string>
+    <string name="p8a_slogan">From measurement to masterpiece.</string>
     <string name="p8a_slogan_ukrainian">From measurement to masterpiece</string>
     <string name="p8a_version">Version %1$s · Build %2$s</string>
     <string name="p8a_version_unavailable">Could not determine the version or build number.</string>
@@ -122,13 +122,14 @@
     <string name="p8a_palette">Theme</string>
     <string name="p8a_palette_description">Choose app colors</string>
     <string name="p8a_palette_libellaro">Libellaro</string>
+    <string name="p8a_palette_classic">Classic</string>
     <string name="p8a_palette_ocean">Ocean</string>
     <string name="p8a_palette_forest">Forest</string>
     <string name="p8a_palette_graphite">Graphite</string>
     <string name="p8a_palette_bronze">Bronze</string>
     <string name="p8a_palette_lavender">Lavender</string>
     <string name="p8a_palette_dynamic">System dynamic (Material You)</string>
-    <string name="p8a_palette_dynamic_fallback">Dynamic colors are unavailable. Using Libellaro.</string>
+    <string name="p8a_palette_dynamic_fallback">Dynamic colors are unavailable. Using the Classic palette.</string>
     <string name="p8a_palette_dynamic_available">Uses colors from the Android system palette.</string>
     <string name="p8a_palette_preview">Theme preview</string>
     <string name="p8a_debug_only">Test diagnostics are available only in the debug build.</string>

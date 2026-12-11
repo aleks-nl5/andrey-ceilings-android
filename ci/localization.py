@@ -53,8 +53,8 @@ FORMATTING_FILES = {"DashboardDateTime.kt", "MeasurementFormatting.kt", "Decimal
 PDF_FILES = {"EstimateDocumentPages.kt", "ConsolidatedEstimateDocument.kt", "FrozenEstimateDocument.kt"}
 # Exact files whose source literals are persisted catalog defaults or historical seed migration data.
 CATALOG_DATA = {
-    "shared/src/commonMain/kotlin/com/andreyceilings/shared/prices/StarterPriceCatalog.kt",
-    "shared/src/commonMain/kotlin/com/andreyceilings/shared/prices/PriceNameMigration.kt",
+    "shared/src/commonMain/kotlin/com/libellaro/shared/prices/StarterPriceCatalog.kt",
+    "shared/src/commonMain/kotlin/com/libellaro/shared/prices/PriceNameMigration.kt",
 }
 IDENTIFIER = re.compile(r"[\w]+")
 ESCAPE = re.compile(r"\\(?:u([0-9a-fA-F]{4})|(.))", re.S)

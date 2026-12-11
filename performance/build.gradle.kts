@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "com.andreyceilings.performance"
+    namespace = "com.libellaro.performance"
     compileSdk = 37
     defaultConfig {
         minSdk = 30

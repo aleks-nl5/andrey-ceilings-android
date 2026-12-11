@@ -4,9 +4,9 @@ set -euo pipefail
 # DANGEROUS BY DESIGN: this test consumes every app-accessible /data block.
 # Run ONLY after all normal tests, in an ephemeral Android emulator whose
 # writable data image is discarded; NEVER run on a real user's device.
-APP="com.andreyceilings.app"
-RUNNER="com.andreyceilings.app.test/androidx.test.runner.AndroidJUnitRunner"
-TEST="com.andreyceilings.app.SqlCipherRealFullPartitionEnospcTest#actualEnospcDuringIncomingRestoreStagePreservesWalAndKey"
+APP="com.libellaro.app"
+RUNNER="com.libellaro.app.test/androidx.test.runner.AndroidJUnitRunner"
+TEST="com.libellaro.app.SqlCipherRealFullPartitionEnospcTest#actualEnospcDuringIncomingRestoreStagePreservesWalAndKey"
 FILLER="files/isolated_sqlcipher_full_partition_enospc.bin"
 LOG="$(mktemp)"
 cleanup() {

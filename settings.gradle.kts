@@ -5,7 +5,7 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories { google(); mavenCentral() }
 }
-rootProject.name = "AndreyCeilings"
+rootProject.name = "Libellaro"
 include(":app", ":shared", ":desktopApp")
 
 // Optional tooling is not configured by ordinary QUICK/FULL or desktop builds.
