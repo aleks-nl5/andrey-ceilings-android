@@ -130,7 +130,7 @@ internal fun ActivationScreen(service: ActivationService, onActivated: () -> Uni
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.Start,
             ) {
-                Text("Libellaro", style = MaterialTheme.typography.headlineMedium)
+                Text(strings.getString(R.string.app_launcher_name), style = MaterialTheme.typography.headlineMedium)
                 Text(strings.getString(R.string.activation_title), style = MaterialTheme.typography.titleLarge)
                 Text(strings.getString(R.string.activation_help))
                 val statusResource = when (status) {
