@@ -38,7 +38,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.7.0'
-          cache-disabled: true
+          # Restore dependency caches, as in the main Android workflow.
+          # This job only runs on the trusted D0 branch; no production keys.
+          cache-read-only: false
       - name: Verify isolated JDK
         run: |
           java -version
