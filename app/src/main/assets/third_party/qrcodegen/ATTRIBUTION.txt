@@ -1,0 +1,8 @@
+Project Nayuki — QR Code generator library, MIT License.
+Source: https://github.com/nayuki/QR-Code-generator/tree/720f62bddb7226106071d4728c292cb1df519ceb (tag v1.8.0).
+Original source files copied verbatim; no source changes.
+BitBuffer.java Git blob 624d129e73d5efa37194d21e0c420c75b96dba8b
+DataTooLongException.java Git blob f1453effb23f412d1aad81f3cf241ddb0ec3ab03
+QrCode.java Git blob 46f5d75787ab5bedad9fafdcff343c0bf9592b1d
+QrSegment.java Git blob 3a8b5345647086f2f1365cdcfa2f4c1d2e8df36b
+Only basic encoder sources used; advanced segment optimizer, demos and other languages omitted. No Maven binary/dependencies.
