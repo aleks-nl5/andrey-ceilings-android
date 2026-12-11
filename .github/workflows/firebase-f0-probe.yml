@@ -1,0 +1,116 @@
+name: F0 isolated Firebase probe
+on:
+  push:
+    branches: [feat/firebase-f0-probe]
+    paths:
+      - 'tools/firebase-f0-probe/**'
+      - '.github/workflows/firebase-f0-probe.yml'
+permissions:
+  contents: read
+concurrency:
+  group: firebase-f0-probe-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  probe:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/firebase-f0-probe'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Install stable Android platform
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          sdkmanager --list --channel=0 > "$RUNNER_TEMP/f0-sdk-list.txt"
+          platform_package="$(awk -F'|' '/platforms;android-37(\.0)?[[:space:]]*\|/ { gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1); print $1; exit }' "$RUNNER_TEMP/f0-sdk-list.txt")"
+          test -n "$platform_package"
+          sdkmanager --channel=0 "$platform_package"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.7.0'
+          cache-disabled: true
+      - name: Prepare disposable Firebase configuration
+        id: config
+        env:
+          F0_CONFIG: ${{ secrets.F0_FIREBASE_CONFIG }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib
+          raw = os.environ.get("F0_CONFIG", "")
+          if raw:
+              try:
+                  config = json.loads(raw)
+                  assert isinstance(config, dict)
+                  assert not {"private_key", "private_key_id", "client_email", "type"}.intersection(config)
+                  clients = config["client"]
+                  assert len(clients) == 1
+                  info = clients[0]["client_info"]
+                  assert info["android_client_info"]["package_name"] == "com.libellaro.f0probe"
+                  assert info["mobilesdk_app_id"]
+                  assert config["project_info"]["project_id"]
+                  assert clients[0]["api_key"][0]["current_key"]
+              except Exception:
+                  raise SystemExit("Invalid F0 app config: use only the disposable Android google-services.json")
+          else:
+              config = {"project_info": {"project_number": "123456789012", "project_id": "f0-compile-only"},
+                        "client": [{"client_info": {"mobilesdk_app_id": "1:123456789012:android:0000000000000000",
+                                    "android_client_info": {"package_name": "com.libellaro.f0probe"}},
+                                    "api_key": [{"current_key": "compile-only-not-a-real-key"}]}],
+                        "configuration_version": "1"}
+          pathlib.Path("tools/firebase-f0-probe/app/google-services.json").write_text(json.dumps(config))
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write("real=" + ("true" if raw else "false") + "\n")
+          PY
+      - name: Compile SDK probe without real configuration
+        if: steps.config.outputs.real == 'false'
+        run: gradle --no-daemon -p tools/firebase-f0-probe :app:compileDebugJavaWithJavac -PprobeVersion=1 --stacktrace
+      - name: Build and verify three disposable APKs
+        if: steps.config.outputs.real == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/f0-apks"
+          mkdir -p "$out"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          cert=""
+          printf 'source=%s\nrun=%s\nattempt=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$out/receipt.txt"
+          for version in 4 5 6; do
+            gradle --no-daemon -p tools/firebase-f0-probe :app:assembleDebug -PprobeVersion="$version" --stacktrace
+            apk="$out/f0-v$version.apk"
+            cp tools/firebase-f0-probe/app/build/outputs/apk/debug/app-debug.apk "$apk"
+            badging="$("$aapt" dump badging "$apk" | sed -n '1p')"
+            [[ "$badging" == *"name='com.libellaro.f0probe' versionCode='$version'"* ]]
+            current="$("$signer" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+            [[ "$current" =~ ^[0-9a-fA-F]{64}$ ]]
+            if [[ -z "$cert" ]]; then cert="$current"; else test "$cert" = "$current"; fi
+            printf '%s signer=%s\n' "f0-v$version.apk" "$current" >> "$out/receipt.txt"
+          done
+          (cd "$out" && sha256sum f0-v*.apk > SHA256SUMS)
+          # Inspect the exact resolved binary rather than inferring it from public source.
+          aar="$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.google.firebase/firebase-appdistribution/16.0.0-beta21" -name '*.aar' -print -quit)"
+          test -n "$aar"
+          unzip -p "$aar" classes.jar > "$RUNNER_TEMP/f0-sdk-classes.jar"
+          javap -p -c -classpath "$RUNNER_TEMP/f0-sdk-classes.jar" com.google.firebase.appdistribution.impl.InstallActivity > "$out/sdk-install-bytecode.txt"
+          "$aapt" dump xmltree "$out/f0-v4.apk" AndroidManifest.xml | grep -E 'FirebaseAppDistributionFileProvider|appdistribution.impl.InstallActivity' > "$out/sdk-manifest-components.txt"
+      - uses: actions/upload-artifact@v7
+        if: steps.config.outputs.real == 'true'
+        with:
+          name: firebase-f0-apks-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/f0-apks/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Remove local config
+        if: always()
+        run: rm -f tools/firebase-f0-probe/app/google-services.json
