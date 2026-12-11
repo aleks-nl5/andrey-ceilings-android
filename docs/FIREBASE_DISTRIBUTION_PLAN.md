@@ -1,3 +1,7 @@
+## CURRENT — #174 direct distribution / offline activation D0 (11.12.2026)
+
+Owner approved 11/11 D01–D11 and start D0, explicitly requests applying prior research into other Android updaters. Canonical plan docs/DIRECT_DISTRIBUTION_ACTIVATION_PLAN.md; research transfer and initial static findings docs/DIRECT_DISTRIBUTION_D0_AUDIT.md. Main base 113922a3cf907be87c9e7188e60a7b94e3f433e4, clean branch feat/direct-distribution-d0 (no Firebase probe runtime/workflow). Public GitHub Releases + mandatory offline device-bound activation, text/.lic QR/copy/share, Android Admin + PC CLI, owner-defined device count and reissue history. Manual in-app download, explicit system install, verified encrypted temporary backup after download, header icon and shared settings dialog; no auto download, silent installation, remote revocation, server or Google login. R8/security/dependency review and focused physical acceptance later. Prior Firebase 34 decisions superseded where conflicting. F0 unresolved install/root cause, paused, PR #222 archived as Draft evidence at 564cdf089269bdd58efd79d1bd476c44dfaba9b9; do not merge. No production code or workflow changes in this initial D0 checkpoint; next bounded D0A crypto/entry-point inventory and isolated test vectors, then D0B native installer. No public release, key generation, repo visibility change or manual CI authorized here.
+
 # Libellaro — Firebase App Distribution, оновлення та Crashlytics
 
 ## CURRENT — owner clarifications 31–34 (06.12.2026)
