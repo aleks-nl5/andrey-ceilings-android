@@ -1,0 +1,77 @@
+name: D0A isolated Android Keystore probe
+on:
+  push:
+    branches: [feat/direct-distribution-d0]
+    paths:
+      - 'tools/direct-distribution-d0a/**'
+      - '.github/workflows/direct-distribution-d0a.yml'
+permissions:
+  contents: read
+concurrency:
+  group: d0a-keystore
+  cancel-in-progress: true
+jobs:
+  probe:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/direct-distribution-d0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Install Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager 'build-tools;36.0.0'
+          sdkmanager --list --channel=0 > "$RUNNER_TEMP/d0a-sdk.txt"
+          platform="$(awk -F'|' '/platforms;android-37(\.0)?[[:space:]]*\|/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1);print $1;exit}' "$RUNNER_TEMP/d0a-sdk.txt")"
+          test -n "$platform"
+          sdkmanager --channel=0 "$platform"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.7.0'
+          cache-disabled: true
+      - name: Generate disposable desktop signature fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/d0a-jvm" tools/direct-distribution-d0a/android/app/src/main/assets
+          javac -d "$RUNNER_TEMP/d0a-jvm" tools/direct-distribution-d0a/LicenseProbe.java
+          java -cp "$RUNNER_TEMP/d0a-jvm" LicenseProbe emit > tools/direct-distribution-d0a/android/app/src/main/assets/pc-fixture.txt
+          test "$(wc -l < tools/direct-distribution-d0a/android/app/src/main/assets/pc-fixture.txt)" -eq 3
+      - name: Build and verify same-signer APK pair
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/d0a-apks"
+          mkdir -p "$out"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          cert=""
+          printf 'source=%s\nrun=%s\nattempt=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$out/receipt.txt"
+          for version in 1 2; do
+            gradle --no-daemon -p tools/direct-distribution-d0a/android :app:assembleDebug -PprobeVersion="$version" --stacktrace
+            apk="$out/d0a-v$version.apk"
+            cp tools/direct-distribution-d0a/android/app/build/outputs/apk/debug/app-debug.apk "$apk"
+            badging="$("$aapt" dump badging "$apk" | sed -n '1p')"
+            [[ "$badging" == *"name='com.libellaro.d0aprobe' versionCode='$version'"* ]]
+            current="$("$signer" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+            [[ "$current" =~ ^[0-9a-fA-F]{64}$ ]]
+            if [[ -z "$cert" ]]; then cert="$current"; else test "$cert" = "$current"; fi
+            printf '%s signer=%s\n' "d0a-v$version.apk" "$current" >> "$out/receipt.txt"
+          done
+          (cd "$out" && sha256sum d0a-v*.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: d0a-keystore-apks-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/d0a-apks/
+          if-no-files-found: error
+          retention-days: 7

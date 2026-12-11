@@ -1,0 +1,7 @@
+kmp-app-updater — Copyright 2026 Pavitra Golchha
+Apache License 2.0; see LICENSE.txt in this directory.
+Source: https://github.com/pavi2410/kmp-app-updater/tree/902a04af0c9b065ced2f249f82a58b8ee61f3cd1
+AndroidAssetInstaller.kt (Git blob 0d3e1c7baf85e1665c18ac4245ae6fd3d4fb65a4)
+AssetInstaller.kt (Git blob ec43a324f9c559a64e37d09daa47f5c314d0c5b7)
+Original source files copied verbatim; no source modifications. Only probe caller, Gradle and manifest are Libellaro code.
+Upstream tree has LICENSE, no separate NOTICE file found. No upstream downloader, updater state machine, UI or published binary included.

@@ -1,0 +1,98 @@
+name: D0B isolated source installer probe (Java 21 + R8)
+on:
+  push:
+    branches: [feat/direct-distribution-d0]
+    paths:
+      - 'tools/direct-distribution-d0b-source/**'
+      - '.github/workflows/direct-distribution-d0b-source.yml'
+permissions:
+  contents: read
+concurrency:
+  group: d0b-source
+  cancel-in-progress: true
+jobs:
+  probe:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/direct-distribution-d0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Install Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager 'build-tools;36.0.0'
+          sdkmanager --list --channel=0 > "$RUNNER_TEMP/d0b-sdk.txt"
+          platform="$(awk -F'|' '/platforms;android-37(\.0)?[[:space:]]*\|/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1);print $1;exit}' "$RUNNER_TEMP/d0b-sdk.txt")"
+          test -n "$platform"
+          sdkmanager --channel=0 "$platform"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.7.0'
+          # Restore dependency caches, as in the main Android workflow.
+          # This job only runs on the trusted D0 branch; no production keys.
+          cache-read-only: false
+      - name: Verify isolated JDK
+        run: |
+          java -version
+          javac -version
+          gradle --version
+      - name: Verify vendored source and license
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=tools/direct-distribution-d0b-source/app/src/main
+          test "$(git hash-object "$root/kotlin/com/pavi2410/appupdater/AndroidAssetInstaller.kt")" = "0d3e1c7baf85e1665c18ac4245ae6fd3d4fb65a4"
+          test "$(git hash-object "$root/kotlin/com/pavi2410/appupdater/AssetInstaller.kt")" = "ec43a324f9c559a64e37d09daa47f5c314d0c5b7"
+          test "$(git hash-object "$root/assets/third_party/kmp-app-updater/LICENSE.txt")" = "d7b9fba4ed8f95e08b0a861c7e8bf609939ef063"
+      - name: Build and verify same-signer APK batch
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/d0b-source-apks"
+          mkdir -p "$out"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          cert=""
+          printf 'source=%s\nrun=%s\nattempt=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$out/receipt.txt"
+          gradle --no-daemon -p tools/direct-distribution-d0b-source :app:dependencies --configuration releaseRuntimeClasspath > "$out/dependencies.txt"
+          if grep -F 'com.pavi2410.kmp-app-updater:' "$out/dependencies.txt"; then exit 1; fi
+          for version in 1 2 3; do
+            gradle --no-daemon -p tools/direct-distribution-d0b-source :app:assembleRelease -PprobeVersion="$version" --stacktrace
+            apk="$out/d0b-source-v$version.apk"
+            cp tools/direct-distribution-d0b-source/app/build/outputs/apk/release/app-release.apk "$apk"
+            test -s tools/direct-distribution-d0b-source/app/build/outputs/mapping/release/mapping.txt
+            unzip -p "$apk" assets/third_party/kmp-app-updater/LICENSE.txt > "$RUNNER_TEMP/d0b-license.txt"
+            cmp "$RUNNER_TEMP/d0b-license.txt" tools/direct-distribution-d0b-source/app/src/main/assets/third_party/kmp-app-updater/LICENSE.txt
+            unzip -p "$apk" assets/third_party/kmp-app-updater/ATTRIBUTION.txt > /dev/null
+            if "$aapt" dump permissions "$apk" | grep -F "android.permission.INTERNET"; then exit 1; fi
+            badging="$("$aapt" dump badging "$apk" | sed -n '1p')"
+            [[ "$badging" == *"name='com.libellaro.d0bsourceprobe' versionCode='$version'"* ]]
+            current="$("$signer" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+            [[ "$current" =~ ^[0-9a-fA-F]{64}$ ]]
+            if [[ -z "$cert" ]]; then cert="$current"; else test "$cert" = "$current"; fi
+            printf '%s signer=%s\n' "d0b-source-v$version.apk" "$current" >> "$out/receipt.txt"
+          done
+          # Re-sign v3 with a disposable different key for an actual wrong-signer test.
+          keytool -genkeypair -keystore "$RUNNER_TEMP/d0b-foreign.p12" -storetype PKCS12 -storepass disposable -keypass disposable -alias foreign -keyalg RSA -keysize 2048 -validity 30 -dname "CN=D0B disposable foreign fixture"
+          "$signer" sign --ks "$RUNNER_TEMP/d0b-foreign.p12" --ks-pass pass:disposable --key-pass pass:disposable --out "$out/d0b-source-v3-wrong-signer.apk" "$out/d0b-source-v3.apk"
+          foreign="$("$signer" verify --print-certs "$out/d0b-source-v3-wrong-signer.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          [[ "$foreign" =~ ^[0-9a-fA-F]{64}$ ]]
+          test "$foreign" != "$cert"
+          printf '%s signer=%s\n' "d0b-source-v3-wrong-signer.apk" "$foreign" >> "$out/receipt.txt"
+          (cd "$out" && sha256sum d0b-source-v*.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: d0b-source-apks-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/d0b-source-apks/
+          if-no-files-found: error
+          retention-days: 7

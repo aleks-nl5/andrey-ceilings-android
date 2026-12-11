@@ -1,0 +1,9 @@
+# D0A Android Keystore physical probe
+Package com.libellaro.d0aprobe, distinct from production and Firebase probe. No network permissions, Firebase, real data, real licenses or production secrets. CI creates ephemeral software issuer and device key fixture via existing desktop LicenseProbe emit (public keys and signature only) and embeds same fixture into both APKs. Local test issuer generated in memory on button press; storing its public key beside token is intentionally NOT a secure production trust policy. Only physical evidence, not production DRM.
+Use v1 and v2 from ONE artifact, same signer. On both devices:
+1. Install v1; PC fixture PASS, key MISSING, activation LOCKED, counter 0. No automatic key creation.
+2. Generate/reuse key; capture fingerprint/security level/private encoding null/possession; still LOCKED. Issue test license; VALID. Increment to 3. Force-stop/reopen, then repeat offline; same fingerprint, license, counter.
+3. Install v2 over v1 using file manager; do NOT uninstall. Record version 2 and same fingerprint, VALID, counter 3. Reboot/reopen if practical.
+4. Only AFTER update evidence, simulate loss of TEST key; saved license true, LOCKED, counter 3. Generate new key; fingerprint differs, old license remains invalid. Issue new test license; VALID, counter preserved.
+5. Uninstall ONLY com.libellaro.d0aprobe, reinstall v2; MISSING, LOCKED, counter 0. Generate new key, compare with old fingerprint. Do not touch production data.
+CI validates package/version/signers, not Android device results. The local synthetic issuer path tests storage and lifecycle; separate PC fixture checks desktop→Android signature verification but is not bound to physical device. No actual Admin tool or production entry-point gate here. UI/Keystore work on executor; no performance assertion. If security level SOFTWARE or UNKNOWN, report it rather than claim hardware protection.
