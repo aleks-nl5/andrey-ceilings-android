@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
       - uses: android-actions/setup-android@v4
       - name: Install Android SDK
         shell: bash
@@ -39,6 +39,11 @@ jobs:
         with:
           gradle-version: '9.7.0'
           cache-disabled: true
+      - name: Verify isolated JDK
+        run: |
+          java -version
+          javac -version
+          gradle --version
       - name: Build and verify same-signer APK batch
         shell: bash
         run: |
