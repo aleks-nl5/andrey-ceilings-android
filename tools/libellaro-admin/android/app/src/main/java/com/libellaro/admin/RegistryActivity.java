@@ -1,0 +1,208 @@
+package com.libellaro.admin;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.text.method.PasswordTransformationMethod;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** TEST only; key is unlocked per operation, never retained in an Activity. */
+public final class RegistryActivity extends Activity {
+    private static final int SAVE_LICENSE=20;
+    private final ExecutorService io=Executors.newSingleThreadExecutor();
+    private EditText customer,request,password;
+    private TextView status,details;
+    private Button issue,reissue,history,more,copy,save;
+    private CheckBox show;
+    private AdminRegistry.Entry selected;
+    private long before=Long.MAX_VALUE;
+    private String historyFilter="";
+    private boolean busy,picking;
+    private int generation;
+    private byte[] pendingExport;
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout form=new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int p=(int)(24*getResources().getDisplayMetrics().density);
+        form.setPadding(p,p,p,p); scroll.addView(form);
+        TextView title=new TextView(this); title.setText(R.string.open_registry); title.setTextSize(24); form.addView(title);
+        customer=field(form,R.string.customer,120,InputType.TYPE_CLASS_TEXT);
+        request=field(form,R.string.request,127,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        password=field(form,R.string.local_password,256,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        show=new CheckBox(this); show.setText(R.string.show_password); show.setSaveEnabled(false);
+        show.setOnCheckedChangeListener((v,checked)->{
+            password.setTransformationMethod(checked?null:PasswordTransformationMethod.getInstance());
+            password.setSelection(password.length());
+        });
+        form.addView(show);
+        issue=button(form,R.string.issue,()->issue(null));
+        reissue=button(form,R.string.reissue,()->{
+            if (selected==null || busy || picking) return;
+            AdminRegistry.Entry previous=selected;
+            new AlertDialog.Builder(this).setMessage(R.string.reissue_confirm)
+                    .setNegativeButton(android.R.string.cancel,null)
+                    .setPositiveButton(R.string.reissue,(d,w)->{
+                        customer.setText(previous.customer()); request.setText(previous.license().request());
+                        issue(previous.license().id());
+                    }).show();
+        });
+        history=button(form,R.string.history,()->{
+            before=Long.MAX_VALUE; historyFilter=customer.getText().toString(); loadHistory();
+        });
+        more=button(form,R.string.more_history,()->loadHistory());
+        copy=button(form,R.string.copy_license,()->{
+            if(selected==null)return;
+            ClipboardManager manager=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+            if(manager!=null){
+                manager.setPrimaryClip(ClipData.newPlainText("LBL1",selected.license().token()));
+                status.setText(R.string.license_copied);
+            }
+        });
+        save=button(form,R.string.save_license,()->{
+            if(selected==null||busy||picking)return;
+            pendingExport=selected.license().token().getBytes(StandardCharsets.US_ASCII);
+            picking=true; buttons();
+            try {
+                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/octet-stream")
+                        .putExtra(Intent.EXTRA_TITLE,selected.license().id()+".lic"),SAVE_LICENSE);
+            } catch(Exception failure) {pendingExport=null;picking=false;status.setText(R.string.save_failure);buttons();}
+        });
+        status=new TextView(this); status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);form.addView(status);
+        details=new TextView(this);details.setTextIsSelectable(true);form.addView(details);
+        setContentView(scroll);buttons();
+    }
+
+    private EditText field(LinearLayout form,int label,int max,int type){
+        EditText text=new EditText(this);text.setHint(label);text.setSingleLine(true);text.setInputType(type);
+        text.setSaveEnabled(false);text.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        text.setFilters(new InputFilter[]{new InputFilter.LengthFilter(max)});form.addView(text);return text;
+    }
+    private Button button(LinearLayout form,int label,Runnable action){
+        Button b=new Button(this);b.setText(label);b.setOnClickListener(v->action.run());form.addView(b);return b;
+    }
+    private char[] secret(){
+        char[] p=new char[password.length()];password.getText().getChars(0,p.length,p,0);clearPassword();return p;
+    }
+    private void clearPassword(){password.getText().clear();show.setChecked(false);}
+    private void clearSelection(){selected=null;details.setText("");}
+    private void buttons(){
+        boolean idle=!busy&&!picking;
+        customer.setEnabled(idle);request.setEnabled(idle);password.setEnabled(idle);show.setEnabled(idle);
+        issue.setEnabled(idle);history.setEnabled(idle);more.setEnabled(idle&&before!=Long.MAX_VALUE&&before>0);
+        reissue.setEnabled(idle&&selected!=null);copy.setEnabled(idle&&selected!=null);save.setEnabled(idle&&selected!=null);
+    }
+    private void present(AdminRegistry.Entry value){
+        selected=value;customer.setText(value.customer());request.setText(value.license().request());
+        details.setText(getString(R.string.license_info,value.customer(),value.license().id().toString(),
+                value.license().deviceFingerprint(),value.license().token()));buttons();
+    }
+    private void issue(UUID previous){
+        if(busy||picking)return;
+        String req=request.getText().toString(), name=customer.getText().toString();
+        char[] p=secret();clearSelection();busy=true;buttons();status.setText(R.string.working);
+        int epoch=generation;
+        io.execute(()->{
+            try(AdminRegistry store=new AdminRegistry(this)){
+                AdminRegistry.Entry entry=store.issue(req,name,previous,p);
+                runOnUiThread(()->{
+                    if(isDestroyed()||isFinishing())return;
+                    busy=false;
+                    if(epoch==generation){present(entry);status.setText(R.string.issued);}
+                    buttons();
+                });
+            }catch(Exception failure){failed(epoch,R.string.registry_failure);}
+            finally{Arrays.fill(p,'\0');}
+        });
+    }
+    private void loadHistory(){
+        if(busy||picking)return;
+        char[] p=secret();clearSelection();busy=true;buttons();status.setText(R.string.working);
+        int epoch=generation;long cursor=before;String filter=historyFilter;
+        io.execute(()->{
+            try(AdminRegistry store=new AdminRegistry(this)){
+                List<AdminRegistry.Entry> page=store.history(filter,cursor,p);
+                runOnUiThread(()->{
+                    if(isDestroyed()||isFinishing())return;
+                    busy=false;
+                    if(epoch==generation){
+                        before=page.size()==100?page.get(page.size()-1).sequence():0;
+                        status.setText(page.isEmpty()?R.string.no_history:R.string.history);
+                        if(!page.isEmpty()){
+                            String[] labels=new String[page.size()];
+                            for(int i=0;i<page.size();i++){
+                                AdminRegistry.Entry e=page.get(i);
+                                labels[i]=e.customer()+" — "+e.license().id()+" — "+new java.util.Date(e.issuedAt());
+                            }
+                            new AlertDialog.Builder(this).setTitle(R.string.history).setItems(labels,(d,w)->present(page.get(w)))
+                                    .setNegativeButton(android.R.string.cancel,null).show();
+                        }
+                    }
+                    buttons();
+                });
+            }catch(Exception failure){failed(epoch,R.string.registry_failure);}
+            finally{Arrays.fill(p,'\0');}
+        });
+    }
+    private void failed(int epoch,int message){
+        runOnUiThread(()->{
+            if(isDestroyed()||isFinishing())return;
+            busy=false;if(epoch==generation)status.setText(message);buttons();
+        });
+    }
+    @Override protected void onActivityResult(int code,int result,Intent data){
+        super.onActivityResult(code,result,data);
+        if(code!=SAVE_LICENSE)return;
+        picking=false;byte[] snapshot=pendingExport;pendingExport=null;
+        Uri uri=data==null?null:data.getData();
+        if(result!=RESULT_OK||snapshot==null||uri==null||!"content".equals(uri.getScheme())){buttons();return;}
+        busy=true;buttons();int epoch=generation;
+        io.execute(()->{
+            try{
+                try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
+                    if(out==null)throw new java.io.IOException();
+                    out.write(snapshot);out.flush();
+                }
+                try(InputStream in=getContentResolver().openInputStream(uri)){
+                    if(in==null)throw new java.io.IOException();
+                    for(byte b:snapshot)if(in.read()!=(b&255))throw new java.io.IOException();
+                    if(in.read()!=-1)throw new java.io.IOException();
+                }
+                runOnUiThread(()->{
+                    if(isDestroyed()||isFinishing())return;
+                    busy=false;if(epoch==generation)status.setText(R.string.license_saved);buttons();
+                });
+            }catch(Exception failure){failed(epoch,R.string.save_failure);}
+        });
+    }
+    @Override protected void onStop(){
+        generation++;clearPassword();clearSelection();status.setText("");buttons();super.onStop();
+    }
+    @Override protected void onDestroy(){io.shutdownNow();pendingExport=null;super.onDestroy();}
+}

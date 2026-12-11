@@ -33,7 +33,7 @@ public final class CustodyActivity extends Activity {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private EditText password;
     private CheckBox showPassword;
-    private Button newKey, choose, submit, export, copy;
+    private Button newKey, choose, submit, export, copy, saveLocal, registry;
     private AlertDialog confirmDialog;
     private boolean creating;
     private TextView status, publicInfo;
@@ -90,6 +90,14 @@ public final class CustodyActivity extends Activity {
                 status.setText(R.string.copied);
             }
         });
+        saveLocal = button(form, R.string.save_local, () -> {
+            if (busy || picking || encrypted == null) return;
+            new AlertDialog.Builder(this).setMessage(R.string.save_local_confirm)
+                    .setNegativeButton(android.R.string.cancel,null)
+                    .setPositiveButton(R.string.save_local,(d,w)->provisionLocal()).show();
+        });
+        registry = button(form, R.string.open_registry, () ->
+                startActivity(new Intent(this,RegistryActivity.class)));
         status = new TextView(this);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         form.addView(status);
@@ -133,6 +141,8 @@ public final class CustodyActivity extends Activity {
         submit.setEnabled(idle && mode);
         export.setEnabled(idle && encrypted != null);
         copy.setEnabled(idle && fingerprint != null);
+        saveLocal.setEnabled(idle && encrypted != null);
+        registry.setEnabled(idle);
         password.setEnabled(idle);
         showPassword.setEnabled(idle);
     }
@@ -228,6 +238,28 @@ public final class CustodyActivity extends Activity {
             } finally {
                 Arrays.fill(secret, '\0');
             }
+        });
+    }
+
+    private void provisionLocal() {
+        if (busy || picking || encrypted == null) return;
+        char[] secret=take(password);
+        resetPassword();
+        byte[] snapshot=encrypted.clone();
+        busy=true;
+        updateButtons();
+        status.setText(R.string.working);
+        io.execute(() -> {
+            try (AdminRegistry store=new AdminRegistry(this)) {
+                store.provision(snapshot,secret);
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    busy=false;
+                    status.setText(R.string.local_saved);
+                    updateButtons();
+                });
+            } catch (Exception failure) { finishFailure(R.string.local_failure); }
+            finally { Arrays.fill(secret,'\0'); }
         });
     }
 

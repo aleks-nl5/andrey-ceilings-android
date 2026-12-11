@@ -1,6 +1,6 @@
 <resources>
     <string name="admin_title">Libellaro Admin TEST</string>
-    <string name="admin_warning">Лише одноразові тестові ключі. Не імпортуйте і не створюйте справжній ключ видачі. Видача ліцензій ще не підключена.</string>
+    <string name="admin_warning">Лише одноразові тестові ключі. Не імпортуйте і не створюйте справжній ключ видачі. Лише тестові клієнти та ліцензії.</string>
     <string name="password">Пароль файлу (12–128 символів)</string>
     <string name="confirmation">Повторіть новий пароль</string>
     <string name="create">Створити тестовий ключ</string>
@@ -21,4 +21,25 @@
     <string name="new_selected">Введіть новий пароль для тестового ключа.</string>
     <string name="show_password">Показати пароль</string>
     <string name="create_confirm">Створити ключ</string>
+    <string name="save_local">Зберегти перевірений ключ локально</string>
+    <string name="save_local_confirm">Перед збереженням повторно введіть пароль ключа. Наявний локальний ключ не буде замінено.</string>
+    <string name="local_saved">Зашифрований ключ збережено локально. Відкрийте локальний реєстр.</string>
+    <string name="local_failure">Локальний ключ не збережено. Перевірте пароль. Наявний ключ замінити неможливо.</string>
+    <string name="open_registry">Локальний реєстр TEST</string>
+    <string name="customer">Назва клієнта (точна, або порожньо для всієї історії)</string>
+    <string name="request">Вставити запит пристрою LBR1</string>
+    <string name="local_password">Пароль локального ключа</string>
+    <string name="issue">Видати / отримати ліцензію</string>
+    <string name="reissue">Повторно видати вибрану ліцензію</string>
+    <string name="reissue_confirm">Створити нову ліцензію для вибраного пристрою? Попередня залишається чинною та зберігається в історії.</string>
+    <string name="history">Історія ліцензій</string>
+    <string name="more_history">Попередні записи</string>
+    <string name="copy_license">Копіювати ліцензію</string>
+    <string name="save_license">Зберегти файл .lic</string>
+    <string name="license_copied">Ліцензію скопійовано.</string>
+    <string name="license_saved">Файл ліцензії збережено та перевірено повторним читанням.</string>
+    <string name="issued">Ліцензію збережено в реєстрі.</string>
+    <string name="no_history">На цій сторінці немає записів.</string>
+    <string name="registry_failure">Операція не вдалася. Перевірте пароль, запит, назву клієнта та попередню ліцензію. Якщо результат невідомий, оновіть історію.</string>
+    <string name="license_info">Клієнт: %1$s\nID ліцензії: %2$s\nПристрій: %3$s\n\n%4$s</string>
 </resources>

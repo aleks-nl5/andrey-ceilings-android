@@ -1,8 +1,8 @@
-# Libellaro Admin — D2A custody TEST
+# Libellaro Admin — D2B local registry TEST
 
 This is the actual separate Admin project scaffold, limited to disposable key
-custody acceptance. Do not create/import real issuer keys yet. No license
-issuance, registry, persistent issuer session, or production trust anchor.
+custody acceptance. Do not create/import real issuer keys yet. Android-only test issuance and local registry; no production trust anchor,
+PC registry or persistent unlocked session.
 Android and PC use the same issuer-core Java sources; no dependencies beyond
 the platform/JCA. Normal Libellaro APK has no dependency on this project.
 
@@ -30,3 +30,6 @@ ext4; unsupported filesystems fail without overwrite). Inspect Android export
 on PC and compare public fingerprint. No persistent local store yet. Android
 SAF export verifies exact readback, not provider crash durability; retain an
 independent verified backup. No real key generation before owner approval.
+
+## Android D2B local registry (candidate, disposable data only)
+After successfully creating or importing a disposable key, re-enter its password in the custody screen and tap «Зберегти перевірений ключ локально», confirm. Expect «Зашифрований ключ збережено локально. Відкрийте локальний реєстр.» Repeat save: must fail without replacing the key. Close/relaunch, tap «Локальний реєстр TEST». Enter customer Test Customer, canonical test LBR1 request, local key password and tap «Видати / отримати ліцензію». Expect committed UUID/token. Repeat same input: identical UUID/token. Wrong password, malformed request or different customer for same device: failure. Tap «Історія ліцензій» after password, choose record, then «Повторно видати вибрану ліцензію» after password and confirm: new ID; history retains both. Select old record to copy or save .lic and compare exact token. Do not use real names or keys. QR scan, PC registry, encrypted backup and integrated client acceptance remain pending. Registry DB is app-private but not independently encrypted; private key is always LBISSUE1 ciphertext.

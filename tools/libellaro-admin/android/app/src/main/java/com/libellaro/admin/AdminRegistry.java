@@ -1,0 +1,201 @@
+package com.libellaro.admin;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+import com.libellaro.admin.issuer.IssuerKey;
+import com.libellaro.admin.issuer.IssuerLicense;
+import java.security.GeneralSecurityException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Local TEST registry. SQLite owns locking, rollback and durability. The private
+ * key is always LBISSUE1 ciphertext, even inside the DB. Customer labels and
+ * public license history rely on app-private credential-encrypted storage,
+ * not SQLCipher. Never use real customer data in this test build.
+ */
+final class AdminRegistry extends SQLiteOpenHelper {
+    private static final String NAME = "admin-registry-test.db";
+    private static final int VERSION = 1;
+    private static final String RECORDS = "SELECT l.id,i.spki,i.fingerprint,d.fingerprint,d.request,l.token,c.label,l.issued_at,l.seq "
+            + "FROM licenses l JOIN devices d ON d.fingerprint=l.device "
+            + "JOIN customers c ON c.id=d.customer JOIN issuer i ON i.id=l.issuer ";
+    record Entry(IssuerLicense.Issued license, String customer, long issuedAt, long sequence) {}
+    private record Custody(String spki, String fingerprint, byte[] encrypted) {}
+
+    AdminRegistry(Context context) { this(context, NAME); }
+    AdminRegistry(Context context, String name) {
+        super(context.getApplicationContext(), name, null, VERSION);
+    }
+
+    @Override public void onConfigure(SQLiteDatabase db) {
+        db.setForeignKeyConstraintsEnabled(true);
+        // Durable rollback-journal transactions. No custom journal/file protocol.
+        db.execSQL("PRAGMA synchronous=FULL");
+    }
+
+    @Override public void onCreate(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE issuer(id INTEGER PRIMARY KEY CHECK(id=1), "
+                + "spki TEXT NOT NULL CHECK(length(spki)=122), fingerprint TEXT NOT NULL CHECK(length(fingerprint)=43), "
+                + "encrypted BLOB NOT NULL CHECK(length(encrypted) BETWEEN 152 AND 1175))");
+        db.execSQL("CREATE TABLE customers(id TEXT PRIMARY KEY NOT NULL, "
+                + "label TEXT NOT NULL UNIQUE CHECK(length(label) BETWEEN 1 AND 120))");
+        db.execSQL("CREATE TABLE devices(fingerprint TEXT PRIMARY KEY NOT NULL CHECK(length(fingerprint)=43), "
+                + "request TEXT NOT NULL UNIQUE CHECK(length(request)=127), "
+                + "customer TEXT NOT NULL REFERENCES customers(id) ON DELETE RESTRICT)");
+        db.execSQL("CREATE TABLE licenses(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, "
+                + "issuer INTEGER NOT NULL REFERENCES issuer(id) ON DELETE RESTRICT CHECK(issuer=1), "
+                + "device TEXT NOT NULL REFERENCES devices(fingerprint) ON DELETE RESTRICT, "
+                + "token TEXT NOT NULL CHECK(length(token) BETWEEN 1 AND 512), issued_at INTEGER NOT NULL)");
+        db.execSQL("CREATE INDEX license_device_history ON licenses(device,seq)");
+    }
+
+    @Override public void onUpgrade(SQLiteDatabase db, int from, int to) {
+        throw new IllegalStateException("Unsupported registry migration");
+    }
+
+    static String label(String value) {
+        if (value == null || value.length() > 120 || value.trim().isEmpty())
+            throw new IllegalArgumentException("Invalid customer label");
+        for (int i=0; i<value.length(); i++) {
+            char c=value.charAt(i);
+            if (Character.isISOControl(c)) throw new IllegalArgumentException("Invalid customer label");
+            if (Character.isHighSurrogate(c)) {
+                if (++i>=value.length() || !Character.isLowSurrogate(value.charAt(i)))
+                    throw new IllegalArgumentException("Invalid customer label");
+            } else if (Character.isLowSurrogate(c)) throw new IllegalArgumentException("Invalid customer label");
+        }
+        return value.trim();
+    }
+
+    /** Explicit one-time custody setup. Wrong password or occupied store never replaces data. */
+    String provision(byte[] encrypted, char[] password) throws GeneralSecurityException {
+        byte[] snapshot = encrypted.clone();
+        try (IssuerKey key = IssuerKey.importEncrypted(snapshot, password)) {
+            SQLiteDatabase db = getWritableDatabase();
+            db.beginTransaction();
+            try {
+                ContentValues row = new ContentValues();
+                row.put("id",1);
+                row.put("spki",key.publicSpki());
+                row.put("fingerprint",key.fingerprint());
+                row.put("encrypted",snapshot);
+                db.insertOrThrow("issuer",null,row);
+                db.setTransactionSuccessful();
+            } finally { db.endTransaction(); }
+            return key.fingerprint();
+        }
+    }
+
+    private static Custody custody(SQLiteDatabase db) throws GeneralSecurityException {
+        try (Cursor c=db.rawQuery("SELECT spki,fingerprint,encrypted FROM issuer WHERE id=1",null)) {
+            if (!c.moveToFirst()) throw new GeneralSecurityException("No local issuer");
+            return new Custody(c.getString(0),c.getString(1),c.getBlob(2));
+        }
+    }
+
+    private static IssuerKey unlock(Custody local, char[] password) throws GeneralSecurityException {
+        IssuerKey key=IssuerKey.importEncrypted(local.encrypted(),password);
+        boolean success=false;
+        try {
+            if (!key.publicSpki().equals(local.spki()) || !key.fingerprint().equals(local.fingerprint()))
+                throw new GeneralSecurityException("Local custody mismatch");
+            success=true;
+            return key;
+        } finally { if (!success) key.close(); }
+    }
+
+    private static Entry entry(Cursor c, String trustedSpki) throws GeneralSecurityException {
+        if (!trustedSpki.equals(c.getString(1))) throw new GeneralSecurityException("Unexpected issuer");
+        IssuerLicense.Issued record=new IssuerLicense.Issued(UUID.fromString(c.getString(0)),
+                c.getString(2),c.getString(3),c.getString(4),c.getString(5));
+        if (!IssuerLicense.verify(trustedSpki,record)) throw new GeneralSecurityException("Invalid history");
+        return new Entry(record,c.getString(6),c.getLong(7),c.getLong(8));
+    }
+
+    private static Entry latest(SQLiteDatabase db,String device,String spki) throws GeneralSecurityException {
+        try (Cursor c=db.rawQuery(RECORDS+"WHERE l.device=? ORDER BY l.seq DESC LIMIT 1",new String[]{device})) {
+            return c.moveToFirst()?entry(c,spki):null;
+        }
+    }
+
+    /**
+     * Normal issue is idempotent for a known device; explicit reissue is bound
+     * to the exact previous license ID (also idempotent across retry after commit).
+     * A token is returned only after endTransaction has completed successfully.
+     */
+    Entry issue(String request, String customer, UUID reissuePrevious, char[] password)
+            throws GeneralSecurityException {
+        IssuerLicense.Request parsed=IssuerLicense.parseRequest(request);
+        String name=label(customer);
+        SQLiteDatabase db=getWritableDatabase();
+        Custody local=custody(db);
+        // KDF outside write transaction. The issuer row is immutable through this API.
+        try (IssuerKey key=unlock(local,password)) {
+            db.beginTransaction();
+            Entry result;
+            try {
+                Custody current=custody(db);
+                if (!local.spki().equals(current.spki()) || !local.fingerprint().equals(current.fingerprint())
+                        || !java.security.MessageDigest.isEqual(local.encrypted(),current.encrypted()))
+                    throw new GeneralSecurityException("Custody changed");
+                String device=parsed.fingerprint();
+                Entry prior=latest(db,device,local.spki());
+                if (prior!=null && (!prior.customer().equals(name) || !prior.license().request().equals(request)))
+                    throw new GeneralSecurityException("Device belongs to another customer");
+                if (reissuePrevious!=null && prior==null)
+                    throw new GeneralSecurityException("No previous license");
+                if (prior!=null && (reissuePrevious==null || !prior.license().id().equals(reissuePrevious))) {
+                    // A stale reissue confirmation must never sign a second new license.
+                    if (reissuePrevious!=null) throw new GeneralSecurityException("Previous license changed; reload history");
+                    result=prior;
+                } else {
+                    if (prior==null) {
+                        String customerId;
+                        try (Cursor c=db.rawQuery("SELECT id FROM customers WHERE label=?",new String[]{name})) {
+                            customerId=c.moveToFirst()?c.getString(0):null;
+                        }
+                        if (customerId==null) {
+                            customerId=UUID.randomUUID().toString();
+                            ContentValues row=new ContentValues();
+                            row.put("id",customerId); row.put("label",name);
+                            db.insertOrThrow("customers",null,row);
+                        }
+                        ContentValues row=new ContentValues();
+                        row.put("fingerprint",device); row.put("request",request); row.put("customer",customerId);
+                        db.insertOrThrow("devices",null,row);
+                    }
+                    IssuerLicense.Issued license=key.issue(request);
+                    long now=System.currentTimeMillis();
+                    ContentValues row=new ContentValues();
+                    row.put("id",license.id().toString()); row.put("issuer",1);
+                    row.put("device",device); row.put("token",license.token()); row.put("issued_at",now);
+                    long seq=db.insertOrThrow("licenses",null,row);
+                    result=new Entry(license,name,now,seq);
+                }
+                db.setTransactionSuccessful();
+            } finally { db.endTransaction(); }
+            return result;
+        }
+    }
+
+    /** Bounded history page; every record checked against the unlocked local issuer. */
+    List<Entry> history(String customer, long before, char[] password) throws GeneralSecurityException {
+        String name=customer==null||customer.isEmpty()?null:label(customer);
+        SQLiteDatabase db=getReadableDatabase();
+        Custody local=custody(db);
+        try (IssuerKey key=unlock(local,password)) {
+            List<Entry> result=new ArrayList<>();
+            String where=name==null?"WHERE l.seq<? ":"WHERE l.seq<? AND c.label=? ";
+            String[] args=name==null?new String[]{Long.toString(before)}:new String[]{Long.toString(before),name};
+            try (Cursor c=db.rawQuery(RECORDS+where+"ORDER BY l.seq DESC LIMIT 100",args)) {
+                while(c.moveToNext()) result.add(entry(c,key.publicSpki()));
+            }
+            return List.copyOf(result);
+        }
+    }
+}

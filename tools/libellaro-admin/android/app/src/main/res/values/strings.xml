@@ -1,6 +1,6 @@
 <resources>
     <string name="admin_title">Libellaro Admin TEST</string>
-    <string name="admin_warning">Disposable keys only. Never import or create a real issuer here. No license issuance yet.</string>
+    <string name="admin_warning">Disposable keys only. Never import or create a real issuer here. Disposable customer labels and licenses only.</string>
     <string name="password">File password (12–128 characters)</string>
     <string name="confirmation">Confirm new password</string>
     <string name="create">Create disposable key</string>
@@ -21,4 +21,25 @@
     <string name="new_selected">Enter a new password for the disposable key.</string>
     <string name="show_password">Show password</string>
     <string name="create_confirm">Create key</string>
+    <string name="save_local">Save verified key locally</string>
+    <string name="save_local_confirm">Enter the key password again before saving. An existing local key will never be replaced.</string>
+    <string name="local_saved">Encrypted key saved locally. Open local registry.</string>
+    <string name="local_failure">Local key not saved. Check password; an existing key cannot be replaced.</string>
+    <string name="open_registry">Local registry TEST</string>
+    <string name="customer">Customer label (exact, or blank for all history)</string>
+    <string name="request">Paste LBR1 device request</string>
+    <string name="local_password">Local key password</string>
+    <string name="issue">Issue / retrieve license</string>
+    <string name="reissue">Reissue selected license</string>
+    <string name="reissue_confirm">Create a new license for the selected device? The previous license remains valid and stays in history.</string>
+    <string name="history">License history</string>
+    <string name="more_history">Older records</string>
+    <string name="copy_license">Copy license</string>
+    <string name="save_license">Save .lic file</string>
+    <string name="license_copied">License copied.</string>
+    <string name="license_saved">License file saved and readback verified.</string>
+    <string name="issued">License committed to registry.</string>
+    <string name="no_history">No records on this page.</string>
+    <string name="registry_failure">Operation failed. Check password, request, customer label and previous license. Reload history after an uncertain result.</string>
+    <string name="license_info">Customer: %1$s\nLicense ID: %2$s\nDevice: %3$s\n\n%4$s</string>
 </resources>
