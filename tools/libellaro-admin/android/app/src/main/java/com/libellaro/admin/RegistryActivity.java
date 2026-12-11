@@ -53,8 +53,8 @@ public final class RegistryActivity extends Activity {
         ScrollView scroll=new ScrollView(this);
         LinearLayout form=new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
-        int p=(int)(24*getResources().getDisplayMetrics().density);
-        form.setPadding(p,p,p,p); scroll.addView(form);
+        int padding=(int)(24*getResources().getDisplayMetrics().density);
+        form.setPadding(padding,padding,padding,padding); scroll.addView(form);
         TextView title=new TextView(this);title.setText(R.string.admin_title);title.setTextSize(25);form.addView(title);
         LinearLayout nav=new LinearLayout(this);nav.setOrientation(LinearLayout.HORIZONTAL);form.addView(nav);
         issueTab=tab(nav,R.string.issue_tab,()->navigate(0));
