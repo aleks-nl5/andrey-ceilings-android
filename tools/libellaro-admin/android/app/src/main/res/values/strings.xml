@@ -5,7 +5,7 @@
     <string name="confirmation">Confirm new password</string>
     <string name="create">Create disposable key</string>
     <string name="choose">Choose encrypted file</string>
-    <string name="inspect">Open and prepare encrypted copy</string>
+    <string name="inspect">Open file</string>
     <string name="export">Save encrypted file</string>
     <string name="copy">Copy public fingerprint</string>
     <string name="selected">Encrypted file selected. Enter its password.</string>
@@ -17,4 +17,8 @@
     <string name="mismatch">Passwords do not match.</string>
     <string name="public_info">Public SPKI:\n%1$s\n\nFingerprint:\n%2$s</string>
     <string name="copied">Public fingerprint copied.</string>
+    <string name="new_password">New password (12–128 characters)</string>
+    <string name="new_selected">Enter a new password for the disposable key.</string>
+    <string name="show_password">Show password</string>
+    <string name="create_confirm">Create key</string>
 </resources>

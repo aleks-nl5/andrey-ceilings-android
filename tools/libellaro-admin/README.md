@@ -6,17 +6,16 @@ issuance, registry, persistent issuer session, or production trust anchor.
 Android and PC use the same issuer-core Java sources; no dependencies beyond
 the platform/JCA. Normal Libellaro APK has no dependency on this project.
 
-## Android acceptance
-Install libellaro-admin-custody-test.apk alongside Libellaro and activation TEST.
-Select pc-public-fixture.lbissuer, enter the intentionally public fixture
-password `Fixture-ключ-2026`, and open. Expected fingerprint:
-`Pqs_ulAmth0AfL9BG5DzyI_4nPCoCIy7_D6qyoZ91mM`.
-Save the freshly encrypted copy into a new SAF document; reopen with the same
-password and compare fingerprint. Wrong password and truncated/tampered file
-must fail. Create a disposable new key with a different temporary password,
-confirm it, save and reopen the new file; fingerprint must match. Record elapsed
-milliseconds shown in UI. Do not send real key material. The fixture uses
-public scalar 4, not the D1 acceptance issuer or any production issuer.
+## Android acceptance — exact steps (UK labels)
+Install the custody TEST APK. Use the extracted pc-public-fixture.lbissuer.
+1. Tap «Вибрати зашифрований файл» and select that file. Only one password field must appear.
+2. Enter WrongPassword2026 in «Пароль файлу» and tap «Відкрити файл». Expect failure, no export.
+3. Enter Fixture-ключ-2026 in the same field and tap «Відкрити файл». Expect verified key, elapsed time and fingerprint Pqs_ulAmth0AfL9BG5DzyI_4nPCoCIy7_D6qyoZ91mM.
+4. Tap «Зберегти зашифрований файл», choose new filename fixture-copy.lbissuer. Expect readback verified. Select that file and repeat step 3. Fingerprint unchanged.
+5. Tap «Створити тестовий ключ». Enter a disposable password (e.g. DisposableTest2026) in «Новий пароль». Tap «Створити ключ». A separate confirmation dialog appears. Enter same password and tap «Створити ключ». Expect verified new key and different fingerprint.
+6. Save as disposable.lbissuer. Select that file, enter DisposableTest2026 and tap «Відкрити файл». Fingerprint matches step 5.
+7. Check «Показати пароль» toggles visibility; backgrounding clears password. Confirm mismatch or cancellation does not generate a key.
+Public fixture scalar 4 is intentionally disposable, never production trust. No need to disclose a real password or key.
 
 ## PC CLI (Java 21)
 ```

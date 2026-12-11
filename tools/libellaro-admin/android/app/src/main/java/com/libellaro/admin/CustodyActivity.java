@@ -1,6 +1,9 @@
 package com.libellaro.admin;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.text.method.PasswordTransformationMethod;
+import android.widget.CheckBox;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -28,8 +31,11 @@ import java.util.concurrent.Executors;
 public final class CustodyActivity extends Activity {
     private static final int OPEN = 10, SAVE = 11;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
-    private EditText password, confirmation;
-    private Button create, choose, inspect, export, copy;
+    private EditText password;
+    private CheckBox showPassword;
+    private Button newKey, choose, submit, export, copy;
+    private AlertDialog confirmDialog;
+    private boolean creating;
     private TextView status, publicInfo;
     private Uri selected;
     private byte[] encrypted;
@@ -53,11 +59,28 @@ public final class CustodyActivity extends Activity {
         TextView warning = new TextView(this);
         warning.setText(R.string.admin_warning);
         form.addView(warning);
-        password = field(form, R.string.password);
-        confirmation = field(form, R.string.confirmation);
-        create = button(form, R.string.create, () -> process(true));
+        newKey = button(form, R.string.create, () -> {
+            creating = true;
+            selected = null;
+            clearResult();
+            resetPassword();
+            status.setText(R.string.new_selected);
+            updateButtons();
+        });
         choose = button(form, R.string.choose, () -> picker(false));
-        inspect = button(form, R.string.inspect, () -> process(false));
+        password = field(form, R.string.password);
+        showPassword = new CheckBox(this);
+        showPassword.setText(R.string.show_password);
+        showPassword.setSaveEnabled(false);
+        showPassword.setOnCheckedChangeListener((view, checked) -> {
+            password.setTransformationMethod(checked ? null : PasswordTransformationMethod.getInstance());
+            password.setSelection(password.length());
+        });
+        form.addView(showPassword);
+        submit = button(form, R.string.inspect, () -> {
+            if (creating) confirmNewPassword();
+            else process(false, take(password));
+        });
         export = button(form, R.string.export, () -> picker(true));
         copy = button(form, R.string.copy, () -> {
             if (fingerprint == null) return;
@@ -99,13 +122,19 @@ public final class CustodyActivity extends Activity {
 
     private void updateButtons() {
         boolean idle = !busy && !picking;
-        create.setEnabled(idle);
+        boolean mode = creating || selected != null;
+        newKey.setEnabled(idle);
         choose.setEnabled(idle);
-        inspect.setEnabled(idle && selected != null);
+        password.setVisibility(mode ? View.VISIBLE : View.GONE);
+        showPassword.setVisibility(mode ? View.VISIBLE : View.GONE);
+        submit.setVisibility(mode ? View.VISIBLE : View.GONE);
+        password.setHint(creating ? R.string.new_password : R.string.password);
+        submit.setText(creating ? R.string.create_confirm : R.string.inspect);
+        submit.setEnabled(idle && mode);
         export.setEnabled(idle && encrypted != null);
         copy.setEnabled(idle && fingerprint != null);
         password.setEnabled(idle);
-        confirmation.setEnabled(idle);
+        showPassword.setEnabled(idle);
     }
 
     private static char[] take(EditText field) {
@@ -115,16 +144,58 @@ public final class CustodyActivity extends Activity {
         return value;
     }
 
-    private void process(boolean generate) {
-        if (busy || picking || (!generate && selected == null)) return;
-        char[] secret = take(password), repeat = take(confirmation);
-        boolean matched = !generate || Arrays.equals(secret, repeat);
-        Arrays.fill(repeat, '\0');
-        if (!matched) {
+    private void resetPassword() {
+        password.getText().clear();
+        showPassword.setChecked(false);
+    }
+
+    private void clearResult() {
+        encrypted = null;
+        fingerprint = null;
+        publicInfo.setText("");
+    }
+
+    private void confirmNewPassword() {
+        if (busy || picking || !creating || confirmDialog != null) return;
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        int p = (int) (24 * getResources().getDisplayMetrics().density);
+        container.setPadding(p, 0, p, 0);
+        EditText repeatField = field(container, R.string.confirmation);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.confirmation)
+                .setView(container)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.create_confirm, (d, which) -> {
+                    char[] secret = take(password);
+                    char[] repeat = take(repeatField);
+                    boolean matched = Arrays.equals(secret, repeat);
+                    Arrays.fill(repeat, '\0');
+                    if (!matched) {
+                        Arrays.fill(secret, '\0');
+                        resetPassword();
+                        status.setText(R.string.mismatch);
+                        return;
+                    }
+                    process(true, secret);
+                }).create();
+        confirmDialog = dialog;
+        dialog.setOnDismissListener(d -> {
+            repeatField.getText().clear();
+            confirmDialog = null;
+        });
+        dialog.show();
+        if (dialog.getWindow() != null)
+            dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+
+    private void process(boolean generate, char[] secret) {
+        if (busy || picking || (!generate && selected == null)) {
             Arrays.fill(secret, '\0');
-            status.setText(R.string.mismatch);
             return;
         }
+        resetPassword();
+        clearResult();
         Uri source = selected;
         busy = true;
         status.setText(R.string.working);
@@ -195,10 +266,9 @@ public final class CustodyActivity extends Activity {
         }
         if (requestCode == OPEN) {
             selected = uri;
-            // Do not leave an old export available after selecting a different file.
-            encrypted = null;
-            fingerprint = null;
-            publicInfo.setText("");
+            creating = false;
+            resetPassword();
+            clearResult();
             status.setText(R.string.selected);
             updateButtons();
             return;
@@ -246,8 +316,8 @@ public final class CustodyActivity extends Activity {
     }
 
     @Override protected void onStop() {
-        password.getText().clear();
-        confirmation.getText().clear();
+        if (confirmDialog != null) confirmDialog.dismiss();
+        resetPassword();
         super.onStop();
     }
 
