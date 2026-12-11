@@ -1,6 +1,12 @@
 # Libellaro — пряме розповсюдження, оновлення та офлайн-активація (#174)
 11.12.2026 · 11/11 нових рішень погоджено власником.
 
+
+## CURRENT — #174 D0B: reuse-first updater evaluation (11.12.2026)
+
+Owner asked whether existing working mechanisms can be integrated instead of inventing an installer, then requested documentation and handover. Record the library-first direction as the next D0B evaluation, NOT approval of a particular dependency or production release. Canonical decision set D01–D11 remains 11/11; implementation method under review. New evaluation checklist: docs/DIRECT_DISTRIBUTION_D0B_UPDATER_EVALUATION.md. Suspend further iterations of the current custom session probe and do not build a second custom FileProvider installer before evaluating existing implementations. Prior F0 and D0B evidence retained; neither confirmed successful installation on Xiaomi. D0B #2 + QUICK #711 green prove build/checks, not physical feasibility. D0B Xiaomi v1→v2 unresolved after confirmation, abandonment request and reboot: v1, counter/snapshot 4/4, session no longer visible, no terminal callback, LOCKED. Root cause unproven; no timeout/missing-session unlock. D0A Xiaomi 16/16 TEE, tablet deferred by owner (0/16); desktop crypto 12/12. Next bounded step: source/license/dependency/API review of AppUpdate and kmp-app-updater first, then other candidates as needed; select ONE evidence-backed candidate for a standalone integration experiment, using existing installer flow unchanged at first. No additional build, dependency adoption, production changes, FULL/manual CI, secrets or publication in this checkpoint. Draft #223 remains open, Firebase #222 remains historical Draft/no merge. Older CURRENT sections superseded only where contradictory.
+
+
 ## Статус і пріоритет
 Цей документ є канонічним продуктовим планом замість суперечливих положень FIREBASE_DISTRIBUTION_PLAN.md. Історичні 34 рішення та Firebase F0 evidence збережено. F0 припинено без підтвердженого install і без встановленої першопричини. PR #222 залишається Draft, не merge; production не включає Firebase App Distribution SDK. Не повторювати F0 чи видаляти Firebase project/secrets без окремого рішення. Планування завершено; кожен bounded implementation PR потребує погодження власника. Не створювати публічні релізи, production keys чи змінювати CI/visibility лише на підставі цього документа.
 
