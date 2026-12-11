@@ -10,7 +10,7 @@ import com.google.zxing.RGBLuminanceSource;
 import com.google.zxing.common.HybridBinarizer;
 import com.google.zxing.qrcode.QRCodeReader;
 import com.libellaro.admin.issuer.IssuerLicense;
-import java.util.Map;
+import java.util.Collections;
 
 /** Offline image QR decoding only. Never open a decoded URL or issue automatically. */
 final class QrImageRequest{
@@ -29,7 +29,7 @@ final class QrImageRequest{
             if(w<=0||h<=0||(long)w*h>6_000_000L)throw new IllegalArgumentException("Image too large");
             int[] pixels=new int[w*h];bitmap.getPixels(pixels,0,w,0,0,w,h);
             var image=new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(w,h,pixels)));
-            String request=new QRCodeReader().decode(image,Map.of(DecodeHintType.TRY_HARDER,Boolean.TRUE)).getText();
+            String request=new QRCodeReader().decode(image,Collections.singletonMap(DecodeHintType.TRY_HARDER,Boolean.TRUE)).getText();
             return IssuerLicense.parseRequest(request).value();
         }finally{bitmap.recycle();}
     }

@@ -30,11 +30,11 @@ import java.util.concurrent.Executors;
 
 /** TEST only; key is unlocked per operation, never retained in an Activity. */
 public final class RegistryActivity extends Activity {
-    private static final int SAVE_LICENSE=20, SAVE_BACKUP=21, OPEN_BACKUP=22, QR_IMAGE=23;
+    private static final int SAVE_LICENSE=20, SAVE_BACKUP=21, OPEN_BACKUP=22, QR_IMAGE=23, QR_CAMERA=24;
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private EditText customer,request,password;
     private TextView status,details;
-    private Button issue,reissue,history,more,copy,save,backup,restore,scan;
+    private Button issue,reissue,history,more,copy,save,backup,restore,scan,camera;
     private CheckBox show;
     private AdminRegistry.Entry selected;
     private long before=Long.MAX_VALUE;
@@ -55,7 +55,7 @@ public final class RegistryActivity extends Activity {
         form.setPadding(p,p,p,p); scroll.addView(form);
         TextView title=new TextView(this); title.setText(R.string.open_registry); title.setTextSize(24); form.addView(title);
         customer=field(form,R.string.customer,120,InputType.TYPE_CLASS_TEXT);
-        request=field(form,R.string.request,127,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        request=field(form,R.string.request,512,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         password=field(form,R.string.local_password,256,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
         show=new CheckBox(this); show.setText(R.string.show_password); show.setSaveEnabled(false);
         show.setOnCheckedChangeListener((v,checked)->{
@@ -67,9 +67,11 @@ public final class RegistryActivity extends Activity {
         reissue=button(form,R.string.reissue,()->{
             if (selected==null || busy || picking) return;
             AdminRegistry.Entry previous=selected;
+            int epoch=generation;
             new AlertDialog.Builder(this).setMessage(R.string.reissue_confirm)
                     .setNegativeButton(android.R.string.cancel,null)
                     .setPositiveButton(R.string.reissue,(d,w)->{
+                        if(epoch!=generation)return;
                         customer.setText(previous.customer()); request.setText(previous.license().request());
                         issue(previous.license().id());
                     }).show();
@@ -96,23 +98,39 @@ public final class RegistryActivity extends Activity {
                         .putExtra(Intent.EXTRA_TITLE,selected.license().id()+".lic"),SAVE_LICENSE);
             } catch(Exception failure) {pendingExport=null;picking=false;status.setText(R.string.save_failure);buttons();}
         });
+        camera=button(form,R.string.scan_camera,()->{
+            if(busy||picking)return;
+            clearSelection();picking=true;buttons();
+            try{startActivityForResult(new Intent(this,QrCameraActivity.class),QR_CAMERA);}
+            catch(Exception failure){picking=false;status.setText(R.string.camera_unavailable);buttons();}
+        });
         scan=button(form,R.string.scan_image,()->pickInput(QR_IMAGE,"image/*"));
         backup=button(form,R.string.backup_registry,()->makeBackup());
         restore=button(form,R.string.restore_registry,()->{
             if(restoreSource==null)pickInput(OPEN_BACKUP,"*/*");
             else new AlertDialog.Builder(this).setMessage(R.string.restore_confirm)
                     .setNegativeButton(android.R.string.cancel,null)
-                    .setPositiveButton(R.string.restore_registry,(d,w)->restoreBackup()).show();
+                    .setPositiveButton(R.string.restore_selected,(d,w)->restoreBackup()).show();
         });
         status=new TextView(this); status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);form.addView(status);
         details=new TextView(this);details.setTextIsSelectable(true);form.addView(details);
+        android.text.TextWatcher invalidate=new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){clearSelection();buttons();}
+            public void afterTextChanged(android.text.Editable e){}
+        };
+        customer.addTextChangedListener(invalidate);request.addTextChangedListener(invalidate);
         setContentView(scroll);buttons();
     }
 
     private EditText field(LinearLayout form,int label,int max,int type){
         EditText text=new EditText(this);text.setHint(label);text.setSingleLine(true);text.setInputType(type);
         text.setSaveEnabled(false);text.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        text.setFilters(new InputFilter[]{new InputFilter.LengthFilter(max)});form.addView(text);return text;
+        text.setFilters(new InputFilter[]{(source,start,end,dest,dstart,dend)->{
+            if(dest.length()-(dend-dstart)+(end-start)<=max)return null;
+            android.widget.Toast.makeText(this,R.string.input_too_long,android.widget.Toast.LENGTH_SHORT).show();
+            return dest.subSequence(dstart,dend);
+        }});form.addView(text);return text;
     }
     private Button button(LinearLayout form,int label,Runnable action){
         Button b=new Button(this);b.setText(label);b.setOnClickListener(v->action.run());form.addView(b);return b;
@@ -125,13 +143,13 @@ public final class RegistryActivity extends Activity {
     private void buttons(){
         boolean idle=!busy&&!picking;
         customer.setEnabled(idle);request.setEnabled(idle);password.setEnabled(idle);show.setEnabled(idle);
-        scan.setEnabled(idle);backup.setEnabled(idle);restore.setEnabled(idle);
+        camera.setEnabled(idle);scan.setEnabled(idle);backup.setEnabled(idle);restore.setEnabled(idle);
         restore.setText(restoreSource==null?R.string.restore_registry:R.string.restore_selected);
         issue.setEnabled(idle);history.setEnabled(idle);more.setEnabled(idle&&before!=Long.MAX_VALUE&&before>0);
         reissue.setEnabled(idle&&selected!=null);copy.setEnabled(idle&&selected!=null);save.setEnabled(idle&&selected!=null);
     }
     private void present(AdminRegistry.Entry value){
-        selected=value;customer.setText(value.customer());request.setText(value.license().request());
+        customer.setText(value.customer());request.setText(value.license().request());selected=value;
         details.setText(getString(R.string.license_info,value.customer(),value.license().id().toString(),
                 value.license().deviceFingerprint(),value.license().token()));buttons();
     }
@@ -249,6 +267,16 @@ public final class RegistryActivity extends Activity {
     }
     @Override protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
+        if(code==QR_CAMERA){
+            picking=false;clearSelection();
+            if(result==RESULT_OK&&data!=null){
+                try{
+                    String valid=com.libellaro.admin.issuer.IssuerLicense.parseRequest(data.getStringExtra(QrCameraActivity.REQUEST)).value();
+                    request.setText(valid);status.setText(R.string.qr_ready);
+                }catch(Exception invalid){status.setText(R.string.qr_failure);}
+            }else if(data!=null&&data.getBooleanExtra("camera_unavailable",false))status.setText(R.string.camera_unavailable);
+            buttons();return;
+        }
         if(code==QR_IMAGE||code==OPEN_BACKUP){
             picking=false;Uri selectedUri=data==null?null:data.getData();
             if(result==RESULT_OK&&selectedUri!=null&&"content".equals(selectedUri.getScheme())){

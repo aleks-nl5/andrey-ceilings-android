@@ -14,7 +14,7 @@ public final class RegistryBackup {
     private RegistryBackup(){}
     public record Row(UUID customerId,String customer,IssuerLicense.Issued license,long issuedAt,long sequence){}
     public record Snapshot(byte[] encryptedIssuer,List<Row> rows){
-        public Snapshot{encryptedIssuer=encryptedIssuer.clone();rows=List.copyOf(rows);}
+        public Snapshot{encryptedIssuer=encryptedIssuer.clone();rows=Collections.unmodifiableList(new ArrayList<>(rows));}
         @Override public byte[] encryptedIssuer(){return encryptedIssuer.clone();}
     }
 

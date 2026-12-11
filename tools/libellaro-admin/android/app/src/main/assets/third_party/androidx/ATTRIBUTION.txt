@@ -1,0 +1,4 @@
+AndroidX / CameraX — Android Open Source Project contributors
+Apache License 2.0; https://developer.android.com/jetpack/androidx/releases/camera
+CameraX camera-camera2, camera-lifecycle, camera-view 1.5.3; AndroidX Activity 1.13.0.
+Unmodified Google Maven artifacts. Transitive inventory and notice audit remain required before production.

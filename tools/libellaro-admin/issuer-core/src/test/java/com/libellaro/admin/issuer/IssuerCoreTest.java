@@ -95,6 +95,12 @@ public final class IssuerCoreTest {
         char[] wrong = "Incorrect test password 2026".toCharArray();
         char[] unicode = "Fixture-ключ-2026".toCharArray();
         try {
+            char[] acceptancePassword="Acceptance-Test-2026".toCharArray();
+            try(IssuerKey acceptance=IssuerKey.importEncrypted(Base64.getUrlDecoder().decode("TEJJU1NVRTEACSfAAAAA5VTVnRmVjZADD6IYuBX_URNIfR-P5rNCuZKTThgYP9B3xWh_NCrbp1iMKjOPmgdJTtzmgvwGPC75rRmqa4zeuWa0VolzbGf0q2nAJqhzkUYqTkcrDDQskI8nN4X6lt2jODaS7Q7z04QLZfXxxi1CVWmMc11eNWwwfSa9_iVNdu1uYtIpU62pSRl0hqPgxaiHwWtIXLAnfwoFGdKR9FyBhza5IH_Z000bzpi1KXzhh7ifm7rFwX77InBNsDud0z8UEzzWeF9VGxz0Qx7QdLySo_yJB50S_W1dlHGxA-EWHjM7OZb7vjBZ8JBi4ud4i2du5kppkylyTAdlgladI6mhSeU4Xs_mxZbJT41wbmF8vlJ_NQ"),acceptancePassword)){
+                check(acceptance.fingerprint().equals("XNJS-wzokyQ2-vjM0QQJgbie5K1rn-niorfnGqyyfNM"),"D1 disposable acceptance issuer");
+                check(acceptance.publicSpki().equals("MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpZP40Li_hp_m47n60p8D54WK84zV2sxXs7LtkBoN79R9Q"),"D1 pinned fixture matches");
+                testIssuance(acceptance);
+            }finally{Arrays.fill(acceptancePassword,'\0');}
             // Independently generated Python hashlib.pbkdf2_hmac + cryptography AESGCM,
             // P-256 scalar 4, public fixed salt/nonce for this fixture ONLY.
             byte[] fixture = Base64.getUrlDecoder().decode("TEJJU1NVRTEACSfAAAAA5QABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhtbXOHUlmsND-ogIYlzTejfoWKDdzA-K_rDm0bjRRJ3Cj0FiO0bbp0QZ96fLrZIXjUrbukxrGLLn9SeWniBNrXY1gfO7ZYbOuxgcCzRnXXE3cHXFAZ50zoF9zBZ-pALPIkYUlgpr9e8gVFKz0qs4gM3GHthQtjIT09lBcmYcRxxF1wF7vfbCVSHhzk4h7Hb5UJKQhY5f23Vvzjk72SFYoJPPEsZv3Xegx26HH0cpV4bUmMj42P_HrPxRecXgsmKh8tooBMttBOPm1z_1NcYGImsBnQmBZjYEwc4y_-y_FCeonjnZ2KMc2fbM_pkQuGE-JQIhP48Aw");

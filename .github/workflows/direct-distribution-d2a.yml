@@ -46,6 +46,7 @@ jobs:
           if java -jar "$artifact/libellaro-admin-cli-test.jar" create-test "$artifact/must-not-exist.lbissuer" </dev/null; then exit 1; fi
           test ! -e "$artifact/must-not-exist.lbissuer"
           python3 -c 'import base64,sys; s="TEJJU1NVRTEACSfAAAAA5QABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhtbXOHUlmsND-ogIYlzTejfoWKDdzA-K_rDm0bjRRJ3Cj0FiO0bbp0QZ96fLrZIXjUrbukxrGLLn9SeWniBNrXY1gfO7ZYbOuxgcCzRnXXE3cHXFAZ50zoF9zBZ-pALPIkYUlgpr9e8gVFKz0qs4gM3GHthQtjIT09lBcmYcRxxF1wF7vfbCVSHhzk4h7Hb5UJKQhY5f23Vvzjk72SFYoJPPEsZv3Xegx26HH0cpV4bUmMj42P_HrPxRecXgsmKh8tooBMttBOPm1z_1NcYGImsBnQmBZjYEwc4y_-y_FCeonjnZ2KMc2fbM_pkQuGE-JQIhP48Aw"; open(sys.argv[1],"wb").write(base64.urlsafe_b64decode(s+"="*(-len(s)%4)))' "$artifact/pc-public-fixture.lbissuer"
+          python3 -c 'import base64,sys; s="TEJJU1NVRTEACSfAAAAA5VTVnRmVjZADD6IYuBX_URNIfR-P5rNCuZKTThgYP9B3xWh_NCrbp1iMKjOPmgdJTtzmgvwGPC75rRmqa4zeuWa0VolzbGf0q2nAJqhzkUYqTkcrDDQskI8nN4X6lt2jODaS7Q7z04QLZfXxxi1CVWmMc11eNWwwfSa9_iVNdu1uYtIpU62pSRl0hqPgxaiHwWtIXLAnfwoFGdKR9FyBhza5IH_Z000bzpi1KXzhh7ifm7rFwX77InBNsDud0z8UEzzWeF9VGxz0Qx7QdLySo_yJB50S_W1dlHGxA-EWHjM7OZb7vjBZ8JBi4ud4i2du5kppkylyTAdlgladI6mhSeU4Xs_mxZbJT41wbmF8vlJ_NQ"; open(sys.argv[1],"wb").write(base64.urlsafe_b64decode(s+"="*(-len(s)%4)))' "$artifact/d1-public-acceptance.lbissuer"
           cp "$root/README.md" "$artifact/README.md"
       - uses: android-actions/setup-android@v4
       - run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
@@ -60,6 +61,7 @@ jobs:
           root=tools/libellaro-admin
           artifact="$RUNNER_TEMP/d2a-admin"
           gradle --no-daemon -p "$root/android" :app:assembleRelease --stacktrace
+          gradle --no-daemon -p "$root/android" :app:dependencies --configuration releaseRuntimeClasspath > "$artifact/runtime-dependencies.txt"
           apk="$artifact/libellaro-admin-custody-test.apk"
           cp "$root/android/app/build/outputs/apk/release/app-release.apk" "$apk"
           tools="$ANDROID_HOME/build-tools/36.0.0"
@@ -68,6 +70,11 @@ jobs:
           grep -F "application-label:'Libellaro Admin TEST'" "$artifact/badging.txt"
           ! grep -q '^application-debuggable' "$artifact/badging.txt"
           ! grep -q 'android.permission.INTERNET' "$artifact/badging.txt"
+          grep -F 'android.permission.CAMERA' "$artifact/badging.txt"
+          for library in zxing androidx; do
+            unzip -p "$apk" "assets/third_party/$library/LICENSE.txt" > "$artifact/$library-license.txt"
+            cmp "$artifact/$library-license.txt" "$root/android/app/src/main/assets/third_party/$library/LICENSE.txt"
+          done
           "$tools/apksigner" verify --verbose --print-certs "$apk" > "$artifact/signature.txt"
           printf 'source=%s\nrun=%s\nDISPOSABLE ADMIN REGISTRY TEST ONLY; no production provisioning\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$artifact/receipt.txt"
           (cd "$artifact"; sha256sum *.apk *.jar *.lbissuer > SHA256SUMS)

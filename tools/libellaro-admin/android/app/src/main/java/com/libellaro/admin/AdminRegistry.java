@@ -126,7 +126,7 @@ final class AdminRegistry extends SQLiteOpenHelper {
 
     /**
      * Normal issue is idempotent for a known device; explicit reissue is bound
-     * to the exact previous license ID (also idempotent across retry after commit).
+     * to the exact previous license ID (stale retries are rejected after commit).
      * A token is returned only after endTransaction has completed successfully.
      */
     Entry issue(String request, String customer, UUID reissuePrevious, char[] password)
@@ -176,6 +176,7 @@ final class AdminRegistry extends SQLiteOpenHelper {
                     }
                     IssuerLicense.Issued license=key.issue(request);
                     long now=System.currentTimeMillis();
+                    if(now<0)throw new GeneralSecurityException("Invalid local clock");
                     ContentValues row=new ContentValues();
                     row.put("id",license.id().toString()); row.put("issuer",1);
                     row.put("device",device); row.put("token",license.token()); row.put("issued_at",now);
@@ -200,7 +201,7 @@ final class AdminRegistry extends SQLiteOpenHelper {
             try (Cursor c=db.rawQuery(RECORDS+where+"ORDER BY l.seq DESC LIMIT 100",args)) {
                 while(c.moveToNext()) result.add(entry(c,key.publicSpki()));
             }
-            return List.copyOf(result);
+            return java.util.Collections.unmodifiableList(new ArrayList<>(result));
         }
     }
     /** Consistent logical snapshot, never copy an open SQLite DB/WAL file. */

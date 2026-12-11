@@ -115,7 +115,11 @@ public final class CustodyActivity extends Activity {
         text.setSingleLine(true);
         text.setSaveEnabled(false);
         text.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        text.setFilters(new InputFilter[]{new InputFilter.LengthFilter(256)});
+        text.setFilters(new InputFilter[]{(source,start,end,dest,dstart,dend)->{
+            if(dest.length()-(dend-dstart)+(end-start)<=256)return null;
+            android.widget.Toast.makeText(this,R.string.input_too_long,android.widget.Toast.LENGTH_SHORT).show();
+            return dest.subSequence(dstart,dend);
+        }});
         parent.addView(text);
         return text;
     }

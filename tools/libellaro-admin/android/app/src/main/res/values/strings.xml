@@ -53,4 +53,8 @@
     <string name="backup_saved">Encrypted backup saved and readback verified.</string>
     <string name="qr_ready">Device request verified. Confirm customer and issue manually.</string>
     <string name="qr_failure">No valid LBR1 QR found in the selected image.</string>
+    <string name="scan_camera">Scan QR with camera</string>
+    <string name="camera_aim">Point the camera at a Libellaro device request QR.</string>
+    <string name="camera_unavailable">Camera unavailable or permission denied. Use image scan or paste.</string>
+    <string name="input_too_long">Input too long; not inserted.</string>
 </resources>

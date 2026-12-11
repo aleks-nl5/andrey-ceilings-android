@@ -53,4 +53,8 @@
     <string name="backup_saved">Зашифровану копію збережено та перевірено повторним читанням.</string>
     <string name="qr_ready">Запит пристрою перевірено. Підтвердьте клієнта та видайте ліцензію вручну.</string>
     <string name="qr_failure">Не знайдено дійсного QR LBR1 у вибраному зображенні.</string>
+    <string name="scan_camera">Сканувати QR камерою</string>
+    <string name="camera_aim">Наведіть камеру на QR-запит пристрою Libellaro.</string>
+    <string name="camera_unavailable">Камера недоступна або дозвіл відхилено. Виберіть зображення або вставте запит.</string>
+    <string name="input_too_long">Завелика довжина. Текст не вставлено.</string>
 </resources>
