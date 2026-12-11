@@ -118,4 +118,23 @@ class ActivationServiceTest {
         assertNull(v.verify(parts[0] + "." + parts[1] + "." + LicenseCodec.encode(trailing), d.public))
         assertNull(v.verify(parts[0] + "." + parts[1] + "." + LicenseCodec.encode(byteArrayOf(0x30, 6, 2, 1, 0, 2, 1, 1)), d.public))
     }
+
+    /** Independent Python cryptography/OpenSSL fixture, not an Android-generated round trip.
+     * P-256 scalars 2 and 3 are deliberately public test values, not the acceptance or real issuer.
+     */
+    @Test fun independentPcFixtureMatchesCanonicalRequestAndLicense() {
+        val issuerSpki = LicenseCodec.decode("MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEfPJ7GI0DT36KUjgDBLUaw8CJaeJ38hs1pgtI_EdmmXgHd1UQ247QQCk9msafdDDbun2t5jzpgimeBLedInhz0Q")
+        val deviceSpki = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEXsvk0aYzCkTI9--VHUvxZebGtyHvramF-0FmG8bn_WyHNGQMSZj_fjdLBs4aZKLs2CqwNjhPuD2aebEnon1QMg"
+        val fingerprint = "K5hbrfG6yCk_a5LowKzBE5vFpey7-Xpicdzw1PbGivY"
+        val deviceKey = ActivationExchange.parseRequest("LBR1." + deviceSpki)
+        assertEquals(fingerprint, LicenseCodec.fingerprint(deviceKey))
+        assertEquals("LBR1." + deviceSpki,
+            ActivationExchange.request(ActivationDeviceIdentity(deviceSpki, fingerprint)))
+        val token = "LBL1.TElCRUxMQVJPLUxJQ0VOU0UtVjEA3AzmM9vMkT2vr6S4msRNjOaD_fw_YMi98hITufK1NLormFut8brIKT9rkujArMETm8Wl7Lv5emJx3PDU9saK9tIAAAAAAEAAgAAAAAAAAAE.MEUCIQC5oXEy4f9vZL_OhQW9zSdtcubGvrTeyzRgxQHcLtNbWwIgLcxFxMNbrBwabK63M1oxGET_i39rXTh_EkH2GZBz0WA"
+        val verifier = LicenseCodec.Verifier(listOf(issuerSpki))
+        assertEquals(UUID.fromString("d2000000-0000-4000-8000-000000000001"),
+            verifier.verify(token, deviceKey)?.licenseId)
+        assertNull(verifier.verify(token, pair().public))
+        assertNull(LicenseCodec.Verifier(emptyList()).verify(token, deviceKey))
+    }
 }
