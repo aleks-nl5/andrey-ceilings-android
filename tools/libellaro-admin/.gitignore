@@ -1,0 +1,7 @@
+.gradle/
+**/build/
+local.properties
+*.lbissuer
+*.jks
+*.p12
+*.pem

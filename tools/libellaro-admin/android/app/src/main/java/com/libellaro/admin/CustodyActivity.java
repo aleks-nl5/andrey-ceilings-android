@@ -1,0 +1,261 @@
+package com.libellaro.admin;
+
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import com.libellaro.admin.issuer.IssuerKey;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.Arrays;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Real Admin custody UI candidate; no production provisioning or license issuance. */
+public final class CustodyActivity extends Activity {
+    private static final int OPEN = 10, SAVE = 11;
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private EditText password, confirmation;
+    private Button create, choose, inspect, export, copy;
+    private TextView status, publicInfo;
+    private Uri selected;
+    private byte[] encrypted;
+    private String fingerprint;
+    private boolean busy, picking;
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int p = (int) (24 * getResources().getDisplayMetrics().density);
+        form.setPadding(p, p, p, p);
+        scroll.addView(form);
+        TextView title = new TextView(this);
+        title.setText(R.string.admin_title);
+        title.setTextSize(24);
+        form.addView(title);
+        TextView warning = new TextView(this);
+        warning.setText(R.string.admin_warning);
+        form.addView(warning);
+        password = field(form, R.string.password);
+        confirmation = field(form, R.string.confirmation);
+        create = button(form, R.string.create, () -> process(true));
+        choose = button(form, R.string.choose, () -> picker(false));
+        inspect = button(form, R.string.inspect, () -> process(false));
+        export = button(form, R.string.export, () -> picker(true));
+        copy = button(form, R.string.copy, () -> {
+            if (fingerprint == null) return;
+            ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.copy), fingerprint));
+                status.setText(R.string.copied);
+            }
+        });
+        status = new TextView(this);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        form.addView(status);
+        publicInfo = new TextView(this);
+        publicInfo.setTextIsSelectable(true);
+        form.addView(publicInfo);
+        setContentView(scroll);
+        updateButtons();
+    }
+
+    private EditText field(LinearLayout parent, int hint) {
+        EditText text = new EditText(this);
+        text.setHint(hint);
+        text.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        text.setSingleLine(true);
+        text.setSaveEnabled(false);
+        text.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        text.setFilters(new InputFilter[]{new InputFilter.LengthFilter(256)});
+        parent.addView(text);
+        return text;
+    }
+
+    private Button button(LinearLayout parent, int label, Runnable action) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setOnClickListener(v -> action.run());
+        parent.addView(b);
+        return b;
+    }
+
+    private void updateButtons() {
+        boolean idle = !busy && !picking;
+        create.setEnabled(idle);
+        choose.setEnabled(idle);
+        inspect.setEnabled(idle && selected != null);
+        export.setEnabled(idle && encrypted != null);
+        copy.setEnabled(idle && fingerprint != null);
+        password.setEnabled(idle);
+        confirmation.setEnabled(idle);
+    }
+
+    private static char[] take(EditText field) {
+        char[] value = new char[field.length()];
+        field.getText().getChars(0, value.length, value, 0);
+        field.getText().clear();
+        return value;
+    }
+
+    private void process(boolean generate) {
+        if (busy || picking || (!generate && selected == null)) return;
+        char[] secret = take(password), repeat = take(confirmation);
+        boolean matched = !generate || Arrays.equals(secret, repeat);
+        Arrays.fill(repeat, '\0');
+        if (!matched) {
+            Arrays.fill(secret, '\0');
+            status.setText(R.string.mismatch);
+            return;
+        }
+        Uri source = selected;
+        busy = true;
+        status.setText(R.string.working);
+        updateButtons();
+        io.execute(() -> {
+            long start = SystemClock.elapsedRealtime();
+            try {
+                byte[] result;
+                String pub, fp;
+                try (IssuerKey key = generate ? IssuerKey.generate() : open(source, secret)) {
+                    pub = key.publicSpki();
+                    fp = key.fingerprint();
+                    result = key.exportEncrypted(secret);
+                    try (IssuerKey reopened = IssuerKey.importEncrypted(result, secret)) {
+                        if (!pub.equals(reopened.publicSpki())) throw new IllegalStateException("Mismatch");
+                    }
+                }
+                long elapsed = SystemClock.elapsedRealtime() - start;
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    encrypted = result;
+                    fingerprint = fp;
+                    publicInfo.setText(getString(R.string.public_info, pub, fp));
+                    status.setText(getString(R.string.ready, elapsed));
+                    busy = false;
+                    updateButtons();
+                });
+            } catch (Exception failure) {
+                finishFailure(R.string.failure);
+            } finally {
+                Arrays.fill(secret, '\0');
+            }
+        });
+    }
+
+    private IssuerKey open(Uri source, char[] secret) throws Exception {
+        if (source == null || !"content".equals(source.getScheme())) throw new IllegalArgumentException();
+        try (InputStream input = getContentResolver().openInputStream(source)) {
+            if (input == null) throw new java.io.IOException();
+            return IssuerKey.importEncrypted(input, secret);
+        }
+    }
+
+    private void picker(boolean saving) {
+        if (busy || picking || (saving && encrypted == null)) return;
+        Intent intent = new Intent(saving ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType(saving ? "application/octet-stream" : "*/*");
+        if (saving) intent.putExtra(Intent.EXTRA_TITLE, "libellaro-test.lbissuer");
+        picking = true;
+        updateButtons();
+        try {
+            startActivityForResult(intent, saving ? SAVE : OPEN);
+        } catch (Exception failure) {
+            picking = false;
+            status.setText(R.string.failure);
+            updateButtons();
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != OPEN && requestCode != SAVE) return;
+        picking = false;
+        Uri uri = data == null ? null : data.getData();
+        if (resultCode != RESULT_OK || uri == null || !"content".equals(uri.getScheme())) {
+            updateButtons();
+            return;
+        }
+        if (requestCode == OPEN) {
+            selected = uri;
+            // Do not leave an old export available after selecting a different file.
+            encrypted = null;
+            fingerprint = null;
+            publicInfo.setText("");
+            status.setText(R.string.selected);
+            updateButtons();
+            return;
+        }
+        if (encrypted == null) { updateButtons(); return; }
+        byte[] snapshot = encrypted;
+        busy = true;
+        status.setText(R.string.working);
+        updateButtons();
+        io.execute(() -> {
+            try {
+                // ACTION_CREATE_DOCUMENT uses a user-chosen new file. Provider
+                // durability is not guaranteed. Verify exact bytes after close.
+                try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                    if (out == null) throw new java.io.IOException();
+                    out.write(snapshot);
+                    out.flush();
+                }
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in == null) throw new java.io.IOException();
+                    for (byte expected : snapshot) {
+                        if (in.read() != (expected & 255)) throw new java.io.IOException("Readback mismatch");
+                    }
+                    if (in.read() != -1) throw new java.io.IOException("Trailing bytes");
+                }
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    busy = false;
+                    status.setText(R.string.saved);
+                    updateButtons();
+                });
+            } catch (Exception failure) {
+                finishFailure(R.string.save_failure);
+            }
+        });
+    }
+
+    private void finishFailure(int message) {
+        runOnUiThread(() -> {
+            if (isDestroyed() || isFinishing()) return;
+            busy = false;
+            status.setText(message);
+            updateButtons();
+        });
+    }
+
+    @Override protected void onStop() {
+        password.getText().clear();
+        confirmation.getText().clear();
+        super.onStop();
+    }
+
+    @Override protected void onDestroy() {
+        io.shutdownNow();
+        encrypted = null;
+        selected = null;
+        fingerprint = null;
+        super.onDestroy();
+    }
+}

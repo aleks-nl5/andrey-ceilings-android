@@ -1,9 +1,9 @@
-name: D2A shared issuer core (PC)
+name: D2A shared issuer core and Admin custody TEST
 on:
   push:
     branches: [feat/offline-activation-d1]
     paths:
-      - 'tools/libellaro-admin/issuer-core/**'
+      - 'tools/libellaro-admin/**'
       - '.github/workflows/direct-distribution-d2a.yml'
 permissions:
   contents: read
@@ -14,7 +14,7 @@ jobs:
   verify:
     if: github.event_name == 'push' && github.ref == 'refs/heads/feat/offline-activation-d1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -25,13 +25,54 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Compile shared Admin/CLI core and run disposable tests
+      - name: Compile shared Admin/CLI core, tests and CLI jar
         shell: bash
         run: |
           set -euo pipefail
-          root=tools/libellaro-admin/issuer-core
+          root=tools/libellaro-admin
           out="$RUNNER_TEMP/d2a-issuer-classes"
-          mkdir -p "$out"
-          mapfile -t sources < <(find "$root/src/main/java" "$root/src/test/java" -name '*.java' -type f | sort)
+          tests="$RUNNER_TEMP/d2a-issuer-tests"
+          artifact="$RUNNER_TEMP/d2a-admin"
+          mkdir -p "$out" "$tests" "$artifact"
+          mapfile -t sources < <(find "$root/issuer-core/src/main/java" "$root/pc-cli/src/main/java" -name '*.java' -type f | sort)
           javac --release 21 -encoding UTF-8 -d "$out" "${sources[@]}"
-          java -cp "$out" com.libellaro.admin.issuer.IssuerCoreTest
+          mapfile -t sources < <(find "$root/issuer-core/src/test/java" "$root/pc-cli/src/test/java" -name '*.java' -type f | sort)
+          javac --release 21 -encoding UTF-8 -cp "$out" -d "$tests" "${sources[@]}"
+          java -cp "$out:$tests" com.libellaro.admin.issuer.IssuerCoreTest
+          java -cp "$out:$tests" com.libellaro.admin.cli.IssuerCliTest
+          jar --create --file "$artifact/libellaro-admin-cli-test.jar" --main-class com.libellaro.admin.cli.IssuerCli -C "$out" .
+          java -jar "$artifact/libellaro-admin-cli-test.jar" help
+          if java -jar "$artifact/libellaro-admin-cli-test.jar" create-test "$artifact/must-not-exist.lbissuer" </dev/null; then exit 1; fi
+          test ! -e "$artifact/must-not-exist.lbissuer"
+          python3 -c 'import base64,sys; s="TEJJU1NVRTEACSfAAAAA5QABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhtbXOHUlmsND-ogIYlzTejfoWKDdzA-K_rDm0bjRRJ3Cj0FiO0bbp0QZ96fLrZIXjUrbukxrGLLn9SeWniBNrXY1gfO7ZYbOuxgcCzRnXXE3cHXFAZ50zoF9zBZ-pALPIkYUlgpr9e8gVFKz0qs4gM3GHthQtjIT09lBcmYcRxxF1wF7vfbCVSHhzk4h7Hb5UJKQhY5f23Vvzjk72SFYoJPPEsZv3Xegx26HH0cpV4bUmMj42P_HrPxRecXgsmKh8tooBMttBOPm1z_1NcYGImsBnQmBZjYEwc4y_-y_FCeonjnZ2KMc2fbM_pkQuGE-JQIhP48Aw"; open(sys.argv[1],"wb").write(base64.urlsafe_b64decode(s+"="*(-len(s)%4)))' "$artifact/pc-public-fixture.lbissuer"
+          cp "$root/README.md" "$artifact/README.md"
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.7.0'
+          cache-read-only: false
+      - name: Build separate Admin custody TEST APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=tools/libellaro-admin
+          artifact="$RUNNER_TEMP/d2a-admin"
+          gradle --no-daemon -p "$root/android" :app:assembleRelease --stacktrace
+          apk="$artifact/libellaro-admin-custody-test.apk"
+          cp "$root/android/app/build/outputs/apk/release/app-release.apk" "$apk"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/aapt" dump badging "$apk" > "$artifact/badging.txt"
+          grep -F "package: name='com.libellaro.admin.custodytest'" "$artifact/badging.txt"
+          grep -F "application-label:'Libellaro Admin TEST'" "$artifact/badging.txt"
+          ! grep -q '^application-debuggable' "$artifact/badging.txt"
+          ! grep -q 'android.permission.INTERNET' "$artifact/badging.txt"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$artifact/signature.txt"
+          printf 'source=%s\nrun=%s\nDISPOSABLE CUSTODY TEST ONLY; no production provisioning or license issuance\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$artifact/receipt.txt"
+          (cd "$artifact"; sha256sum *.apk *.jar *.lbissuer > SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: d2a-admin-custody-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/d2a-admin/
+          if-no-files-found: error
+          retention-days: 7

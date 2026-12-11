@@ -1,0 +1,20 @@
+<resources>
+    <string name="admin_title">Libellaro Admin TEST</string>
+    <string name="admin_warning">Лише одноразові тестові ключі. Не імпортуйте і не створюйте справжній ключ видачі. Видача ліцензій ще не підключена.</string>
+    <string name="password">Пароль файлу (12–128 символів)</string>
+    <string name="confirmation">Повторіть новий пароль</string>
+    <string name="create">Створити тестовий ключ</string>
+    <string name="choose">Вибрати зашифрований файл</string>
+    <string name="inspect">Відкрити й підготувати зашифровану копію</string>
+    <string name="export">Зберегти зашифрований файл</string>
+    <string name="copy">Копіювати публічний відбиток</string>
+    <string name="selected">Зашифрований файл вибрано. Введіть пароль.</string>
+    <string name="working">Перевірка ключа…</string>
+    <string name="ready">Пару ключів перевірено. Зашифрована копія готова. Час: %1$d мс</string>
+    <string name="saved">Зашифрований файл збережено та перевірено повторним читанням.</string>
+    <string name="failure">Не вдалося виконати операцію. Перевірте пароль, формат і доступ до файлу.</string>
+    <string name="save_failure">Експорт не підтверджено. Вибраний файл може бути неповним; виберіть нове місце.</string>
+    <string name="mismatch">Паролі не збігаються.</string>
+    <string name="public_info">Публічний SPKI:\n%1$s\n\nВідбиток:\n%2$s</string>
+    <string name="copied">Публічний відбиток скопійовано.</string>
+</resources>
