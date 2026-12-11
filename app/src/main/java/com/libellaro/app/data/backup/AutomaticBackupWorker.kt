@@ -1,5 +1,6 @@
 package com.libellaro.app.data.backup
 
+import com.libellaro.app.activation.AndroidActivationRuntime
 import android.content.Context
 import androidx.documentfile.provider.DocumentFile
 import androidx.work.CoroutineWorker
@@ -22,6 +23,7 @@ class AutomaticBackupWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        if (!AndroidActivationRuntime.allowsEntry(applicationContext)) return@withContext Result.success()
         var password: CharArray? = null
         var backup: ByteArray? = null
         val generation = automaticBackupPublication.capture()
@@ -54,7 +56,7 @@ class AutomaticBackupWorker(
                 val bytes = PortableBackupManager.create(applicationContext, database, password)
                 backup = bytes
                 automaticBackupPublication.mutex.withLock {
-                    fun stillCurrent() = automaticBackupPublication.canPublish(generation) {
+                    fun stillCurrent() = AndroidActivationRuntime.allowsEntry(applicationContext) && automaticBackupPublication.canPublish(generation) {
                         triggerAllowed() &&
                             BackupPasswordStore.folder(applicationContext) == folderUri && eligible()
                     }

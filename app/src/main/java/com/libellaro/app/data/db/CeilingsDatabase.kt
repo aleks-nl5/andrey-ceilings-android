@@ -1,5 +1,6 @@
 package com.libellaro.app.data.db
 
+import com.libellaro.app.activation.AndroidActivationRuntime
 import android.content.Context
 import com.libellaro.app.StartupPerfCapture
 import com.libellaro.app.calendar.AndroidSystemCalendar
@@ -254,6 +255,7 @@ internal class CeilingsDatabase private constructor(
          * or key from a restarted audit worker. Future app-lock admission belongs here.
          */
         internal fun openExistingForAudit(context: Context): CeilingsDatabase? = ProductionDatabaseGate.read {
+            if (!AndroidActivationRuntime.allowsEntry(context)) return@read null
             if (!AndroidDeferredAudit.allowsColdOpen()) return@read null
             synchronized(this) {
                 if (!AndroidDeferredAudit.deviceAllowsColdAudit(context) ||
@@ -268,6 +270,7 @@ internal class CeilingsDatabase private constructor(
         }
 
         private fun get(context: Context, requireExisting: Boolean, purpose: StartupDatabaseOpenPurpose): CeilingsDatabase {
+            AndroidActivationRuntime.requireEntry(context)
             val gateStarted = StartupPerfCapture.dbClock()
             return ProductionDatabaseGate.read {
                 StartupPerfCapture.dbDuration("db_gate_wait", gateStarted)

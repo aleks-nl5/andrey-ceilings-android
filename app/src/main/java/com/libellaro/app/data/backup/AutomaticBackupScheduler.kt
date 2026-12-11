@@ -1,5 +1,6 @@
 package com.libellaro.app.data.backup
 
+import com.libellaro.app.activation.AndroidActivationRuntime
 import android.content.Context
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -39,6 +40,7 @@ object AutomaticBackupScheduler {
         .build()
 
     fun enable(context: Context, schedule: BackupSchedule) {
+        if (!AndroidActivationRuntime.maySchedule()) return
         val interval = when (schedule) {
             BackupSchedule.DAILY -> 1L to TimeUnit.DAYS
             BackupSchedule.WEEKLY -> 7L to TimeUnit.DAYS
@@ -67,6 +69,7 @@ object AutomaticBackupScheduler {
     }
 
     private fun enqueueOnce(context: Context, name: String) {
+        if (!AndroidActivationRuntime.maySchedule()) return
         val request = OneTimeWorkRequestBuilder<AutomaticBackupWorker>()
             .setInputData(workDataOf(TRIGGER_INPUT to AutomaticBackupTrigger.BACKGROUND.name))
             .setConstraints(constraints())

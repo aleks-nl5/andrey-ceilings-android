@@ -7,6 +7,8 @@ import com.libellaro.shared.localization.localizedAndroidContext
 import android.os.Bundle
 import android.content.Intent
 import com.libellaro.app.calendar.OPEN_REMINDER_CALENDAR
+import com.libellaro.app.activation.ActivationScreen
+import com.libellaro.app.activation.AndroidActivationRuntime
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -45,6 +47,9 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     internal var startupPerf: StartupPerfCapture? = null
         private set
+    private var businessStarted = false
+    private var checkingActivation = false
+    private var pendingActivationIntent = false
     private val databaseFailure = mutableStateOf<DatabaseStartupDiagnostics.Report?>(null)
     private val databaseState = mutableStateOf<CeilingsDatabase?>(null)
     private val databaseOpening = mutableStateOf(true)
@@ -68,7 +73,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         startupPerf?.stop("activity_stop")
-        if (AutomaticBackupSettings.backgroundEnabled(applicationContext) &&
+        if (businessStarted && AutomaticBackupSettings.backgroundEnabled(applicationContext) &&
             AutomaticBackupSettings.anyEnabled(applicationContext) &&
             BackupPasswordStore.folder(applicationContext) != null
         ) {
@@ -78,7 +83,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onUserInteraction() {
-        AndroidDeferredAudit.onInteraction()
+        if (businessStarted) AndroidDeferredAudit.onInteraction()
         super.onUserInteraction()
     }
 
@@ -90,7 +95,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleCalendarIntent(intent)
+        if (businessStarted) handleCalendarIntent(intent) else pendingActivationIntent = true
     }
 
     private fun handleCalendarIntent(intent: Intent) {
@@ -99,7 +104,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putStringArrayList(NAVIGATION_STATE_KEY, ArrayList(navigationSession.state.value.snapshot()))
+        if (businessStarted) outState.putStringArrayList(NAVIGATION_STATE_KEY, ArrayList(navigationSession.state.value.snapshot()))
         super.onSaveInstanceState(outState)
     }
 
@@ -134,15 +139,6 @@ class MainActivity : ComponentActivity() {
             }
         }
         startupPerf?.mark("super_on_create")
-        navigationSession.restoreOnce(savedInstanceState?.getStringArrayList(NAVIGATION_STATE_KEY))
-        if (savedInstanceState == null) handleCalendarIntent(intent)
-        // #144: remove the retired one-time trigger without changing the two active modes.
-        AutomaticBackupSettings.removeLegacyDatabaseChangeMode(applicationContext)
-        runCatching {
-            AutomaticBackupScheduler.cancelLegacyDatabaseChange(applicationContext)
-        }.onFailure { failure ->
-            android.util.Log.w("AutomaticBackup", "Legacy backup work cancellation failed", failure)
-        }
         WindowCompat.enableEdgeToEdge(window)
         themeMode.value = runCatching {
             ThemeMode.valueOf(getSharedPreferences("app_preferences", MODE_PRIVATE)
@@ -150,6 +146,44 @@ class MainActivity : ComponentActivity() {
         }.getOrDefault(ThemeMode.SYSTEM)
         themePalette.value = ThemePalette.fromPreference(
             getSharedPreferences("app_preferences", MODE_PRIVATE).getString("theme_palette", null))
+        val appLanguage = AppLanguageState(AndroidAppLanguageStorage(this))
+        if (AndroidActivationRuntime.required) {
+            val service = AndroidActivationRuntime.service(applicationContext)
+            setContent {
+                AndroidAppLanguageResources(appLanguage) {
+                    CeilingsTheme(mode = themeMode.value, palette = themePalette.value, onPaletteChange = ::saveThemePalette) {
+                        ActivationScreen(service) {
+                            if (!businessStarted && !checkingActivation) {
+                                checkingActivation = true
+                                lifecycleScope.launch {
+                                    try {
+                                        if (AndroidActivationRuntime.allowsEntryAsync(applicationContext))
+                                            beginBusiness(savedInstanceState, appLanguage)
+                                    } finally {
+                                        checkingActivation = false
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else beginBusiness(savedInstanceState, appLanguage)
+    }
+
+    private fun beginBusiness(savedInstanceState: Bundle?, appLanguage: AppLanguageState) {
+        if (businessStarted) return
+        businessStarted = true
+        navigationSession.restoreOnce(savedInstanceState?.getStringArrayList(NAVIGATION_STATE_KEY))
+        if (savedInstanceState == null || pendingActivationIntent) handleCalendarIntent(intent)
+        pendingActivationIntent = false
+        // #144: remove the retired one-time trigger without changing the two active modes.
+        AutomaticBackupSettings.removeLegacyDatabaseChangeMode(applicationContext)
+        runCatching {
+            AutomaticBackupScheduler.cancelLegacyDatabaseChange(applicationContext)
+        }.onFailure { failure ->
+            android.util.Log.w("AutomaticBackup", "Legacy backup work cancellation failed", failure)
+        }
         startupPerf?.mark("bootstrap_end")
         val activityStartedAt = SystemClock.elapsedRealtime()
         lifecycleScope.launch {
@@ -193,7 +227,6 @@ class MainActivity : ComponentActivity() {
                 if (BuildConfig.DEBUG) android.util.Log.e("CeilingsDatabaseOpen",report.debugTrace)
             }
         }
-        val appLanguage = AppLanguageState(AndroidAppLanguageStorage(this))
         setContent {
             val admittedDatabase = databaseState.value
             var auditStatus by remember(admittedDatabase) { mutableStateOf<DeferredAuditStatus?>(null) }

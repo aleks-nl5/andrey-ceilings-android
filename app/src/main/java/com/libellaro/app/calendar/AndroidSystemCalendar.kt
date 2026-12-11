@@ -1,5 +1,6 @@
 package com.libellaro.app.calendar
 
+import com.libellaro.app.activation.AndroidActivationRuntime
 import android.Manifest
 import android.content.ContentProviderOperation
 import android.content.ContentUris
@@ -385,6 +386,7 @@ internal class AndroidSystemCalendar(
 
     suspend fun reconcile(): Boolean = operations.withLock {
         withContext(Dispatchers.IO) {
+            if (!AndroidActivationRuntime.allowsEntry(context)) return@withContext false
             if (state.paused) return@withContext false
             val generation = state.generation
             val previousCleanup = state.hasPendingSyncCleanup
@@ -812,6 +814,7 @@ internal class AndroidSystemCalendar(
         }
 
         fun enqueue(context: Context) {
+            if (!AndroidActivationRuntime.maySchedule()) return
             syncRequests.trySend(context.applicationContext)
         }
 
@@ -820,7 +823,8 @@ internal class AndroidSystemCalendar(
 
 class CalendarSystemSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
-        if (applicationContext.getSystemService(UserManager::class.java).isUserUnlocked) {
+        if (applicationContext.getSystemService(UserManager::class.java).isUserUnlocked &&
+            AndroidActivationRuntime.allowsEntryAsync(applicationContext)) {
             AndroidSystemCalendar(applicationContext).reconcile()
         }
         Result.success()
