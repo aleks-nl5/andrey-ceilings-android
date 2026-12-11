@@ -40,6 +40,7 @@ jobs:
           javac --release 21 -encoding UTF-8 -cp "$out" -d "$tests" "${sources[@]}"
           java -cp "$out:$tests" com.libellaro.admin.issuer.IssuerCoreTest
           java -cp "$out:$tests" com.libellaro.admin.cli.IssuerCliTest
+          java -cp "$out:$tests" com.libellaro.admin.cli.RegistryTest
           jar --create --file "$artifact/libellaro-admin-cli-test.jar" --main-class com.libellaro.admin.cli.IssuerCli -C "$out" .
           java -jar "$artifact/libellaro-admin-cli-test.jar" help
           if java -jar "$artifact/libellaro-admin-cli-test.jar" create-test "$artifact/must-not-exist.lbissuer" </dev/null; then exit 1; fi
@@ -68,7 +69,7 @@ jobs:
           ! grep -q '^application-debuggable' "$artifact/badging.txt"
           ! grep -q 'android.permission.INTERNET' "$artifact/badging.txt"
           "$tools/apksigner" verify --verbose --print-certs "$apk" > "$artifact/signature.txt"
-          printf 'source=%s\nrun=%s\nDISPOSABLE CUSTODY TEST ONLY; no production provisioning or license issuance\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$artifact/receipt.txt"
+          printf 'source=%s\nrun=%s\nDISPOSABLE ADMIN REGISTRY TEST ONLY; no production provisioning\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$artifact/receipt.txt"
           (cd "$artifact"; sha256sum *.apk *.jar *.lbissuer > SHA256SUMS)
       - uses: actions/upload-artifact@v7
         with:

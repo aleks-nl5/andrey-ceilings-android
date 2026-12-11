@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import com.libellaro.admin.issuer.IssuerKey;
 import com.libellaro.admin.issuer.IssuerLicense;
+import com.libellaro.admin.issuer.RegistryBackup;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,7 +22,7 @@ import java.util.UUID;
 final class AdminRegistry extends SQLiteOpenHelper {
     private static final String NAME = "admin-registry-test.db";
     private static final int VERSION = 1;
-    private static final String RECORDS = "SELECT l.id,i.spki,i.fingerprint,d.fingerprint,d.request,l.token,c.label,l.issued_at,l.seq "
+    private static final String RECORDS = "SELECT l.id,i.spki,i.fingerprint,d.fingerprint,d.request,l.token,c.label,l.issued_at,l.seq,c.id "
             + "FROM licenses l JOIN devices d ON d.fingerprint=l.device "
             + "JOIN customers c ON c.id=d.customer JOIN issuer i ON i.id=l.issuer ";
     record Entry(IssuerLicense.Issued license, String customer, long issuedAt, long sequence) {}
@@ -169,6 +170,10 @@ final class AdminRegistry extends SQLiteOpenHelper {
                         row.put("fingerprint",device); row.put("request",request); row.put("customer",customerId);
                         db.insertOrThrow("devices",null,row);
                     }
+                    try(Cursor count=db.rawQuery("SELECT count(*) FROM licenses",null)){
+                        if(!count.moveToFirst()||count.getLong(0)>=RegistryBackup.MAX_RECORDS)
+                            throw new GeneralSecurityException("Registry capacity reached");
+                    }
                     IssuerLicense.Issued license=key.issue(request);
                     long now=System.currentTimeMillis();
                     ContentValues row=new ContentValues();
@@ -196,6 +201,63 @@ final class AdminRegistry extends SQLiteOpenHelper {
                 while(c.moveToNext()) result.add(entry(c,key.publicSpki()));
             }
             return List.copyOf(result);
+        }
+    }
+    /** Consistent logical snapshot, never copy an open SQLite DB/WAL file. */
+    byte[] backup(char[] password)throws java.io.IOException,GeneralSecurityException{
+        SQLiteDatabase db=getReadableDatabase();
+        db.beginTransaction();
+        RegistryBackup.Snapshot snapshot;
+        try{
+            Custody local=custody(db);
+            List<RegistryBackup.Row> rows=new ArrayList<>();
+            try(Cursor c=db.rawQuery(RECORDS+"ORDER BY l.seq LIMIT "+(RegistryBackup.MAX_RECORDS+1),null)){
+                while(c.moveToNext()){
+                    Entry value=entry(c,local.spki());
+                    rows.add(new RegistryBackup.Row(UUID.fromString(c.getString(9)),value.customer(),
+                            value.license(),value.issuedAt(),value.sequence()));
+                }
+            }
+            snapshot=new RegistryBackup.Snapshot(local.encrypted(),rows);
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
+        return RegistryBackup.seal(snapshot,password);
+    }
+
+    /** Empty-only restore. Validate/authenticate before opening write transaction. */
+    void restore(byte[] encrypted,char[] password)throws java.io.IOException,GeneralSecurityException{
+        RegistryBackup.Snapshot snapshot=RegistryBackup.open(encrypted,password);
+        try(IssuerKey key=IssuerKey.importEncrypted(snapshot.encryptedIssuer(),password)){
+            SQLiteDatabase db=getWritableDatabase();
+            db.beginTransaction();
+            try{
+                for(String table:new String[]{"issuer","customers","devices","licenses"}){
+                    try(Cursor c=db.rawQuery("SELECT 1 FROM "+table+" LIMIT 1",null)){
+                        if(c.moveToFirst())throw new GeneralSecurityException("Restore requires empty registry");
+                    }
+                }
+                ContentValues issuer=new ContentValues();
+                issuer.put("id",1);issuer.put("spki",key.publicSpki());issuer.put("fingerprint",key.fingerprint());
+                issuer.put("encrypted",snapshot.encryptedIssuer());db.insertOrThrow("issuer",null,issuer);
+                java.util.Set<UUID> customers=new java.util.HashSet<>();
+                java.util.Set<String> devices=new java.util.HashSet<>();
+                for(RegistryBackup.Row row:snapshot.rows()){
+                    IssuerLicense.Issued license=row.license();
+                    if(customers.add(row.customerId())){
+                        ContentValues customer=new ContentValues();customer.put("id",row.customerId().toString());
+                        customer.put("label",row.customer());db.insertOrThrow("customers",null,customer);
+                    }
+                    if(devices.add(license.deviceFingerprint())){
+                        ContentValues device=new ContentValues();device.put("fingerprint",license.deviceFingerprint());
+                        device.put("request",license.request());device.put("customer",row.customerId().toString());
+                        db.insertOrThrow("devices",null,device);
+                    }
+                    ContentValues record=new ContentValues();record.put("seq",row.sequence());record.put("id",license.id().toString());
+                    record.put("issuer",1);record.put("device",license.deviceFingerprint());record.put("token",license.token());
+                    record.put("issued_at",row.issuedAt());db.insertOrThrow("licenses",null,record);
+                }
+                db.setTransactionSuccessful();
+            }finally{db.endTransaction();}
         }
     }
 }

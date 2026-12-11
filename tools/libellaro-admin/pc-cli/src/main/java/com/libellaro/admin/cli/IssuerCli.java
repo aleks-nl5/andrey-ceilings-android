@@ -21,6 +21,9 @@ public final class IssuerCli {
             usage();
             return;
         }
+        if(args.length>0&&java.util.Set.of("registry-init","registry-issue","registry-reissue","registry-history","registry-export","registry-backup","registry-restore").contains(args[0])){
+            registry(args);return;
+        }
         if (args.length != 2 || !(args[0].equals("create-test") || args[0].equals("inspect"))) {
             usage();
             System.exit(2);
@@ -76,7 +79,67 @@ public final class IssuerCli {
         System.out.println("Libellaro Admin custody TEST — Java 21");
         System.out.println("java -jar libellaro-admin-cli-test.jar create-test <new-file.lbissuer>");
         System.out.println("java -jar libellaro-admin-cli-test.jar inspect <file.lbissuer>");
-        System.out.println("No license issuance or production key provisioning.");
+        System.out.println("TEST registry: registry-init <registry.lbreg> <key.lbissuer>");
+        System.out.println("registry-issue <registry.lbreg>; registry-reissue <registry.lbreg> <previous-uuid>");
+        System.out.println("registry-history <registry.lbreg>; registry-export <registry.lbreg> <uuid> <new.lic>");
+        System.out.println("registry-backup <registry.lbreg> <new.lbreg>; registry-restore <new.lbreg> <backup.lbreg>");
+        System.out.println("No production key provisioning. Local filesystem only.");
+    }
+
+    private static void registry(String[] args){
+        String command=args[0];
+        int expected=switch(command){
+            case "registry-issue","registry-history"->2;
+            case "registry-export"->4;
+            default->3;
+        };
+        Console console=System.console();
+        if(args.length!=expected||console==null){usage();System.exit(2);return;}
+        char[] password=console.readPassword("Local issuer password: ");
+        int code=0;
+        try{
+            if(password==null)throw new IllegalArgumentException("Cancelled");
+            try(PcRegistry store=new PcRegistry(Path.of(args[1]))){
+                switch(command){
+                    case "registry-init"->{
+                        try(InputStream in=Files.newInputStream(Path.of(args[2]))){
+                            store.init(com.libellaro.admin.issuer.RegistryBackup.readIssuer(in),password);
+                        }
+                    }
+                    case "registry-restore"->{
+                        try(InputStream in=Files.newInputStream(Path.of(args[2]))){
+                            store.restore(com.libellaro.admin.issuer.RegistryBackup.read(in),password);
+                        }
+                    }
+                    case "registry-backup"->store.backup(Path.of(args[2]).toAbsolutePath().normalize(),password);
+                    case "registry-issue","registry-reissue"->{
+                        String customer=console.readLine("Disposable customer label: ");
+                        String request=console.readLine("LBR1 request: ");
+                        java.util.UUID previous=command.equals("registry-reissue")?java.util.UUID.fromString(args[2]):null;
+                        if(previous!=null&&!"YES".equals(console.readLine("Previous license remains valid. Type YES: ")))
+                            throw new IllegalArgumentException("Cancelled");
+                        var row=store.issue(request,customer,previous,password);
+                        System.out.println("Committed ID: "+row.license().id());
+                        System.out.println(row.license().token());
+                    }
+                    case "registry-history"->{
+                        for(var row:store.load(password).rows())
+                            System.out.println(row.license().id()+" | "+row.customer()+" | "+row.license().deviceFingerprint()+" | "+java.time.Instant.ofEpochMilli(row.issuedAt()));
+                    }
+                    case "registry-export"->{
+                        java.util.UUID id=java.util.UUID.fromString(args[2]);
+                        var row=store.load(password).rows().stream().filter(x->x.license().id().equals(id)).findFirst().orElseThrow();
+                        publishNew(Path.of(args[3]).toAbsolutePath().normalize(),row.license().token().getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                    }
+                    default->throw new IllegalArgumentException();
+                }
+            }
+            System.out.println("TEST operation complete.");
+        }catch(Exception failure){
+            System.err.println("Operation failed. Check password, format, destination and registry history. No non-atomic overwrite attempted.");
+            code=1;
+        }finally{if(password!=null)Arrays.fill(password,'\0');}
+        if(code!=0)System.exit(code);
     }
 
     private static void printPublic(IssuerKey key) throws GeneralSecurityException {

@@ -42,4 +42,15 @@
     <string name="no_history">No records on this page.</string>
     <string name="registry_failure">Operation failed. Check password, request, customer label and previous license. Reload history after an uncertain result.</string>
     <string name="license_info">Customer: %1$s\nLicense ID: %2$s\nDevice: %3$s\n\n%4$s</string>
+    <string name="scan_image">Scan QR from image</string>
+    <string name="backup_registry">Encrypted registry backup</string>
+    <string name="restore_registry">Select registry backup</string>
+    <string name="restore_selected">Restore selected backup</string>
+    <string name="restore_confirm">Restore into an empty registry only. Existing keys and records will not be overwritten.</string>
+    <string name="restore_password">Backup selected. Enter its issuer password and tap Restore selected backup.</string>
+    <string name="restored">Registry restored and verified.</string>
+    <string name="restore_failure">Restore failed. Check password and backup. Existing registry must be empty.</string>
+    <string name="backup_saved">Encrypted backup saved and readback verified.</string>
+    <string name="qr_ready">Device request verified. Confirm customer and issue manually.</string>
+    <string name="qr_failure">No valid LBR1 QR found in the selected image.</string>
 </resources>

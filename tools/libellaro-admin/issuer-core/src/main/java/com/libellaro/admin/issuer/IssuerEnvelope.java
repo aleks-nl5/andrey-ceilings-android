@@ -33,10 +33,14 @@ final class IssuerEnvelope {
     private IssuerEnvelope() {}
 
     static byte[] readBounded(InputStream input) throws IOException {
+        return readBounded(input, MAX_FILE_BYTES);
+    }
+
+    static byte[] readBounded(InputStream input, int limit) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buffer = new byte[256];
         while (true) {
-            int n = input.read(buffer, 0, Math.min(buffer.length, MAX_FILE_BYTES + 1 - out.size()));
+            int n = input.read(buffer, 0, Math.min(buffer.length, limit + 1 - out.size()));
             if (n < 0) break;
             if (n == 0) {
                 int value = input.read();
@@ -45,7 +49,7 @@ final class IssuerEnvelope {
             } else {
                 out.write(buffer, 0, n);
             }
-            if (out.size() > MAX_FILE_BYTES) throw new IOException("Issuer file too large");
+            if (out.size() > limit) throw new IOException("Issuer file too large");
         }
         return out.toByteArray();
     }
@@ -84,10 +88,14 @@ final class IssuerEnvelope {
 
     static byte[] seal(byte[] payload, char[] password) throws GeneralSecurityException {
         if (!validSize(payload.length)) throw new IllegalArgumentException("Invalid issuer payload length");
+        return sealPayload(payload,password,MAGIC);
+    }
+
+    static byte[] sealPayload(byte[] payload,char[] password,byte[] magic) throws GeneralSecurityException {
         byte[] salt = new byte[16], nonce = new byte[12];
         RANDOM.nextBytes(salt);
         RANDOM.nextBytes(nonce);
-        byte[] header = ByteBuffer.allocate(HEADER_BYTES).put(MAGIC)
+        byte[] header = ByteBuffer.allocate(HEADER_BYTES).put(magic)
                 .putInt(ITERATIONS).putInt(payload.length).put(salt).put(nonce).array();
         byte[] key = derive(password, salt);
         try {
@@ -104,15 +112,19 @@ final class IssuerEnvelope {
     }
 
     static byte[] open(byte[] envelope, char[] password) throws GeneralSecurityException {
-        if (envelope.length < HEADER_BYTES + PUBLIC_BYTES + 1 + TAG_BYTES || envelope.length > MAX_FILE_BYTES)
+        return openPayload(envelope,password,MAGIC,PUBLIC_BYTES+1,MAX_PAYLOAD);
+    }
+
+    static byte[] openPayload(byte[] envelope,char[] password,byte[] expectedMagic,int minimum,int maximum) throws GeneralSecurityException {
+        if (envelope.length < HEADER_BYTES + minimum + TAG_BYTES || envelope.length > HEADER_BYTES + maximum + TAG_BYTES)
             throw new IllegalArgumentException("Invalid issuer file length");
         ByteBuffer header = ByteBuffer.wrap(envelope, 0, HEADER_BYTES);
         byte[] magic = new byte[8];
         header.get(magic);
-        if (!Arrays.equals(magic, MAGIC) || header.getInt() != ITERATIONS)
+        if (!Arrays.equals(magic, expectedMagic) || header.getInt() != ITERATIONS)
             throw new IllegalArgumentException("Unsupported issuer file format");
         int size = header.getInt();
-        if (!validSize(size) || envelope.length != HEADER_BYTES + size + TAG_BYTES)
+        if (size < minimum || size > maximum || envelope.length != HEADER_BYTES + size + TAG_BYTES)
             throw new IllegalArgumentException("Invalid issuer payload length");
         byte[] salt = new byte[16], nonce = new byte[12];
         header.get(salt).get(nonce);

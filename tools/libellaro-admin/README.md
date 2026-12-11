@@ -33,3 +33,18 @@ independent verified backup. No real key generation before owner approval.
 
 ## Android D2B local registry (candidate, disposable data only)
 After successfully creating or importing a disposable key, re-enter its password in the custody screen and tap «Зберегти перевірений ключ локально», confirm. Expect «Зашифрований ключ збережено локально. Відкрийте локальний реєстр.» Repeat save: must fail without replacing the key. Close/relaunch, tap «Локальний реєстр TEST». Enter customer Test Customer, canonical test LBR1 request, local key password and tap «Видати / отримати ліцензію». Expect committed UUID/token. Repeat same input: identical UUID/token. Wrong password, malformed request or different customer for same device: failure. Tap «Історія ліцензій» after password, choose record, then «Повторно видати вибрану ліцензію» after password and confirm: new ID; history retains both. Select old record to copy or save .lic and compare exact token. Do not use real names or keys. QR scan, PC registry, encrypted backup and integrated client acceptance remain pending. Registry DB is app-private but not independently encrypted; private key is always LBISSUE1 ciphertext.
+
+## D2B backup and PC registry TEST
+Android: in «Локальний реєстр TEST», enter local key password and tap «Зашифрована копія реєстру»; choose a new `test.lbreg` file. Expect readback verified. Restore only into an empty TEST registry: «Вибрати копію реєстру», select `test.lbreg`, enter same password, «Відновити вибрану копію», confirm. Wrong password or occupied registry must fail without replacing data. «Сканувати QR із зображення» reads an image of the request QR; verify the populated LBR1 field before issuing. No live camera yet. Keep independent backup; no provider crash-durability claim.
+
+PC (Java 21, local filesystem):
+```
+java -jar libellaro-admin-cli-test.jar registry-init local.lbreg disposable.lbissuer
+java -jar libellaro-admin-cli-test.jar registry-issue local.lbreg
+java -jar libellaro-admin-cli-test.jar registry-history local.lbreg
+java -jar libellaro-admin-cli-test.jar registry-reissue local.lbreg <previous-uuid>
+java -jar libellaro-admin-cli-test.jar registry-export local.lbreg <uuid> new.lic
+java -jar libellaro-admin-cli-test.jar registry-backup local.lbreg backup.lbreg
+java -jar libellaro-admin-cli-test.jar registry-restore restored.lbreg backup.lbreg
+```
+Password interactive only. Portable `.lbreg` includes encrypted key and full registry; same password as issuer. Android/PC cross-restore only into empty/new registry; no simultaneous independent issuance or merge. PC uses encrypted snapshot + file lock and atomic move, not SQLite; Windows physical test pending. Do not remove lock file while running. No production data. 10,000-record cap. Never share real backup or password.

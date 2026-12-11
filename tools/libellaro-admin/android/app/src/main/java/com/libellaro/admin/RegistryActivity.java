@@ -30,11 +30,11 @@ import java.util.concurrent.Executors;
 
 /** TEST only; key is unlocked per operation, never retained in an Activity. */
 public final class RegistryActivity extends Activity {
-    private static final int SAVE_LICENSE=20;
+    private static final int SAVE_LICENSE=20, SAVE_BACKUP=21, OPEN_BACKUP=22, QR_IMAGE=23;
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private EditText customer,request,password;
     private TextView status,details;
-    private Button issue,reissue,history,more,copy,save;
+    private Button issue,reissue,history,more,copy,save,backup,restore,scan;
     private CheckBox show;
     private AdminRegistry.Entry selected;
     private long before=Long.MAX_VALUE;
@@ -42,6 +42,8 @@ public final class RegistryActivity extends Activity {
     private boolean busy,picking;
     private int generation;
     private byte[] pendingExport;
+    private Uri restoreSource;
+    private AlertDialog historyDialog;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -94,6 +96,14 @@ public final class RegistryActivity extends Activity {
                         .putExtra(Intent.EXTRA_TITLE,selected.license().id()+".lic"),SAVE_LICENSE);
             } catch(Exception failure) {pendingExport=null;picking=false;status.setText(R.string.save_failure);buttons();}
         });
+        scan=button(form,R.string.scan_image,()->pickInput(QR_IMAGE,"image/*"));
+        backup=button(form,R.string.backup_registry,()->makeBackup());
+        restore=button(form,R.string.restore_registry,()->{
+            if(restoreSource==null)pickInput(OPEN_BACKUP,"*/*");
+            else new AlertDialog.Builder(this).setMessage(R.string.restore_confirm)
+                    .setNegativeButton(android.R.string.cancel,null)
+                    .setPositiveButton(R.string.restore_registry,(d,w)->restoreBackup()).show();
+        });
         status=new TextView(this); status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);form.addView(status);
         details=new TextView(this);details.setTextIsSelectable(true);form.addView(details);
         setContentView(scroll);buttons();
@@ -115,6 +125,8 @@ public final class RegistryActivity extends Activity {
     private void buttons(){
         boolean idle=!busy&&!picking;
         customer.setEnabled(idle);request.setEnabled(idle);password.setEnabled(idle);show.setEnabled(idle);
+        scan.setEnabled(idle);backup.setEnabled(idle);restore.setEnabled(idle);
+        restore.setText(restoreSource==null?R.string.restore_registry:R.string.restore_selected);
         issue.setEnabled(idle);history.setEnabled(idle);more.setEnabled(idle&&before!=Long.MAX_VALUE&&before>0);
         reissue.setEnabled(idle&&selected!=null);copy.setEnabled(idle&&selected!=null);save.setEnabled(idle&&selected!=null);
     }
@@ -160,8 +172,10 @@ public final class RegistryActivity extends Activity {
                                 AdminRegistry.Entry e=page.get(i);
                                 labels[i]=e.customer()+" — "+e.license().id()+" — "+new java.util.Date(e.issuedAt());
                             }
-                            new AlertDialog.Builder(this).setTitle(R.string.history).setItems(labels,(d,w)->present(page.get(w)))
-                                    .setNegativeButton(android.R.string.cancel,null).show();
+                            historyDialog=new AlertDialog.Builder(this).setTitle(R.string.history).setItems(labels,(d,w)->{
+                                if(epoch==generation)present(page.get(w));
+                            }).setNegativeButton(android.R.string.cancel,null).create();
+                            historyDialog.setOnDismissListener(d->historyDialog=null);historyDialog.show();
                         }
                     }
                     buttons();
@@ -176,9 +190,74 @@ public final class RegistryActivity extends Activity {
             busy=false;if(epoch==generation)status.setText(message);buttons();
         });
     }
+    private void pickInput(int code,String type){
+        if(busy||picking)return;
+        picking=true;buttons();
+        try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type),code);}
+        catch(Exception failure){picking=false;status.setText(R.string.registry_failure);buttons();}
+    }
+    private void makeBackup(){
+        if(busy||picking)return;
+        char[] p=secret();clearSelection();busy=true;buttons();status.setText(R.string.working);
+        int epoch=generation;
+        io.execute(()->{
+            try(AdminRegistry store=new AdminRegistry(this)){
+                byte[] data=store.backup(p);
+                runOnUiThread(()->{
+                    if(isDestroyed()||isFinishing())return;
+                    busy=false;
+                    if(epoch==generation){
+                        pendingExport=data;picking=true;
+                        try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                                .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,"libellaro-test.lbreg"),SAVE_BACKUP);}
+                        catch(Exception failure){picking=false;pendingExport=null;status.setText(R.string.save_failure);}
+                    }
+                    buttons();
+                });
+            }catch(Exception failure){failed(epoch,R.string.registry_failure);}
+            finally{Arrays.fill(p,'\0');}
+        });
+    }
+    private void restoreBackup(){
+        if(busy||picking||restoreSource==null)return;
+        Uri uri=restoreSource;restoreSource=null;
+        char[] p=secret();clearSelection();busy=true;buttons();status.setText(R.string.working);
+        int epoch=generation;
+        io.execute(()->{
+            try(AdminRegistry store=new AdminRegistry(this);InputStream in=getContentResolver().openInputStream(uri)){
+                if(in==null)throw new java.io.IOException();
+                store.restore(com.libellaro.admin.issuer.RegistryBackup.read(in),p);
+                runOnUiThread(()->{
+                    if(isDestroyed()||isFinishing())return;
+                    busy=false;if(epoch==generation){before=Long.MAX_VALUE;status.setText(R.string.restored);}buttons();
+                });
+            }catch(Exception failure){failed(epoch,R.string.restore_failure);}
+            finally{Arrays.fill(p,'\0');}
+        });
+    }
+    private void scanImage(Uri uri){
+        clearSelection();busy=true;buttons();int epoch=generation;
+        io.execute(()->{
+            try{
+                String decoded=QrImageRequest.decode(getContentResolver(),uri);
+                runOnUiThread(()->{
+                    if(isDestroyed()||isFinishing())return;
+                    busy=false;if(epoch==generation){request.setText(decoded);status.setText(R.string.qr_ready);}buttons();
+                });
+            }catch(Exception failure){failed(epoch,R.string.qr_failure);}
+        });
+    }
     @Override protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
-        if(code!=SAVE_LICENSE)return;
+        if(code==QR_IMAGE||code==OPEN_BACKUP){
+            picking=false;Uri selectedUri=data==null?null:data.getData();
+            if(result==RESULT_OK&&selectedUri!=null&&"content".equals(selectedUri.getScheme())){
+                if(code==QR_IMAGE){scanImage(selectedUri);return;}
+                restoreSource=selectedUri;status.setText(R.string.restore_password);
+            }
+            buttons();return;
+        }
+        if(code!=SAVE_LICENSE&&code!=SAVE_BACKUP)return;
         picking=false;byte[] snapshot=pendingExport;pendingExport=null;
         Uri uri=data==null?null:data.getData();
         if(result!=RESULT_OK||snapshot==null||uri==null||!"content".equals(uri.getScheme())){buttons();return;}
@@ -196,13 +275,13 @@ public final class RegistryActivity extends Activity {
                 }
                 runOnUiThread(()->{
                     if(isDestroyed()||isFinishing())return;
-                    busy=false;if(epoch==generation)status.setText(R.string.license_saved);buttons();
+                    busy=false;if(epoch==generation)status.setText(code==SAVE_BACKUP?R.string.backup_saved:R.string.license_saved);buttons();
                 });
             }catch(Exception failure){failed(epoch,R.string.save_failure);}
         });
     }
     @Override protected void onStop(){
-        generation++;clearPassword();clearSelection();status.setText("");buttons();super.onStop();
+        generation++;if(historyDialog!=null)historyDialog.dismiss();clearPassword();clearSelection();status.setText("");buttons();super.onStop();
     }
     @Override protected void onDestroy(){io.shutdownNow();pendingExport=null;super.onDestroy();}
 }

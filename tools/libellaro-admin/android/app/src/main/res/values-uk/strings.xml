@@ -42,4 +42,15 @@
     <string name="no_history">На цій сторінці немає записів.</string>
     <string name="registry_failure">Операція не вдалася. Перевірте пароль, запит, назву клієнта та попередню ліцензію. Якщо результат невідомий, оновіть історію.</string>
     <string name="license_info">Клієнт: %1$s\nID ліцензії: %2$s\nПристрій: %3$s\n\n%4$s</string>
+    <string name="scan_image">Сканувати QR із зображення</string>
+    <string name="backup_registry">Зашифрована копія реєстру</string>
+    <string name="restore_registry">Вибрати копію реєстру</string>
+    <string name="restore_selected">Відновити вибрану копію</string>
+    <string name="restore_confirm">Відновлення лише в порожній реєстр. Наявний ключ та записи не будуть замінені.</string>
+    <string name="restore_password">Копію вибрано. Введіть пароль ключа та натисніть Відновити вибрану копію.</string>
+    <string name="restored">Реєстр відновлено та перевірено.</string>
+    <string name="restore_failure">Відновлення не вдалося. Перевірте пароль і копію. Реєстр має бути порожнім.</string>
+    <string name="backup_saved">Зашифровану копію збережено та перевірено повторним читанням.</string>
+    <string name="qr_ready">Запит пристрою перевірено. Підтвердьте клієнта та видайте ліцензію вручну.</string>
+    <string name="qr_failure">Не знайдено дійсного QR LBR1 у вибраному зображенні.</string>
 </resources>
