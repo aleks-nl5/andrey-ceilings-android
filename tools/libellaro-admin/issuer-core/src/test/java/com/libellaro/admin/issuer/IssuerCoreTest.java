@@ -34,6 +34,62 @@ public final class IssuerCoreTest {
         return copy;
     }
 
+    // Independent D1 public device fixture (scalar 3); no user request.
+    private static final String DEVICE_REQUEST = "LBR1.MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEXsvk0aYzCkTI9--VHUvxZebGtyHvramF-0FmG8bn_WyHNGQMSZj_fjdLBs4aZKLs2CqwNjhPuD2aebEnon1QMg";
+
+    private static void testIssuance(IssuerKey key) throws Exception {
+        String fingerprint = "K5hbrfG6yCk_a5LowKzBE5vFpey7-Xpicdzw1PbGivY";
+        check(IssuerLicense.parseRequest(DEVICE_REQUEST).fingerprint().equals(fingerprint), "D1 request fingerprint");
+        IssuerLicense.Issued license = key.issue(DEVICE_REQUEST);
+        check(license.request().equals(DEVICE_REQUEST) && license.deviceFingerprint().equals(fingerprint)
+                && license.issuerFingerprint().equals(key.fingerprint()), "Registry identity");
+        check(license.id().version() == 4 && license.id().variant() == 2, "Random UUID");
+        check(license.token().length() <= 512, "Bounded license");
+        String[] parts = license.token().split("\\.", -1);
+        byte[] data = Base64.getUrlDecoder().decode(parts[1]);
+        byte[] signature = Base64.getUrlDecoder().decode(parts[2]);
+        byte[] issuerSpki = Base64.getUrlDecoder().decode(key.publicSpki());
+        byte[] deviceSpki = Base64.getUrlDecoder().decode(DEVICE_REQUEST.substring(5));
+        java.security.MessageDigest sha = java.security.MessageDigest.getInstance("SHA-256");
+        byte[] domain = "LIBELLARO-LICENSE-V1\u0000".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        byte[] expected = ByteBuffer.allocate(domain.length + 80).put(domain)
+                .put(sha.digest(issuerSpki)).put(sha.digest(deviceSpki))
+                .putLong(license.id().getMostSignificantBits()).putLong(license.id().getLeastSignificantBits()).array();
+        check(parts.length == 3 && parts[0].equals("LBL1") && Arrays.equals(expected, data), "Independent D1 binary layout");
+        java.security.Signature verifier = java.security.Signature.getInstance("SHA256withECDSA");
+        verifier.initVerify(java.security.KeyFactory.getInstance("EC").generatePublic(new java.security.spec.X509EncodedKeySpec(issuerSpki)));
+        verifier.update(expected);
+        check(verifier.verify(signature), "Independent JCA verification");
+        check(IssuerLicense.verify(key.publicSpki(), license), "Stored record verifies");
+        check(!key.issue(DEVICE_REQUEST).id().equals(license.id()), "Explicit new issuance ID");
+        check(!IssuerLicense.verify(key.publicSpki(), new IssuerLicense.Issued(
+                java.util.UUID.randomUUID(), license.issuerFingerprint(), fingerprint, DEVICE_REQUEST, license.token())), "Wrong record ID");
+        check(!IssuerLicense.verify(key.publicSpki(), new IssuerLicense.Issued(
+                license.id(), license.issuerFingerprint(), fingerprint, DEVICE_REQUEST, license.token() + "=")), "Noncanonical signature");
+        byte[] changed = flip(data, data.length - 1);
+        check(!IssuerLicense.verify(key.publicSpki(), new IssuerLicense.Issued(
+                license.id(), license.issuerFingerprint(), fingerprint, DEVICE_REQUEST,
+                "LBL1." + Base64.getUrlEncoder().withoutPadding().encodeToString(changed) + "." + parts[2])), "Altered payload");
+        check(!IssuerLicense.verify(key.publicSpki(), new IssuerLicense.Issued(
+                license.id(), license.issuerFingerprint(), fingerprint, DEVICE_REQUEST,
+                "LBL1." + parts[1] + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(flip(signature, signature.length - 1)))), "Altered signature");
+        try (IssuerKey other = IssuerKey.generate()) {
+            check(!IssuerLicense.verify(other.publicSpki(), license), "Foreign issuer");
+            String foreign = "LBR1." + other.publicSpki();
+            check(!IssuerLicense.verify(key.publicSpki(), new IssuerLicense.Issued(
+                    license.id(), license.issuerFingerprint(), IssuerLicense.parseRequest(foreign).fingerprint(),
+                    foreign, license.token())), "Foreign device");
+        }
+        byte[] badPoint = deviceSpki.clone();
+        Arrays.fill(badPoint, 27, badPoint.length, (byte) 0);
+        String invalidPoint = "LBR1." + Base64.getUrlEncoder().withoutPadding().encodeToString(badPoint);
+        for (String invalid : new String[]{null, "", " " + DEVICE_REQUEST, DEVICE_REQUEST + "=",
+                DEVICE_REQUEST.replace("LBR1", "LBL1"), DEVICE_REQUEST.substring(0, 126) + "h",
+                "x".repeat(513), invalidPoint}) {
+            rejects(() -> key.issue(invalid), "Invalid request");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         char[] password = "Disposable test password 2026".toCharArray();
         char[] wrong = "Incorrect test password 2026".toCharArray();
@@ -91,8 +147,10 @@ public final class IssuerCoreTest {
                         try { foreign.destroy(); } catch (Exception ignored) {}
                     }
                 }
+                testIssuance(key);
                 key.close();
                 rejects(() -> key.exportEncrypted(password), "Closed issuer session");
+                rejects(() -> key.issue(DEVICE_REQUEST), "Closed issuer cannot issue");
             }
             System.out.println("D2A issuer core: " + passed + " checks PASS");
         } finally {

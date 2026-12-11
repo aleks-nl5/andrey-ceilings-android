@@ -51,7 +51,7 @@ public final class IssuerKey implements AutoCloseable {
                 && actual.getCofactor() == expected.getCofactor();
     }
 
-    private static ECPublicKey parsePublic(byte[] spki) throws GeneralSecurityException {
+    static ECPublicKey parsePublic(byte[] spki) throws GeneralSecurityException {
         if (spki.length != IssuerEnvelope.PUBLIC_BYTES)
             throw new GeneralSecurityException("Invalid P-256 public key length");
         java.security.PublicKey parsed = KeyFactory.getInstance("EC").generatePublic(new X509EncodedKeySpec(spki));
@@ -149,6 +149,11 @@ public final class IssuerKey implements AutoCloseable {
             if (privateBytes != null) Arrays.fill(privateBytes, (byte) 0);
             if (payload != null) Arrays.fill(payload, (byte) 0);
         }
+    }
+
+    /** Sign only a validated LBR1 device request; caller must commit history before export. */
+    public synchronized IssuerLicense.Issued issue(String request) throws GeneralSecurityException {
+        return IssuerLicense.issue(publicKey, requireOpen(), request);
     }
 
     public String publicSpki() {
