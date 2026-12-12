@@ -14,7 +14,8 @@ internal object AndroidActivationRuntime {
     private const val ACCEPTANCE_PACKAGE = "com.libellaro.app.activationtest"
     val required: Boolean get() = BuildConfig.ACTIVATION_ACCEPTANCE
     @Volatile private var instance: ActivationService? = null
-    @Volatile private var lastVerified = false
+    private val admission = ActivationAdmission()
+    val admissionState get() = admission.state
 
     @Synchronized
     fun service(context: Context): ActivationService {
@@ -38,7 +39,7 @@ internal object AndroidActivationRuntime {
             } catch (_: Exception) {
                 false
             }
-            lastVerified = allowed
+            admission.record(allowed)
             allowed
         }
     }
@@ -50,9 +51,18 @@ internal object AndroidActivationRuntime {
         if (!allowsEntry(context)) throw ActivationRequiredException()
     }
 
-    // Scheduling is not authorization. Avoid blocking a main-thread enqueue on Keystore;
-    // every actual worker, callback and DB admission below independently revalidates.
-    fun maySchedule(): Boolean = !required || lastVerified
+    // Only call after a fresh allowsEntry. A concurrent denial still wins.
+    fun currentPermit(): Long? =
+        if (!required) null else admission.permit() ?: throw ActivationRequiredException()
+
+    fun acceptsPermit(permit: Long?): Boolean =
+        !required || (permit != null && admission.accepts(permit))
+
+    // Scheduling is not authorization. Actual worker/effect boundaries revalidate.
+    fun maySchedule(): Boolean = !required || admission.state.value.allowed
 }
 
 internal class ActivationRequiredException : IllegalStateException("Activation required")
+
+/** Cancellation for a retained, now-revoked database handle; never a recovery trigger. */
+internal class ActivationSessionRevokedException : kotlinx.coroutines.CancellationException("Activation session revoked")

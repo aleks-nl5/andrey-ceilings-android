@@ -254,6 +254,7 @@ internal suspend fun writeEstimateDocumentPdf(
     pages: EstimateDocumentPages,
     indices: Iterable<Int>,
     isCancelled: () -> Boolean = { false },
+    beforeOutput: suspend () -> Boolean = { true },
     output: () -> OutputStream
 ) = withContext(Dispatchers.Main.immediate) {
     check(pages.exportable)
@@ -276,6 +277,7 @@ internal suspend fun writeEstimateDocumentPdf(
         }
         withContext(Dispatchers.IO) {
             if (isCancelled()) throw CancellationException()
+            check(beforeOutput()) { "Activation required" }
             output().use { destination ->
                 // Android's native PDF writer can return normally after an OutputStream write fails.
                 // Check the actual destination writes before reporting success.
@@ -373,8 +375,7 @@ internal class EstimatePrintAdapter(
             check(admission()) { "Activation required" }
             val indices = (0 until pages.count).filter { index -> requested.any { index in it.start..it.end } }
             if (indices.isNotEmpty()) {
-                writeEstimateDocumentPdf(pages, indices, { cancellationSignal.isCanceled }) {
-                    // Final handoff runs on IO; checked by the production adapter.
+                writeEstimateDocumentPdf(pages, indices, { cancellationSignal.isCanceled }, beforeOutput = admission) {
                     ParcelFileDescriptor.AutoCloseOutputStream(destination)
                 }
             }

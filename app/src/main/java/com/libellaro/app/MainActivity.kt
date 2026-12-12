@@ -52,6 +52,8 @@ class MainActivity : ComponentActivity() {
     private var checkingActivation = false
     private var pendingActivationIntent = false
     private var foreground = false
+    private var businessPermit: Long? = null
+    private var restartingForActivation = false
     private var foregroundCheck: Job? = null
     private var activationCover: android.app.Dialog? = null
 
@@ -64,6 +66,17 @@ class MainActivity : ComponentActivity() {
     private fun clearActivationCover() {
         activationCover?.dismiss()
         activationCover = null
+    }
+
+    private fun restartForActivation() {
+        if (restartingForActivation || isFinishing || isDestroyed || !foreground) return
+        restartingForActivation = true
+        hideBusinessContent()
+        pendingActivationIntent = false
+        navigationSession.bindCalendarSession(null)
+        startActivity(Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        finish()
     }
 
     private fun checkForegroundActivation() {
@@ -87,7 +100,7 @@ class MainActivity : ComponentActivity() {
         foregroundCheck = lifecycleScope.launch {
             val admitted = AndroidActivationRuntime.allowsEntryAsync(applicationContext)
             if (!foreground || isFinishing || isDestroyed) return@launch
-            if (admitted) {
+            if (admitted && AndroidActivationRuntime.acceptsPermit(businessPermit)) {
                 clearActivationCover()
                 findViewById<android.view.View>(android.R.id.content)?.visibility = android.view.View.VISIBLE
                 if (pendingActivationIntent) {
@@ -99,11 +112,7 @@ class MainActivity : ComponentActivity() {
                 // state after denial. No database/file deletion. Outstanding
                 // database transactions and restore rollback keep their own
                 // existing safety contracts.
-                pendingActivationIntent = false
-                navigationSession.bindCalendarSession(null)
-                startActivity(Intent(this@MainActivity, MainActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-                finish()
+                restartForActivation()
             }
         }
     }
@@ -155,7 +164,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onUserInteraction() {
-        if (businessStarted) AndroidDeferredAudit.onInteraction()
+        if (businessStarted) {
+            if (AndroidActivationRuntime.required && !AndroidActivationRuntime.acceptsPermit(businessPermit)) restartForActivation()
+            else AndroidDeferredAudit.onInteraction()
+        }
         super.onUserInteraction()
     }
 
@@ -181,7 +193,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        if (businessStarted) outState.putStringArrayList(NAVIGATION_STATE_KEY, ArrayList(navigationSession.state.value.snapshot()))
+        if (businessStarted && AndroidActivationRuntime.acceptsPermit(businessPermit)) outState.putStringArrayList(NAVIGATION_STATE_KEY, ArrayList(navigationSession.state.value.snapshot()))
         super.onSaveInstanceState(outState)
     }
 
@@ -228,6 +240,14 @@ class MainActivity : ComponentActivity() {
             // Suppress stale recents snapshots for the isolated gated build.
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
             val service = AndroidActivationRuntime.service(applicationContext)
+            lifecycleScope.launch {
+                AndroidActivationRuntime.admissionState.collect { snapshot ->
+                    if (businessStarted && businessPermit?.let(snapshot::accepts) != true) {
+                        hideBusinessContent()
+                        restartForActivation()
+                    }
+                }
+            }
             setContent {
                 AndroidAppLanguageResources(appLanguage) {
                     CeilingsTheme(mode = themeMode.value, palette = themePalette.value, onPaletteChange = ::saveThemePalette) {
@@ -236,8 +256,23 @@ class MainActivity : ComponentActivity() {
                                 checkingActivation = true
                                 lifecycleScope.launch {
                                     try {
-                                        if (AndroidActivationRuntime.allowsEntryAsync(applicationContext))
+                                        val permit = withContext(Dispatchers.IO) {
+                                            if (!AndroidActivationRuntime.allowsEntry(applicationContext)) null
+                                            else try {
+                                                CeilingsDatabase.retireRevokedSession()
+                                                AndroidActivationRuntime.currentPermit()
+                                            } catch (_: com.libellaro.app.activation.ActivationRequiredException) {
+                                                null
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (_: Exception) {
+                                                null
+                                            }
+                                        }
+                                        if (permit != null && AndroidActivationRuntime.acceptsPermit(permit)) {
+                                            businessPermit = permit
                                             beginBusiness(savedInstanceState, appLanguage)
+                                        }
                                     } finally {
                                         checkingActivation = false
                                     }
@@ -251,7 +286,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun beginBusiness(savedInstanceState: Bundle?, appLanguage: AppLanguageState) {
-        if (businessStarted) return
+        if (businessStarted || !AndroidActivationRuntime.acceptsPermit(businessPermit)) return
         businessStarted = true
         navigationSession.restoreOnce(savedInstanceState?.getStringArrayList(NAVIGATION_STATE_KEY))
         if (savedInstanceState == null || pendingActivationIntent) handleCalendarIntent(intent)
@@ -294,6 +329,8 @@ class MainActivity : ComponentActivity() {
                 storageWarning.value = warning
                 databaseOpening.value = false
                 startupPerf?.mark("database_ready")
+            } catch (_: com.libellaro.app.activation.ActivationSessionRevokedException) {
+                restartForActivation()
             } catch (cancelled: CancellationException) {
                 // Activity cancellation is not a database-open failure.
                 throw cancelled

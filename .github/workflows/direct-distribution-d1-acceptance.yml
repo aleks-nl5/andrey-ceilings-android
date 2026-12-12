@@ -46,6 +46,16 @@ jobs:
           grep -F "application-label:'Libellaro Activation TEST'" "$out/badging.txt"
           ! grep -q '^application-debuggable' "$out/badging.txt"
           "$tools/apksigner" verify --verbose --print-certs "$apk" > "$out/signature.txt"
+          "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$out/merged-manifest.txt"
+          # Inspect actual compiled class definitions (DEX strings include descriptors).
+          python3 - "$apk" <<'PY'
+          import sys, zipfile, re
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              dex = [name for name in apk.namelist() if re.fullmatch(r'classes\d*\.dex', name)]
+              assert dex, "No DEX files"
+              for name in dex:
+                  assert b'Lcom/libellaro/admin/issuer/' not in apk.read(name), "Admin issuer leaked into client"
+          PY
           config="$(find app/build/generated -path '*/release/*' -name BuildConfig.java -print -quit)"
           test -n "$config"
           grep -F 'boolean ACTIVATION_ACCEPTANCE = true;' "$config"

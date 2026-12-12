@@ -7,6 +7,7 @@ import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlPreparedStatement
 import com.libellaro.shared.db.RawCommitNotifications
+import com.libellaro.app.activation.ActivationSessionRevokedException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantReadWriteLock
 
@@ -66,20 +67,31 @@ internal object ProductionDatabaseGate {
      * transaction holds the same lease until AFTER its commit/rollback;
      * otherwise a restore could close the driver in the middle of a write.
      */
-    fun wrap(driver: SqlDriver): SqlDriver = RestorableSqlDriver(RawCommitNotifications(driver), access)
+    fun wrap(driver: SqlDriver, admitted: (() -> Boolean)? = null): SqlDriver =
+        RestorableSqlDriver(RawCommitNotifications(driver), access, admitted)
 }
 
 private class RestorableSqlDriver(
     private val delegate: SqlDriver,
-    private val access: ReentrantReadWriteLock
+    private val access: ReentrantReadWriteLock,
+    private val admitted: (() -> Boolean)?
 ) : SqlDriver by delegate {
     private var closed = false
 
-    private inline fun <R> withRead(action: () -> R): R {
+    private fun requireAdmission() {
+        // A transaction that was admitted before denial must be able to
+        // finish/rollback on its own thread, including nested statements.
+        // Never allow an unrelated new operation using a revoked handle.
+        if (admitted?.invoke() == false && delegate.currentTransaction() == null)
+            throw ActivationSessionRevokedException()
+    }
+
+    private inline fun <R> withRead(checkAdmission: Boolean = true, action: () -> R): R {
         val lock = access.readLock()
         lock.lock()
         try {
             check(!closed) { "БД була замінена. Повторіть дію на оновленій базі." }
+            if (checkAdmission) requireAdmission()
             return action()
         } finally {
             lock.unlock()
@@ -110,6 +122,7 @@ private class RestorableSqlDriver(
         lock.lock()
         try {
             check(!closed) { "БД була замінена. Повторіть дію на оновленій базі." }
+            requireAdmission()
             val result = delegate.newTransaction()
             val transaction = result.value
             // SQLDelight runs these callbacks only after ending the
@@ -124,7 +137,7 @@ private class RestorableSqlDriver(
         }
     }
 
-    override fun currentTransaction(): Transacter.Transaction? = withRead {
+    override fun currentTransaction(): Transacter.Transaction? = withRead(checkAdmission = false) {
         delegate.currentTransaction()
     }
 
@@ -152,7 +165,7 @@ private class RestorableSqlDriver(
         }
     }
 
-    override fun notifyListeners(vararg queryKeys: String) = withRead {
+    override fun notifyListeners(vararg queryKeys: String) = withRead(checkAdmission = false) {
         delegate.notifyListeners(*queryKeys)
     }
 
