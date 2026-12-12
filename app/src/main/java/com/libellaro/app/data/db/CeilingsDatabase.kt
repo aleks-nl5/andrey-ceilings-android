@@ -1,5 +1,6 @@
 package com.libellaro.app.data.db
 
+import com.libellaro.app.activation.AndroidActivationRuntime
 import android.content.Context
 import com.libellaro.app.StartupPerfCapture
 import com.libellaro.app.calendar.AndroidSystemCalendar
@@ -33,6 +34,7 @@ import java.io.File
 internal class CeilingsDatabase private constructor(
     internal val driver: SqlDriver,
     internal val path: String,
+    private val activationPermit: Long? = null,
 ) : Closeable {
     internal val database = PrototypeDatabase(driver)
     internal val quickCalculator = com.libellaro.shared.calculator.QuickCalculatorStore(database)
@@ -224,7 +226,7 @@ internal class CeilingsDatabase private constructor(
 
         /** Identity only: callers performing effects must also hold the production gate. */
         internal fun isCurrentSession(database: CeilingsDatabase): Boolean =
-            INSTANCE === database && !database.retired
+            INSTANCE === database && !database.retired && AndroidActivationRuntime.acceptsPermit(database.activationPermit)
 
         fun get(context: Context): CeilingsDatabase = get(context, requireExisting = false, purpose = StartupDatabaseOpenPurpose.VERIFIED)
 
@@ -254,12 +256,13 @@ internal class CeilingsDatabase private constructor(
          * or key from a restarted audit worker. Future app-lock admission belongs here.
          */
         internal fun openExistingForAudit(context: Context): CeilingsDatabase? = ProductionDatabaseGate.read {
+            if (!AndroidActivationRuntime.allowsEntry(context)) return@read null
             if (!AndroidDeferredAudit.allowsColdOpen()) return@read null
             synchronized(this) {
                 if (!AndroidDeferredAudit.deviceAllowsColdAudit(context) ||
                     com.libellaro.app.data.security.SqlCipherRestoreManager.installing ||
                     com.libellaro.app.data.security.SqlCipherRestoreManager.hasPendingRecovery(context)) return@synchronized null
-                INSTANCE?.let { return@synchronized it }
+                INSTANCE?.let { return@synchronized it.takeIf(::isCurrentSession) }
                 if (DatabaseFilenameTransition.activeName(context) != DATABASE_NAME ||
                     !context.getDatabasePath(DATABASE_NAME).let { it.isFile && it.length() > 16L } ||
                     !DatabaseKeyManager.existingKeyAvailableForAudit(context)) return@synchronized null
@@ -271,13 +274,19 @@ internal class CeilingsDatabase private constructor(
             val gateStarted = StartupPerfCapture.dbClock()
             return ProductionDatabaseGate.read {
                 StartupPerfCapture.dbDuration("db_gate_wait", gateStarted)
+                // Check after acquiring the restore gate, including reuse of
+                // a warm singleton; do not admit based on pre-wait verification.
+                AndroidActivationRuntime.requireEntry(context)
+                val permit = AndroidActivationRuntime.currentPermit()
                 val monitorStarted = StartupPerfCapture.dbClock()
                 synchronized(this) {
                     StartupPerfCapture.dbDuration("db_singleton_wait", monitorStarted)
                     val existing = INSTANCE
+                    if (existing != null && !isCurrentSession(existing))
+                        throw com.libellaro.app.activation.ActivationRequiredException()
                     val result = existing ?: run {
                         val timing = StartupPerfCapture.newDbBuildTiming(purpose)
-                        build(context.applicationContext, timing, requireExisting, purpose).also {
+                        build(context.applicationContext, timing, requireExisting, purpose, permit).also {
                             INSTANCE = it
                             val watchStarted = timing?.clock()
                             it.watchCalendarIntegrations(context.applicationContext)
@@ -312,6 +321,23 @@ internal class CeilingsDatabase private constructor(
             return CeilingsDatabase(driver, context.getDatabasePath(filename).absolutePath)
         }
 
+        /** Only on explicit foreground admission, after old UI has been discarded.
+         * Do not upgrade a held read lock; drain the existing restore/transaction gate.
+         * No files, device key, license or recovery marker are deleted.
+         */
+        internal fun retireRevokedSession() {
+            if (!AndroidActivationRuntime.required ||
+                INSTANCE?.let { !AndroidActivationRuntime.acceptsPermit(it.activationPermit) } != true) return
+            ProductionDatabaseGate.restore {
+                synchronized(this) {
+                    INSTANCE?.takeUnless { AndroidActivationRuntime.acceptsPermit(it.activationPermit) }?.let {
+                        it.close()
+                        INSTANCE = null
+                    }
+                }
+            }
+        }
+
         fun closeAndReset() = ProductionDatabaseGate.restore {
             synchronized(this) {
                 INSTANCE?.close()
@@ -320,7 +346,7 @@ internal class CeilingsDatabase private constructor(
         }
 
         private fun build(context: Context, timing: StartupPerfCapture.DbBuildTiming?, requireExisting: Boolean,
-            purpose: StartupDatabaseOpenPurpose): CeilingsDatabase {
+            purpose: StartupDatabaseOpenPurpose, permit: Long?): CeilingsDatabase {
             val recoveryStarted = timing?.clock()
             val exceptionalRecovery = com.libellaro.app.data.security.SqlCipherRestoreManager.installing ||
                 com.libellaro.app.data.security.SqlCipherRestoreManager.hasPendingRecovery(context)
@@ -364,12 +390,13 @@ internal class CeilingsDatabase private constructor(
                         minimumExistingVersion = com.libellaro.shared.db.PriceCatalogSchema.minimumInstalledVersion,
                         phaseObserver = timing?.let { capture -> capture::record },
                         frozenEstimateOpenMode = startupFrozenEstimateOpenMode(purpose, routineCandidate, exceptionalRecovery)
-                    )
+                    ),
+                    admitted = if (permit == null) null else ({ AndroidActivationRuntime.acceptsPermit(permit) })
                 )
                 return try {
                     timing?.duration("db_driver_open_schema_wal", driverStarted)
                     val sessionStarted = timing?.clock()
-                    val result = CeilingsDatabase(driver, live.absolutePath)
+                    val result = CeilingsDatabase(driver, live.absolutePath, permit)
                     // Never silently fall back to DELETE after a restore or
                     // cold start. The shared open helper performs the same
                     // check before this production wrapper is constructed.
@@ -386,6 +413,8 @@ internal class CeilingsDatabase private constructor(
                     val admission = result.deferredAudit.readStatusForAdmission()
                     check(admission.phase != DeferredAuditPhase.UNAVAILABLE) { "Database integrity admission unavailable" }
                     timing?.duration("db_integrity_admission", admissionStarted)
+                    if (!AndroidActivationRuntime.acceptsPermit(permit))
+                        throw com.libellaro.app.activation.ActivationRequiredException()
                     result
                 } catch (failure: Throwable) {
                     try {driver.close()}catch(closeFailure:Throwable){failure.addSuppressed(closeFailure)}

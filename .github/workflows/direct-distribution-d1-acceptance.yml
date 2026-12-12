@@ -1,0 +1,73 @@
+name: D1 isolated activation acceptance APK
+on:
+  push:
+    branches: [feat/offline-activation-d1]
+    paths:
+      - '.github/workflows/direct-distribution-d1-acceptance.yml'
+      # Explicit acceptance checkpoint: silent foreground/cold activation UX.
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: d1-activation-acceptance
+  cancel-in-progress: true
+jobs:
+  build:
+    if: github.ref == 'refs/heads/feat/offline-activation-d1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.7.0'
+          cache-read-only: false
+      - name: Build isolated acceptance APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon -PactivationAcceptance=true :app:assembleRelease --stacktrace
+          out="$RUNNER_TEMP/activation-acceptance"
+          mkdir -p "$out"
+          apk="$out/libellaro-activation-test.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/aapt" dump badging "$apk" > "$out/badging.txt"
+          grep -F "package: name='com.libellaro.app.activationtest'" "$out/badging.txt"
+          grep -F "application-label:'Libellaro Activation TEST'" "$out/badging.txt"
+          ! grep -q '^application-debuggable' "$out/badging.txt"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$out/signature.txt"
+          "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$out/merged-manifest.txt"
+          # Inspect actual compiled class definitions (DEX strings include descriptors).
+          python3 - "$apk" <<'PY'
+          import sys, zipfile, re
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              dex = [name for name in apk.namelist() if re.fullmatch(r'classes\d*\.dex', name)]
+              assert dex, "No DEX files"
+              for name in dex:
+                  assert b'Lcom/libellaro/admin/issuer/' not in apk.read(name), "Admin issuer leaked into client"
+          PY
+          config="$(find app/build/generated -path '*/release/*' -name BuildConfig.java -print -quit)"
+          test -n "$config"
+          grep -F 'boolean ACTIVATION_ACCEPTANCE = true;' "$config"
+          grep -F 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpZP40Li_hp_m47n60p8D54WK84zV2sxXs7LtkBoN79R9Q' "$config"
+          unzip -p "$apk" assets/third_party/qrcodegen/LICENSE.txt > "$out/qrcodegen-license.txt"
+          cmp "$out/qrcodegen-license.txt" app/src/main/assets/third_party/qrcodegen/LICENSE.txt
+          printf 'source=%s\nrun=%s\npackage=com.libellaro.app.activationtest\nPUBLIC TEST ISSUER ONLY; not production\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$out/receipt.txt"
+          (cd "$out"; sha256sum libellaro-activation-test.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: d1-activation-acceptance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/activation-acceptance/
+          if-no-files-found: error
+          retention-days: 7

@@ -1,5 +1,6 @@
 package com.libellaro.app.calendar
 
+import com.libellaro.app.activation.AndroidActivationRuntime
 import com.libellaro.shared.localization.appLanguageContext
 import com.libellaro.shared.localization.appRegionalFormat
 import android.app.AlarmManager
@@ -60,6 +61,7 @@ internal object CalendarReminderRuntime {
     private val operations = Mutex()
 
     fun enqueue(context: Context) {
+        if (!AndroidActivationRuntime.maySchedule()) return
         val manager = WorkManager.getInstance(context)
         manager.enqueueUniqueWork("calendar-reminders-now", ExistingWorkPolicy.APPEND_OR_REPLACE,
             OneTimeWorkRequestBuilder<CalendarReminderWorker>().build())
@@ -68,6 +70,7 @@ internal object CalendarReminderRuntime {
     }
 
     suspend fun reconcile(context: Context, expectedGeneration: String? = null) = operations.withLock {
+        if (!AndroidActivationRuntime.allowsEntryAsync(context)) return@withLock
         val state = CalendarDeviceState(context)
         try {
             withCalendarEffects(context, StartupDatabaseOpenPurpose.CALENDAR_REMINDER) {
@@ -473,6 +476,7 @@ internal object CalendarReminderRuntime {
     }
 
     suspend fun openOverflow(context: Context, intent: Intent, expectedSession: CeilingsDatabase? = null): Boolean = operations.withLock {
+        if (!AndroidActivationRuntime.allowsEntryAsync(context)) return@withLock false
         if (intent.action != OPEN_REMINDER_CALENDAR) return@withLock false
         val (token, generation, action) = intent.data?.pathSegments?.takeIf { it.size == 3 } ?: return@withLock false
         withCalendarEffects(context, StartupDatabaseOpenPurpose.CALENDAR_REMINDER, expectedSession = expectedSession) {
@@ -536,6 +540,7 @@ internal object CalendarReminderRuntime {
     }
 
     suspend fun open(context: Context, intent: Intent, expectedSession: CeilingsDatabase? = null): WorkOccurrenceKey? = operations.withLock {
+        if (!AndroidActivationRuntime.allowsEntryAsync(context)) return@withLock null
         if (intent.action != "com.libellaro.app.calendar.OPEN") return@withLock null
         val (id, generation, action) = intent.data?.pathSegments?.takeIf { it.size == 3 } ?: return@withLock null
         withCalendarEffects(context, StartupDatabaseOpenPurpose.CALENDAR_REMINDER, expectedSession = expectedSession) {
@@ -632,6 +637,7 @@ internal object CalendarReminderRuntime {
         kotlinx.datetime.LocalDate.fromEpochDays(toEpochDays() - 1)
 
     suspend fun onBroadcast(context: Context, intent: Intent) {
+        if (!AndroidActivationRuntime.allowsEntryAsync(context)) return
         val parts = intent.data?.pathSegments?.takeIf { it.size == 3 } ?: return
         val (id, generation) = parts
         when (intent.action) {
@@ -660,7 +666,8 @@ internal object CalendarReminderRuntime {
 
 class CalendarReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
-        if (applicationContext.getSystemService(UserManager::class.java).isUserUnlocked)
+        if (applicationContext.getSystemService(UserManager::class.java).isUserUnlocked &&
+            AndroidActivationRuntime.allowsEntryAsync(applicationContext))
             CalendarReminderRuntime.reconcile(applicationContext)
         Result.success()
     } catch (cancelled: CancellationException) {
@@ -675,7 +682,8 @@ class CalendarReminderReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                if (context.getSystemService(UserManager::class.java).isUserUnlocked) {
+                if (context.getSystemService(UserManager::class.java).isUserUnlocked &&
+                    AndroidActivationRuntime.allowsEntry(context)) {
                     when (intent.action) {
                         ALARM, SNOOZE, DISMISS -> CalendarReminderRuntime.onBroadcast(context.applicationContext, intent)
                         else -> {
@@ -691,7 +699,7 @@ class CalendarReminderReceiver : BroadcastReceiver() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                CalendarReminderRuntime.enqueue(context)
+                if (AndroidActivationRuntime.allowsEntry(context)) CalendarReminderRuntime.enqueue(context)
             } finally {
                 pending.finish()
             }

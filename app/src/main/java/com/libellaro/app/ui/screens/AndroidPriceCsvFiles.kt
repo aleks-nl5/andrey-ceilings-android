@@ -2,6 +2,7 @@ package com.libellaro.app.ui.screens
 
 import android.content.ClipData
 import android.content.Context
+import com.libellaro.app.activation.AndroidActivationRuntime
 import android.content.Intent
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -34,7 +35,14 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
-class PriceCsvFileProvider : FileProvider()
+class PriceCsvFileProvider : FileProvider() {
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        val app = context ?: throw java.io.FileNotFoundException("Provider unavailable")
+        if (!AndroidActivationRuntime.allowsEntry(app)) throw java.io.FileNotFoundException("Activation required")
+        return super.openFile(uri, mode)
+            ?: throw java.io.FileNotFoundException("File unavailable")
+    }
+}
 
 private const val MIME = "text/csv"
 private const val SHARE_CACHE = "price-csv-share"
@@ -75,23 +83,27 @@ internal fun rememberAndroidPriceCsvFiles(session: PriceCsvStore?): PriceCsvFile
     return remember(context, session, open, save) {
         object : PriceCsvFiles {
             override suspend fun open(): ByteArray? {
+                check(AndroidActivationRuntime.allowsEntryAsync(context)) { "Activation required" }
                 // Some document providers label CSV as octet-stream or text/plain.
                 val uri = openRequest.await { open.launch(arrayOf("*/*")) } ?: return null
                 checkNotNull(session).requireActiveSession()
                 val caller = currentCoroutineContext()
                 return priceCsvIo {
                     caller.ensureActive()
+                    AndroidActivationRuntime.requireEntry(context)
                     val input = context.contentResolver.openInputStream(uri) ?: throw IOException()
                     input.use { readPriceCsv(it, caller::ensureActive) }
                 }
             }
 
             override suspend fun save(bytes: ByteArray): Boolean {
+                check(AndroidActivationRuntime.allowsEntryAsync(context)) { "Activation required" }
                 val uri = saveRequest.await { save.launch(priceCsvFilename()) } ?: return false
                 checkNotNull(session).requireActiveSession()
                 val caller = currentCoroutineContext()
                 return priceCsvIo {
                     caller.ensureActive()
+                    AndroidActivationRuntime.requireEntry(context)
                     val descriptor = context.contentResolver.openFileDescriptor(uri, "wt") ?: throw IOException()
                     ParcelFileDescriptor.AutoCloseOutputStream(descriptor).use { output ->
                         bytes.writeInChunks(caller::ensureActive, output::write)
@@ -108,6 +120,7 @@ internal fun rememberAndroidPriceCsvFiles(session: PriceCsvStore?): PriceCsvFile
                 var stage: File? = null
                 var handedOff = false
                 try {
+                    check(AndroidActivationRuntime.allowsEntryAsync(context)) { "Activation required" }
                     checkNotNull(session).requireActiveSession()
                     val file = withContext(Dispatchers.IO) {
                         val root = File(context.cacheDir, SHARE_CACHE)
@@ -129,6 +142,7 @@ internal fun rememberAndroidPriceCsvFiles(session: PriceCsvStore?): PriceCsvFile
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                     beforeChooser()
+                    check(AndroidActivationRuntime.allowsEntryAsync(context)) { "Activation required" }
                     currentCoroutineContext().ensureActive()
                     session.requireActiveSession()
                     context.startActivity(Intent.createChooser(send, null))

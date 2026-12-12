@@ -1,0 +1,22 @@
+<resources>
+    <string name="activation_title">App activation</string>
+    <string name="activation_help">Create a request for this device and send it to your administrator. Paste the received license or open a .lic file.</string>
+    <string name="activation_missing">No license installed.</string>
+    <string name="activation_invalid">The license is invalid or belongs to another device.</string>
+    <string name="activation_key_lost">The device key is missing. Reactivation is required.</string>
+    <string name="activation_unavailable">Activation could not be verified. Try again.</string>
+    <string name="activation_valid">Activation confirmed.</string>
+    <string name="activation_request">Create request</string>
+    <string name="activation_request_label">Activation request</string>
+    <string name="activation_qr_description">Activation request QR code</string>
+    <string name="activation_copy">Copy</string>
+    <string name="activation_share">Share</string>
+    <string name="activation_license">License</string>
+    <string name="activation_apply">Activate</string>
+    <string name="activation_import">Import .lic</string>
+    <string name="activation_retry">Check again</string>
+    <string name="activation_reissue">Reactivate</string>
+    <string name="activation_reissue_help">A new device key will be created. The previous license will no longer match. Your business data will not be deleted.</string>
+    <string name="activation_cancel">Cancel</string>
+    <string name="activation_file_error">Could not read the license file.</string>
+</resources>

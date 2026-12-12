@@ -1,0 +1,3 @@
+SQLCipher for Android — net.zetetic:sqlcipher-android:4.19.1
+Source: https://github.com/sqlcipher/sqlcipher-android/tree/v4.19.1
+Zetetic LLC; upstream BSD-style LICENSE included. Android-derived binding sources also contain AOSP Apache-2.0 notices. Native OpenSSL/SQLite and all resolved transitive notices require the final D6 inventory; no claim of full clearance.

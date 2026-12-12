@@ -1,5 +1,6 @@
 package com.libellaro.app.calendar
 
+import com.libellaro.app.activation.AndroidActivationRuntime
 import android.Manifest
 import android.content.ContentProviderOperation
 import android.content.ContentUris
@@ -89,7 +90,7 @@ internal class AndroidSystemCalendar(
     }
 
     suspend fun choices(): List<SystemCalendarChoice> = withContext(Dispatchers.IO) {
-        if (!canRead) return@withContext emptyList()
+        if (!AndroidActivationRuntime.allowsEntry(context) || !canRead) return@withContext emptyList()
         calendars().map { SystemCalendarChoice(it.identity, it.label, it.writable) }
     }
 
@@ -119,6 +120,7 @@ internal class AndroidSystemCalendar(
 
     suspend fun createLocalCalendar(name: String = "libellaro-work"): String = operations.withLock {
         withContext(Dispatchers.IO) {
+            AndroidActivationRuntime.requireEntry(context)
             // Explicit user action may prepare a destination during restore.
             // No event export or automatic reconciliation is allowed until resume.
             check(canWrite)
@@ -165,6 +167,7 @@ internal class AndroidSystemCalendar(
 
     suspend fun availability(range: WorkDateRange, zone: TimeZone): CalendarAvailability =
         operations.withLock { withContext(Dispatchers.IO) {
+            if (!AndroidActivationRuntime.allowsEntry(context)) return@withContext CalendarAvailability.Unknown
             val selected = state.busyCalendars
             if (selected.isEmpty()) return@withContext CalendarAvailability.Disabled
             if (state.paused || !canRead) return@withContext CalendarAvailability.Unknown
@@ -385,6 +388,7 @@ internal class AndroidSystemCalendar(
 
     suspend fun reconcile(): Boolean = operations.withLock {
         withContext(Dispatchers.IO) {
+            if (!AndroidActivationRuntime.allowsEntry(context)) return@withContext false
             if (state.paused) return@withContext false
             val generation = state.generation
             val previousCleanup = state.hasPendingSyncCleanup
@@ -812,6 +816,7 @@ internal class AndroidSystemCalendar(
         }
 
         fun enqueue(context: Context) {
+            if (!AndroidActivationRuntime.maySchedule()) return
             syncRequests.trySend(context.applicationContext)
         }
 
@@ -820,7 +825,8 @@ internal class AndroidSystemCalendar(
 
 class CalendarSystemSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
-        if (applicationContext.getSystemService(UserManager::class.java).isUserUnlocked) {
+        if (applicationContext.getSystemService(UserManager::class.java).isUserUnlocked &&
+            AndroidActivationRuntime.allowsEntryAsync(applicationContext)) {
             AndroidSystemCalendar(applicationContext).reconcile()
         }
         Result.success()

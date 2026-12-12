@@ -7,6 +7,8 @@ import com.libellaro.shared.localization.localizedAndroidContext
 import android.os.Bundle
 import android.content.Intent
 import com.libellaro.app.calendar.OPEN_REMINDER_CALENDAR
+import com.libellaro.app.activation.ActivationScreen
+import com.libellaro.app.activation.AndroidActivationRuntime
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -39,12 +41,78 @@ import com.libellaro.app.ui.theme.ThemeMode
 import com.libellaro.shared.theme.ThemePalette
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     internal var startupPerf: StartupPerfCapture? = null
         private set
+    private var businessStarted = false
+    private var checkingActivation = false
+    private var pendingActivationIntent = false
+    private var foreground = false
+    private var businessPermit: Long? = null
+    private var restartingForActivation = false
+    private var foregroundCheck: Job? = null
+    private var initialActivationPending = AndroidActivationRuntime.required
+
+    // Hide the business screen only after an actual admission denial.
+    // A routine verification must not change the existing Compose tree.
+    private fun hideBusinessContent() {
+        findViewById<android.view.View>(android.R.id.content)?.visibility = android.view.View.INVISIBLE
+    }
+
+    private fun restartForActivation() {
+        if (restartingForActivation || isFinishing || isDestroyed || !foreground) return
+        restartingForActivation = true
+        hideBusinessContent()
+        pendingActivationIntent = false
+        navigationSession.bindCalendarSession(null)
+        startActivity(Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        finish()
+    }
+
+    private fun checkForegroundActivation() {
+        if (!AndroidActivationRuntime.required || !businessStarted || !foreground) return
+        if (!AndroidActivationRuntime.acceptsPermit(businessPermit)) {
+            restartForActivation()
+            return
+        }
+        if (foregroundCheck?.isActive == true) return
+        // Previously verified sessions remain usable during this silent IO
+        // check. No dialog, overlay, visibility change or input interception.
+        foregroundCheck = lifecycleScope.launch {
+            val admitted = AndroidActivationRuntime.allowsEntryAsync(applicationContext)
+            if (!foreground || isFinishing || isDestroyed) return@launch
+            if (admitted && AndroidActivationRuntime.acceptsPermit(businessPermit)) {
+                if (pendingActivationIntent) {
+                    pendingActivationIntent = false
+                    handleCalendarIntent(intent)
+                }
+            } else {
+                // No reuse of an old navigation ViewModel or saved editor
+                // state after denial. No database/file deletion. Outstanding
+                // database transactions and restore rollback keep their own
+                // existing safety contracts.
+                restartForActivation()
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        foreground = true
+        checkForegroundActivation()
+    }
+
+    override fun onPause() {
+        foreground = false
+        foregroundCheck?.cancel()
+        foregroundCheck = null
+        super.onPause()
+    }
     private val databaseFailure = mutableStateOf<DatabaseStartupDiagnostics.Report?>(null)
     private val databaseState = mutableStateOf<CeilingsDatabase?>(null)
     private val databaseOpening = mutableStateOf(true)
@@ -68,7 +136,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         startupPerf?.stop("activity_stop")
-        if (AutomaticBackupSettings.backgroundEnabled(applicationContext) &&
+        if (businessStarted && AutomaticBackupSettings.backgroundEnabled(applicationContext) &&
             AutomaticBackupSettings.anyEnabled(applicationContext) &&
             BackupPasswordStore.folder(applicationContext) != null
         ) {
@@ -78,11 +146,15 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onUserInteraction() {
-        AndroidDeferredAudit.onInteraction()
+        if (businessStarted) {
+            if (AndroidActivationRuntime.required && !AndroidActivationRuntime.acceptsPermit(businessPermit)) restartForActivation()
+            else AndroidDeferredAudit.onInteraction()
+        }
         super.onUserInteraction()
     }
 
     override fun onDestroy() {
+        foregroundCheck?.cancel()
         startupPerf?.close()
         super.onDestroy()
     }
@@ -90,7 +162,10 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleCalendarIntent(intent)
+        if (AndroidActivationRuntime.required) {
+            pendingActivationIntent = true
+            checkForegroundActivation()
+        } else if (businessStarted) handleCalendarIntent(intent) else pendingActivationIntent = true
     }
 
     private fun handleCalendarIntent(intent: Intent) {
@@ -99,7 +174,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putStringArrayList(NAVIGATION_STATE_KEY, ArrayList(navigationSession.state.value.snapshot()))
+        if (businessStarted && AndroidActivationRuntime.acceptsPermit(businessPermit)) outState.putStringArrayList(NAVIGATION_STATE_KEY, ArrayList(navigationSession.state.value.snapshot()))
         super.onSaveInstanceState(outState)
     }
 
@@ -111,12 +186,15 @@ class MainActivity : ComponentActivity() {
         // Intentional brand presentation on a new Activity launch only.
         // Keep the frame gate cheap; DB/startup work continues independently.
         // PERF and macrobenchmark variants measure startup without presentation timing.
-        if (savedInstanceState == null && !BuildConfig.STARTUP_DIAGNOSTICS &&
+        val showBrandSplash = savedInstanceState == null && !BuildConfig.STARTUP_DIAGNOSTICS &&
             !BuildConfig.PERFORMANCE_TOOLING && intent.action == Intent.ACTION_MAIN &&
-            intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+            intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+        if (showBrandSplash || initialActivationPending) {
             splash.setKeepOnScreenCondition {
-                SystemClock.elapsedRealtime() - splashStartedAt < 1000L
+                initialActivationPending || (showBrandSplash && SystemClock.elapsedRealtime() - splashStartedAt < 1000L)
             }
+        }
+        if (showBrandSplash) {
             splash.setOnExitAnimationListener { provider ->
                 if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
                     provider.remove()
@@ -134,15 +212,6 @@ class MainActivity : ComponentActivity() {
             }
         }
         startupPerf?.mark("super_on_create")
-        navigationSession.restoreOnce(savedInstanceState?.getStringArrayList(NAVIGATION_STATE_KEY))
-        if (savedInstanceState == null) handleCalendarIntent(intent)
-        // #144: remove the retired one-time trigger without changing the two active modes.
-        AutomaticBackupSettings.removeLegacyDatabaseChangeMode(applicationContext)
-        runCatching {
-            AutomaticBackupScheduler.cancelLegacyDatabaseChange(applicationContext)
-        }.onFailure { failure ->
-            android.util.Log.w("AutomaticBackup", "Legacy backup work cancellation failed", failure)
-        }
         WindowCompat.enableEdgeToEdge(window)
         themeMode.value = runCatching {
             ThemeMode.valueOf(getSharedPreferences("app_preferences", MODE_PRIVATE)
@@ -150,6 +219,91 @@ class MainActivity : ComponentActivity() {
         }.getOrDefault(ThemeMode.SYSTEM)
         themePalette.value = ThemePalette.fromPreference(
             getSharedPreferences("app_preferences", MODE_PRIVATE).getString("theme_palette", null))
+        val appLanguage = AppLanguageState(AndroidAppLanguageStorage(this))
+        if (AndroidActivationRuntime.required) {
+            // Suppress stale recents snapshots for the isolated gated build.
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            val service = AndroidActivationRuntime.service(applicationContext)
+            lifecycleScope.launch {
+                AndroidActivationRuntime.admissionState.collect { snapshot ->
+                    if (businessStarted && businessPermit?.let(snapshot::accepts) != true) {
+                        hideBusinessContent()
+                        restartForActivation()
+                    }
+                }
+            }
+            // Keep the ordinary system splash during cold verification.
+            // Never mount activation UI merely to check a saved license.
+            lifecycleScope.launch {
+                try {
+                    val permit = prepareActivationPermit()
+                    if (permit != null && AndroidActivationRuntime.acceptsPermit(permit)) {
+                        businessPermit = permit
+                        beginBusiness(savedInstanceState, appLanguage)
+                    } else showActivation(savedInstanceState, appLanguage, service)
+                } finally {
+                    initialActivationPending = false
+                }
+            }
+        } else beginBusiness(savedInstanceState, appLanguage)
+    }
+
+    private suspend fun prepareActivationPermit(): Long? = withContext(Dispatchers.IO) {
+        if (!AndroidActivationRuntime.allowsEntry(applicationContext)) null
+        else try {
+            CeilingsDatabase.retireRevokedSession()
+            AndroidActivationRuntime.currentPermit()
+        } catch (_: com.libellaro.app.activation.ActivationRequiredException) {
+            null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun showActivation(
+        savedInstanceState: Bundle?,
+        appLanguage: AppLanguageState,
+        service: com.libellaro.app.activation.ActivationService,
+    ) {
+            setContent {
+                AndroidAppLanguageResources(appLanguage) {
+                    CeilingsTheme(mode = themeMode.value, palette = themePalette.value, onPaletteChange = ::saveThemePalette) {
+                        ActivationScreen(service) {
+                            if (!businessStarted && !checkingActivation) {
+                                checkingActivation = true
+                                lifecycleScope.launch {
+                                    try {
+                                        val permit = prepareActivationPermit()
+                                        if (permit != null && AndroidActivationRuntime.acceptsPermit(permit)) {
+                                            businessPermit = permit
+                                            beginBusiness(savedInstanceState, appLanguage)
+                                        }
+                                    } finally {
+                                        checkingActivation = false
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+    }
+
+    private fun beginBusiness(savedInstanceState: Bundle?, appLanguage: AppLanguageState) {
+        if (businessStarted || !AndroidActivationRuntime.acceptsPermit(businessPermit)) return
+        businessStarted = true
+        navigationSession.restoreOnce(savedInstanceState?.getStringArrayList(NAVIGATION_STATE_KEY))
+        if (savedInstanceState == null || pendingActivationIntent) handleCalendarIntent(intent)
+        pendingActivationIntent = false
+        // #144: remove the retired one-time trigger without changing the two active modes.
+        AutomaticBackupSettings.removeLegacyDatabaseChangeMode(applicationContext)
+        runCatching {
+            AutomaticBackupScheduler.cancelLegacyDatabaseChange(applicationContext)
+        }.onFailure { failure ->
+            android.util.Log.w("AutomaticBackup", "Legacy backup work cancellation failed", failure)
+        }
         startupPerf?.mark("bootstrap_end")
         val activityStartedAt = SystemClock.elapsedRealtime()
         lifecycleScope.launch {
@@ -181,6 +335,8 @@ class MainActivity : ComponentActivity() {
                 storageWarning.value = warning
                 databaseOpening.value = false
                 startupPerf?.mark("database_ready")
+            } catch (_: com.libellaro.app.activation.ActivationSessionRevokedException) {
+                restartForActivation()
             } catch (cancelled: CancellationException) {
                 // Activity cancellation is not a database-open failure.
                 throw cancelled
@@ -193,7 +349,6 @@ class MainActivity : ComponentActivity() {
                 if (BuildConfig.DEBUG) android.util.Log.e("CeilingsDatabaseOpen",report.debugTrace)
             }
         }
-        val appLanguage = AppLanguageState(AndroidAppLanguageStorage(this))
         setContent {
             val admittedDatabase = databaseState.value
             var auditStatus by remember(admittedDatabase) { mutableStateOf<DeferredAuditStatus?>(null) }

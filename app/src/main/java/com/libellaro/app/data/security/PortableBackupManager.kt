@@ -1,6 +1,7 @@
 package com.libellaro.app.data.security
 
 import android.content.Context
+import com.libellaro.app.activation.AndroidActivationRuntime
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import com.libellaro.app.data.db.CeilingsDatabase
@@ -17,6 +18,7 @@ import com.libellaro.shared.settings.BackupPhase
 internal object PortableBackupManager {
     fun create(context: Context, database: CeilingsDatabase, password: CharArray,
         onPhase: (BackupPhase) -> Unit = {}): ByteArray {
+        AndroidActivationRuntime.requireEntry(context)
         val key = DatabaseKeyManager.getOrCreatePassphrase(context)
         var snapshot: File? = null
         try {
@@ -38,6 +40,7 @@ internal object PortableBackupManager {
     /** Manual encrypted export uses the same consistent image as portable backups. */
     fun createVerifiedSnapshot(context: Context, database: CeilingsDatabase,
         onPhase: (BackupPhase) -> Unit = {}): File {
+        AndroidActivationRuntime.requireEntry(context)
         val key = DatabaseKeyManager.getOrCreatePassphrase(context)
         try {
             return createVerifiedSnapshot(context, database, key, onPhase)
@@ -74,6 +77,7 @@ internal object PortableBackupManager {
     /** Authenticate first, then verify a private image without touching the live DB/key. */
     fun validate(context: Context, envelope: ByteArray, password: CharArray,
         onPhase: (BackupPhase) -> Unit = {}): PortableBackupPayload.Contents {
+        AndroidActivationRuntime.requireEntry(context)
         onPhase(BackupPhase.DERIVING_KEY)
         val payload = PortableBackupEnvelope.open(envelope, password) { onPhase(BackupPhase.DECRYPTING) }
         val contents = try {

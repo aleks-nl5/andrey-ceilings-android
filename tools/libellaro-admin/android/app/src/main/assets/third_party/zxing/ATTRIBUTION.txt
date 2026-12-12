@@ -1,0 +1,4 @@
+ZXing Core 3.5.4 — ZXing authors — Apache-2.0
+https://github.com/zxing/zxing/tree/zxing-3.5.4/core
+https://central.sonatype.com/artifact/com.google.zxing/core/3.5.4
+Unmodified published Maven artifact. See LICENSE.txt.

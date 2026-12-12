@@ -22,6 +22,12 @@ android {
         System.getenv("ANDROID_KEYSTORE_FILE").isNullOrBlank())) {
         "Performance tooling must be isolated from production signing and other release modes"
     }
+    val activationAcceptance = providers.gradleProperty("activationAcceptance").orNull == "true"
+    require(!activationAcceptance || (!startupDiagnostics && !performanceTooling &&
+        !productionReleaseSmoke && !quickUnsignedRelease &&
+        System.getenv("ANDROID_KEYSTORE_FILE").isNullOrBlank())) {
+        "Activation acceptance must use a separate package and disposable signing"
+    }
     testBuildType = if(productionReleaseSmoke) "release" else "debug"
     namespace = "com.libellaro.app"
     compileSdk = 37
@@ -30,6 +36,10 @@ android {
         applicationId = "com.libellaro.app"
         buildConfigField("boolean", "STARTUP_DIAGNOSTICS", "false")
         buildConfigField("boolean", "PERFORMANCE_TOOLING", "false")
+        // D1 is still in development. Only the isolated acceptance APK enforces activation.
+        // Before production enablement, replace this policy with the reviewed D2 pinned trust.
+        buildConfigField("boolean", "ACTIVATION_ACCEPTANCE", "false")
+        buildConfigField("String", "ACTIVATION_TEST_ISSUER_SPKI", "\"\"")
         buildConfigField("String", "PERF_SOURCE_SHA", "\"\"")
         minSdk = 30
         targetSdk = 37
@@ -69,6 +79,15 @@ android {
         getByName("release") {
             signingConfig = if (quickUnsignedRelease) null else signingConfigs.getByName("release")
             isMinifyEnabled = false
+            if (activationAcceptance) {
+                applicationIdSuffix = ".activationtest"
+                versionNameSuffix = "-activationtest"
+                signingConfig = signingConfigs.getByName("debug")
+                isDebuggable = false
+                buildConfigField("boolean", "ACTIVATION_ACCEPTANCE", "true")
+                // Deliberately public fixture: P-256 scalar 1. NEVER a real issuer.
+                buildConfigField("String", "ACTIVATION_TEST_ISSUER_SPKI", "\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpZP40Li_hp_m47n60p8D54WK84zV2sxXs7LtkBoN79R9Q\"")
+            }
             if (startupDiagnostics) {
                 buildConfigField("boolean", "STARTUP_DIAGNOSTICS", "true")
                 buildConfigField("String", "PERF_SOURCE_SHA", "\""+System.getenv("GITHUB_SHA").orEmpty()+"\"")
@@ -95,11 +114,20 @@ android {
     if (startupDiagnostics) {
         sourceSets.getByName("release").manifest.srcFile("src/startupDiagnostic/AndroidManifest.xml")
     }
+    if (activationAcceptance) {
+        sourceSets.getByName("release").manifest.srcFile("src/activationAcceptance/AndroidManifest.xml")
+        sourceSets.getByName("release").res.srcDir("src/activationAcceptance/res")
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
+
+    // D1/D2 wire compatibility is tested against the ACTUAL Admin issuer
+    // implementation, not a second hand-written signer. Unit-test sources only:
+    // never add this directory to main, release, or shared runtime sources.
+    sourceSets.getByName("test").java.srcDir("../tools/libellaro-admin/issuer-core/src/main/java")
 
     // Reuse the P1 persistence/migration contract across real platform drivers.
     sourceSets.getByName("androidTest").kotlin.directories.add("../shared/src/commonTest/kotlin/com/libellaro/shared/db")

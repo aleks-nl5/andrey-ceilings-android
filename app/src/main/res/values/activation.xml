@@ -1,0 +1,22 @@
+<resources>
+    <string name="activation_title">Активація застосунку</string>
+    <string name="activation_help">Сформуйте запит цього пристрою та передайте його адміністратору. Вставте отриману ліцензію або відкрийте файл .lic.</string>
+    <string name="activation_missing">Ліцензія відсутня.</string>
+    <string name="activation_invalid">Ліцензія недійсна або належить іншому пристрою.</string>
+    <string name="activation_key_lost">Ключ пристрою відсутній. Потрібна повторна активація.</string>
+    <string name="activation_unavailable">Не вдалося перевірити активацію. Спробуйте ще раз.</string>
+    <string name="activation_valid">Активацію підтверджено.</string>
+    <string name="activation_request">Сформувати запит</string>
+    <string name="activation_request_label">Запит активації</string>
+    <string name="activation_qr_description">QR-код запиту активації</string>
+    <string name="activation_copy">Копіювати</string>
+    <string name="activation_share">Поділитися</string>
+    <string name="activation_license">Ліцензія</string>
+    <string name="activation_apply">Активувати</string>
+    <string name="activation_import">Імпортувати .lic</string>
+    <string name="activation_retry">Перевірити ще раз</string>
+    <string name="activation_reissue">Повторна активація</string>
+    <string name="activation_reissue_help">Буде створено новий ключ пристрою. Попередня ліцензія не підходитиме. Ваші робочі дані не видаляються.</string>
+    <string name="activation_cancel">Скасувати</string>
+    <string name="activation_file_error">Не вдалося прочитати файл ліцензії.</string>
+</resources>

@@ -1,5 +1,6 @@
 package com.libellaro.app.data.db
 
+import com.libellaro.app.activation.AndroidActivationRuntime
 import android.content.Context
 import android.app.KeyguardManager
 import android.os.UserManager
@@ -48,6 +49,7 @@ internal object AndroidDeferredAudit {
     // register an old handle after the exclusive replacement has completed.
     fun admitted(context: Context, database: CeilingsDatabase, schedule: Boolean = true): DeferredAudit? =
         ProductionDatabaseGate.read { synchronized(this) {
+        if (!AndroidActivationRuntime.allowsEntry(context)) return@synchronized null
         if (!CeilingsDatabase.isCurrentSession(database)) return@synchronized null
         session?.takeIf { it.database === database && !it.retired.get() }?.let {
             it.audit.readStatusForAdmission()
@@ -100,11 +102,13 @@ internal object AndroidDeferredAudit {
     }?.audit
 
     suspend fun manual(context: Context, database: CeilingsDatabase) = withContext(Dispatchers.IO) {
+        if (!AndroidActivationRuntime.allowsEntry(context)) return@withContext
         val current = session?.takeIf { it.database === database } ?: return@withContext
         if (auditFor(database) !== current.audit || !current.manual.compareAndSet(false, true)) return@withContext
         try {
             var status: DeferredAuditStatus
             do {
+                if (!AndroidActivationRuntime.allowsEntry(context)) return@withContext
                 status = current.audit.resume(manual = true)
                 if (status.phase !in setOf(DeferredAuditPhase.PENDING, DeferredAuditPhase.RUNNING)) break
                 delay(100)
@@ -114,6 +118,7 @@ internal object AndroidDeferredAudit {
     }
 
     suspend fun scheduled(context: Context, attempt: Int): Boolean = withContext(Dispatchers.IO) {
+        if (!AndroidActivationRuntime.allowsEntry(context)) return@withContext true
         // A retired session is not reopened in this process. After process death
         // only the existing verified database/key path is eligible, while unlocked.
         if (session == null) {
@@ -136,6 +141,7 @@ internal object AndroidDeferredAudit {
         if (auditFor(current.database) !== current.audit) return@withContext true
         var status = current.audit.status.value
         for (slice in 0 until 20) {
+            if (!AndroidActivationRuntime.allowsEntry(context)) return@withContext true
             status = current.audit.resume { auditFor(current.database) === current.audit &&
                 deviceAllowsColdAudit(context) && !current.database.objectsClientsStore.interactiveDatabaseWorkPending() &&
                 SystemClock.uptimeMillis() - lastInteraction.get() >= 500 && !thermalPressure(context) }
@@ -158,6 +164,7 @@ internal object AndroidDeferredAudit {
     }
 
     private fun enqueue(context: Context, delay: Long, policy: ExistingWorkPolicy) {
+        if (!AndroidActivationRuntime.maySchedule()) return
         val request = OneTimeWorkRequestBuilder<DeferredAuditWorker>()
             .setInitialDelay(maxOf(delay, 1_000), TimeUnit.MILLISECONDS)
             .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
