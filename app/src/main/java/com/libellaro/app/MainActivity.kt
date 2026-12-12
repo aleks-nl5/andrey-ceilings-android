@@ -41,6 +41,7 @@ import com.libellaro.app.ui.theme.ThemeMode
 import com.libellaro.shared.theme.ThemePalette
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -50,6 +51,77 @@ class MainActivity : ComponentActivity() {
     private var businessStarted = false
     private var checkingActivation = false
     private var pendingActivationIntent = false
+    private var foreground = false
+    private var foregroundCheck: Job? = null
+    private var activationCover: android.app.Dialog? = null
+
+    // Keep the admitted Compose tree alive on a valid warm return. Hide it
+    // while verification is pending, including return from external pickers.
+    private fun hideBusinessContent() {
+        findViewById<android.view.View>(android.R.id.content)?.visibility = android.view.View.INVISIBLE
+    }
+
+    private fun clearActivationCover() {
+        activationCover?.dismiss()
+        activationCover = null
+    }
+
+    private fun checkForegroundActivation() {
+        if (!AndroidActivationRuntime.required || !businessStarted || !foreground) return
+        foregroundCheck?.cancel()
+        hideBusinessContent()
+        if (activationCover == null) {
+            activationCover = android.app.Dialog(this, android.R.style.Theme_Material_Light_NoActionBar).apply {
+                setCancelable(false)
+                val label = android.widget.TextView(this@MainActivity).apply {
+                    text = getString(R.string.activation_checking)
+                    gravity = android.view.Gravity.CENTER
+                    textSize = 18f
+                }
+                setContentView(label)
+                window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                show()
+                window?.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+            }
+        }
+        foregroundCheck = lifecycleScope.launch {
+            val admitted = AndroidActivationRuntime.allowsEntryAsync(applicationContext)
+            if (!foreground || isFinishing || isDestroyed) return@launch
+            if (admitted) {
+                clearActivationCover()
+                findViewById<android.view.View>(android.R.id.content)?.visibility = android.view.View.VISIBLE
+                if (pendingActivationIntent) {
+                    pendingActivationIntent = false
+                    handleCalendarIntent(intent)
+                }
+            } else {
+                // No reuse of an old navigation ViewModel or saved editor
+                // state after denial. No database/file deletion. Outstanding
+                // database transactions and restore rollback keep their own
+                // existing safety contracts.
+                pendingActivationIntent = false
+                navigationSession.bindCalendarSession(null)
+                startActivity(Intent(this@MainActivity, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                finish()
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        foreground = true
+        checkForegroundActivation()
+    }
+
+    override fun onPause() {
+        foreground = false
+        foregroundCheck?.cancel()
+        foregroundCheck = null
+        if (AndroidActivationRuntime.required && businessStarted) hideBusinessContent()
+        clearActivationCover()
+        super.onPause()
+    }
     private val databaseFailure = mutableStateOf<DatabaseStartupDiagnostics.Report?>(null)
     private val databaseState = mutableStateOf<CeilingsDatabase?>(null)
     private val databaseOpening = mutableStateOf(true)
@@ -88,6 +160,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        foregroundCheck?.cancel()
+        clearActivationCover()
         startupPerf?.close()
         super.onDestroy()
     }
@@ -95,7 +169,10 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (businessStarted) handleCalendarIntent(intent) else pendingActivationIntent = true
+        if (AndroidActivationRuntime.required) {
+            pendingActivationIntent = true
+            checkForegroundActivation()
+        } else if (businessStarted) handleCalendarIntent(intent) else pendingActivationIntent = true
     }
 
     private fun handleCalendarIntent(intent: Intent) {
@@ -148,6 +225,8 @@ class MainActivity : ComponentActivity() {
             getSharedPreferences("app_preferences", MODE_PRIVATE).getString("theme_palette", null))
         val appLanguage = AppLanguageState(AndroidAppLanguageStorage(this))
         if (AndroidActivationRuntime.required) {
+            // Suppress stale recents snapshots for the isolated gated build.
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
             val service = AndroidActivationRuntime.service(applicationContext)
             setContent {
                 AndroidAppLanguageResources(appLanguage) {
@@ -323,6 +402,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        if (AndroidActivationRuntime.required && !foreground) hideBusinessContent()
         startupPerf?.let { perf ->
             perf.mark("set_content_return")
             runCatching {

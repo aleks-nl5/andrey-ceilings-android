@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
+import com.libellaro.app.activation.AndroidActivationRuntime
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.pdf.PdfDocument
@@ -56,7 +57,13 @@ import java.io.OutputStream
 import java.util.UUID
 import java.nio.file.Files
 
-class EstimatePdfFileProvider : FileProvider()
+class EstimatePdfFileProvider : FileProvider() {
+    override fun openFile(uri: android.net.Uri, mode: String): ParcelFileDescriptor {
+        val app = context ?: throw java.io.FileNotFoundException("Provider unavailable")
+        if (!AndroidActivationRuntime.allowsEntry(app)) throw java.io.FileNotFoundException("Activation required")
+        return super.openFile(uri, mode)
+    }
+}
 
 private const val SaveCache = "estimate-pdf-save"
 private const val ShareCache = "estimate-pdf-share"
@@ -78,6 +85,7 @@ internal fun AndroidEstimateDocumentExport(content: @Composable () -> Unit) {
                 try {
                     if (uri == null) null
                     else {
+                        AndroidActivationRuntime.requireEntry(context)
                         checkNotNull(staged).inputStream().use { input ->
                             checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { input.copyTo(it) }
                         }
@@ -129,10 +137,16 @@ internal fun AndroidEstimateDocumentExport(content: @Composable () -> Unit) {
             scope.launch {
                 var staged: File? = null
                 try {
+                    if (!AndroidActivationRuntime.allowsEntryAsync(context)) {
+                        complete(EstimateDocumentExportFailure.CREATE)
+                        return@launch
+                    }
                     when (action) {
                         EstimateDocumentAction.PRINT -> {
                             val manager = context.getSystemService(PrintManager::class.java)
-                            val adapter = EstimatePrintAdapter(pages) {
+                            val adapter = EstimatePrintAdapter(pages, admission = {
+                                AndroidActivationRuntime.allowsEntryAsync(context.applicationContext)
+                            }) {
                                 context.appLanguageContext().getString(R.string.pdf_export_failed)
                             }
                             checkNotNull(manager).print(pages.fileName, adapter,
@@ -145,6 +159,11 @@ internal fun AndroidEstimateDocumentExport(content: @Composable () -> Unit) {
                             val file = withContext(Dispatchers.IO) { stagePdf(context, directory, pages.fileName) }
                             staged = file
                             writeEstimateDocumentPdf(pages, 0 until pages.count) { file.outputStream() }
+                            if (!AndroidActivationRuntime.allowsEntryAsync(context)) {
+                                staged?.parentFile?.deleteRecursively()
+                                complete(EstimateDocumentExportFailure.CREATE)
+                                return@launch
+                            }
                             if (action == EstimateDocumentAction.SAVE) {
                                 pendingSave = file.relativeTo(context.cacheDir).path
                                 saveCompletion = complete
@@ -299,6 +318,7 @@ private class CheckedPdfOutput(private val destination: OutputStream) : OutputSt
 
 internal class EstimatePrintAdapter(
     private val pages: EstimateDocumentPages,
+    private val admission: suspend () -> Boolean = { true },
     private val failureMessage: () -> String,
 ) : PrintDocumentAdapter() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -349,9 +369,11 @@ internal class EstimatePrintAdapter(
         val result = try {
             ensureActive()
             if (cancellationSignal.isCanceled) throw CancellationException()
+            check(admission()) { "Activation required" }
             val indices = (0 until pages.count).filter { index -> requested.any { index in it.start..it.end } }
             if (indices.isNotEmpty()) {
                 writeEstimateDocumentPdf(pages, indices, { cancellationSignal.isCanceled }) {
+                    // Final handoff runs on IO; checked by the production adapter.
                     ParcelFileDescriptor.AutoCloseOutputStream(destination)
                 }
             }
