@@ -62,6 +62,7 @@ class EstimatePdfFileProvider : FileProvider() {
         val app = context ?: throw java.io.FileNotFoundException("Provider unavailable")
         if (!AndroidActivationRuntime.allowsEntry(app)) throw java.io.FileNotFoundException("Activation required")
         return super.openFile(uri, mode)
+            ?: throw java.io.FileNotFoundException("File unavailable")
     }
 }
 
