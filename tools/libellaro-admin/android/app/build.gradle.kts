@@ -31,6 +31,8 @@ android {
 dependencies {
     // Match the exact version already in Libellaro; D6 re-audits resolved natives.
     implementation("net.zetetic:sqlcipher-android:4.19.1")
+    // SQLCipher exposes SupportSQLite types but does not export them on the compile classpath.
+    implementation("androidx.sqlite:sqlite:2.7.1")
     implementation("com.google.zxing:core:3.5.4")
     implementation("androidx.activity:activity:1.13.0")
     implementation("androidx.camera:camera-camera2:1.5.3")
