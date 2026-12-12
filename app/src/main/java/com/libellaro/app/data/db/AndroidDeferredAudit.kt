@@ -102,11 +102,13 @@ internal object AndroidDeferredAudit {
     }?.audit
 
     suspend fun manual(context: Context, database: CeilingsDatabase) = withContext(Dispatchers.IO) {
+        if (!AndroidActivationRuntime.allowsEntry(context)) return@withContext
         val current = session?.takeIf { it.database === database } ?: return@withContext
         if (auditFor(database) !== current.audit || !current.manual.compareAndSet(false, true)) return@withContext
         try {
             var status: DeferredAuditStatus
             do {
+                if (!AndroidActivationRuntime.allowsEntry(context)) return@withContext
                 status = current.audit.resume(manual = true)
                 if (status.phase !in setOf(DeferredAuditPhase.PENDING, DeferredAuditPhase.RUNNING)) break
                 delay(100)
@@ -139,6 +141,7 @@ internal object AndroidDeferredAudit {
         if (auditFor(current.database) !== current.audit) return@withContext true
         var status = current.audit.status.value
         for (slice in 0 until 20) {
+            if (!AndroidActivationRuntime.allowsEntry(context)) return@withContext true
             status = current.audit.resume { auditFor(current.database) === current.audit &&
                 deviceAllowsColdAudit(context) && !current.database.objectsClientsStore.interactiveDatabaseWorkPending() &&
                 SystemClock.uptimeMillis() - lastInteraction.get() >= 500 && !thermalPressure(context) }

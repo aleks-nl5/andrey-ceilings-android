@@ -124,6 +124,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
 
+    // D1/D2 wire compatibility is tested against the ACTUAL Admin issuer
+    // implementation, not a second hand-written signer. Unit-test sources only:
+    // never add this directory to main, release, or shared runtime sources.
+    sourceSets.getByName("test").java.srcDir("../tools/libellaro-admin/issuer-core/src/main/java")
+
     // Reuse the P1 persistence/migration contract across real platform drivers.
     sourceSets.getByName("androidTest").kotlin.directories.add("../shared/src/commonTest/kotlin/com/libellaro/shared/db")
     sourceSets.getByName("androidTest").kotlin.directories.add("../shared/src/testFixtures/kotlin")

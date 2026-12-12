@@ -1,6 +1,7 @@
 package com.libellaro.app.data.security
 
 import android.content.Context
+import com.libellaro.app.activation.AndroidActivationRuntime
 import com.libellaro.app.data.db.CeilingsDatabase
 import com.libellaro.app.data.db.DatabaseFilenameTransition
 import com.libellaro.shared.db.rotateRestoredAuditEpoch
@@ -156,6 +157,9 @@ internal object SqlCipherRestoreManager {
         onPhase: (BackupPhase) -> Unit = {},
         restrictedSession: CeilingsDatabase? = null,
     ): CeilingsDatabase {
+        // Also covers the explicit unavailable/raw-recovery entry, which can
+        // otherwise mutate files before opening the normal admitted database.
+        AndroidActivationRuntime.requireEntry(context)
         com.libellaro.app.data.backup.automaticBackupPublication.invalidate()
         onPhase(BackupPhase.PREPARING_RESTORE)
         recoverIfNeeded(context)
@@ -191,6 +195,10 @@ internal object SqlCipherRestoreManager {
             onPhase(BackupPhase.VERIFYING)
             PortableBackupManager.verifyEncryptedSnapshot(context, stage, contents.passphrase)
 
+            // Revalidate after slow staging, before the durable restore marker.
+            // Once marked, the existing rollback must remain available even if
+            // activation is lost; never gate the catch-path recovery itself.
+            AndroidActivationRuntime.requireEntry(context)
             onPhase(BackupPhase.ROLLBACK)
             com.libellaro.app.calendar.CalendarReminderRuntime.pauseForRestore(context)
             if(rawRecovery) {

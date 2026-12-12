@@ -29,13 +29,18 @@ internal object AndroidActivationRuntime {
     /** Fresh verification on a worker/IO thread, including warm DB admission; no implicit generation. */
     fun allowsEntry(context: Context): Boolean {
         if (!required) return true
-        val allowed = try {
-            service(context).status() is ActivationStatus.Valid
-        } catch (_: Exception) {
-            false
+        // Serialize publishing the scheduling hint with verification. A slow
+        // earlier success must not overwrite a later denial. The hint is NOT
+        // authorization to access the database or perform an effect.
+        return synchronized(this) {
+            val allowed = try {
+                service(context).status() is ActivationStatus.Valid
+            } catch (_: Exception) {
+                false
+            }
+            lastVerified = allowed
+            allowed
         }
-        lastVerified = allowed
-        return allowed
     }
 
     suspend fun allowsEntryAsync(context: Context): Boolean =

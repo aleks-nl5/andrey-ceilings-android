@@ -31,8 +31,8 @@ import kotlinx.coroutines.withContext
 import kotlin.math.floor
 
 /**
- * Standalone activation content; host supplies the same process-wide service as future admission.
- * Not wired into MainActivity until a reviewed trust/test configuration can exercise both outcomes.
+ * Standalone activation content; MainActivity supplies the process-wide service
+ * in the isolated acceptance build. Ordinary builds still have no production trust.
  * Host must independently recheck activation before opening business data.
  */
 @Composable

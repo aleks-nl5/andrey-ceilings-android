@@ -27,7 +27,7 @@ internal data class ActivationDeviceIdentity(val publicKeySpki: String, val fing
 
 /**
  * Storage and key operations are synchronous; use an IO dispatcher in callers.
- * D1A has no runtime admission/UI wiring. Future runtime must own one process-wide service.
+ * AndroidActivationRuntime owns the process-wide service for isolated acceptance.
  * Issuer trust must be configured by the reviewed D2 trust anchor, never by UI/import.
  */
 internal class ActivationService(

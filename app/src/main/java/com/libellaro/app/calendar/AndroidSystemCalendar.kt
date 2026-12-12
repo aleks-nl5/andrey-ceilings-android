@@ -90,7 +90,7 @@ internal class AndroidSystemCalendar(
     }
 
     suspend fun choices(): List<SystemCalendarChoice> = withContext(Dispatchers.IO) {
-        if (!canRead) return@withContext emptyList()
+        if (!AndroidActivationRuntime.allowsEntry(context) || !canRead) return@withContext emptyList()
         calendars().map { SystemCalendarChoice(it.identity, it.label, it.writable) }
     }
 
@@ -120,6 +120,7 @@ internal class AndroidSystemCalendar(
 
     suspend fun createLocalCalendar(name: String = "libellaro-work"): String = operations.withLock {
         withContext(Dispatchers.IO) {
+            AndroidActivationRuntime.requireEntry(context)
             // Explicit user action may prepare a destination during restore.
             // No event export or automatic reconciliation is allowed until resume.
             check(canWrite)
@@ -166,6 +167,7 @@ internal class AndroidSystemCalendar(
 
     suspend fun availability(range: WorkDateRange, zone: TimeZone): CalendarAvailability =
         operations.withLock { withContext(Dispatchers.IO) {
+            if (!AndroidActivationRuntime.allowsEntry(context)) return@withContext CalendarAvailability.Unknown
             val selected = state.busyCalendars
             if (selected.isEmpty()) return@withContext CalendarAvailability.Disabled
             if (state.paused || !canRead) return@withContext CalendarAvailability.Unknown

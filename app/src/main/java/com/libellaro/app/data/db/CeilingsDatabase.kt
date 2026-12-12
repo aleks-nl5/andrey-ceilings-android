@@ -270,10 +270,12 @@ internal class CeilingsDatabase private constructor(
         }
 
         private fun get(context: Context, requireExisting: Boolean, purpose: StartupDatabaseOpenPurpose): CeilingsDatabase {
-            AndroidActivationRuntime.requireEntry(context)
             val gateStarted = StartupPerfCapture.dbClock()
             return ProductionDatabaseGate.read {
                 StartupPerfCapture.dbDuration("db_gate_wait", gateStarted)
+                // Check after acquiring the restore gate, including reuse of
+                // a warm singleton; do not admit based on pre-wait verification.
+                AndroidActivationRuntime.requireEntry(context)
                 val monitorStarted = StartupPerfCapture.dbClock()
                 synchronized(this) {
                     StartupPerfCapture.dbDuration("db_singleton_wait", monitorStarted)
