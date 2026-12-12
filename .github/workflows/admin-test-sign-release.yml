@@ -1,0 +1,124 @@
+# REVIEW BEFORE MERGE. Manual owner-only signing from main.
+# Never checkout/execute candidate code or restore candidate caches here.
+# Separate TEST identity; no production Admin package or client key.
+name: Sign Admin TEST with persistent identity
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Successful D2 Admin workflow run ID"
+        required: true
+        type: string
+      source_sha:
+        description: "Reviewed exact source SHA (40 hex characters)"
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: admin-test-persistent-signing
+  cancel-in-progress: false
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: admin-test-signing
+    steps:
+      - name: Verify selected source and exact unsigned artifact
+        id: candidate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ && "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          workflow="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/direct-distribution-d2a.yml" --jq .id)"
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")"
+          jq -e --arg sha "$SOURCE_SHA" --arg repo "$GITHUB_REPOSITORY" --argjson workflow "$workflow" '
+            .workflow_id == $workflow and .event == "push" and
+            .head_repository.full_name == $repo and
+            .head_branch == "feat/offline-activation-d1" and
+            .head_sha == $sha and .status == "completed" and .conclusion == "success"
+          ' <<<"$run" >/dev/null
+          attempt="$(jq -r .run_attempt <<<"$run")"
+          number="$(jq -r .run_number <<<"$run")"
+          [[ "$attempt" =~ ^[1-9][0-9]*$ && "$number" =~ ^[1-9][0-9]*$ ]]
+          (( number <= 2099999000 ))
+          name="admin-test-unsigned-$RUN_ID-$attempt"
+          artifacts="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?per_page=100")"
+          jq -e '.total_count == (.artifacts | length)' <<<"$artifacts" >/dev/null
+          id="$(jq -er --arg name "$name" '
+            [.artifacts[] | select(.name == $name and .expired == false and .size_in_bytes > 0)] |
+            if length == 1 then .[0].id else error("Expected one current unsigned artifact") end
+          ' <<<"$artifacts")"
+          [[ "$id" =~ ^[1-9][0-9]*$ ]]
+          printf 'artifact_id=%s\nversion_code=%s\n' "$id" "$((1000 + number))" >>"$GITHUB_OUTPUT"
+          printf 'Reviewed Admin TEST source: %s; run %s, attempt %s.\n' "$SOURCE_SHA" "$RUN_ID" "$attempt" >>"$GITHUB_STEP_SUMMARY"
+      - name: Download candidate as data only
+        uses: actions/download-artifact@v7
+        with:
+          artifact-ids: ${{ steps.candidate.outputs.artifact_id }}
+          run-id: ${{ inputs.run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/admin-unsigned
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager 'build-tools;36.0.0'
+      - name: Verify package and version before signing
+        shell: bash
+        env:
+          EXPECTED_VERSION: ${{ steps.candidate.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          folder="$RUNNER_TEMP/admin-unsigned"
+          apk="$folder/admin-test-unsigned.apk"
+          test -f "$apk" && test ! -L "$apk" && test -s "$apk"
+          test "$(find "$folder" -mindepth 1 | wc -l)" -eq 1
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          unzip -tq "$apk"
+          "$tools/zipalign" -c -v 4 "$apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/admin-badging.txt"
+          grep -F "package: name='com.libellaro.admin.custodytest' versionCode='$EXPECTED_VERSION'" "$RUNNER_TEMP/admin-badging.txt"
+          grep -F "application-label:'Libellaro Admin TEST'" "$RUNNER_TEMP/admin-badging.txt"
+          ! grep -q '^application-debuggable' "$RUNNER_TEMP/admin-badging.txt"
+          ! grep -q 'android.permission.INTERNET' "$RUNNER_TEMP/admin-badging.txt"
+          if "$tools/apksigner" verify "$apk" >/dev/null 2>&1; then exit 1; fi
+      - name: Sign with dedicated owner-controlled Admin TEST key
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ADMIN_TEST_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ADMIN_TEST_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ADMIN_TEST_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ADMIN_TEST_KEY_PASSWORD }}
+          EXPECTED_CERT: ${{ vars.ADMIN_TEST_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          [[ -n "$KEYSTORE_BASE64" && -n "$STORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]
+          [[ "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ ]]
+          umask 077
+          keyfile="$RUNNER_TEMP/admin-test-signing.p12"
+          trap 'rm -f "$keyfile"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode >"$keyfile"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          out="$RUNNER_TEMP/admin-persistently-signed"
+          mkdir "$out"
+          "$tools/apksigner" sign --ks "$keyfile" --ks-type PKCS12 --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out "$out/libellaro-admin-custody-test.apk" "$RUNNER_TEMP/admin-unsigned/admin-test-unsigned.apk"
+          "$tools/apksigner" verify --verbose --print-certs "$out/libellaro-admin-custody-test.apk" >"$out/signature.txt"
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$out/signature.txt")"
+          test "$actual" = "$EXPECTED_CERT"
+          test "$(grep -Ec '^Signer #[0-9]+ certificate SHA-256 digest:' "$out/signature.txt")" -eq 1
+          (cd "$out"; sha256sum libellaro-admin-custody-test.apk > SHA256SUMS)
+          echo "Persistent TEST certificate verified; not a production issuer or production Admin release." >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: admin-test-persistent-signed
+          path: ${{ runner.temp }}/admin-persistently-signed/
+          if-no-files-found: error
+          retention-days: 14

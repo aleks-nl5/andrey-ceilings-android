@@ -60,13 +60,29 @@ jobs:
           set -euo pipefail
           root=tools/libellaro-admin
           artifact="$RUNNER_TEMP/d2a-admin"
-          gradle --no-daemon -p "$root/android" :app:assembleRelease --stacktrace
+          gradle --no-daemon -p "$root/android" -PadminUnsignedRelease=true :app:assembleRelease --stacktrace
           gradle --no-daemon -p "$root/android" :app:dependencies --configuration releaseRuntimeClasspath > "$artifact/runtime-dependencies.txt"
-          apk="$artifact/libellaro-admin-custody-test.apk"
-          cp "$root/android/app/build/outputs/apk/release/app-release.apk" "$apk"
+          unsigned="$RUNNER_TEMP/admin-unsigned"
+          mkdir -p "$unsigned"
+          candidate="$unsigned/admin-test-unsigned.apk"
+          cp "$root/android/app/build/outputs/apk/release/app-release-unsigned.apk" "$candidate"
           tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/zipalign" -c -v 4 "$candidate"
+          if "$tools/apksigner" verify "$candidate" >/dev/null 2>&1; then
+            echo "::error::Admin candidate must be unsigned"; exit 1
+          fi
+          # Disposable installable artifact for immediate testing only.
+          apk="$artifact/libellaro-admin-custody-test.apk"
+          scratch="$RUNNER_TEMP/admin-disposable-signer.p12"
+          umask 077
+          trap 'rm -f "$scratch"' EXIT
+          keytool -genkeypair -storetype PKCS12 -keystore "$scratch" -storepass android \
+            -keypass android -alias disposable -keyalg RSA -keysize 2048 -validity 365 \
+            -dname "CN=Libellaro Admin DISPOSABLE TEST" -noprompt
+          "$tools/apksigner" sign --ks "$scratch" --ks-type PKCS12 --ks-key-alias disposable \
+            --ks-pass pass:android --key-pass pass:android --out "$apk" "$candidate"
           "$tools/aapt" dump badging "$apk" > "$artifact/badging.txt"
-          grep -F "package: name='com.libellaro.admin.custodytest'" "$artifact/badging.txt"
+          grep -F "package: name='com.libellaro.admin.custodytest' versionCode='$((1000 + GITHUB_RUN_NUMBER))'" "$artifact/badging.txt"
           grep -F "application-label:'Libellaro Admin TEST'" "$artifact/badging.txt"
           ! grep -q '^application-debuggable' "$artifact/badging.txt"
           ! grep -q 'android.permission.INTERNET' "$artifact/badging.txt"
@@ -78,6 +94,12 @@ jobs:
           "$tools/apksigner" verify --verbose --print-certs "$apk" > "$artifact/signature.txt"
           printf 'source=%s\nrun=%s\nDISPOSABLE ADMIN REGISTRY TEST ONLY; no production provisioning\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$artifact/receipt.txt"
           (cd "$artifact"; sha256sum *.apk *.jar *.lbissuer > SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: admin-test-unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/admin-unsigned/admin-test-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v7
         with:
           name: d2a-admin-custody-${{ github.run_id }}-${{ github.run_attempt }}

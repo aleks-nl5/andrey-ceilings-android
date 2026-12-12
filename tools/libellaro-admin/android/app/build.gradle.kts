@@ -1,13 +1,21 @@
 plugins { id("com.android.application") }
 android {
+    val adminUnsignedRelease = providers.gradleProperty("adminUnsignedRelease").orNull == "true"
+    // The D2 Admin workflow has its own increasing run number.
+    // Attempts of the same run retain its version; never reuse the client key.
+    val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.let {
+        val number = it.toIntOrNull()
+        require(number != null && number in 1..2_099_999_000) { "Invalid Admin CI run number" }
+        number
+    }
     namespace = "com.libellaro.admin"
     compileSdk = 37
     defaultConfig {
         applicationId = "com.libellaro.admin.custodytest"
         minSdk = 30
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.0.3-registrytest"
+        versionCode = ciRunNumber?.let { 1000 + it } ?: 3
+        versionName = "0.0.3-registrytest" + (ciRunNumber?.let { "-ci$it" } ?: "")
     }
     sourceSets.getByName("main").java.srcDir("../../issuer-core/src/main/java")
     compileOptions { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }
@@ -15,7 +23,7 @@ android {
         release {
             isMinifyEnabled = false
             isDebuggable = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (adminUnsignedRelease) null else signingConfigs.getByName("debug")
         }
     }
 }
