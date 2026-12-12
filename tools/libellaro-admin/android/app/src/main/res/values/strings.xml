@@ -81,4 +81,6 @@
     <string name="restore_occupied">A local issuer already exists. Restore requires an empty registry. Existing data was not changed.</string>
     <string name="invalid_request">Invalid LBR1 request.</string>
     <string name="invalid_customer">Enter a valid customer label.</string>
+    <string name="registry_legacy">An older TEST registry is present. Use the previous build to export an encrypted .lbreg backup. Restore it in a clean encrypted TEST installation. No files have been deleted.</string>
+    <string name="registry_recovery_required">The encrypted registry cannot be opened. Existing files are preserved. Restart and, if needed, recover from a verified encrypted backup.</string>
 </resources>

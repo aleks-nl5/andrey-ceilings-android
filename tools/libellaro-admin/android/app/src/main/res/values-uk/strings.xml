@@ -81,4 +81,6 @@
     <string name="restore_occupied">Реєстр уже містить ключ. Відновлення можливе лише в порожній реєстр. Наявні дані не змінено.</string>
     <string name="invalid_request">Некоректний запит LBR1.</string>
     <string name="invalid_customer">Введіть коректну назву клієнта.</string>
+    <string name="registry_legacy">Знайдено старий TEST-реєстр. У попередній версії створіть зашифровану копію .lbreg і відновіть її у чистій установці нового TEST. Файли не видалено.</string>
+    <string name="registry_recovery_required">Не вдалося відкрити зашифрований реєстр. Файли збережено. Перезапустіть застосунок, за потреби відновіть перевірену зашифровану копію.</string>
 </resources>

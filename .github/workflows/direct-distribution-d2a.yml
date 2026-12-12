@@ -87,10 +87,12 @@ jobs:
           ! grep -q '^application-debuggable' "$artifact/badging.txt"
           ! grep -q 'android.permission.INTERNET' "$artifact/badging.txt"
           grep -F 'android.permission.CAMERA' "$artifact/badging.txt"
-          for library in zxing androidx; do
+          for library in zxing androidx sqlcipher; do
             unzip -p "$apk" "assets/third_party/$library/LICENSE.txt" > "$artifact/$library-license.txt"
             cmp "$artifact/$library-license.txt" "$root/android/app/src/main/assets/third_party/$library/LICENSE.txt"
           done
+          unzip -Z1 "$apk" > "$artifact/apk-entries.txt"
+          grep -Fx 'lib/arm64-v8a/libsqlcipher.so' "$artifact/apk-entries.txt"
           "$tools/apksigner" verify --verbose --print-certs "$apk" > "$artifact/signature.txt"
           printf 'source=%s\nrun=%s\nDISPOSABLE ADMIN REGISTRY TEST ONLY; no production provisioning\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$artifact/receipt.txt"
           (cd "$artifact"; sha256sum *.apk *.jar *.lbissuer > SHA256SUMS)

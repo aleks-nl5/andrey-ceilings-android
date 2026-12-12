@@ -48,7 +48,8 @@ public final class CustodyActivity extends Activity {
                     if(isDestroyed()||isFinishing())return;
                     ready=has;busy=false;buttons();route();
                 });
-            }catch(Exception failure){result(false,R.string.registry_failure);}
+            }catch(RegistryDatabaseKey.LegacyRegistry failure){storageBlocked(R.string.registry_legacy);}
+            catch(Exception failure){storageBlocked(R.string.registry_recovery_required);}
         });
     }
     @Override protected void onStart(){super.onStart();foreground=true;route();}
@@ -105,6 +106,12 @@ public final class CustodyActivity extends Activity {
                 result(false,failure.problem==AdminRegistry.Problem.OCCUPIED?R.string.restore_occupied:R.string.failure);
             }catch(Exception failure){result(false,code==RESTORE?R.string.restore_failure:R.string.failure);}
             finally{Arrays.fill(password,'\0');}
+        });
+    }
+    private void storageBlocked(int message){
+        runOnUiThread(()->{
+            if(isDestroyed()||isFinishing())return;
+            busy=true;ready=false;status.setText(message);buttons();
         });
     }
     private void result(boolean success,int message){

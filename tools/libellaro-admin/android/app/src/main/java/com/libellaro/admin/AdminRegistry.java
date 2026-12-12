@@ -3,8 +3,9 @@ package com.libellaro.admin;
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
-import android.database.sqlite.SQLiteOpenHelper;
+import net.zetetic.database.sqlcipher.SQLiteDatabase;
+import net.zetetic.database.sqlcipher.SQLiteOpenHelper;
+import java.util.Arrays;
 import com.libellaro.admin.issuer.IssuerKey;
 import com.libellaro.admin.issuer.IssuerLicense;
 import com.libellaro.admin.issuer.RegistryBackup;
@@ -14,13 +15,12 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Local TEST registry. SQLite owns locking, rollback and durability. The private
- * key is always LBISSUE1 ciphertext, even inside the DB. Customer labels and
- * public license history rely on app-private credential-encrypted storage,
- * not SQLCipher. Never use real customer data in this test build.
+ * Local TEST registry. SQLCipher owns encryption, locking and transactions.
+ * The private issuer key remains independently encrypted as LBISSUE1.
+ * Keep using disposable data until production approval.
  */
-final class AdminRegistry extends SQLiteOpenHelper {
-    private static final String NAME = "admin-registry-test.db";
+final class AdminRegistry extends SQLiteOpenHelper implements AutoCloseable {
+    private final byte[] databaseKey;
     private static final int VERSION = 1;
     private static final String RECORDS = "SELECT l.id,i.spki,i.fingerprint,d.fingerprint,d.request,l.token,c.label,l.issued_at,l.seq,c.id,NOT EXISTS (SELECT 1 FROM licenses newer WHERE newer.device=l.device AND newer.seq>l.seq) "
             + "FROM licenses l JOIN devices d ON d.fingerprint=l.device "
@@ -33,13 +33,30 @@ final class AdminRegistry extends SQLiteOpenHelper {
     }
     private record Custody(String spki, String fingerprint, byte[] encrypted) {}
 
-    AdminRegistry(Context context) { this(context, NAME); }
-    AdminRegistry(Context context, String name) {
-        super(context.getApplicationContext(), name, null, VERSION);
+    AdminRegistry(Context context) throws Exception {
+        this(context.getApplicationContext(), RegistryDatabaseKey.open(context.getApplicationContext()));
+    }
+
+    private AdminRegistry(Context context, byte[] key) {
+        // Explicit corruption handler: preserve original files; never use
+        // SQLCipher's default delete-and-recreate corruption recovery.
+        super(context, RegistryDatabaseKey.NAME, key, null, VERSION, 0,
+                (db, failure) -> { throw failure; }, null, false);
+        databaseKey = key;
+    }
+
+    @Override public synchronized void close() {
+        try { super.close(); }
+        finally { Arrays.fill(databaseKey, (byte)0); }
     }
 
     @Override public void onConfigure(SQLiteDatabase db) {
+        try (Cursor c = db.rawQuery("PRAGMA cipher_version", (String[])null)) {
+            if (!c.moveToFirst() || c.getString(0) == null || c.getString(0).isEmpty())
+                throw new IllegalStateException("Encrypted registry driver unavailable");
+        }
         db.setForeignKeyConstraintsEnabled(true);
+        db.execSQL("PRAGMA temp_store=MEMORY");
         // Durable rollback-journal transactions. No custom journal/file protocol.
         db.execSQL("PRAGMA synchronous=FULL");
     }
