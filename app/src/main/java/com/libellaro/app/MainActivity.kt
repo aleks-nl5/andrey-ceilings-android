@@ -55,17 +55,12 @@ class MainActivity : ComponentActivity() {
     private var businessPermit: Long? = null
     private var restartingForActivation = false
     private var foregroundCheck: Job? = null
-    private var activationCover: android.app.Dialog? = null
+    private var initialActivationPending = AndroidActivationRuntime.required
 
-    // Keep the admitted Compose tree alive on a valid warm return. Hide it
-    // while verification is pending, including return from external pickers.
+    // Hide the business screen only after an actual admission denial.
+    // A routine verification must not change the existing Compose tree.
     private fun hideBusinessContent() {
         findViewById<android.view.View>(android.R.id.content)?.visibility = android.view.View.INVISIBLE
-    }
-
-    private fun clearActivationCover() {
-        activationCover?.dismiss()
-        activationCover = null
     }
 
     private fun restartForActivation() {
@@ -81,28 +76,17 @@ class MainActivity : ComponentActivity() {
 
     private fun checkForegroundActivation() {
         if (!AndroidActivationRuntime.required || !businessStarted || !foreground) return
-        foregroundCheck?.cancel()
-        hideBusinessContent()
-        if (activationCover == null) {
-            activationCover = android.app.Dialog(this, android.R.style.Theme_Material_Light_NoActionBar).apply {
-                setCancelable(false)
-                val label = android.widget.TextView(this@MainActivity).apply {
-                    text = getString(R.string.activation_checking)
-                    gravity = android.view.Gravity.CENTER
-                    textSize = 18f
-                }
-                setContentView(label)
-                window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-                show()
-                window?.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
-            }
+        if (!AndroidActivationRuntime.acceptsPermit(businessPermit)) {
+            restartForActivation()
+            return
         }
+        if (foregroundCheck?.isActive == true) return
+        // Previously verified sessions remain usable during this silent IO
+        // check. No dialog, overlay, visibility change or input interception.
         foregroundCheck = lifecycleScope.launch {
             val admitted = AndroidActivationRuntime.allowsEntryAsync(applicationContext)
             if (!foreground || isFinishing || isDestroyed) return@launch
             if (admitted && AndroidActivationRuntime.acceptsPermit(businessPermit)) {
-                clearActivationCover()
-                findViewById<android.view.View>(android.R.id.content)?.visibility = android.view.View.VISIBLE
                 if (pendingActivationIntent) {
                     pendingActivationIntent = false
                     handleCalendarIntent(intent)
@@ -127,8 +111,6 @@ class MainActivity : ComponentActivity() {
         foreground = false
         foregroundCheck?.cancel()
         foregroundCheck = null
-        if (AndroidActivationRuntime.required && businessStarted) hideBusinessContent()
-        clearActivationCover()
         super.onPause()
     }
     private val databaseFailure = mutableStateOf<DatabaseStartupDiagnostics.Report?>(null)
@@ -173,7 +155,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         foregroundCheck?.cancel()
-        clearActivationCover()
         startupPerf?.close()
         super.onDestroy()
     }
@@ -205,12 +186,15 @@ class MainActivity : ComponentActivity() {
         // Intentional brand presentation on a new Activity launch only.
         // Keep the frame gate cheap; DB/startup work continues independently.
         // PERF and macrobenchmark variants measure startup without presentation timing.
-        if (savedInstanceState == null && !BuildConfig.STARTUP_DIAGNOSTICS &&
+        val showBrandSplash = savedInstanceState == null && !BuildConfig.STARTUP_DIAGNOSTICS &&
             !BuildConfig.PERFORMANCE_TOOLING && intent.action == Intent.ACTION_MAIN &&
-            intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+            intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+        if (showBrandSplash || initialActivationPending) {
             splash.setKeepOnScreenCondition {
-                SystemClock.elapsedRealtime() - splashStartedAt < 1000L
+                initialActivationPending || (showBrandSplash && SystemClock.elapsedRealtime() - splashStartedAt < 1000L)
             }
+        }
+        if (showBrandSplash) {
             splash.setOnExitAnimationListener { provider ->
                 if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
                     provider.remove()
@@ -248,6 +232,41 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            // Keep the ordinary system splash during cold verification.
+            // Never mount activation UI merely to check a saved license.
+            lifecycleScope.launch {
+                try {
+                    val permit = prepareActivationPermit()
+                    if (permit != null && AndroidActivationRuntime.acceptsPermit(permit)) {
+                        businessPermit = permit
+                        beginBusiness(savedInstanceState, appLanguage)
+                    } else showActivation(savedInstanceState, appLanguage, service)
+                } finally {
+                    initialActivationPending = false
+                }
+            }
+        } else beginBusiness(savedInstanceState, appLanguage)
+    }
+
+    private suspend fun prepareActivationPermit(): Long? = withContext(Dispatchers.IO) {
+        if (!AndroidActivationRuntime.allowsEntry(applicationContext)) null
+        else try {
+            CeilingsDatabase.retireRevokedSession()
+            AndroidActivationRuntime.currentPermit()
+        } catch (_: com.libellaro.app.activation.ActivationRequiredException) {
+            null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun showActivation(
+        savedInstanceState: Bundle?,
+        appLanguage: AppLanguageState,
+        service: com.libellaro.app.activation.ActivationService,
+    ) {
             setContent {
                 AndroidAppLanguageResources(appLanguage) {
                     CeilingsTheme(mode = themeMode.value, palette = themePalette.value, onPaletteChange = ::saveThemePalette) {
@@ -256,19 +275,7 @@ class MainActivity : ComponentActivity() {
                                 checkingActivation = true
                                 lifecycleScope.launch {
                                     try {
-                                        val permit = withContext(Dispatchers.IO) {
-                                            if (!AndroidActivationRuntime.allowsEntry(applicationContext)) null
-                                            else try {
-                                                CeilingsDatabase.retireRevokedSession()
-                                                AndroidActivationRuntime.currentPermit()
-                                            } catch (_: com.libellaro.app.activation.ActivationRequiredException) {
-                                                null
-                                            } catch (cancelled: CancellationException) {
-                                                throw cancelled
-                                            } catch (_: Exception) {
-                                                null
-                                            }
-                                        }
+                                        val permit = prepareActivationPermit()
                                         if (permit != null && AndroidActivationRuntime.acceptsPermit(permit)) {
                                             businessPermit = permit
                                             beginBusiness(savedInstanceState, appLanguage)
@@ -282,7 +289,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-        } else beginBusiness(savedInstanceState, appLanguage)
     }
 
     private fun beginBusiness(savedInstanceState: Bundle?, appLanguage: AppLanguageState) {
@@ -439,7 +445,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        if (AndroidActivationRuntime.required && !foreground) hideBusinessContent()
         startupPerf?.let { perf ->
             perf.mark("set_content_return")
             runCatching {

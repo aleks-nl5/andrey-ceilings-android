@@ -1,7 +1,6 @@
 <resources>
     <string name="activation_title">App activation</string>
     <string name="activation_help">Create a request for this device and send it to your administrator. Paste the received license or open a .lic file.</string>
-    <string name="activation_checking">Checking activation…</string>
     <string name="activation_missing">No license installed.</string>
     <string name="activation_invalid">The license is invalid or belongs to another device.</string>
     <string name="activation_key_lost">The device key is missing. Reactivation is required.</string>

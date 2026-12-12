@@ -134,14 +134,14 @@ internal fun ActivationScreen(service: ActivationService, onActivated: () -> Uni
                 Text(strings.getString(R.string.activation_title), style = MaterialTheme.typography.titleLarge)
                 Text(strings.getString(R.string.activation_help))
                 val statusResource = when (status) {
-                    null -> R.string.activation_checking
+                    null -> null
                     ActivationStatus.Missing -> R.string.activation_missing
                     ActivationStatus.Invalid -> R.string.activation_invalid
                     ActivationStatus.KeyLost -> R.string.activation_key_lost
                     ActivationStatus.Unavailable -> R.string.activation_unavailable
                     is ActivationStatus.Valid -> R.string.activation_valid
                 }
-                Text(strings.getString(statusResource))
+                statusResource?.let { Text(strings.getString(it)) }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Button(onClick = {
                     if (status == ActivationStatus.KeyLost) confirmReissue = true else generate(false)

@@ -4,6 +4,7 @@ on:
     branches: [feat/offline-activation-d1]
     paths:
       - '.github/workflows/direct-distribution-d1-acceptance.yml'
+      # Explicit acceptance checkpoint: silent foreground/cold activation UX.
   workflow_dispatch:
 permissions:
   contents: read
